@@ -40,6 +40,7 @@
 #include "app/update/updater.h"
 #endif
 #include "base/file.h"
+#include "base/host.h"
 #include "base/i18n.h"
 #include "base/time.h"
 #include "base/log.h"
@@ -223,7 +224,7 @@ bool parseNotificationClick(std::string_view s, uint64_t *id, std::string *actio
 
 } // namespace
 
-#ifdef MSGA_FLATPAK
+#ifdef MSGA_HOST_EXEC
 // The sandbox's /tmp is its own, which no host program sees: not the
 // browser signing in to Slack (its throwaway profile), not claude reading a
 // pasted image or a relay's upload (base/host.h). Temporary files go under
@@ -239,8 +240,9 @@ void useHostVisibleTemp() {
 #endif
 
 int main(int argc, char **argv) {
-#ifdef MSGA_FLATPAK
-    useHostVisibleTemp();
+#ifdef MSGA_HOST_EXEC
+    if (identity::flatpak())
+        useHostVisibleTemp();
 #endif
     if (argc == 3 && argv[1] == claude::kPermissionHookFlag)
         return claude::runPermissionHook(argv[2]);
@@ -395,7 +397,7 @@ int main(int argc, char **argv) {
                                        : file::join(identity::configDir(pa), "notifications.json");
 #ifdef MSGA_LEGACY_IMPORT
     // The upgrade from an earlier version: its settings, workspaces and caches.
-    if (demo.empty())
+    if (demo.empty() && !identity::flatpak())
         legacy::importOldData(pa, settingsPath, auth::WorkspaceStore::defaultPath(pa));
 #endif
     shell::Settings settings = shell::Settings::load(settingsPath);
@@ -461,7 +463,10 @@ int main(int argc, char **argv) {
     } else if (!demo.empty()) {
         demoBackend.emplace(store, pa);
         demoBackend->setFixture(demo, 0);
-        backend = &*demoBackend;
+        backend                 = &*demoBackend;
+        // The message toolbar's one-click reactions (off by default), so the
+        // recording shows them. The state is fresh per run (isolateDemoState).
+        settings.quickReactions = 1;
     }
     const bool demoMode = demoBackend || demoClaude;
 #else
@@ -524,7 +529,9 @@ int main(int argc, char **argv) {
         if (!str::startsWith(a, "msga://") && !str::startsWith(a, kNotificationClickArg))
             sh.restartArgs.push_back(a);
 #ifdef MSGA_SELF_UPDATE
-    if (!demoMode)
+    // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
+    // updates msga: its /app is read-only anyway.
+    if (!demoMode && !identity::flatpak())
         sh.setUpdater(&updater);
 #endif
 #ifdef MSGA_DEMO

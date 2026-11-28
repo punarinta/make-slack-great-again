@@ -1,0 +1,65 @@
+## What
+
+MSGA, a fast native Slack client (no Electron, no web view, no GUI toolkit)
+that can also show Claude Code sessions next to the workspaces. Id
+`com.nisdos.msga`, the id of the project's own Flatpak.
+
+I am the MSGA developer (punarinta/make-slack-great-again), and this PR is
+the approval. MSGA's release workflow opens it and keeps it on the latest
+release until it is merged
+([packaging/flatpark](https://github.com/punarinta/make-slack-great-again/tree/master/packaging/flatpark)).
+
+## Packaging
+
+- Download: the official `msga-linux-x86_64` of release `@TAG@`, one fully
+  static executable (musl, static-PIE), pinned as extra-data.
+  `apply_extra.sh` only moves it to `/app/extra/msga`.
+- Runtime: `org.freedesktop.Platform` 26.08. Nothing else is bundled.
+- Wrapper: a plain `exec`. Inside a Flatpak the binary turns off its own
+  updater and launcher entry and uses the app id `com.nisdos.msga` (desktop
+  entry, WM_CLASS / Wayland app_id, notifications).
+- Updates: `resolve-update.sh` reads `releases/latest`; tags are dates. Once
+  this is listed, the release workflow sends publish-action's notice.
+
+## Sandbox
+
+Granted: ipc, wayland, fallback-x11, network, pulseaudio (notification
+sounds, audio player, voice input), `org.freedesktop.Notifications`,
+`org.kde.StatusNotifierWatcher` (tray icon with unread counts), and system
+`org.freedesktop.login1` (reconnecting after resume). No file access:
+uploads and saves go through the file chooser portal.
+
+Left out: Claude Code and the "Sign in with Google Chrome" button run host
+programs (claude, git, ssh, a browser) through `flatpak-spawn --host`. The
+metainfo gives the override for them
+(`--talk-name=org.freedesktop.Flatpak --filesystem=host --filesystem=/tmp`).
+Without it, msga says how to turn them on and hides the Chrome button.
+Signing in with a session token or with your own Slack app works without it.
+
+## Tested
+
+On every release, in MSGA's workflow, before this PR is touched, using this
+repository's own scripts and its `ghcr.io/flatpark/ci:build` image:
+
+- `read-descriptor.mjs` and `audit-descriptor.mjs`;
+- `build-app.sh`;
+- `check-apply-extra.sh` against the pinned download;
+- install from the built repository, then start in the sandbox on Xvfb. The
+  window comes up as `com.nisdos.msga` and msga writes no launcher of its own.
+
+Not covered by these checks: Wayland, signing in to a workspace,
+notifications, the tray and file chooser uploads inside the sandbox. The
+developer uses this same binary outside the sandbox every day.
+
+## Screenshots
+
+Upstream's own, from the repository's `gfx/screenshots` (demo mode, a made-up
+workspace).
+
+## Flathub
+
+Not on Flathub.
+
+## Prior requests
+
+punarinta/make-slack-great-again#158 (a Flatpak/Flathub request).

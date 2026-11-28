@@ -1,0 +1,170 @@
+# MSGA on FlatPark (flatpark.org): a community Flatpak remote that installs
+# the release's own msga-linux-x86_64 (extra-data) in a sandbox.
+#
+# Called by the release workflow after each published release, or by hand
+# (Run workflow, with a tag or the latest release). Fully automatic:
+#
+#   not listed yet  stage packaging/flatpark pinned to the release, check it
+#                   with FlatPark's own scripts and CI image (audit, build,
+#                   apply_extra on the real download), install it and start
+#                   msga in the sandbox, then open the listing PR on
+#                   flatpark/flatpark, or re-pin the one already open
+#                   (packaging/flatpark/submit.sh)
+#   listed          FlatPark re-pins every release by itself; publish-action
+#                   tells it at once instead of at its next twice-daily check
+#
+# Secret (Settings → Secrets and variables → Actions):
+#   FLATPARK_TOKEN  classic PAT of the developer's account, scope public_repo:
+#                   forks flatpark/flatpark and opens the PR from it. Without
+#                   it the checks still run; the PR is skipped with a warning.
+#
+# Never fails a release: it runs after the release is out.
+
+name: FlatPark
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (empty = the latest release)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GIT_AUTHOR_NAME: Vladimir Osipov
+  GIT_AUTHOR_EMAIL: vladimir.g.osipov@gmail.com
+  GIT_COMMITTER_NAME: Vladimir Osipov
+  GIT_COMMITTER_EMAIL: vladimir.g.osipov@gmail.com
+
+jobs:
+  check:
+    if: github.repository == 'punarinta/make-slack-great-again'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # FlatPark's CI image: flatpak, flatpak-builder, ostree, node, gh. The
+    # same toolchain its own pr-checks build with. Privileged for bwrap.
+    container:
+      image: ghcr.io/flatpark/ci:build
+      options: --privileged
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      listed: ${{ steps.listed.outputs.listed }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The release
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ -n "$TAG" ]] || TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+          echo "Release: $TAG"
+      - name: Listed on FlatPark already?
+        id: listed
+        run: |
+          if gh api repos/flatpark/flatpark/contents/registry/com.nisdos.msga/flatpark.yml >/dev/null 2>&1; then
+              echo "listed=true" >>"$GITHUB_OUTPUT"
+              echo "com.nisdos.msga is listed: FlatPark re-pins it by itself." >>"$GITHUB_STEP_SUMMARY"
+          else
+              echo "listed=false" >>"$GITHUB_OUTPUT"
+          fi
+      - name: FlatPark's scripts
+        if: steps.listed.outputs.listed == 'false'
+        uses: actions/checkout@v7
+        with:
+          repository: flatpark/flatpark
+          path: fp
+      - name: Stage the package, pinned to the release
+        if: steps.listed.outputs.listed == 'false'
+        run: |
+          set -euo pipefail
+          packaging/flatpark/stage.sh --pin "${{ steps.tag.outputs.tag }}" fp/registry/com.nisdos.msga
+          sed "s/@TAG@/${{ steps.tag.outputs.tag }}/g" packaging/flatpark/pr-body.md.in >pr-body.md
+          mkdir -p submission && cp -r fp/registry/com.nisdos.msga submission/ && cp pr-body.md submission/
+      - name: Audit
+        if: steps.listed.outputs.listed == 'false'
+        working-directory: fp
+        run: |
+          set -euo pipefail
+          node scripts/read-descriptor.mjs registry/com.nisdos.msga/flatpark.yml >/dev/null
+          node scripts/audit-descriptor.mjs registry/com.nisdos.msga/flatpark.yml
+      - name: Build
+        if: steps.listed.outputs.listed == 'false'
+        working-directory: fp
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          export OUT_DIR="$PWD/out" GNUPGHOME_DIR="$PWD/.gnupg-ci"
+          ./scripts/gen-signing-key.sh >/dev/null
+          ./scripts/build-app.sh com.nisdos.msga
+      - name: apply_extra on the pinned download
+        if: steps.listed.outputs.listed == 'false'
+        working-directory: fp
+        run: ./scripts/check-apply-extra.sh com.nisdos.msga
+      - name: Install and start in the sandbox
+        if: steps.listed.outputs.listed == 'false'
+        run: |
+          set -euo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends xvfb x11-utils imagemagick dbus
+          dbus-run-session -- packaging/flatpark/smoke.sh fp/out/repo submission/smoke.png
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.listed.outputs.listed == 'false'
+        with:
+          name: flatpark-submission
+          path: submission
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Opens the listing PR, or re-pins the open one, from the checked package.
+  submit:
+    needs: check
+    if: needs.check.outputs.listed == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # Staged again rather than taken from the check's artifact, which keeps
+      # no file modes (apply_extra.sh and the scripts must stay executable).
+      - name: Open or update the FlatPark PR
+        env:
+          TOKEN: ${{ secrets.FLATPARK_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TOKEN" ]]; then
+              echo "::warning::no FLATPARK_TOKEN secret: the FlatPark PR isn't opened"; exit 0
+          fi
+          packaging/flatpark/stage.sh --pin "$TAG" "$RUNNER_TEMP/com.nisdos.msga"
+          sed "s/@TAG@/${TAG}/g" packaging/flatpark/pr-body.md.in >"$RUNNER_TEMP/pr-body.md"
+          packaging/flatpark/submit.sh "$RUNNER_TEMP/com.nisdos.msga" "$TAG" "$RUNNER_TEMP/pr-body.md"
+
+  # Listed: tell FlatPark the release is out (no token: it checks the tag
+  # against this repository's releases).
+  notify:
+    needs: check
+    if: needs.check.outputs.listed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: flatpark/publish-action@v1
+        with:
+          app-id: com.nisdos.msga
+          tag: ${{ needs.check.outputs.tag }}

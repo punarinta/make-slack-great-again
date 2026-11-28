@@ -56,6 +56,12 @@ Write writeIfChanged(const std::string &path, std::string_view bytes) {
 } // namespace
 
 void installDesktopEntry(plat::App &app) {
+    // A Flatpak exports its own (com.nisdos.msga.desktop, msga:// included);
+    // one written in the sandbox would land in its private data folder.
+    if (identity::flatpak()) {
+        app.registerUrlScheme(identity::kUrlScheme);
+        return;
+    }
     const std::string data = app.standardDir(plat::StandardDir::Data);
     const std::string exe  = base::executablePath();
     model::runInBackground(
