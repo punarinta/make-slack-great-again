@@ -1,6 +1,7 @@
 #include "app/identity.h"
 
 #include "base/file.h"
+#include "base/host.h"
 #include "base/process.h"
 #include "base/utf8.h"
 #include "plat/plat.h"
@@ -34,9 +35,17 @@ const char *appId() {
     // the window (Wayland app_id) and the notifications to that.
     return "com.nisdos.msga";
 #elif defined(MSGA_FREEDESKTOP)
-    return "msga";
+    return base::host::inFlatpak() ? "com.nisdos.msga" : "msga";
 #else
     return "com.nisdos.msga";
+#endif
+}
+
+bool flatpak() {
+#if defined(MSGA_FLATPAK)
+    return true;
+#else
+    return base::host::inFlatpak();
 #endif
 }
 

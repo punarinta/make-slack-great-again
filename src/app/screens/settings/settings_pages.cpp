@@ -4,6 +4,7 @@
 
 #include "app/cache/workspace_cache.h"
 #include "app/diag/mem_stats.h"
+#include "app/identity.h"
 #include "app/llm/discussion_summary.h"
 #include "app/llm/service.h"
 #include "app/llm/wire.h"
@@ -652,80 +653,87 @@ void SettingsDialog::buildSystem() {
             C::FormTextMuted
         );
 #ifdef MSGA_SELF_UPDATE // without it a package manager updates msga
-        auto *g = group(_content);
-        check(g, tr("Check for updates automatically"), &_s.autoUpdates, false);
-        caption(
-            g,
-            tr("When off, msga never contacts the update server on its own \xE2\x80\x94 use "
-               "the\nbutton below to look for a new version.")
-        );
-        auto *checkBtn         = button(g, tr("Check for updates"), Button::Kind::Primary);
-        _p->updStatus          = caption(g, {});
-        auto      *last        = g->add<Label>("", Font::Caption, C::FormTextFaint);
-        // "Last checked: 5 minutes ago"; "Never checked" before the first check.
-        const auto lastChecked = [this, last] {
-            const int64_t at = _s.lastUpdateCheck;
-            last->setText(arg(
-                tr("Last checked: %1"),
-                at <= 0 ? std::string(tr("Never checked")) : base::relativeTime(at, base::nowSecs())
-            ));
-        };
-        lastChecked();
-        // The update status now, then again on each of the updater's changes.
-        update::Updater *u      = _hooks.updater;
-        const auto       status = [this, checkBtn](bool enabled, std::string text) {
-            checkBtn->setEnabled(enabled);
-            _p->updStatus->setText(text);
-            _p->updStatus->setVisible(!text.empty());
-        };
-        if (!u)
-            status(false, tr("Update checks not available."));
-        else if (u->busy())
-            status(false, tr("Checking for updates\xE2\x80\xA6"));
-        else if (u->ready())
-            status(true, tr("Update downloaded \xE2\x80\x94 restart the app to apply."));
-        else
-            status(true, {});
-        if (u) {
-            checkBtn->onClick = [u] { u->checkNow(); };
-            u->unlisten(_updListener);
-            std::weak_ptr<char> alive = _p->alive;
-            _updListener = u->listen([alive, status, lastChecked](const update::Updater::Event &e) {
-                if (alive.expired())
-                    return; // another page is up
-                using K = update::Updater::Event::Kind;
-                switch (e.kind) {
-                case K::Started:
-                    status(false, tr("Checking for updates\xE2\x80\xA6"));
-                    break;
-                case K::UpToDate:
-                    status(true, tr("msga is up to date."));
-                    lastChecked();
-                    break;
-                case K::Available:
-                    status(
-                        false,
-                        arg(tr("Version %1 available \xE2\x80\x94 downloading\xE2\x80\xA6"),
-                            str::number(int64_t(e.version)))
-                    );
-                    break;
-                case K::Progress:
-                    status(
-                        false,
-                        arg(tr("Downloading update\xE2\x80\xA6 %1%"),
-                            str::number(int64_t(e.percent)))
-                    );
-                    break;
-                case K::Ready:
-                    status(true, tr("Update downloaded \xE2\x80\x94 restart the app to apply."));
-                    lastChecked();
-                    break;
-                case K::Failed:
-                    status(true, arg(tr("Check failed: %1"), e.message));
-                    lastChecked();
-                    break;
-                }
-            });
+        // In a Flatpak, Flatpak updates msga (identity::flatpak).
+        if (!identity::flatpak()) {
+            auto *g = group(_content);
+            check(g, tr("Check for updates automatically"), &_s.autoUpdates, false);
+            caption(
+                g,
+                tr("When off, msga never contacts the update server on its own \xE2\x80\x94 use "
+                   "the\nbutton below to look for a new version.")
+            );
+            auto *checkBtn         = button(g, tr("Check for updates"), Button::Kind::Primary);
+            _p->updStatus          = caption(g, {});
+            auto      *last        = g->add<Label>("", Font::Caption, C::FormTextFaint);
+            // "Last checked: 5 minutes ago"; "Never checked" before the first check.
+            const auto lastChecked = [this, last] {
+                const int64_t at = _s.lastUpdateCheck;
+                last->setText(
+                    arg(tr("Last checked: %1"),
+                        at <= 0 ? std::string(tr("Never checked"))
+                                : base::relativeTime(at, base::nowSecs()))
+                );
+            };
+            lastChecked();
+            // The update status now, then again on each of the updater's changes.
+            update::Updater *u      = _hooks.updater;
+            const auto       status = [this, checkBtn](bool enabled, std::string text) {
+                checkBtn->setEnabled(enabled);
+                _p->updStatus->setText(text);
+                _p->updStatus->setVisible(!text.empty());
+            };
+            if (!u)
+                status(false, tr("Update checks not available."));
+            else if (u->busy())
+                status(false, tr("Checking for updates\xE2\x80\xA6"));
+            else if (u->ready())
+                status(true, tr("Update downloaded \xE2\x80\x94 restart the app to apply."));
+            else
+                status(true, {});
+            if (u) {
+                checkBtn->onClick = [u] { u->checkNow(); };
+                u->unlisten(_updListener);
+                std::weak_ptr<char> alive = _p->alive;
+                _updListener =
+                    u->listen([alive, status, lastChecked](const update::Updater::Event &e) {
+                        if (alive.expired())
+                            return; // another page is up
+                        using K = update::Updater::Event::Kind;
+                        switch (e.kind) {
+                        case K::Started:
+                            status(false, tr("Checking for updates\xE2\x80\xA6"));
+                            break;
+                        case K::UpToDate:
+                            status(true, tr("msga is up to date."));
+                            lastChecked();
+                            break;
+                        case K::Available:
+                            status(
+                                false,
+                                arg(tr("Version %1 available \xE2\x80\x94 downloading\xE2\x80\xA6"),
+                                    str::number(int64_t(e.version)))
+                            );
+                            break;
+                        case K::Progress:
+                            status(
+                                false,
+                                arg(tr("Downloading update\xE2\x80\xA6 %1%"),
+                                    str::number(int64_t(e.percent)))
+                            );
+                            break;
+                        case K::Ready:
+                            status(
+                                true, tr("Update downloaded \xE2\x80\x94 restart the app to apply.")
+                            );
+                            lastChecked();
+                            break;
+                        case K::Failed:
+                            status(true, arg(tr("Check failed: %1"), e.message));
+                            lastChecked();
+                            break;
+                        }
+                    });
+            }
         }
 #endif
     }

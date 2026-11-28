@@ -7,7 +7,9 @@
 #   PR into `release`      build + test everything, publish nothing
 #   push to `release`      (= merging that PR) build + test, then publish:
 #                          GitHub Release (binaries + manifests), Homebrew cask,
-#                          msga's own Flatpak repository (msga.app/flatpak)
+#                          msga's own Flatpak repository (msga.app/flatpak),
+#                          FlatPark: the listing PR, then release notices
+#                          (flatpark.yml)
 #   Run workflow (manual)  mode "build": the PR checks on any branch;
 #                          mode "draft": also a DRAFT release (invisible to the
 #                          public, no tag until published), the cask on the
@@ -239,6 +241,10 @@ jobs:
         run: perl -pi -e 's/set\(MSGA_VERSION \d+\)/set(MSGA_VERSION ${{ needs.prepare.outputs.version }})/' version.cmake
       - name: Build, test, smoke launch
         run: scripts/release-linux-static.sh
+      # FlatPark (packaging/flatpark) installs this very binary: its unpack
+      # script must still take it.
+      - name: FlatPark package
+        run: packaging/flatpark/stage.sh "$RUNNER_TEMP/flatpark" dist/msga-linux-x86_64
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux
@@ -724,3 +730,17 @@ jobs:
       - id: deploy
         if: steps.key.outputs.ok == 'true'
         uses: actions/deploy-pages@v5
+
+  # ── FlatPark: list msga there, then keep it current ───────────────────────
+  # flatpark.yml: until listed, checks the package against this release and
+  # opens (or re-pins) the listing PR; once listed, tells FlatPark the release
+  # is out. After the release is published, so it can't hold one back.
+  flatpark:
+    needs: [prepare, publish]
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.prepare.outputs.draft != 'true'
+    uses: ./.github/workflows/flatpark.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit

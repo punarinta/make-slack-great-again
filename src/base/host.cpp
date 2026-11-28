@@ -41,6 +41,10 @@ bool sandboxed() {
     return flatpakState() == 1;
 }
 
+bool inFlatpak() {
+    return flatpakState() != 0;
+}
+
 bool hostAccessRevoked() {
     return g_testSpawner.empty() && flatpakState() == 2;
 }
@@ -175,6 +179,10 @@ std::string selfCommand() {
 #else // no Flatpak here: never sandboxed, so none of this is reached
 
 bool sandboxed() {
+    return false;
+}
+
+bool inFlatpak() {
     return false;
 }
 
