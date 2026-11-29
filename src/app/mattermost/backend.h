@@ -1,0 +1,111 @@
+// The Mattermost workspace backend: one team of a Mattermost server (REST
+// API v4 + its WebSocket), written into the Store.
+//
+// Connect: users/me, the team, its channels with my membership (unread
+// counts, read cursor, notify props) and my preferences (favorites, hidden
+// DMs); then the team's users, statuses and custom emoji, and the WebSocket.
+// Events (posted, edited, deleted, reactions, typing, statuses, channels
+// read elsewhere…) arrive over the socket; while it is down a poll every
+// 30 s keeps the counts and the open conversation fresh, and every
+// reconnect resyncs both.
+//
+// Ids: Mattermost names a post by a random id and gives it a millisecond
+// time; the Store's Ts is that time in microseconds plus a small counter
+// that keeps two posts of the same millisecond apart, mapped both ways here.
+// Threads are collapsed (CRT): the channel lists roots, a thread is loaded
+// on its own.
+#pragma once
+
+#include "app/mattermost/api.h"
+#include "app/mattermost/convert.h"
+#include "app/model/backend.h"
+
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace plat {
+class App;
+}
+
+namespace mattermost {
+
+class Backend final : public model::Backend {
+public:
+    Backend(model::Store &store, plat::App &app, net::Client &client, Credentials creds);
+    ~Backend() override; // cancels everything; no callback runs afterwards
+
+    const Credentials                            &credentials() const { return _creds; }
+    // Fired (UI thread) when a later call finds the token dead.
+    std::function<void(const std::string &error)> onAuthLost;
+    // A URL of this server, which needs this workspace's token.
+    bool                                          ownsUrl(std::string_view url) const;
+    void                                          addAuthHeader(std::vector<net::Header> &h) const;
+
+    void         connect(Done done) override;
+    void         loadHistory(model::ConvRef conv, model::Ts before, Done done) override;
+    void         loadThread(model::ConvRef conv, model::Ts root, Done done) override;
+    void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
+    Capabilities capabilities() const override;
+
+    void send(model::ConvRef conv, std::string text, model::Ts threadTs, Done done) override;
+    void sendWithFiles(
+        model::ConvRef           conv,
+        std::string              text,
+        model::Ts                threadTs,
+        std::vector<std::string> files,
+        Done                     done
+    ) override;
+    void sendBlocks(
+        model::ConvRef conv,
+        std::string    text,
+        std::string    blocks,
+        model::Ts      threadTs,
+        bool           broadcast,
+        Done           done
+    ) override;
+    void edit(model::ConvRef conv, model::Ts ts, std::string text) override;
+    void remove(model::ConvRef conv, model::Ts ts) override;
+    void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
+    void markRead(model::ConvRef conv, model::Ts ts) override;
+    void markUnread(model::ConvRef conv, model::Ts ts) override;
+    void setStarred(model::ConvRef conv, bool starred) override;
+    void setMuted(model::ConvRef conv, bool muted) override;
+    void setNotifyLevel(model::ConvRef conv, model::NotifyLevel level) override;
+    void leave(model::ConvRef conv) override;
+    void openDm(model::UserRef user, std::function<void(model::ConvRef)> done) override;
+    void openDmGroup(
+        const std::vector<model::UserRef> &users, std::function<void(model::ConvRef)> done
+    ) override;
+    void setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
+    void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
+    void downloadFile(const std::string &url, std::string toPath, Done done) override;
+    void joinChannel(model::ConvRef conv, ConvDone done) override;
+    void createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    void loadChannelDirectory() override;
+    void userTyping(model::ConvRef conv, model::Ts threadTs) override;
+    void setPresence(bool away, Done done) override;
+    void setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
+    void loadMembers(model::ConvRef conv, MembersDone done) override;
+    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override;
+    void loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
+    void resolveUser(model::UserRef u) override;
+    void requestPresence(model::UserRef u) override;
+    void setWindowVisible(bool visible) override { _visible = visible; }
+
+    // The conversation open when the workspace was last shown (kNoConv:
+    // none, or not listed yet): kept across restarts in
+    // <cacheDir>/mattermost/<team>.last.
+    model::ConvRef lastConversation() const;
+
+    struct Impl; // backend.cpp
+
+private:
+    std::unique_ptr<Impl> _impl;
+    Credentials           _creds;
+    bool                  _visible = true;
+};
+
+} // namespace mattermost

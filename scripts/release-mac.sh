@@ -8,28 +8,32 @@
 # library ends up in the bundle; Homebrew only provides cmake and ninja.
 #
 # Usage:
-#   scripts/release-mac.sh [--skip-tests]
+#   scripts/release-mac.sh [--multi] [--skip-tests]
+#
+#   --multi  The Multibackend build (-DMSGA_MULTIBACKEND=ON, adds Mattermost)
+#            → dist/msga-macos-<arch>-multi.dmg, in build-*-mac-multi/. The
+#            same msga.app (bundle id included): it replaces the standard one.
 #
 # Env: NPROC=<jobs> (default: all cores)
 # Requires: macOS with the Xcode command line tools, cmake and ninja.
 #
 # Build trees (kept between runs, incremental): build-release-mac/,
-# build-tests-mac/.
+# build-tests-mac/ (--multi: build-release-mac-multi/, build-tests-mac-multi/).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_DIR="${PROJECT_ROOT}/dist"
-BUILD_DIR="${PROJECT_ROOT}/build-release-mac"
-TESTS_DIR="${PROJECT_ROOT}/build-tests-mac"
 NPROC="${NPROC:-$(sysctl -n hw.ncpu)}"
 MACOS_MIN_VERSION="14.0" # = LSMinimumSystemVersion (app/resources/Info.plist.in)
 SKIP_TESTS=0
+VARIANT="" # "-multi": the Multibackend build
 STAGING=""
 trap '[[ -n "$STAGING" ]] && rm -rf "$STAGING"' EXIT
 
 for arg in "$@"; do
     case "$arg" in
+        --multi) VARIANT="-multi" ;;
         --skip-tests) SKIP_TESTS=1 ;;
         *) echo "error: unknown argument: $arg" >&2; exit 2 ;;
     esac
@@ -41,6 +45,9 @@ for tool in cmake ninja; do
     command -v "$tool" >/dev/null 2>&1 || { echo "error: $tool missing: brew install $tool" >&2; exit 1; }
 done
 ARCH="$(uname -m)"
+STEM="msga-macos-${ARCH}${VARIANT}" # the asset's name without .dmg
+BUILD_DIR="${PROJECT_ROOT}/build-release-mac${VARIANT}"
+TESTS_DIR="${PROJECT_ROOT}/build-tests-mac${VARIANT}"
 
 # A build dir configured for another source tree or another generator: start
 # it over.
@@ -57,6 +64,7 @@ fresh_build_dir() {
 
 CONFIGURE=(-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DMSGA_DEMO=OFF
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION")
+[[ -n "$VARIANT" ]] && CONFIGURE+=(-DMSGA_MULTIBACKEND=ON)
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 if [[ $SKIP_TESTS -eq 0 ]]; then
@@ -86,7 +94,7 @@ fi
 
 # ── dist/: the bundle, its symbols, the DMG ───────────────────────────────────
 mkdir -p "$OUT_DIR"
-DSYM="${OUT_DIR}/msga-macos-${ARCH}.dSYM"
+DSYM="${OUT_DIR}/${STEM}.dSYM"
 rm -rf "$DSYM" "${OUT_DIR}/msga.app"
 dsymutil "$BIN" -o "$DSYM"
 cp -R "$APP" "${OUT_DIR}/msga.app"
@@ -104,7 +112,7 @@ codesign --force --sign - --entitlements "${PROJECT_ROOT}/src/app/resources/msga
     -r='designated => identifier "com.nisdos.msga"' "$APP"
 codesign --verify --strict "$APP"
 
-ARTIFACT="msga-macos-${ARCH}.dmg"
+ARTIFACT="${STEM}.dmg"
 STAGING="$(mktemp -d)"
 cp -R "$APP" "${STAGING}/msga.app"
 ln -s /Applications "${STAGING}/Applications"
@@ -116,9 +124,9 @@ hdiutil create -volname "msga" -srcfolder "$STAGING" -ov -format UDZO "${OUT_DIR
 MSGA_VERSION="$(grep -m1 'MSGA_VERSION' "${PROJECT_ROOT}/version.cmake" | grep -oE '[0-9]+')"
 printf '{"version":%s,"updatedAt":"%s","sha256":"%s"}\n' "$MSGA_VERSION" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(shasum -a 256 "${OUT_DIR}/${ARTIFACT}" | cut -d' ' -f1)" \
-    >"${OUT_DIR}/msga-macos-${ARCH}.manifest"
+    >"${OUT_DIR}/${STEM}.manifest"
 
 echo ""
 echo "Release: ${OUT_DIR}/${ARTIFACT} (version ${MSGA_VERSION})"
-ls -l "${APP}/Contents/MacOS/msga" "${OUT_DIR}/${ARTIFACT}" "${OUT_DIR}/msga-macos-${ARCH}.manifest"
+ls -l "${APP}/Contents/MacOS/msga" "${OUT_DIR}/${ARTIFACT}" "${OUT_DIR}/${STEM}.manifest"
 echo "Symbols: ${DSYM} (NOT for upload — archive it per release)"

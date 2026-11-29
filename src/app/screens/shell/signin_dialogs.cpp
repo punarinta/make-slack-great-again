@@ -314,7 +314,155 @@ private:
     std::shared_ptr<char>                _import; // a local import running
 };
 
+#ifdef MSGA_MULTIBACKEND
+class MattermostSignInDialog final : public Dialog {
+public:
+    MattermostSignInDialog(
+        net::Client &client, std::function<void(std::vector<mattermost::Credentials>)> added
+    )
+        : Dialog(tr("Add Mattermost server"), 560), _client(client), _added(std::move(added)) {
+        View *c = content();
+        c->style().spacing(12);
+        styledLabel(
+            c,
+            tr("Sign in with your Mattermost account. Every team you're in is added as a "
+               "workspace."),
+            pxFont(15, text::Weight::Regular, color(C::FormText))
+        );
+        _server = c->add<TextField>("chat.example.com", TextField::Size::Small);
+        _server->setPrefix(tr("Server"));
+        _login = c->add<TextField>(tr("Email or username"), TextField::Size::Small);
+        _login->setPrefix(tr("Login"));
+        _password = c->add<TextField>(std::string(), TextField::Size::Small);
+        _password->setPrefix(tr("Password"));
+        _password->setMasked(true, true);
+        _mfa = c->add<TextField>(std::string(), TextField::Size::Small);
+        _mfa->setPrefix(tr("MFA code"));
+        _mfa->setVisible(false);
+        _token = c->add<TextField>(std::string(), TextField::Size::Small);
+        _token->setPrefix(tr("Token"));
+        _token->setMasked(true, true);
+        _token->setVisible(false);
+        for (TextField *f : {_server, _login, _password, _mfa, _token})
+            f->onReturn = [this] { submit(); };
+        _tokenLink = linkButton(c, tr("Use an access token instead"), [this] {
+            _useToken = true;
+            _login->setVisible(false);
+            _password->setVisible(false);
+            _mfa->setVisible(false);
+            _token->setVisible(true);
+            _tokenLink->setVisible(false);
+            _token->edit().focus();
+        });
+        _status    = c->add<Label>();
+        _status->setVisible(false);
+        _submit          = makeButton(tr("Add workspace"), V::Primary);
+        _submit->onClick = [this] { submit(); };
+        addButtonRow(_submit, makeButton(tr("Cancel"), V::Secondary));
+        _server->edit().focus();
+    }
+
+private:
+    void submit() {
+        if (_busy)
+            return;
+        mattermost::SignIn in;
+        in.server = _server->text();
+        if (mattermost::normalizeServer(in.server).empty())
+            return setStatus(tr("Enter your server's address (e.g. chat.example.com)."), true);
+        if (_useToken) {
+            in.token = _token->text();
+            if (str::trim(in.token).empty())
+                return setStatus(tr("Paste a personal access token."), true);
+        } else {
+            in.login    = std::string(str::trim(_login->text()));
+            in.password = _password->text();
+            in.mfa      = std::string(str::trim(_mfa->text()));
+            if (in.login.empty() || in.password.empty())
+                return setStatus(tr("Enter your login and password."), true);
+        }
+        setBusy(true);
+        setStatus(tr("Signing in\xE2\x80\xA6"), false);
+        mattermost::signIn(
+            _client,
+            std::move(in),
+            [this, alive = std::weak_ptr<char>(_alive)](
+                std::vector<mattermost::Credentials> creds, std::string error
+            ) {
+                if (alive.expired())
+                    return;
+                setBusy(false);
+                if (error.empty()) {
+                    auto fn = _added;
+                    accept(); // closes (and destroys) the dialog
+                    if (fn)
+                        fn(std::move(creds));
+                    return;
+                }
+                if (error == "mfa_required") {
+                    _mfa->setVisible(true);
+                    _mfa->edit().focus();
+                    return setStatus(tr("Enter the code from your authenticator app."), false);
+                }
+                std::string why;
+                if (error == "no_server")
+                    why = tr("No Mattermost server answered at that address.");
+                else if (error == "invalid_login")
+                    why = tr("That login or password was rejected.");
+                else if (error == "invalid_auth")
+                    why = tr("That token was rejected.");
+                else if (error == "no_teams")
+                    why = tr("This account isn't in any team on that server.");
+                else
+                    why = i18n::arg(tr("Couldn't sign in: %1"), error);
+                setStatus(why, true);
+            }
+        );
+    }
+
+    void setBusy(bool busy) {
+        _busy = busy;
+        _submit->setEnabled(!busy);
+        for (TextField *f : {_server, _login, _password, _mfa, _token})
+            f->setEnabled(!busy);
+    }
+
+    void setStatus(const std::string &msg, bool error) {
+        setStyledText(
+            _status,
+            msg,
+            pxFont(15, text::Weight::Regular, themed(error ? C::FormError : C::FormTextMuted))
+        );
+        _status->setVisible(!msg.empty());
+    }
+
+    net::Client                                              &_client;
+    std::function<void(std::vector<mattermost::Credentials>)> _added;
+    TextField *_server = nullptr, *_login = nullptr, *_password = nullptr, *_mfa = nullptr,
+              *_token                = nullptr;
+    Label                *_tokenLink = nullptr, *_status = nullptr;
+    Button               *_submit   = nullptr;
+    bool                  _useToken = false, _busy = false;
+    std::shared_ptr<char> _alive = std::make_shared<char>(0); // the answer finds the dialog
+};
+#endif
+
 } // namespace
+
+#ifdef MSGA_MULTIBACKEND
+Popup *showMattermostSignInDialog(
+    screens::Context                                         &ctx,
+    Window                                                   &w,
+    net::Client                                              &client,
+    std::function<void(std::vector<mattermost::Credentials>)> added
+) {
+    (void)ctx;
+    auto  d   = std::make_unique<MattermostSignInDialog>(client, std::move(added));
+    auto *raw = d.get();
+    w.showPopup(std::move(d));
+    return raw;
+}
+#endif
 
 Popup *showMessage(Window &w, std::string title, std::string text) {
     auto d = std::make_unique<Dialog>(std::move(title));

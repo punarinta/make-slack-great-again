@@ -1,0 +1,107 @@
+// Mattermost: Markdown posts ↔ the Store's mrkdwn, server addresses, the
+// workspace record.
+#include "app/mattermost/api.h"
+#include "app/mattermost/convert.h"
+#include "support/test.h"
+
+namespace {
+
+// One user (alice = U1) and one channel (off-topic = C1).
+mattermost::Names names() {
+    mattermost::Names n;
+    n.userId  = [](std::string_view u) { return u == "alice" ? std::string("U1") : ""; };
+    n.channel = [](std::string_view s) {
+        return s == "off-topic" ? std::string("C1|off-topic") : "";
+    };
+    n.username    = [](std::string_view id) { return id == "U1" ? std::string("alice") : ""; };
+    n.channelSlug = [](std::string_view id) { return id == "C1" ? std::string("off-topic") : ""; };
+    return n;
+}
+
+std::string in(std::string_view md) {
+    return mattermost::toMrkdwn(md, names());
+}
+std::string out(std::string_view mrk) {
+    return mattermost::toMarkdown(mrk, names());
+}
+
+} // namespace
+
+TEST("toMrkdwn: emphasis, strike, links") {
+    CHECK_STR(in("**bold** and _it_"), "*bold* and _it_");
+    CHECK_STR(in("~~gone~~"), "~gone~");
+    CHECK_STR(in("[site](https://example.com)"), "<https://example.com|site>");
+    CHECK_STR(in("a < b & c"), "a &lt; b &amp; c");
+}
+
+TEST("toMrkdwn: mentions and channel links") {
+    CHECK_STR(in("hi @alice."), "hi <@U1>.");
+    CHECK_STR(in("@here @channel @all"), "<!here> <!channel> <!everyone>");
+    CHECK_STR(in("see ~off-topic"), "see <#C1|off-topic>");
+    CHECK_STR(in("@nobody stays"), "@nobody stays");
+    CHECK_STR(in("mail a@alice.com"), "mail a@alice.com"); // not after a word
+}
+
+TEST("toMrkdwn: nothing inside code") {
+    CHECK_STR(in("`@alice`"), "`@alice`");
+    CHECK_STR(in("```\n@alice ~off-topic\n```"), "```\n@alice &#126;off-topic\n```");
+}
+
+TEST("toMarkdown: the composer's mrkdwn back to Markdown") {
+    CHECK_STR(out("*bold* _it_ ~gone~ `code`"), "**bold** _it_ ~~gone~~ `code`");
+    CHECK_STR(out("<https://example.com|site>"), "[site](https://example.com)");
+    CHECK_STR(out("https://example.com"), "https://example.com");
+    CHECK_STR(out("hey <@U1> in <#C1|off-topic>"), "hey @alice in ~off-topic");
+    CHECK_STR(out("<!here> <!channel>"), "@here @channel");
+    CHECK_STR(out("a &lt; b &amp; c"), "a < b & c");
+    CHECK_STR(out("```\nx = 1\n```"), "```\nx = 1\n```");
+}
+
+TEST("toMarkdown: quotes and fences keep their lines") {
+    CHECK_STR(out("hello\n&gt; quoted"), "hello\n> quoted");
+    CHECK_STR(out("&gt; one\n&gt; two"), "> one\n> two");
+    CHECK_STR(out("```x``` more"), "```\nx\n```\n more");
+}
+
+TEST("toMrkdwn: a strikethrough is no channel link") {
+    CHECK_STR(in("~~off-topic~~"), "~off-topic~");
+}
+
+TEST("toMarkdown: round trip of what the composer sends") {
+    const std::string md = "Sent with **bold** and _italic_ to @alice in ~off-topic";
+    CHECK_STR(out(in(md)), md);
+}
+
+TEST("normalizeServer: addresses and pasted pages") {
+    using mattermost::normalizeServer;
+    CHECK_STR(normalizeServer("chat.example.com"), "https://chat.example.com");
+    CHECK_STR(normalizeServer("http://127.0.0.1:8065/"), "http://127.0.0.1:8065");
+    CHECK_STR(
+        normalizeServer("https://chat.example.com/acme/channels/town-square"),
+        "https://chat.example.com"
+    );
+    CHECK_STR(normalizeServer("https://example.com/mm/acme/pl/abc"), "https://example.com/mm");
+    CHECK_STR(normalizeServer("https://example.com/mm"), "https://example.com/mm");
+    CHECK_STR(normalizeServer("https://chat.example.com/login"), "https://chat.example.com");
+    CHECK_STR(normalizeServer("  "), "");
+    CHECK_STR(normalizeServer("ftp://x"), "");
+}
+
+TEST("credentials: the record round trip") {
+    mattermost::Credentials c;
+    c.server                      = "https://chat.example.com";
+    c.token                       = "tok";
+    c.userId                      = "U1";
+    c.teamId                      = "T1";
+    c.teamName                    = "Acme";
+    c.dms                         = true;
+    const auth::WorkspaceRecord r = mattermost::toRecord(c);
+    CHECK_STR(r.key(), "mattermost:T1");
+    CHECK_STR(r.displayName, "Acme");
+    const mattermost::Credentials back = mattermost::fromRecord(r);
+    CHECK_STR(back.server, c.server);
+    CHECK_STR(back.token, c.token);
+    CHECK_STR(back.userId, c.userId);
+    CHECK_STR(back.teamId, c.teamId);
+    CHECK(back.dms);
+}

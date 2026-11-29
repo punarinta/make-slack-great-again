@@ -10,7 +10,10 @@
 # scripts\release.ps1 builds the same thing natively with MSYS2.
 #
 # Usage:
-#   scripts/release-windows.sh [--rebuild-image]
+#   scripts/release-windows.sh [--multi] [--rebuild-image]
+#
+#   --multi  The Multibackend build (-DMSGA_MULTIBACKEND=ON, adds Mattermost)
+#            → dist/msga-windows-x86_64-multi.exe, in build-windows-multi/.
 #
 # Env: NPROC=<jobs> (default: nproc)
 #      MSGA_SKIP_WINE_SMOKE=1  skip the Wine launch (only for a confirmed Wine
@@ -23,17 +26,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_DIR="${PROJECT_ROOT}/dist"
-OUTPUT_NAME="msga-windows-x86_64.exe"
-BUILD_DIR="${PROJECT_ROOT}/build-windows"
 NPROC="${NPROC:-$(nproc)}"
 REBUILD_IMAGE=0
+VARIANT="" # "-multi": the Multibackend build
 
 for arg in "$@"; do
     case "$arg" in
+        --multi) VARIANT="-multi" ;;
         --rebuild-image) REBUILD_IMAGE=1 ;;
         *) echo "error: unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
+STEM="msga-windows-x86_64${VARIANT}" # the asset's name without .exe
+OUTPUT_NAME="${STEM}.exe"
+BUILD_DIR="${PROJECT_ROOT}/build-windows${VARIANT}"
+MULTI_FLAG=""
+[[ -n "$VARIANT" ]] && MULTI_FLAG="-DMSGA_MULTIBACKEND=ON"
 
 command -v docker >/dev/null 2>&1 || {
     echo "error: docker is required — https://docs.docker.com/get-docker/" >&2
@@ -78,7 +86,7 @@ docker run --rm \
         cmake -S /src -B /build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=/src/src/plat/cmake/mingw-w64.cmake \
             -DCMAKE_BUILD_TYPE=MinSizeRel -DMSGA_STATIC=ON -DMSGA_DEMO=OFF -DMSGA_BUILD_TESTS=OFF \
-            -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g
+            -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g ${MULTI_FLAG}
         cmake --build /build --target msga --parallel ${NPROC}
     "
 
@@ -103,13 +111,13 @@ fi
 # upload it.
 mkdir -p "$OUT_DIR"
 OUT="${OUT_DIR}/${OUTPUT_NAME}"
-DEBUG="${OUT_DIR}/msga-windows-x86_64.debug"
+DEBUG="${OUT_DIR}/${STEM}.debug"
 rm -f "$OUT" "$DEBUG"
 docker run --rm --user "$(id -u):$(id -g)" \
     --volume "${BUILD_DIR}:/build:ro" --volume "${OUT_DIR}:/out" "$IMAGE" sh -euc "
-        x86_64-w64-mingw32-objcopy --only-keep-debug /build/msga.exe /out/msga-windows-x86_64.debug
+        x86_64-w64-mingw32-objcopy --only-keep-debug /build/msga.exe /out/${STEM}.debug
         x86_64-w64-mingw32-objcopy --strip-all \
-            --add-gnu-debuglink=/out/msga-windows-x86_64.debug /build/msga.exe /out/${OUTPUT_NAME}
+            --add-gnu-debuglink=/out/${STEM}.debug /build/msga.exe /out/${OUTPUT_NAME}
     "
 
 # ── Smoke launch under Wine ───────────────────────────────────────────────────
@@ -172,10 +180,10 @@ fi
 MSGA_VERSION="$(grep -m1 'MSGA_VERSION' "${PROJECT_ROOT}/version.cmake" | grep -oE '[0-9]+')"
 printf '{"version":%s,"updatedAt":"%s","sha256":"%s"}\n' "$MSGA_VERSION" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(sha256sum "$OUT" | cut -d' ' -f1)" \
-    >"${OUT_DIR}/msga-windows-x86_64.manifest"
+    >"${OUT_DIR}/${STEM}.manifest"
 
 echo ""
 echo "Release: ${OUT} (version ${MSGA_VERSION})"
-ls -l "$OUT" "${OUT_DIR}/msga-windows-x86_64.manifest" "$DEBUG"
+ls -l "$OUT" "${OUT_DIR}/${STEM}.manifest" "$DEBUG"
 echo "Imports: $(tr '\n' ' ' <<<"$IMPORTS")"
 echo "Symbols: ${DEBUG} (NOT for upload — archive it per release)"

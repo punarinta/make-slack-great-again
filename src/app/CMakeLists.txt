@@ -88,6 +88,11 @@ endif()
 # msga_app_claude — the Claude Code workspace (claude/CMakeLists.txt).
 add_subdirectory(claude)
 
+# msga_app_mattermost — the Mattermost workspace (Multibackend builds only).
+if(MSGA_MULTIBACKEND)
+    add_subdirectory(mattermost)
+endif()
+
 # msga_app_llm — AI providers and what is asked of them (llm/CMakeLists.txt).
 add_subdirectory(llm)
 
