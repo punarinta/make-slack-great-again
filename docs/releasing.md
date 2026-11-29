@@ -22,9 +22,9 @@ Nothing runs on `master`. The private dev repo has no CI.
      - a Flatpak build and lint
      - the FlatPark package unpacking the new Linux binary (`packaging/flatpark/stage.sh`)
      - the Multibackend build (`-DMSGA_MULTIBACKEND=ON`, adds Mattermost) for Linux,
-       Windows, macOS arm64 and macOS x86_64: the same scripts with `--multi`, tests
+       Windows and macOS arm64 (not for Intel Macs): the same scripts with `--multi`, tests
        included, as `-multi` assets (`msga-linux-x86_64-multi`,
-       `msga-windows-x86_64-multi.exe`, `msga-macos-<arch>-multi.dmg`). It ships as
+       `msga-windows-x86_64-multi.exe`, `msga-macos-arm64-multi.dmg`). It ships as
        msga.app downloads only: no cask, Flatpak or FlatPark package. Its updater asks for
        the `-multi` assets, so each build stays its own kind
    - A red check means don't merge. Fix it on `master` and sync again; the PR re-runs by itself.
@@ -42,9 +42,8 @@ Nothing runs on `master`. The private dev repo has no CI.
      then a release notice each time. See below
 
 Debug symbols (`.debug`, `.dSYM`) are kept as workflow artifacts named `symbols-<os>-<tag>`
-(`symbols-macos-x86_64-<tag>` for the Intel Mac build; `symbols-<os>-multi-<tag>` and
-`symbols-macos-x86_64-multi-<tag>` for the Multibackend builds) for 90 days. They're never release
-assets.
+(`symbols-macos-x86_64-<tag>` for the Intel Mac build; `symbols-<os>-multi-<tag>` for the
+Multibackend builds) for 90 days. They're never release assets.
 
 ## msga.app downloads
 

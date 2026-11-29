@@ -44,8 +44,9 @@ bool        parseManifest(std::string_view json, Manifest *out);
 // "x86_64"/"arm64"): "msga-linux-x86_64", "msga-windows-x86_64.exe",
 // "msga-macos-arm64.dmg", "msga-macos-x86_64.dmg"; "" where no release is built.
 // `multi`: the Multibackend build's, the same names with "-multi" before the
-// extension ("msga-linux-x86_64-multi", "msga-windows-x86_64-multi.exe"), so
-// each build only ever updates to its own kind.
+// extension ("msga-linux-x86_64-multi", "msga-windows-x86_64-multi.exe",
+// "msga-macos-arm64-multi.dmg"), so each build only ever updates to its own
+// kind. Intel Macs have no Multibackend release: "".
 std::string assetFor(std::string_view os, std::string_view arch, bool multi = false);
 std::string asset(); // this build's (Multibackend builds: the "-multi" one)
 // An asset's manifest, as the release scripts publish it: the asset's name

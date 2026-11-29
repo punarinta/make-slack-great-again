@@ -29,7 +29,7 @@ The Linux, macOS and Windows downloads are each a single self-contained file. Th
 
 The FreeBSD and OpenBSD downloads are a `.tar.gz` with the binary, its icon, a `.desktop` file and a `README.txt` naming the few packages to install first (`pkg install` / `pkg_add`). The FreeBSD build runs on FreeBSD 14; the OpenBSD build is for OpenBSD 7.9, as each OpenBSD release renumbers its libraries. On the BSDs msga doesn't update itself: download the new archive.
 
-**msga Multibackend** is the same app with more services: it adds Mattermost servers (every team you're in becomes a workspace) next to Slack and Claude Code. It comes for Linux, macOS and Windows and updates itself like the standard build: [Linux](https://msga.app/download/msga-linux-x86_64-multi) · [macOS Apple Silicon](https://msga.app/download/msga-macos-arm64-multi.dmg) · [macOS Intel](https://msga.app/download/msga-macos-x86_64-multi.dmg) · [Windows](https://msga.app/download/msga-windows-x86_64-multi.exe). To build it yourself, configure with `-DMSGA_MULTIBACKEND=ON`.
+**msga Multibackend** is the same app with more services: it adds Mattermost servers (every team you're in becomes a workspace) next to Slack and Claude Code. It comes for Linux, Windows and Apple Silicon Macs and updates itself like the standard build: [Linux](https://msga.app/download/msga-linux-x86_64-multi) · [macOS Apple Silicon](https://msga.app/download/msga-macos-arm64-multi.dmg) · [Windows](https://msga.app/download/msga-windows-x86_64-multi.exe). To build it yourself, configure with `-DMSGA_MULTIBACKEND=ON`.
 
 On macOS you can also install with Homebrew: `brew install --cask punarinta/msga/msga`. msga isn't notarized by Apple, so on first launch open System Settings → Privacy & Security and click "Open Anyway".
 

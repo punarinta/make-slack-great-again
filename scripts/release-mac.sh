@@ -11,8 +11,9 @@
 #   scripts/release-mac.sh [--multi] [--skip-tests]
 #
 #   --multi  The Multibackend build (-DMSGA_MULTIBACKEND=ON, adds Mattermost)
-#            → dist/msga-macos-<arch>-multi.dmg, in build-*-mac-multi/. The
+#            → dist/msga-macos-arm64-multi.dmg, in build-*-mac-multi/. The
 #            same msga.app (bundle id included): it replaces the standard one.
+#            Apple Silicon only: there is no Multibackend build for Intel Macs.
 #
 # Env: NPROC=<jobs> (default: all cores)
 # Requires: macOS with the Xcode command line tools, cmake and ninja.
@@ -45,6 +46,10 @@ for tool in cmake ninja; do
     command -v "$tool" >/dev/null 2>&1 || { echo "error: $tool missing: brew install $tool" >&2; exit 1; }
 done
 ARCH="$(uname -m)"
+if [[ -n "$VARIANT" && "$ARCH" != arm64 ]]; then
+    echo "error: --multi is for Apple Silicon only (no Multibackend build for Intel Macs)" >&2
+    exit 2
+fi
 STEM="msga-macos-${ARCH}${VARIANT}" # the asset's name without .dmg
 BUILD_DIR="${PROJECT_ROOT}/build-release-mac${VARIANT}"
 TESTS_DIR="${PROJECT_ROOT}/build-tests-mac${VARIANT}"

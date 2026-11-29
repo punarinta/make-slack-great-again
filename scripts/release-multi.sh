@@ -7,7 +7,7 @@
 # --multi, into dist/ as "-multi" assets:
 #   scripts/release-linux-static.sh --multi   dist/msga-linux-x86_64-multi
 #   scripts/release-windows.sh --multi        dist/msga-windows-x86_64-multi.exe
-#   scripts/release-mac.sh --multi            dist/msga-macos-<arch>-multi.dmg
+#   scripts/release-mac.sh --multi            dist/msga-macos-arm64-multi.dmg (Apple Silicon only)
 #   scripts/publish-release.sh --only multi   uploads them
 set -euo pipefail
 exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release.sh" --multi "$@"

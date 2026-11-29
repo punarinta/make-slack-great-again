@@ -225,8 +225,8 @@ std::string assetFor(std::string_view os, std::string_view arch, bool multi) {
         return str::concat({"msga-windows-x86_64", m, ".exe"});
     if (os == "macos" && arch == "arm64")
         return str::concat({"msga-macos-arm64", m, ".dmg"});
-    if (os == "macos" && arch == "x86_64")
-        return str::concat({"msga-macos-x86_64", m, ".dmg"});
+    if (os == "macos" && arch == "x86_64" && !multi) // no Multibackend build for Intel Macs
+        return "msga-macos-x86_64.dmg";
     return {};
 }
 

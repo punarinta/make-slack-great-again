@@ -6,8 +6,8 @@
 #
 #   PR into `release`      build + test everything, publish nothing
 #   push to `release`      (= merging that PR) build + test, then publish:
-#                          GitHub Release (binaries + manifests; the Linux,
-#                          Windows and macOS ones twice: Standard, and
+#                          GitHub Release (binaries + manifests; Linux,
+#                          Windows and Apple Silicon twice: Standard, and
 #                          Multibackend as "-multi" assets), Homebrew cask,
 #                          msga's own Flatpak repository (msga.app/flatpak),
 #                          FlatPark: the listing PR, then release notices
@@ -205,7 +205,7 @@ jobs:
           set -euo pipefail
           tree="$(git rev-parse 'HEAD^{tree}')"
           # Sorted, as jq's unique gives them.
-          want="release-freebsd release-linux release-linux-multi release-macos release-macos-multi release-macos-x86_64 release-macos-x86_64-multi release-openbsd release-windows release-windows-multi"
+          want="release-freebsd release-linux release-linux-multi release-macos release-macos-multi release-macos-x86_64 release-openbsd release-windows release-windows-multi"
           runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --event pull_request \
               --status success -L 20 --json databaseId --jq '.[].databaseId')"
           for id in $runs; do
@@ -372,13 +372,13 @@ jobs:
       fail-fast: false
       matrix:
         # ship / symbols: the artifacts of this runner's DMG and dSYM ("" = a
-        # check only). variant "-multi": the Multibackend DMG (--multi).
+        # check only). variant "-multi": the Multibackend DMG (--multi), Apple
+        # Silicon only: there is no Multibackend build for Intel Macs.
         include:
           - { os: "26", ship: release-macos, symbols: symbols-macos, variant: "", flag: "" }
           - { os: "15", ship: "", symbols: "", variant: "", flag: "" }
           - { os: "15-intel", ship: release-macos-x86_64, symbols: symbols-macos-x86_64, variant: "", flag: "" }
           - { os: "26", ship: release-macos-multi, symbols: symbols-macos-multi, variant: "-multi", flag: "--multi" }
-          - { os: "15-intel", ship: release-macos-x86_64-multi, symbols: symbols-macos-x86_64-multi, variant: "-multi", flag: "--multi" }
     steps:
       - uses: actions/checkout@v7
       - name: Install CMake and Ninja
@@ -510,7 +510,7 @@ jobs:
           assets=(msga-linux-x86_64 msga-windows-x86_64.exe msga-macos-arm64.dmg msga-macos-x86_64.dmg
                   msga-freebsd-x86_64.tar.gz msga-openbsd-x86_64.tar.gz
                   msga-linux-x86_64-multi msga-windows-x86_64-multi.exe
-                  msga-macos-arm64-multi.dmg msga-macos-x86_64-multi.dmg)
+                  msga-macos-arm64-multi.dmg)
           for a in "${assets[@]}"; do
               stem="${a%.tar.gz}"; [[ "$stem" != "$a" ]] || stem="${a%.*}"
               m="dist/${stem}.manifest"

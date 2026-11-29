@@ -54,7 +54,7 @@ TEST("update: the Multibackend build's assets carry -multi") {
     CHECK_STR(update::assetFor("linux", "x86_64", true), "msga-linux-x86_64-multi");
     CHECK_STR(update::assetFor("windows", "x86_64", true), "msga-windows-x86_64-multi.exe");
     CHECK_STR(update::assetFor("macos", "arm64", true), "msga-macos-arm64-multi.dmg");
-    CHECK_STR(update::assetFor("macos", "x86_64", true), "msga-macos-x86_64-multi.dmg");
+    CHECK(update::assetFor("macos", "x86_64", true).empty()); // none for Intel Macs
     CHECK(update::assetFor("linux", "arm64", true).empty());
     CHECK_STR(update::manifestFor("msga-linux-x86_64-multi"), "msga-linux-x86_64-multi.manifest");
     CHECK_STR(
