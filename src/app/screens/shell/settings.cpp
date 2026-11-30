@@ -51,6 +51,8 @@ const struct {
     {"notifyHuddles", &Settings::notifyHuddles},
     {"boldMentionsOnly", &Settings::boldMentionsOnly},
     {"notifySound", &Settings::notifySound},
+    {"notifyPopups", &Settings::notifyPopups},
+    {"notifyOnceUntilRead", &Settings::notifyOnceUntilRead},
     {"voiceCleanup", &Settings::voiceCleanup},
     {"autoUpdates", &Settings::autoUpdates},
     {"minimizeToTray", &Settings::minimizeToTray},

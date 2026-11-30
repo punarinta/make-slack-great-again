@@ -231,6 +231,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     const shell::Settings def = shell::Settings::load(path);
     CHECK(def.useTray);
     CHECK(def.notifications);
+    CHECK(def.notifyPopups); // pop-ups on unless turned off
+    CHECK_FALSE(def.notifyOnceUntilRead);
     CHECK(def.fontSize == 1);
     CHECK(def.paletteLight == int(ui::Palette::Purple));
     CHECK(def.paletteDark == int(ui::Palette::Charcoal));
@@ -264,6 +266,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.animateMedia                       = false;
     s.notifyLevel                        = 1;
     s.notifySound                        = false;
+    s.notifyPopups                       = false;
+    s.notifyOnceUntilRead                = true;
     s.cacheLimitMb                       = 600;
     s.minimizeToTray                     = true;
     s.useTray                            = false;
@@ -307,6 +311,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK(r.names == 2);
     CHECK(r.notifyLevel == 1);
     CHECK_FALSE(r.notifySound);
+    CHECK_FALSE(r.notifyPopups);
+    CHECK(r.notifyOnceUntilRead);
     CHECK(r.cacheLimitMb == 600);
     CHECK(r.minimizeToTray);
     CHECK_FALSE(r.useTray);
@@ -443,7 +449,7 @@ TEST("settings: the pages and their sections, in order") {
 
     static const struct {
         SettingsDialog::Page page;
-        const char          *items[13];
+        const char          *items[14];
     } kPages[] = {
         {SettingsDialog::Page::Appearance,
          {"Color mode",
@@ -464,7 +470,9 @@ TEST("settings: the pages and their sections, in order") {
           "All new messages",
           "Direct messages and mentions only",
           "Notify me when a huddle starts",
+          "Notify once per conversation until it's read",
           "Highlight mentions-only channels for any new message",
+          "Show notification pop-ups",
           "Play a sound for notifications",
           "Sound:",
           "msga chime",
@@ -1026,6 +1034,53 @@ TEST(
         for (int i = 0; i < 40; ++i)
             app().pump(5);
         CHECK_STR(log(), theme + "/bell.oga\n" + theme + "/bell.oga\n");
+        // Pop-ups off, sound on: the chime alone, no notification.
+        h.settings.notifySound  = true;
+        h.settings.notifyPopups = false;
+        m.ts                    = 1900000000000003;
+        m.user                  = other;
+        m.text                  = "chime only";
+        h.store.addMessage(eng, std::move(m));
+        pump();
+        for (int i = 0; i < 500 && log().size() < 3 * (theme.size() + 10); ++i)
+            app().pump(5);
+        CHECK_STR(log(), theme + "/bell.oga\n" + theme + "/bell.oga\n" + theme + "/bell.oga\n");
+        CHECK(notificationCount() == before + 2);
+        h.settings.notifyPopups = true;
+        h.settings.notifySound  = false;
+
+        // Once until read: a burst alerts once; a read lifts the hold. (A
+        // read also takes shown ones back, so count per message.)
+        h.settings.notifyOnceUntilRead = true;
+        auto alerts                    = [&](Ts ts, Ts thread, const char *text) {
+            const int n0 = notificationCount();
+            Message   x;
+            x.ts       = ts;
+            x.threadTs = thread;
+            x.user     = other;
+            x.text     = text;
+            h.store.addMessage(eng, std::move(x));
+            pump();
+            return notificationCount() - n0;
+        };
+        CHECK(alerts(1900000000000010, 0, "burst 1") == 1);
+        CHECK(alerts(1900000000000011, 0, "burst 2") == 0);
+        CHECK(alerts(1900000000000012, 0, "burst 3") == 0);
+        h.store.markRead(eng, 1900000000000012);
+        pump();
+        CHECK(alerts(1900000000000013, 0, "after read") == 1);
+        // A thread holds on its own, lifted by its own read.
+        const Ts root = 1900000000000010;
+        CHECK(alerts(1900000000000020, root, "reply 1") == 1);
+        CHECK(alerts(1900000000000021, root, "reply 2") == 0);
+        CHECK(alerts(1900000000000014, 0, "channel held") == 0);
+        h.store.threadRead(eng, root, 1900000000000021);
+        pump();
+        CHECK(alerts(1900000000000022, root, "reply 3") == 1);
+        // Off again: every message alerts.
+        h.settings.notifyOnceUntilRead = false;
+        CHECK(alerts(1900000000000030, 0, "free 1") == 1);
+        CHECK(alerts(1900000000000031, 0, "free 2") == 1);
     }
     base::test::setEnv("PLAT_AUDIO_HELPERS", "/nonexistent/msga-test-audio");
     if (oldData.empty())

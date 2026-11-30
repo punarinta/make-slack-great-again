@@ -1946,8 +1946,16 @@ msgid "Notify me when a huddle starts"
 msgstr "ハドルが開始したら通知する"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Notify once per conversation until it's read"
+msgstr "会話を読むまで通知は1回だけにする"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Highlight mentions-only channels for any new message"
 msgstr "「メンションのみ」のチャンネルも新着メッセージがあれば強調表示する"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show notification pop-ups"
+msgstr "通知のポップアップを表示する"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Play a sound for notifications"

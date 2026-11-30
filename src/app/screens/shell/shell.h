@@ -615,12 +615,20 @@ private:
     // a click after a restart needs this to still resolve.
     std::unordered_map<uint64_t, Notified> _notified;
     std::unordered_set<std::string>        _notifiedHuddles; // "key\x1Fconv": announced, still live
-    plat::TimerId                          _notifySaveTimer = 0; // saveNotifiedSoon's
-    uint64_t                               _nextNotifyId    = 1; // nextNotifyId's, persisted
-    std::vector<plat::TimerId>             _resolveTimers;       // notifyWhenUsersResolve's
-    std::vector<std::unique_ptr<Running>>  _running;
-    plat::TimerId                          _attentionTimer = 0;
-    ui::Popup                             *_forward        = nullptr; // the open forward dialog
+    // Settings::notifyOnceUntilRead: "key\x1Fconv\x1Froot" -> the message
+    // that alerted, and when. Cleared once read (the conversation's lastRead,
+    // a thread's ThreadRead) or after kNotifyOnceExpirySecs; not persisted.
+    struct Alerted {
+        model::Ts ts = 0;
+        int64_t   at = 0; // base::nowSecs()
+    };
+    std::unordered_map<std::string, Alerted> _alertedUnread;
+    plat::TimerId                            _notifySaveTimer = 0; // saveNotifiedSoon's
+    uint64_t                                 _nextNotifyId    = 1; // nextNotifyId's, persisted
+    std::vector<plat::TimerId>               _resolveTimers;       // notifyWhenUsersResolve's
+    std::vector<std::unique_ptr<Running>>    _running;
+    plat::TimerId                            _attentionTimer = 0;
+    ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
     settings::SettingsDialog *_settingsDlg   = nullptr;
     // What the message views were built with (a change rebuilds them).
