@@ -55,10 +55,106 @@ std::string mention(char marker, std::string_view rest, const Names &names, size
     return {};
 }
 
+// Mattermost names a skin tone by a suffix ("+1_light_skin_tone"), msga's
+// emoji table the way Slack does ("+1::skin-tone-2"). Longest first.
+struct Tone {
+    std::string_view mm;
+    char             n;
+};
+constexpr Tone kTones[] = {
+    {"_medium_light_skin_tone", '3'},
+    {"_medium_dark_skin_tone", '5'},
+    {"_medium_skin_tone", '4'},
+    {"_light_skin_tone", '2'},
+    {"_dark_skin_tone", '6'},
+};
+
+bool asciiPunct(char c) {
+    return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') ||
+           (c >= '{' && c <= '~');
+}
+
+// Markdown's backslash escapes ("\_", "\*": the character itself, never a
+// mark) outside code, each as a private-use character (U+E000 + the ASCII
+// code) that the renderer passes through untouched; restoreEscapes makes
+// them msga's literal "&#NN;" references afterwards.
+std::string protectEscapes(std::string_view md) {
+    std::string out;
+    out.reserve(md.size());
+    bool         fence = false, span = false;
+    const size_t n = md.size();
+    for (size_t i = 0; i < n; ++i) {
+        const char c = md[i];
+        if (c == '`' && i + 2 < n && md[i + 1] == '`' && md[i + 2] == '`') {
+            fence = !fence;
+            out.append("```");
+            i += 2;
+            continue;
+        }
+        if (!fence && c == '`')
+            span = !span;
+        if (!fence && !span && c == '\\' && i + 1 < n && asciiPunct(md[i + 1])) {
+            const unsigned char p = static_cast<unsigned char>(md[++i]);
+            out += char(0xEE);
+            out += char(0x80 | (p >> 6));
+            out += char(0x80 | (p & 0x3F));
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+std::string restoreEscapes(const std::string &s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b == 0xEE && i + 2 < s.size() &&
+            (static_cast<unsigned char>(s[i + 1]) & 0xFE) == 0x80) {
+            const int p = ((static_cast<unsigned char>(s[i + 1]) & 1) << 6) |
+                          (static_cast<unsigned char>(s[i + 2]) & 0x3F);
+            out += "&#" + std::to_string(p) + ";";
+            i += 2;
+            continue;
+        }
+        out += s[i];
+    }
+    return out;
+}
+
+// ":name_light_skin_tone:" in text → ":name::skin-tone-2:".
+std::string tonesToMsga(std::string s) {
+    for (const Tone &t : kTones) {
+        const std::string from = std::string(t.mm) + ":";
+        const std::string to   = std::string("::skin-tone-") + t.n + ":";
+        for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size())
+            s.replace(at, from.size(), to);
+    }
+    return s;
+}
+
 } // namespace
 
+std::string emojiToMsga(std::string_view name) {
+    for (const Tone &t : kTones)
+        if (name.size() > t.mm.size() && name.substr(name.size() - t.mm.size()) == t.mm)
+            return std::string(name.substr(0, name.size() - t.mm.size())) + "::skin-tone-" + t.n;
+    return std::string(name);
+}
+
+std::string emojiToMattermost(std::string_view name) {
+    const size_t at = name.find("::skin-tone-");
+    if (at == std::string_view::npos || at + 12 >= name.size())
+        return std::string(name);
+    for (const Tone &t : kTones)
+        if (name[at + 12] == t.n)
+            return std::string(name.substr(0, at)) + std::string(t.mm);
+    return std::string(name.substr(0, at));
+}
+
 std::string toMrkdwn(std::string_view markdown, const Names &names) {
-    const std::string rendered = claude::renderMarkdown(markdown);
+    const std::string rendered = claude::renderMarkdown(protectEscapes(markdown));
     std::string       out;
     out.reserve(rendered.size() + 16);
     bool         fence = false, span = false, token = false;
@@ -106,7 +202,7 @@ std::string toMrkdwn(std::string_view markdown, const Names &names) {
         }
         out += c;
     }
-    return out;
+    return tonesToMsga(restoreEscapes(out));
 }
 
 std::string toMarkdown(std::string_view mrkdwnText, const Names &names) {
@@ -182,8 +278,8 @@ std::string toMarkdown(std::string_view mrkdwnText, const Names &names) {
             case K::ChannelCmd:
                 token = "@channel";
                 break;
-            case K::Usergroup:
             case K::Emoji:
+            case K::Usergroup:
             case K::MessageLink:
                 token = text.substr(e->start, e->length);
                 break;
@@ -248,6 +344,13 @@ std::string toMarkdown(std::string_view mrkdwnText, const Names &names) {
         out.resize(out.size() - 3);
     if (!out.empty() && out.back() == '\n' && (mrkdwnText.empty() || mrkdwnText.back() != '\n'))
         out.pop_back();
+    // ":+1::skin-tone-2:" (the parser sees two emoji) → ":+1_light_skin_tone:".
+    for (const Tone &t : kTones) {
+        const std::string from = std::string("::skin-tone-") + t.n + ":";
+        const std::string to   = std::string(t.mm) + ":";
+        for (size_t at = 0; (at = out.find(from, at)) != std::string::npos; at += to.size())
+            out.replace(at, from.size(), to);
+    }
     return out;
 }
 

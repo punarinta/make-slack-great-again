@@ -94,6 +94,16 @@ public:
     void resolveUser(model::UserRef u) override;
     void requestPresence(model::UserRef u) override;
     void setWindowVisible(bool visible) override { _visible = visible; }
+    // My own status (users/me/status): the footer's dot and presence toggle.
+    SelfPresence         selfPresence() const override;
+    void                 noteUserActivity() override;
+    // The server's slash commands (commands/autocomplete), run by the
+    // server (commands/execute); its answers only to me show in the chat.
+    std::vector<Command> commands(model::ConvRef conv) override;
+    uint64_t             commandsRevision(model::ConvRef conv) override;
+    LocalResult          runLocalCommand(
+        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+    ) override;
 
     // The conversation open when the workspace was last shown (kNoConv:
     // none, or not listed yet): kept across restarts in

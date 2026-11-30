@@ -436,7 +436,7 @@ struct Backend::Impl {
         const json::Value meta = p["metadata"];
         // Reactions, grouped by emoji in arrival order.
         for (json::Value r : meta["reactions"]) {
-            const std::string name = own(r["emoji_name"]);
+            const std::string name = emojiToMsga(r["emoji_name"].str());
             const UserRef     u    = store.internUser(r["user_id"].str());
             auto it = std::find_if(m.reactions.begin(), m.reactions.end(), [&](const auto &x) {
                 return x.name == name;
@@ -683,6 +683,8 @@ struct Backend::Impl {
             done(true, {});
         loadUsers(0);
         loadEmoji(0);
+        loadMyStatus();
+        loadCommands();
         openSocket();
         if (!pollTimer)
             pollTimer = app.addTimer(kPollMs, true, [this] { poll(); });
@@ -773,7 +775,33 @@ struct Backend::Impl {
             });
     }
 
+    // My own status (selfPresence): "online", "away", "offline" or "dnd",
+    // and whether I set it by hand (users/me/status's manual: an automatic
+    // one follows activity).
+    std::string myStatus;
+    bool        myManual = false, myKnown = false;
+    int64_t     activitySent = 0; // µs: the last user_update_active_status
+    void        loadMyStatus() {
+        api("GET",
+            "/users/me/status",
+            {},
+            [this](const json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return;
+                myStatus = own(doc.root()["status"]);
+                myManual = doc.root()["manual"].boolean();
+                myKnown  = true;
+                if (store.me != kNoUser)
+                    store.usersChanged(store.me);
+            });
+    }
+
     void setStatus(std::string_view userId, std::string_view status, bool notify) {
+        if (userId == meId() && status != myStatus) {
+            myStatus = std::string(status);
+            if (notify) // set by hand or not: users/me/status says
+                loadMyStatus();
+        }
         const UserRef u = store.findUser(userId);
         if (u == kNoUser)
             return;
@@ -806,6 +834,109 @@ struct Backend::Impl {
             store.setCustomEmoji(
                 name, str::concat({creds().server, "/api/v4/emoji/", id, "/image"})
             );
+    }
+
+    // ── Slash commands ──────────────────────────────────────────────────────
+    // The team's commands as the server lists them (its built-ins and the
+    // integrations'), all run by the server (commands/execute). Until the
+    // list is in, the built-ins people type most.
+    std::vector<Command> serverCmds;
+    uint64_t             cmdRev = 1;
+    // Built-ins that only the web app can do something with.
+    static bool          webOnly(std::string_view t) {
+        for (const char *w :
+             {"settings",
+              "shortcuts",
+              "logout",
+              "marketplace",
+              "expand",
+              "collapse",
+              "mobile-logs",
+              "call",
+              "search"})
+            if (t == w)
+                return true;
+        return false;
+    }
+    void loadCommands() {
+        api("GET",
+            str::concat({"/teams/", creds().teamId, "/commands/autocomplete"}),
+            {},
+            [this](const json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return;
+                std::vector<Command> list;
+                for (json::Value c : doc.root()) {
+                    const std::string_view trigger = c["trigger"].str();
+                    if (trigger.empty() || webOnly(trigger) || c["delete_at"].integer() != 0)
+                        continue;
+                    Command x;
+                    x.name   = std::string(trigger);
+                    x.desc   = own(c["auto_complete_desc"]);
+                    x.usage  = own(c["auto_complete_hint"]);
+                    x.local  = true; // runLocalCommand hands it to the server
+                    x.source = c["creator_id"].str().empty() ? std::string("Mattermost")
+                                                             : own(c["display_name"]);
+                    list.push_back(std::move(x));
+                }
+                std::sort(list.begin(), list.end(), [](const Command &x, const Command &y) {
+                    return x.name < y.name;
+                });
+                serverCmds = std::move(list);
+                ++cmdRev;
+                if (b.onCommandsChanged)
+                    b.onCommandsChanged();
+            });
+    }
+    std::vector<Command> commands() const {
+        if (!serverCmds.empty())
+            return serverCmds;
+        std::vector<Command> fallback;
+        for (const char *n :
+             {"away",
+              "dnd",
+              "echo",
+              "groupmsg",
+              "header",
+              "invite",
+              "join",
+              "kick",
+              "leave",
+              "me",
+              "msg",
+              "mute",
+              "offline",
+              "online",
+              "purpose",
+              "rename",
+              "shrug",
+              "status"}) {
+            Command x;
+            x.name   = n;
+            x.local  = true;
+            x.source = "Mattermost";
+            fallback.push_back(std::move(x));
+        }
+        return fallback;
+    }
+
+    // What the server says only to me (a command's answer, an "ephemeral"
+    // post): shown in the conversation, kept nowhere (gone after a restart,
+    // as in Mattermost's own apps).
+    void showEphemeral(ConvRef c, Ts thread, std::string_view markdown) {
+        if (c >= store.conversationCount() || str::trim(markdown).empty())
+            return;
+        model::Message m;
+        m.ts               = nextLocalTs(c);
+        m.threadTs         = thread;
+        m.text             = toMrkdwn(markdown, names);
+        m.extras().subtype = "bot_message";
+        m.extras().botName = "Mattermost";
+        const bool reply   = m.isReply();
+        const Ts   ts      = m.ts;
+        store.addMessage(c, std::move(m));
+        if (!reply) // seen as it appears: no unread badge for it
+            store.markRead(c, ts);
     }
 
     // ── History ─────────────────────────────────────────────────────────────
@@ -989,9 +1120,10 @@ struct Backend::Impl {
                 const bool again = wsEver;
                 wsReady = wsEver = true;
                 wsReadyAt        = base::nowMicros();
-                if (again) { // the gap: counts and the open chat
+                if (again) { // the gap: counts, the open chat, my status
                     refreshCounts();
                     refreshActive();
+                    loadMyStatus();
                 }
             }
             return;
@@ -1062,6 +1194,16 @@ struct Backend::Impl {
             json::Document e;
             if (e.parse(std::string(data["emoji"].str()), nullptr))
                 addEmoji(e.root());
+        } else if (ev == "ephemeral_message") { // a post only I see (a bot's, a plugin's)
+            json::Document e;
+            if (e.parse(std::string(data["post"].str()), nullptr)) {
+                const json::Value p = e.root();
+                showEphemeral(
+                    store.findConversation(p["channel_id"].str()),
+                    knownTs(p["root_id"].str()),
+                    p["message"].str()
+                );
+            }
         }
     }
 
@@ -1204,7 +1346,7 @@ struct Backend::Impl {
             return;
         const UserRef u = store.internUser(r["user_id"].str());
         // Mine is in the Store already (react() put it there).
-        store.setReaction(c, ts, r["emoji_name"].str(), u, on);
+        store.setReaction(c, ts, emojiToMsga(r["emoji_name"].str()), u, on);
     }
 
     void onTyping(std::string_view chId, std::string_view userId, std::string_view parent) {
@@ -1488,7 +1630,101 @@ Backend::Capabilities Backend::capabilities() const {
     c.fileUpload     = true;
     c.groupDms       = true;
     c.profileContact = false;
+    c.slashCommands  = true;
     return c;
+}
+
+Backend::SelfPresence Backend::selfPresence() const {
+    const Impl  &d = *_impl;
+    SelfPresence p;
+    if (!d.myKnown)
+        return p;
+    p.loaded     = true;
+    p.active     = d.myStatus == "online" || d.myStatus == "dnd";
+    p.online     = d.myStatus != "offline";
+    // Away or offline by my own choice: the footer's toggle shows "hidden".
+    p.manualAway = d.myManual && (d.myStatus == "away" || d.myStatus == "offline");
+    return p;
+}
+
+// Real input in the app (the shell sends it at most every 20 s): Mattermost
+// keeps an automatic status online while a client says so, as its own apps
+// do, and turns it away after a while without.
+void Backend::noteUserActivity() {
+    Impl         &d   = *_impl;
+    const int64_t now = base::nowMicros();
+    if (!d.wsReady || !d.ws || now - d.activitySent < 60'000'000)
+        return;
+    d.activitySent = now;
+    json::Writer w;
+    w.beginObject();
+    w.key("seq").value(int64_t(d.wsSeq++));
+    w.key("action").value("user_update_active_status");
+    w.key("data").beginObject();
+    w.key("user_is_active").value(true);
+    w.key("manual").value(false);
+    w.endObject();
+    w.endObject();
+    d.ws->sendText(w.str());
+}
+
+std::vector<Backend::Command> Backend::commands(model::ConvRef) {
+    return _impl->commands();
+}
+
+uint64_t Backend::commandsRevision(model::ConvRef) {
+    return _impl->cmdRev;
+}
+
+// Every command runs on the server (commands/execute), which posts what it
+// posts (/shrug, /me, /msg's message), changes what it changes (/away,
+// /dnd, /join) and answers what only I should see.
+Backend::LocalResult Backend::runLocalCommand(
+    model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+) {
+    LocalResult r;
+    if (conv >= _store.conversationCount())
+        return r;
+    // "/msg @bob …" goes to Bob's DM at once when it is listed (a new one
+    // arrives with the server's direct_added).
+    if (name == "msg") {
+        std::string_view who = str::trim(args);
+        who                  = who.substr(0, who.find(' '));
+        if (!who.empty() && who.front() == '@')
+            who.remove_prefix(1);
+        const auto it = _impl->byName.find(std::string(who));
+        if (it != _impl->byName.end())
+            for (model::ConvRef c = 0; c < _store.conversationCount() && r.open == kNoConv; ++c)
+                if (_store.conversation(c).kind == model::ConvKind::Dm &&
+                    _store.conversation(c).dmUser == it->second)
+                    r.open = c;
+    }
+    json::Writer w;
+    w.beginObject();
+    w.key("channel_id").value(_store.conversation(conv).id);
+    w.key("team_id").value(_creds.teamId);
+    w.key("command").value(args.empty() ? "/" + name : str::concat({"/", name, " ", args}));
+    if (thread) {
+        const std::string &root = _impl->postId(thread);
+        w.key("root_id").value(root);
+        w.key("parent_id").value(root);
+    }
+    w.endObject();
+    _impl->api(
+        "POST",
+        "/commands/execute",
+        w.take(),
+        // Its answer only to me ("You are now away", /help) comes over the
+        // socket as an ephemeral_message too: shown from there, once.
+        [this, name](const json::Document &doc, const std::string &err) {
+            if (err.empty())
+                return;
+            const std::string_view why = doc.root()["message"].str();
+            if (onError)
+                onError(str::concat({"/", name, ": ", why.empty() ? std::string_view(err) : why}));
+        }
+    );
+    return r;
 }
 
 void Backend::send(model::ConvRef conv, std::string text, model::Ts threadTs, Done done) {
@@ -1543,13 +1779,17 @@ void Backend::react(model::ConvRef conv, model::Ts ts, std::string_view name, bo
     const std::string &id = _impl->postId(ts);
     if (id.empty())
         return;
-    const std::string &me = _creds.userId;
+    const std::string &me     = _creds.userId;
+    const std::string  mmName = emojiToMattermost(name); // a skin tone as Mattermost names it
     if (add)
         _impl->fire(
-            "POST", "/reactions", body({{"user_id", me}, {"post_id", id}, {"emoji_name", name}})
+            "POST", "/reactions", body({{"user_id", me}, {"post_id", id}, {"emoji_name", mmName}})
         );
     else
-        _impl->fire("DELETE", str::concat({"/users/", me, "/posts/", id, "/reactions/", name}));
+        _impl->fire(
+            "DELETE",
+            str::concat({"/users/", me, "/posts/", id, "/reactions/", net::percentEncode(mmName)})
+        );
     _store.setReaction(conv, ts, name, _store.me, add);
 }
 
@@ -1780,9 +2020,16 @@ void Backend::setPresence(bool away, Done done) {
         str::concat({"/users/", _creds.userId, "/status"}),
         body({{"user_id", _creds.userId}, {"status", away ? "away" : "online"}}),
         [this, away, done](const json::Document &, const std::string &err) {
-            if (err.empty() && _store.me != kNoUser) {
-                _store.user(_store.me).active = !away;
-                _store.usersChanged(_store.me);
+            if (err.empty()) {
+                // Set by hand either way; users/me/status settles it.
+                _impl->myStatus = away ? "away" : "online";
+                _impl->myManual = away;
+                _impl->myKnown  = true;
+                _impl->loadMyStatus();
+                if (_store.me != kNoUser) {
+                    _store.user(_store.me).active = !away;
+                    _store.usersChanged(_store.me);
+                }
             }
             if (done)
                 done(err.empty(), err);

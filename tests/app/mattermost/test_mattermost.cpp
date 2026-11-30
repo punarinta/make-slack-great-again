@@ -67,6 +67,30 @@ TEST("toMrkdwn: a strikethrough is no channel link") {
     CHECK_STR(in("~~off-topic~~"), "~off-topic~");
 }
 
+TEST("emoji: Mattermost's skin tones both ways") {
+    CHECK_STR(mattermost::emojiToMsga("+1_light_skin_tone"), "+1::skin-tone-2");
+    CHECK_STR(mattermost::emojiToMsga("wave_medium_light_skin_tone"), "wave::skin-tone-3");
+    CHECK_STR(mattermost::emojiToMsga("wave_medium_skin_tone"), "wave::skin-tone-4");
+    CHECK_STR(mattermost::emojiToMsga("wave_medium_dark_skin_tone"), "wave::skin-tone-5");
+    CHECK_STR(mattermost::emojiToMsga("ok_hand_dark_skin_tone"), "ok_hand::skin-tone-6");
+    CHECK_STR(mattermost::emojiToMsga("smile"), "smile");
+    CHECK_STR(mattermost::emojiToMattermost("+1::skin-tone-2"), "+1_light_skin_tone");
+    CHECK_STR(mattermost::emojiToMattermost("wave::skin-tone-5"), "wave_medium_dark_skin_tone");
+    CHECK_STR(mattermost::emojiToMattermost("smile"), "smile");
+    CHECK_STR(in("nice :+1_light_skin_tone:"), "nice :+1::skin-tone-2:");
+    CHECK_STR(out("nice :+1::skin-tone-2:"), "nice :+1_light_skin_tone:");
+}
+
+TEST("toMrkdwn: Markdown's backslash escapes are literal characters") {
+    // What the server posts for "/shrug hello".
+    CHECK_STR(
+        in("hello \xC2\xAF\\\\\\_(\xE3\x83\x84)\\_/\xC2\xAF"),
+        "hello \xC2\xAF&#92;&#95;(\xE3\x83\x84)&#95;/\xC2\xAF"
+    );
+    CHECK_STR(in("\\*not bold\\*"), "&#42;not bold&#42;");
+    CHECK_STR(in("`a\\_b`"), "`a\\_b`"); // code keeps its backslashes
+}
+
 TEST("toMarkdown: round trip of what the composer sends") {
     const std::string md = "Sent with **bold** and _italic_ to @alice in ~off-topic";
     CHECK_STR(out(in(md)), md);
