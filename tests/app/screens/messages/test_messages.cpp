@@ -1922,6 +1922,61 @@ TEST("actions: a shared message's files open in the viewer, never deleted or for
     pump(2);
 }
 
+TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #201)") {
+    Env           e(false);
+    const int64_t t0 = base::nowSecs() - 3600;
+    // Slack's shape: path = url_private (the GIF itself, no thumbnail),
+    // original = url_private_download.
+    model::File   gif;
+    gif.id            = "FGIF";
+    gif.name          = "bouncing-ball.gif";
+    gif.mime          = "image/gif";
+    gif.path          = asset("gifs/bouncing-ball.gif");
+    gif.original      = asset("gifs/download/bouncing-ball.gif");
+    gif.width         = 64;
+    gif.height        = 64;
+    // A backend with a still preview of the GIF (Mattermost's /preview).
+    model::File still = gif;
+    still.id          = "FSTILL";
+    still.path        = asset("avatars/mira.png");
+    still.original    = asset("gifs/bouncing-ball.gif");
+    model::Message m  = msg(0, t0, "look");
+    m.extras().files  = {gif, still};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts ts     = t0 * 1000000;
+    // The viewer's children: the bar, then its picture layers.
+    auto     images = [](ui::View *v) {
+        std::vector<CachedImage *> out;
+        for (size_t i = 1; i < v->childCount(); ++i)
+            out.push_back(static_cast<CachedImage *>(v->child(i)));
+        return out;
+    };
+    e.list->openFileViewer(ts, gif.path);
+    pump(2);
+    ui::Popup *viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    std::vector<CachedImage *> shown = images(viewer);
+    REQUIRE(shown.size() == 1);
+    CHECK_STR(shown[0]->path(), gif.path);
+    CHECK(shown[0]->animated());
+    viewer->close();
+    pump(2);
+    e.list->openFileViewer(ts, still.path);
+    pump(2);
+    viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    shown = images(viewer);
+    REQUIRE(shown.size() == 2);
+    CHECK_FALSE(shown[0]->animated());
+    CHECK_STR(shown[1]->path(), still.original);
+    CHECK(shown[1]->animated());
+    viewer->close();
+    pump(2);
+}
+
 TEST("actions: a remote CSV's Preview downloads it to a temporary file, removed once read") {
     Env           e(true);
     const ConvRef general = e.conv("C0GENERAL");

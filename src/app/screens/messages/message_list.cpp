@@ -205,9 +205,15 @@ public:
         _thumb->setPlaceholder(C::None);
         _thumb->setLoadingText(tr("Loading image\xE2\x80\xA6"), C::OnDarkDim);
         _thumb->setAnimated(isGifPath(shown));
-        if (f.isImage() && f.source() != f.path) {
+        // A GIF shown as a GIF already is the full picture (Slack gives a GIF
+        // no thumbnail: url_private is the upload): another copy over it
+        // would only download it again.
+        const bool gif = f.mime == "image/gif";
+        if (f.isImage() && f.source() != f.path && !(gif && isGifPath(shown))) {
             _full = add<CachedImage>(ctx.images, f.source(), ImageCache::Shape::Square);
             _full->setPlaceholder(C::None);
+            // Issue #201: over a still preview, the original plays.
+            _full->setAnimated(gif || isGifPath(f.source()));
         }
         setFocusable(true);
     }
