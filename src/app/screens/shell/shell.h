@@ -144,8 +144,9 @@ public:
         const std::vector<std::string> &files
     );
     // The error banner: a message no call waits for (a queued Claude Code
-    // message that never went out), shown for a few seconds.
+    // message that never went out), shown for a few seconds or until closed.
     void               showError(const std::string &message);
+    void               hideError();                                 // its close button
     ui::Label         *errorBanner() const { return _errorBanner; } // tests
     // The parallel-usage banner: the same app keys run on another device and
     // keep interrupting the realtime connection. Stays until closed.
@@ -657,6 +658,7 @@ private:
     std::shared_ptr<int>       _agentAlive       = std::make_shared<int>(0);
     // The error banner (5 s), and what the composer was last given
     // (applyComposerAccess hands changes on only).
+    ui::View                  *_errorBar         = nullptr; // the banner: text + close
     ui::Label                 *_errorBanner      = nullptr;
     bool                       _ownsBackendError = false; // set ctx.backend.onError
     plat::TimerId              _errorTimer       = 0;

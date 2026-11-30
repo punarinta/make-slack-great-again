@@ -2656,6 +2656,10 @@ msgid "You don't have access to this canvas."
 msgstr "このキャンバスにアクセスする権限がありません。"
 
 #: src/app/screens/shell/canvas_page.cpp
+msgid "Slack doesn't let this sign-in edit canvases, so changes here can't be saved — it is read-only here."
+msgstr "このサインインでは Slack がキャンバスの編集を許可していないため、ここでの変更は保存できません。ここでは読み取り専用です。"
+
+#: src/app/screens/shell/canvas_page.cpp
 msgid "Delete canvas"
 msgstr "canvasを削除"
 

@@ -1607,12 +1607,22 @@ void Shell::buildMain(View *parent) {
             _ctx.openUrl(huddleJoinUrl(_ctx.store, _current));
     };
     // The error banner: under the tabs, across the pane, danger.icon on
-    // surface.raised text, 6/12 padding, fonts.md, centred; hidden after 5 s.
-    _errorBanner = _mainPane->add<Label>("", Font::Control, C::FormBg);
-    _errorBanner->setBackground(C::FormError);
+    // surface.raised text, 6/12 padding, fonts.md, centred; hidden after 5 s
+    // or by its close button (a spacer as wide on the left keeps it centred).
+    _errorBar = _mainPane->add<View>();
+    _errorBar->style().row().padding(12, 6).spacing(8).noShrink();
+    _errorBar->setBackground(C::FormError);
+    _errorBar->add<View>()->style().size(20, 1).noShrink();
+    _errorBanner = _errorBar->add<Label>("", Font::Control, C::FormBg);
     _errorBanner->setAlign(text::LayoutOptions::Align::Center);
     _errorBanner->setMaxLines(1);
-    _errorBanner->style().padding(12, 6).noShrink();
+    _errorBanner->style().flex(1).alignSelf(Align::Center);
+    {
+        auto *close = _errorBar->add<GlyphButton>(Icon::X, 20, 14, C::FormBg, tr("Close"));
+        close->style().alignSelf(Align::Center).noShrink();
+        close->onClick = [this] { hideError(); };
+    }
+    _errorBar->setVisible(false);
     _errorBanner->setVisible(false);
     // The parallel-usage banner: right under it, the same danger bar with
     // light text, a "How to solve this?" link to the setup docs and a close
@@ -1836,11 +1846,19 @@ void Shell::showError(const std::string &message) {
     LOG_WARN("shell", "%s", message.c_str());
     _errorBanner->setText(message);
     _errorBanner->setVisible(true);
+    _errorBar->setVisible(true);
     _ctx.app.cancelTimer(_errorTimer);
     _errorTimer = _ctx.app.addTimer(5000, false, [this] {
         _errorTimer = 0;
-        _errorBanner->setVisible(false);
+        hideError();
     });
+}
+
+void Shell::hideError() {
+    _ctx.app.cancelTimer(_errorTimer);
+    _errorTimer = 0;
+    _errorBar->setVisible(false);
+    _errorBanner->setVisible(false);
 }
 
 void Shell::showParallelUsage() {
