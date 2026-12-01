@@ -104,10 +104,17 @@ void SlackBackend::fillActivity(ActivityFeed page, ActivityDone done) {
             if (--pending == 0 && done)
                 done(true, std::move(page));
         }
+        static void setMessage(Item &it, const model::Message &m) {
+            // A feed reference (such as a reaction) may name only the reply.
+            if (!it.thread && m.isReply())
+                it.thread = m.threadTs;
+            it.message = m.clone();
+        }
         void take(ConvRef conv, model::Message m) {
             for (Item &it : page.items)
-                if (it.conv == conv && it.ts == m.ts && !it.message.ts)
-                    it.message = m.clone();
+                if (it.conv == conv && it.ts == m.ts &&
+                    (!it.message.ts || (!it.thread && m.isReply())))
+                    setMessage(it, m);
         }
     };
     auto acc  = std::make_shared<Acc>();
@@ -117,8 +124,11 @@ void SlackBackend::fillActivity(ActivityFeed page, ActivityDone done) {
     std::vector<std::pair<ConvRef, std::vector<Ts>>> wanted;
     for (Item &it : acc->page.items) {
         if (const model::Message *m = _store.findMessage(it.conv, it.ts)) {
-            it.message = m->clone();
-            continue;
+            Acc::setMessage(it, *m);
+            // History stores a reply also sent to the channel as a top-level copy.
+            // Keep that preview while asking Slack for the original's thread_ts.
+            if (it.thread || m->subtype() != "thread_broadcast")
+                continue;
         }
         auto w = std::find_if(wanted.begin(), wanted.end(), [&](const auto &x) {
             return x.first == it.conv;

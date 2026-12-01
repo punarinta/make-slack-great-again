@@ -1038,7 +1038,8 @@ const char *kActivityFeed = R"({"activity.feed": {"ok": true, "items": [
    "C1": {"messages": [
      {"ts": "1800000009.000100", "user": "UMIRA", "text": "<@UME> look",
       "thread_ts": "1800000001.000100"},
-     {"ts": "1800000002.000100", "user": "UME", "text": "shipped"},
+     {"ts": "1800000002.000100", "user": "UME", "text": "shipped",
+      "thread_ts": "1800000001.000100"},
      {"ts": "1800000007.000100", "user": "UMIRA", "text": "newest reply",
       "thread_ts": "1800000001.000100"}]},
    "D1": {"messages": [{"ts": "1800000006.000100", "user": "UMIRA", "text": "hi there"}]}}}})";
@@ -1090,7 +1091,7 @@ TEST("slack features: the Activity feed — items, their messages from messages.
     const auto &reaction = f.page.items[1];
     CHECK(reaction.kind == Kind::Reaction);
     CHECK(!reaction.unread);
-    CHECK(reaction.thread == 0);
+    CHECK(reaction.thread == model::parseTs("1800000001.000100"));
     CHECK_STR(reaction.reaction, "tada");
     CHECK(reaction.actor == e.store.findUser("UMIRA"));
     CHECK_STR(reaction.message.text, "shipped");
@@ -1132,6 +1133,35 @@ TEST("slack features: the Activity feed — items, their messages from messages.
     CHECK_STR(Log().get("activity.feed", 2)["form"]["types"].str(), "dm");
     loadFeed(e, F::Threads, false);
     CHECK_STR(Log().get("activity.feed", 3)["form"]["types"].str(), "thread_v2");
+
+    // The feed omits thread_ts on the reaction. A cached reply still knows its root.
+    model::Message cached;
+    cached.ts       = reaction.ts;
+    cached.threadTs = mention.thread;
+    cached.text     = "cached reply";
+    e.store.addMessage(reaction.conv, std::move(cached));
+    Feed again = loadFeed(e, F::All, false);
+    REQUIRE(again.ok && again.page.items.size() == 4);
+    CHECK(again.page.items[1].thread == mention.thread);
+    CHECK_STR(again.page.items[1].message.text, "cached reply");
+}
+
+TEST("slack features: Activity reactions to a reply also sent to its channel open the thread") {
+    if (!haveServer())
+        return;
+    Env e(kActivityFeed);
+    REQUIRE(e.connect());
+    model::Message broadcast;
+    broadcast.ts               = model::parseTs("1800000002.000100");
+    broadcast.text             = "channel copy of a reply";
+    broadcast.extras().subtype = "thread_broadcast";
+    e.store.addMessage(e.conv("C1"), std::move(broadcast));
+
+    Feed f = loadFeed(e, model::Backend::ActivityFilter::All, false);
+    REQUIRE(f.ok && f.page.items.size() == 4);
+    const auto &reaction = f.page.items[1];
+    CHECK(reaction.thread == model::parseTs("1800000001.000100"));
+    CHECK_STR(reaction.message.text, "shipped");
 }
 
 TEST("slack features: an Activity item is marked read and unread with its key") {
