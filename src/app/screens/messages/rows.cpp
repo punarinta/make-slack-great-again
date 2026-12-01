@@ -1050,34 +1050,65 @@ void paintCardFrame(gfx::Painter &p, ui::RectF r, float radius, ui::C border) {
     p.strokeRoundRect(r, radius, 1, ui::color(border));
 }
 
-std::vector<std::string> selectableTexts(Context &ctx, const model::Message &m) {
-    // What MessageRow registers, in the same order (buildBlocks / buildBody).
+namespace {
+
+RichOptions attachmentBodyOptions(
+    const model::Attachment &attachment, bool expanded, int &chars, int &lines
+) {
+    RichOptions options;
+    options.maxLines = attachment.linkPreview ? 3 : 0;
+    if (!attachment.linkPreview && !expanded) {
+        chars = 700;
+        lines = 5;
+        options.cutChars = &chars;
+        options.cutLines = &lines;
+    }
+    return options;
+}
+
+} // namespace
+
+std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m) {
+    Context &ctx = list.ctx();
+    std::vector<std::string> out;
+    auto appendBody = [&](std::string_view text, const RichOptions &options) {
+        for (std::string &part : bodyTexts(ctx, text, options))
+            out.push_back(std::move(part));
+    };
+    // What MessageRow registers, in the same order (buildContent and buildAttachment).
     if (!m.extra || m.extra->blocks.empty()) {
         RichOptions o;
         o.edited = m.edited;
-        return bodyTexts(ctx, m.text, o);
-    }
-    std::vector<std::string> out;
-    for (const model::Block &b : m.extra->blocks) {
-        if (b.kind == model::Block::Kind::Table) {
-            out.push_back(tableText(ctx, b.rows));
-            continue;
+        appendBody(m.text, o);
+    } else {
+        for (const model::Block &b : m.extra->blocks) {
+            if (b.kind == model::Block::Kind::Table) {
+                out.push_back(tableText(ctx, b.rows));
+                continue;
+            }
+            if (b.kind != model::Block::Kind::Text && b.kind != model::Block::Kind::Header)
+                continue;
+            RichOptions o;
+            if (b.kind == model::Block::Kind::Header) {
+                o.font  = Font::BodyBold;
+                o.scale = 1.1f;
+            }
+            appendBody(b.text, o);
         }
-        if (b.kind != model::Block::Kind::Text && b.kind != model::Block::Kind::Header)
-            continue;
-        RichOptions o;
-        if (b.kind == model::Block::Kind::Header) {
-            o.font  = Font::BodyBold;
-            o.scale = 1.1f;
+        if (m.edited) {
+            RichOptions o;
+            o.edited = true;
+            appendBody({}, o);
         }
-        for (std::string &t : bodyTexts(ctx, b.text, o))
-            out.push_back(std::move(t));
     }
-    if (m.edited) {
-        RichOptions o;
-        o.edited = true;
-        for (std::string &t : bodyTexts(ctx, {}, o))
-            out.push_back(std::move(t));
+    for (size_t i = 0; i < m.attachments().size(); ++i) {
+        const auto &attachment = m.attachments()[i];
+        if (attachment.msgUnfurl || attachment.text.empty() || list.attachmentHidden(m, i))
+            continue;
+        int chars = 0, lines = 0;
+        const auto options =
+            attachmentBodyOptions(attachment, list.unfurlExpanded(m.ts, int(i)), chars, lines);
+        appendBody(attachment.text, options);
     }
     return out;
 }
@@ -1757,13 +1788,11 @@ void MessageRow::buildAttachment(ui::View *col, const model::Message &m, size_t 
     }
     if (!a.text.empty()) {
         // A bot card's text: 5 lines / 700 characters until "Show more".
-        RichOptions o;
-        o.maxLines          = a.linkPreview ? 3 : 0;
         const int  key      = int(index);
         const bool expanded = root && _list.unfurlExpanded(m.ts, key);
-        int        chars = 700, lines = 5;
-        if (root && !a.linkPreview && !expanded)
-            o.cutChars = &chars, o.cutLines = &lines;
+        int        chars = 0, lines = 0;
+        auto       o     = attachmentBodyOptions(a, !root || expanded, chars, lines);
+        o.labels         = root ? &_sel : nullptr;
         if (buildBody(ctx, c, a.text, o, this) != UINT32_MAX || expanded) {
             auto *more = c->add<RichLabel>(ctx, this);
             more->setContent(
