@@ -470,6 +470,28 @@ void WlWindow::setCursor(Cursor c) {
         app->applyCursor();
 }
 
+// Our resize edges take a press only where cursorAt shows them: a tiled,
+// maximised or full-screen window isn't resized from them (sway ignores the
+// request), so the press goes to the content under the edge.
+HitArea WlWindow::hitTestAt(Point p) const {
+    if (!_hitTest)
+        return HitArea::Client;
+    const HitArea a = _hitTest(p);
+    switch (a) {
+    case HitArea::ResizeTop:
+    case HitArea::ResizeBottom:
+    case HitArea::ResizeLeft:
+    case HitArea::ResizeRight:
+    case HitArea::ResizeTopLeft:
+    case HitArea::ResizeTopRight:
+    case HitArea::ResizeBottomLeft:
+    case HitArea::ResizeBottomRight:
+        return _resizable && floating() ? a : HitArea::Client;
+    default:
+        return a;
+    }
+}
+
 Cursor WlWindow::cursorAt(Point p) const {
     // The compositor shows resize cursors over its own borders; over ours we
     // have to, or the edges would look inert (Win32 gets this from NCHITTEST).

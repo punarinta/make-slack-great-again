@@ -31,6 +31,8 @@ The FreeBSD and OpenBSD downloads are a `.tar.gz` with the binary, its icon, a `
 
 **msga Multibackend** is the same app with more services: it adds Mattermost servers (every team you're in becomes a workspace) next to Slack and Claude Code. It comes for Linux, Windows and Apple Silicon Macs and updates itself like the standard build: [Linux](https://msga.app/download/msga-linux-x86_64-multi) · [macOS Apple Silicon](https://msga.app/download/msga-macos-arm64-multi.dmg) · [Windows](https://msga.app/download/msga-windows-x86_64-multi.exe). To build it yourself, configure with `-DMSGA_MULTIBACKEND=ON`.
 
+On Wayland, launch with `QT_WAYLAND_DISABLE_WINDOWDECORATION=1` to hide msga's title bar and the inset along the right and bottom edges.
+
 On macOS you can also install with Homebrew: `brew install --cask punarinta/msga/msga`. msga isn't notarized by Apple, so on first launch open System Settings → Privacy & Security and click "Open Anyway".
 
 ## Connecting to Slack
