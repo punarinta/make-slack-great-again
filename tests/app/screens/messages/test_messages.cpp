@@ -1421,6 +1421,49 @@ std::string clipboard(const char *mime = "text/plain;charset=utf-8") {
 
 } // namespace
 
+TEST("actions: the toolbar's Reply in thread opens the thread; not in the thread panel") {
+    Env           e(true);
+    const ConvRef design = e.conv("C0DESIGN");
+    Ts            root   = 0;
+    for (const model::Message &m : e.store.conversation(design).messages)
+        if (m.replyCount > 0)
+            root = m.ts;
+    REQUIRE(root != 0);
+    auto *h     = app().platform().testHooks();
+    auto  hover = [&](Ts ts) {
+        ui::View *row = e.row(ts);
+        REQUIRE(row != nullptr);
+        const ui::RectF rr = row->windowRect();
+        h->injectPointerMove(e.win->native(), {rr.x + 300, rr.y + std::min(rr.h / 2, 12.f)});
+        pump(4);
+        REQUIRE(e.list->toolbarRow() != nullptr);
+        CHECK(e.list->toolbarRow()->ts() == ts);
+    };
+    e.list->showConversation(design);
+    e.list->scrollToMessage(root, false, false);
+    pump(8);
+    hover(root);
+    ui::View *reply = e.list->replyButton();
+    REQUIRE(reply->visible());
+    CHECK_STR(reply->tooltip(), "Reply in thread");
+    // The menu still has it first.
+    CHECK(menuLabels(e.list->menuItems(root)).rfind("Reply in thread|", 0) == 0);
+    const ui::RectF br = reply->windowRect();
+    h->injectPointerMove(e.win->native(), {br.x + br.w / 2, br.y + br.h / 2});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump(4);
+    REQUIRE(e.threads.size() == 1);
+    CHECK(e.threads[0].first == design && e.threads[0].second == root);
+    // In the thread itself: no Reply in thread, on the root or a reply.
+    e.list->showThread(design, root);
+    REQUIRE(until([&] { return e.list->items().size() >= 3; }));
+    pump(8);
+    hover(root);
+    CHECK(!e.list->replyButton()->visible());
+    CHECK(menuLabels(e.list->menuItems(root)).find("Reply in thread") == std::string::npos);
+}
 TEST("actions: the message menu, item for item, acts through the backend") {
     Env           e(true);
     const ConvRef eng = e.conv("C0ENG");
@@ -1922,6 +1965,61 @@ TEST("actions: a shared message's files open in the viewer, never deleted or for
     pump(2);
 }
 
+TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #201)") {
+    Env           e(false);
+    const int64_t t0 = base::nowSecs() - 3600;
+    // Slack's shape: path = url_private (the GIF itself, no thumbnail),
+    // original = url_private_download.
+    model::File   gif;
+    gif.id            = "FGIF";
+    gif.name          = "bouncing-ball.gif";
+    gif.mime          = "image/gif";
+    gif.path          = asset("gifs/bouncing-ball.gif");
+    gif.original      = asset("gifs/download/bouncing-ball.gif");
+    gif.width         = 64;
+    gif.height        = 64;
+    // A backend with a still preview of the GIF (Mattermost's /preview).
+    model::File still = gif;
+    still.id          = "FSTILL";
+    still.path        = asset("avatars/mira.png");
+    still.original    = asset("gifs/bouncing-ball.gif");
+    model::Message m  = msg(0, t0, "look");
+    m.extras().files  = {gif, still};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts ts     = t0 * 1000000;
+    // The viewer's children: the bar, then its picture layers.
+    auto     images = [](ui::View *v) {
+        std::vector<CachedImage *> out;
+        for (size_t i = 1; i < v->childCount(); ++i)
+            out.push_back(static_cast<CachedImage *>(v->child(i)));
+        return out;
+    };
+    e.list->openFileViewer(ts, gif.path);
+    pump(2);
+    ui::Popup *viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    std::vector<CachedImage *> shown = images(viewer);
+    REQUIRE(shown.size() == 1);
+    CHECK_STR(shown[0]->path(), gif.path);
+    CHECK(shown[0]->animated());
+    viewer->close();
+    pump(2);
+    e.list->openFileViewer(ts, still.path);
+    pump(2);
+    viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    shown = images(viewer);
+    REQUIRE(shown.size() == 2);
+    CHECK_FALSE(shown[0]->animated());
+    CHECK_STR(shown[1]->path(), still.original);
+    CHECK(shown[1]->animated());
+    viewer->close();
+    pump(2);
+}
+
 TEST("actions: a remote CSV's Preview downloads it to a temporary file, removed once read") {
     Env           e(true);
     const ConvRef general = e.conv("C0GENERAL");
@@ -1986,7 +2084,7 @@ TEST("actions: hovering an avatar asks for the profile card; right click on the 
     CHECK(e.win->topPopup() == nullptr);
 }
 
-TEST("actions: the hover toolbar — react, forward, save, more; save toggles") {
+TEST("actions: the hover toolbar — react, reply, forward, save, more; save toggles") {
     Env           e(true);
     const ConvRef design  = e.conv("C0DESIGN");
     ConvRef       fwdConv = model::kNoConv;
@@ -2006,34 +2104,35 @@ TEST("actions: the hover toolbar — react, forward, save, more; save toggles") 
     const ui::RectF rr = row->windowRect();
     h->injectPointerMove(e.win->native(), {rr.x + 300, rr.y + 20});
     pump(4);
-    // The four buttons after the (empty) one-click reactions, their tooltips,
+    // The five buttons after the (empty) one-click reactions, their tooltips,
     // 28-px buttons in a 16/12-padded card
     // (Ask agent hidden: no agent links here).
     ui::View *fwd = findByTooltip(e.win->root().child(0), "Forward message");
     REQUIRE(fwd != nullptr);
     ui::View *card = fwd->parent();
     REQUIRE(card->visible());
-    REQUIRE(card->childCount() == 6);
+    REQUIRE(card->childCount() == 7);
     CHECK_FALSE(card->child(0)->visible()); // no one-click reactions without the shell
     CHECK_STR(card->child(1)->tooltip(), "Add reaction");
-    CHECK_STR(card->child(3)->tooltip(), "Save for later");
-    CHECK_FALSE(card->child(4)->visible());
-    CHECK_STR(card->child(5)->tooltip(), "More actions");
-    CHECK(near(card->frame().w, 16 + 4 * 28 + 3 * 4) && near(card->frame().h, 40));
+    CHECK_STR(card->child(2)->tooltip(), "Reply in thread");
+    CHECK_STR(card->child(4)->tooltip(), "Save for later");
+    CHECK_FALSE(card->child(5)->visible());
+    CHECK_STR(card->child(6)->tooltip(), "More actions");
+    CHECK(near(card->frame().w, 16 + 5 * 28 + 4 * 4) && near(card->frame().h, 40));
     // It straddles the row's top edge, 12 px from the right.
     CHECK(near(card->windowRect().y, rr.y - 20, 1));
     CHECK(near(card->windowRect().x + card->frame().w, e.win->size().w - 12, 1));
     // Forward asks the shell for its dialog; Save toggles the bookmark.
-    static_cast<ui::Clickable *>(card->child(2))->activate();
+    static_cast<ui::Clickable *>(card->child(3))->activate();
     CHECK(fwdConv == design && fwdTs == last.ts && fwdFile.empty());
-    static_cast<ui::Clickable *>(card->child(3))->activate();
+    static_cast<ui::Clickable *>(card->child(4))->activate();
     CHECK(e.store.findMessage(design, last.ts)->saved);
-    CHECK_STR(card->child(3)->tooltip(), "Remove from saved");
-    static_cast<ui::Clickable *>(card->child(3))->activate();
+    CHECK_STR(card->child(4)->tooltip(), "Remove from saved");
+    static_cast<ui::Clickable *>(card->child(4))->activate();
     CHECK_FALSE(e.store.findMessage(design, last.ts)->saved);
     // A reminder is a saved item too: Save removes it whole.
     e.backend.setReminder(design, last.ts, base::nowSecs() + 3600);
-    static_cast<ui::Clickable *>(card->child(3))->activate();
+    static_cast<ui::Clickable *>(card->child(4))->activate();
     CHECK(e.store.reminderAt(design, last.ts) == 0 && !e.store.findMessage(design, last.ts)->saved);
     // No toolbar on a pending send.
     e.backend.send(design, "pending one", 0, nullptr);
@@ -2081,7 +2180,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     REQUIRE(robot != nullptr);
     REQUIRE(robot->visible());
     CHECK(robot->icon() == gfx::Icon::Bot);
-    CHECK(robot->parent()->child(5) == findByTooltip(e.win->root().child(0), "More actions"));
+    CHECK(robot->parent()->child(6) == findByTooltip(e.win->root().child(0), "More actions"));
     CHECK(robot->ink() != ui::C::Accent);
     robot->activate();
     REQUIRE(actions.size() == 1);
@@ -3216,10 +3315,10 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
     pump(8);
     const Ts   a = t0 * 1000000, b = (t0 + 600) * 1000000, d = (t0 + 1200) * 1000000;
     // What a selection runs over, also for rows not on screen.
-    const auto texts = selectableTexts(e.ctx, *e.store.findMessage(c, b));
+    const auto texts = selectableTexts(*e.list, *e.store.findMessage(c, b));
     REQUIRE(texts.size() == 2);
     CHECK_STR(texts[1], "with code");
-    CHECK_STR(selectableTexts(e.ctx, *e.store.findMessage(c, d)).back(), "edited text (edited)");
+    CHECK_STR(selectableTexts(*e.list, *e.store.findMessage(c, d)).back(), "edited text (edited)");
     // A point on the first message's text maps to it.
     ui::View *l = findLeaf(e.row(a), "first message here");
     REQUIRE(l != nullptr);
@@ -3228,28 +3327,94 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
     CHECK(p.ts == a && p.offset == 0);
     CHECK(e.list->textPosAt({r.x + 1, r.y - 30}).ts == 0); // the header is not text
     // From "message" in the first to "with" in the second.
+    const std::string expected = "Me  " + base::formatTime(t0) + "\nmessage here\n\nMira  " +
+                                 base::formatTime(t0 + 600) + "\nsecond one\nwith";
     e.list->select({a, 6}, {b, 15}); // "second one\nwith code"
     CHECK(e.list->hasSelection());
-    CHECK_STR(e.list->selectedText(), "message here\nsecond one\nwith");
+    CHECK_STR(e.list->selectedText(), expected);
     auto *lab = static_cast<ui::Label *>(l);
     CHECK(lab->selectionFrom() == 6 && lab->selectionTo() == 18);
     // Backwards is the same selection.
     e.list->select({b, 15}, {a, 6});
-    CHECK_STR(e.list->selectedText(), "message here\nsecond one\nwith");
+    CHECK_STR(e.list->selectedText(), expected);
     ui::Event copy = key(plat::Key::C, plat::primaryMod());
     CHECK(e.list->onEvent(copy));
-    CHECK_STR(clipboard(), "message here\nsecond one\nwith");
+    CHECK_STR(clipboard(), expected);
     // NumLock and CapsLock ride along as modifiers; Ctrl+C still copies.
     app().platform().setClipboardText("before");
     ui::Event locked = key(plat::Key::C, plat::primaryMod() | plat::ModNum | plat::ModCaps);
     CHECK(e.list->onEvent(locked));
-    CHECK_STR(clipboard(), "message here\nsecond one\nwith");
+    CHECK_STR(clipboard(), expected);
     ui::Event esc = key(plat::Key::Escape, 0);
     CHECK(e.list->onEvent(esc));
     CHECK_FALSE(e.list->hasSelection());
     CHECK(lab->selectionTo() == 0);
     ui::Event copy2 = key(plat::Key::C, plat::primaryMod());
     CHECK_FALSE(e.list->onEvent(copy2)); // nothing selected: not ours
+}
+
+TEST("selection: bot alert text in a legacy attachment can be dragged and copied") {
+    Env            e(false);
+    const int64_t  t0                              = base::nowSecs() - 3600;
+    model::Message alert                           = msg(model::kNoUser, t0, "");
+    alert.extras().botName                         = "Monitor";
+    alert.extras().attachments.emplace_back().text = "*Service alert*";
+    const Ts                    ts                 = alert.ts;
+    std::vector<model::Message> messages;
+    messages.push_back(std::move(alert));
+    const ConvRef c = addConv(e.store, std::move(messages));
+    e.list->showConversation(c);
+    pump(8);
+    ui::View *label = findLeaf(e.row(ts), "Service alert");
+    REQUIRE(label != nullptr);
+    const ui::RectF r = label->windowRect();
+    ui::Event       down{ui::EventType::PointerDown};
+    down.button    = plat::Button::Left;
+    down.windowPos = {r.x + 1, r.y + r.h / 2};
+    CHECK(e.list->onEvent(down));
+    ui::Event move{ui::EventType::PointerMove};
+    move.windowPos = {r.x + r.w - 1, r.y + r.h / 2};
+    CHECK(e.list->onEvent(move));
+    ui::Event up{ui::EventType::PointerUp};
+    up.button = plat::Button::Left;
+    CHECK(e.list->onEvent(up));
+    CHECK_STR(e.list->selectedText(), "Service alert");
+    ui::Event copy = key(plat::Key::C, plat::primaryMod());
+    CHECK(e.list->onEvent(copy));
+    CHECK_STR(clipboard(), "Service alert");
+}
+
+TEST("selection: attachment copy uses the same collapsed preview as the row") {
+    Env            e(false);
+    model::Message alert = msg(0, base::nowSecs() - 3600, "Alert summary");
+    alert.extras().attachments.emplace_back().text =
+        "line one\nline two\nline three\nline four\nline five\nfull diagnostics";
+    const Ts                    ts = alert.ts;
+    std::vector<model::Message> messages;
+    messages.push_back(std::move(alert));
+    const ConvRef c = addConv(e.store, std::move(messages));
+    e.list->showConversation(c);
+    pump(8);
+    auto checkOffsets = [&] {
+        const auto parts = selectableTexts(*e.list, *e.store.findMessage(c, ts));
+        auto      *row   = static_cast<MessageRow *>(e.row(ts));
+        REQUIRE(row != nullptr);
+        const auto &labels = row->selectionLabels();
+        REQUIRE(labels.size() == parts.size());
+        for (size_t i = 0; i < parts.size(); ++i)
+            CHECK(labels[i]->textSize() == parts[i].size());
+    };
+    checkOffsets();
+    e.list->select({ts, 0}, {ts, UINT32_MAX});
+    CHECK(e.list->selectedText().find("full diagnostics") == std::string::npos);
+    e.list->toggleUnfurl(ts, 0);
+    pump(8);
+    checkOffsets();
+    e.list->select({ts, 0}, {ts, UINT32_MAX});
+    CHECK_STR(
+        e.list->selectedText(),
+        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics"
+    );
 }
 
 TEST("selection: a pointer drag runs from one message's text into the next ones") {
@@ -3262,9 +3427,12 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     const ConvRef c = addConv(e.store, std::move(ms));
     e.list->showConversation(c);
     pump(8);
-    const Ts  a = t0 * 1000000, d = (t0 + 120) * 1000000;
-    ui::View *l1 = findLeaf(e.row(a), "first message here");
-    ui::View *l3 = findLeaf(e.row(d), "third text");
+    const Ts          a = t0 * 1000000, d = (t0 + 120) * 1000000;
+    const std::string expected = "Me  " + base::formatTime(t0) + "\nfirst message here\n\nMe  " +
+                                 base::formatTime(t0 + 60) + "\nsecond one\n\nMe  " +
+                                 base::formatTime(t0 + 120) + "\nthird text";
+    ui::View         *l1       = findLeaf(e.row(a), "first message here");
+    ui::View         *l3       = findLeaf(e.row(d), "third text");
     REQUIRE(l1 != nullptr && l3 != nullptr);
     const ui::RectF r1 = l1->windowRect(), r3 = l3->windowRect();
     auto           *h = app().platform().testHooks();
@@ -3279,7 +3447,7 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     }
     h->injectPointerMove(e.win->native(), {r3.x + r3.w, r3.y + r3.h / 2});
     pump(2);
-    CHECK_STR(e.list->selectedText(), "first message here\nsecond one\nthird text");
+    CHECK_STR(e.list->selectedText(), expected);
     // Over the header between texts: the next message's start.
     const ui::RectF r2 = findLeaf(e.row(d - 60000000), "second one")->windowRect();
     h->injectPointerMove(e.win->native(), {r2.x + 40, r2.y - 4});
@@ -3291,7 +3459,7 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     pump(2);
     h->injectButton(e.win->native(), plat::Button::Left, false);
     pump(2);
-    CHECK_STR(e.list->selectedText(), "first message here\nsecond one\nthird text");
+    CHECK_STR(e.list->selectedText(), expected);
 }
 
 TEST("selection: a click copies inline code or a whole code block; a drag still selects") {
@@ -3633,7 +3801,7 @@ TEST("selection: runs over a table's cells, tab apart, a row per line") {
     e.list->showConversation(c);
     pump(8);
     const Ts   a     = t0 * 1000000;
-    const auto texts = selectableTexts(e.ctx, *e.store.findMessage(c, a));
+    const auto texts = selectableTexts(*e.list, *e.store.findMessage(c, a));
     REQUIRE(texts.size() == 2);
     CHECK_STR(texts[1], "Name\tScore\nAnn\t12\nBob\t7");
     auto *tv = static_cast<TableView *>(findLeaf(e.row(a), "*Name* | Score"));

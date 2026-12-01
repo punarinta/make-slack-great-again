@@ -58,6 +58,10 @@ public:
     // The Claude Code workspace: nothing to sign in to — the CLI must be
     // there and logged in.
     void connectClaudeCode();
+#ifdef MSGA_MULTIBACKEND
+    // A Mattermost server: every team of the account becomes a workspace.
+    void connectMattermost();
+#endif
     // OAuth with app keys ("Use app keys (OAuth) instead").
     void loginWithAppKeys();
     // A msga:// URL from the OS (the OAuth callback). True if consumed.

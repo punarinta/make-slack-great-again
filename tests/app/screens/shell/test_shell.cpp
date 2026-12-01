@@ -4064,6 +4064,7 @@ struct LiveFake : fake::FakeBackend {
     Capabilities capabilities() const override {
         Capabilities c = fake::FakeBackend::capabilities();
         c.huddles      = huddles;
+        c.fileUpload   = fileUpload;
         return c;
     }
     bool threadFollowed(ConvRef, Ts root) const override { return root == followedRoot; }
@@ -4072,6 +4073,7 @@ struct LiveFake : fake::FakeBackend {
     PresenceMode         mode         = PresenceMode::Native;
     int                  activity     = 0;
     bool                 huddles      = false; // Slack's: banner, pills, huddle notifications
+    bool                 fileUpload   = true;  // false: a forward's files go as links
     Ts                   followedRoot = 0;
 };
 
@@ -5079,6 +5081,73 @@ TEST("forward: portable text for another workspace — mentions become words") {
             " see #design and @here, @devs: *bold* <https://x.test|link> :tada: Sep 1"
     );
     CHECK_STR(shell::portableMrkdwn(w.a, "<@U0NOBODY|ghost> &lt;b&gt;"), "@ghost &lt;b&gt;");
+}
+
+TEST("forward: an attachment-only Slack alert shares the original message link") {
+    TwoWorkspaces w;
+    const ConvRef source = w.a.findConversation("C0DESIGN");
+    const ConvRef dest   = w.a.findConversation("C0GENERAL");
+    w.a.workspaceUrl     = "https://lumen.slack.com/";
+    Message alert;
+    alert.ts                                       = w.a.conversation(source).latest + 1000;
+    alert.extras().attachments.emplace_back().text = "*Service alert*";
+    const Ts ts                                    = alert.ts;
+    w.a.addMessage(source, std::move(alert));
+    w.ctx.forwardMessage(source, ts, {});
+    pump();
+    auto *dlg = w.win->topPopup();
+    REQUIRE(dlg != nullptr);
+    typeInto(*w.win, "#gen");
+    press(*w.win, plat::Key::Enter);
+    auto *button = static_cast<ui::Clickable *>(findNamed(dlg, "Forward"));
+    REQUIRE(button != nullptr && button->enabled());
+    const size_t before = w.a.conversation(dest).messages.size();
+    button->onClick();
+    pump();
+    REQUIRE(w.a.conversation(dest).messages.size() == before + 1);
+    CHECK_STR(w.a.conversation(dest).messages.back().text, w.a.permalink(source, ts));
+}
+
+TEST("forward: an attachment-only Slack alert with a file shares its link under the header") {
+    TwoWorkspaces w;
+    w.fa.fileUpload      = false; // the file as a link: nothing to download
+    const ConvRef source = w.a.findConversation("C0DESIGN");
+    const ConvRef dest   = w.a.findConversation("C0GENERAL");
+    w.a.workspaceUrl     = "https://lumen.slack.com/";
+    Message alert;
+    alert.ts                                       = w.a.conversation(source).latest + 1000;
+    alert.user                                     = w.a.me;
+    alert.extras().attachments.emplace_back().text = "*Service alert*";
+    File f;
+    f.id       = "F0GRAPH";
+    f.name     = "graph.png";
+    f.original = "https://files.example/F0GRAPH/graph.png";
+    alert.extras().files.push_back(std::move(f));
+    const Ts ts = alert.ts;
+    w.a.addMessage(source, std::move(alert));
+    w.ctx.forwardMessage(source, ts, {});
+    pump();
+    auto *dlg = w.win->topPopup();
+    REQUIRE(dlg != nullptr);
+    typeInto(*w.win, "#gen");
+    press(*w.win, plat::Key::Enter);
+    auto *button = static_cast<ui::Clickable *>(findNamed(dlg, "Forward"));
+    REQUIRE(button != nullptr && button->enabled());
+    const size_t before = w.a.conversation(dest).messages.size();
+    button->onClick();
+    for (int i = 0; i < 200 && w.a.conversation(dest).messages.size() == before; ++i)
+        app().pump(5);
+    REQUIRE(w.a.conversation(dest).messages.size() == before + 1);
+    CHECK_STR(
+        w.a.conversation(dest).messages.back().text,
+        str::concat(
+            {"> *",
+             w.a.user(w.a.me).label(),
+             "* wrote in #design:\n",
+             w.a.permalink(source, ts),
+             "\nhttps://files.example/F0GRAPH/graph.png"}
+        )
+    );
 }
 
 TEST("forward: with two workspaces a picker sends it into the other one") {

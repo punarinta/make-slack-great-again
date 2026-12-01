@@ -6,7 +6,9 @@
 #
 #   PR into `release`      build + test everything, publish nothing
 #   push to `release`      (= merging that PR) build + test, then publish:
-#                          GitHub Release (binaries + manifests), Homebrew cask,
+#                          GitHub Release (binaries + manifests; Linux,
+#                          Windows and Apple Silicon twice: Standard, and
+#                          Multibackend as "-multi" assets), Homebrew cask,
 #                          msga's own Flatpak repository (msga.app/flatpak),
 #                          FlatPark: the listing PR, then release notices
 #                          (flatpark.yml)
@@ -202,7 +204,8 @@ jobs:
         run: |
           set -euo pipefail
           tree="$(git rev-parse 'HEAD^{tree}')"
-          want="release-freebsd release-linux release-macos release-macos-x86_64 release-openbsd release-windows"
+          # Sorted, as jq's unique gives them.
+          want="release-freebsd release-linux release-linux-multi release-macos release-macos-multi release-macos-x86_64 release-openbsd release-windows release-windows-multi"
           runs="$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --event pull_request \
               --status success -L 20 --json databaseId --jq '.[].databaseId')"
           for id in $runs; do
@@ -222,11 +225,20 @@ jobs:
           echo "No PR run tested this exact tree (${tree:0:12}): building it here." >>"$GITHUB_STEP_SUMMARY"
 
   # ── Linux: static musl binary, tests on musl, X11 smoke launch ─────────────
+  # Twice: the Standard build and the Multibackend one (-multi, adds
+  # Mattermost; msga.app downloads only, no packages).
   linux:
     needs: prepare
     if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
     runs-on: ubuntu-24.04
+    name: linux${{ matrix.variant }}
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: "", flag: "" }
+          - { variant: "-multi", flag: "--multi" }
     steps:
       - uses: actions/checkout@v7
       # Fonts for the text/UI tests (mounted into the build container) and
@@ -240,23 +252,24 @@ jobs:
       - name: Set the release version
         run: perl -pi -e 's/set\(MSGA_VERSION \d+\)/set(MSGA_VERSION ${{ needs.prepare.outputs.version }})/' version.cmake
       - name: Build, test, smoke launch
-        run: scripts/release-linux-static.sh
+        run: scripts/release-linux-static.sh ${{ matrix.flag }}
       # FlatPark (packaging/flatpark) installs this very binary: its unpack
-      # script must still take it.
+      # script must still take it. (The Standard build only.)
       - name: FlatPark package
+        if: matrix.variant == ''
         run: packaging/flatpark/stage.sh "$RUNNER_TEMP/flatpark" dist/msga-linux-x86_64
       - uses: actions/upload-artifact@v7
         with:
-          name: release-linux
+          name: release-linux${{ matrix.variant }}
           path: |
-            dist/msga-linux-x86_64
-            dist/msga-linux-x86_64.manifest
+            dist/msga-linux-x86_64${{ matrix.variant }}
+            dist/msga-linux-x86_64${{ matrix.variant }}.manifest
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
-          name: symbols-linux-${{ needs.prepare.outputs.tag }}
-          path: dist/msga-linux-x86_64.debug
+          name: symbols-linux${{ matrix.variant }}-${{ needs.prepare.outputs.tag }}
+          path: dist/msga-linux-x86_64${{ matrix.variant }}.debug
           retention-days: 90
 
   # ── Windows: mingw cross-build in Docker, Wine smoke launch ────────────────
@@ -264,7 +277,14 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
     runs-on: ubuntu-24.04
+    name: windows${{ matrix.variant }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: "", flag: "" }
+          - { variant: "-multi", flag: "--multi" }
     steps:
       - uses: actions/checkout@v7
       - name: Install Wine and Xvfb
@@ -275,19 +295,19 @@ jobs:
       - name: Set the release version
         run: perl -pi -e 's/set\(MSGA_VERSION \d+\)/set(MSGA_VERSION ${{ needs.prepare.outputs.version }})/' version.cmake
       - name: Build, smoke launch under Wine
-        run: scripts/release-windows.sh
+        run: scripts/release-windows.sh ${{ matrix.flag }}
       - uses: actions/upload-artifact@v7
         with:
-          name: release-windows
+          name: release-windows${{ matrix.variant }}
           path: |
-            dist/msga-windows-x86_64.exe
-            dist/msga-windows-x86_64.manifest
+            dist/msga-windows-x86_64${{ matrix.variant }}.exe
+            dist/msga-windows-x86_64${{ matrix.variant }}.manifest
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
-          name: symbols-windows-${{ needs.prepare.outputs.tag }}
-          path: dist/msga-windows-x86_64.debug
+          name: symbols-windows${{ matrix.variant }}-${{ needs.prepare.outputs.tag }}
+          path: dist/msga-windows-x86_64${{ matrix.variant }}.debug
           retention-days: 90
 
   # ── FreeBSD / OpenBSD: cross-built against a downloaded sysroot ────────────
@@ -346,17 +366,19 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
     runs-on: macos-${{ matrix.os }}
-    name: macos (${{ matrix.os }})
+    name: macos (${{ matrix.os }}${{ matrix.variant }})
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         # ship / symbols: the artifacts of this runner's DMG and dSYM ("" = a
-        # check only).
+        # check only). variant "-multi": the Multibackend DMG (--multi), Apple
+        # Silicon only: there is no Multibackend build for Intel Macs.
         include:
-          - { os: "26", ship: release-macos, symbols: symbols-macos }
-          - { os: "15", ship: "", symbols: "" }
-          - { os: "15-intel", ship: release-macos-x86_64, symbols: symbols-macos-x86_64 }
+          - { os: "26", ship: release-macos, symbols: symbols-macos, variant: "", flag: "" }
+          - { os: "15", ship: "", symbols: "", variant: "", flag: "" }
+          - { os: "15-intel", ship: release-macos-x86_64, symbols: symbols-macos-x86_64, variant: "", flag: "" }
+          - { os: "26", ship: release-macos-multi, symbols: symbols-macos-multi, variant: "-multi", flag: "--multi" }
     steps:
       - uses: actions/checkout@v7
       - name: Install CMake and Ninja
@@ -366,32 +388,32 @@ jobs:
       - name: Set the release version
         run: perl -pi -e 's/set\(MSGA_VERSION \d+\)/set(MSGA_VERSION ${{ needs.prepare.outputs.version }})/' version.cmake
       - name: Build, test, DMG
-        run: scripts/release-mac.sh
+        run: scripts/release-mac.sh ${{ matrix.flag }}
       # release-mac.sh names everything after the runner's CPU (uname -m).
       - name: Check the CPU
         if: matrix.ship != ''
         run: |
           set -euo pipefail
           arch="$(uname -m)"
-          want=arm64; [[ "${{ matrix.ship }}" == release-macos-x86_64 ]] && want=x86_64
+          want=arm64; [[ "${{ matrix.ship }}" == release-macos-x86_64* ]] && want=x86_64
           [[ "$arch" == "$want" ]] || { echo "::error::built on $arch, expected $want"; exit 1; }
-          lipo -archs build-release-mac/msga.app/Contents/MacOS/msga | grep -qx "$want" ||
+          lipo -archs "build-release-mac${{ matrix.variant }}/msga.app/Contents/MacOS/msga" | grep -qx "$want" ||
               { echo "::error::msga is not a $want binary"; exit 1; }
-          echo "arch=$arch" >>"$GITHUB_ENV"
+          echo "stem=msga-macos-${arch}${{ matrix.variant }}" >>"$GITHUB_ENV"
       - if: matrix.ship != ''
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.ship }}
           path: |
-            dist/msga-macos-${{ env.arch }}.dmg
-            dist/msga-macos-${{ env.arch }}.manifest
+            dist/${{ env.stem }}.dmg
+            dist/${{ env.stem }}.manifest
           if-no-files-found: error
           retention-days: 7
       - if: matrix.ship != ''
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.symbols }}-${{ needs.prepare.outputs.tag }}
-          path: dist/msga-macos-${{ env.arch }}.dSYM
+          path: dist/${{ env.stem }}.dSYM
           retention-days: 90
 
   # ── Flatpak: builds (from this checkout) and lints; the repo is kept ──────
@@ -486,7 +508,9 @@ jobs:
         run: |
           set -euo pipefail
           assets=(msga-linux-x86_64 msga-windows-x86_64.exe msga-macos-arm64.dmg msga-macos-x86_64.dmg
-                  msga-freebsd-x86_64.tar.gz msga-openbsd-x86_64.tar.gz)
+                  msga-freebsd-x86_64.tar.gz msga-openbsd-x86_64.tar.gz
+                  msga-linux-x86_64-multi msga-windows-x86_64-multi.exe
+                  msga-macos-arm64-multi.dmg)
           for a in "${assets[@]}"; do
               stem="${a%.tar.gz}"; [[ "$stem" != "$a" ]] || stem="${a%.*}"
               m="dist/${stem}.manifest"

@@ -190,6 +190,15 @@ foreach(opt MSGA_SELF_UPDATE MSGA_INSTALL_LAUNCHER)
     endif()
 endforeach()
 
+# The Multibackend build: the services beyond Slack and Claude Code
+# (Mattermost) compiled in. Off, the standard build carries none of their
+# code; on, the release assets carry a "-multi" suffix (app/update), so each
+# build updates to its own kind.
+option(MSGA_MULTIBACKEND "Build the Multibackend variant (adds Mattermost)" OFF)
+if(MSGA_MULTIBACKEND)
+    target_compile_definitions(msga_flags INTERFACE MSGA_MULTIBACKEND)
+endif()
+
 # Linker maps for tools/size_report.py (per-module size + budgets).
 option(MSGA_SIZE_MAP "Write <exe>.map linker maps for the size report" ON)
 function(msga_size_map target)

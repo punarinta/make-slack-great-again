@@ -154,7 +154,7 @@ public:
     // Since the last Frame, a frame callback came: the compositor paces the
     // next one. Otherwise (nothing presented, first frame) WlApp paces it.
     bool        callbackPaced() const { return _callbackPaced; }
-    HitArea     hitTestAt(Point p) const { return _hitTest ? _hitTest(p) : HitArea::Client; }
+    HitArea     hitTestAt(Point p) const;
     Cursor      cursorAt(Point p) const;
     int         cursorScale() const; // integer scale for wl_cursor theme images
     void        outputGone(Output *o);

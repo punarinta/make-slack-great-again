@@ -144,8 +144,9 @@ public:
         const std::vector<std::string> &files
     );
     // The error banner: a message no call waits for (a queued Claude Code
-    // message that never went out), shown for a few seconds.
+    // message that never went out), shown for a few seconds or until closed.
     void               showError(const std::string &message);
+    void               hideError();                                 // its close button
     ui::Label         *errorBanner() const { return _errorBanner; } // tests
     // The parallel-usage banner: the same app keys run on another device and
     // keep interrupting the realtime connection. Stays until closed.
@@ -356,7 +357,7 @@ private:
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);
-    void        buildMain(ui::View *parent);
+    void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
     void        addWorkspace(ui::PointF anchor);
@@ -615,12 +616,20 @@ private:
     // a click after a restart needs this to still resolve.
     std::unordered_map<uint64_t, Notified> _notified;
     std::unordered_set<std::string>        _notifiedHuddles; // "key\x1Fconv": announced, still live
-    plat::TimerId                          _notifySaveTimer = 0; // saveNotifiedSoon's
-    uint64_t                               _nextNotifyId    = 1; // nextNotifyId's, persisted
-    std::vector<plat::TimerId>             _resolveTimers;       // notifyWhenUsersResolve's
-    std::vector<std::unique_ptr<Running>>  _running;
-    plat::TimerId                          _attentionTimer = 0;
-    ui::Popup                             *_forward        = nullptr; // the open forward dialog
+    // Settings::notifyOnceUntilRead: "key\x1Fconv\x1Froot" -> the message
+    // that alerted, and when. Cleared once read (the conversation's lastRead,
+    // a thread's ThreadRead) or after kNotifyOnceExpirySecs; not persisted.
+    struct Alerted {
+        model::Ts ts = 0;
+        int64_t   at = 0; // base::nowSecs()
+    };
+    std::unordered_map<std::string, Alerted> _alertedUnread;
+    plat::TimerId                            _notifySaveTimer = 0; // saveNotifiedSoon's
+    uint64_t                                 _nextNotifyId    = 1; // nextNotifyId's, persisted
+    std::vector<plat::TimerId>               _resolveTimers;       // notifyWhenUsersResolve's
+    std::vector<std::unique_ptr<Running>>    _running;
+    plat::TimerId                            _attentionTimer = 0;
+    ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
     settings::SettingsDialog *_settingsDlg   = nullptr;
     // What the message views were built with (a change rebuilds them).
@@ -649,6 +658,7 @@ private:
     std::shared_ptr<int>       _agentAlive       = std::make_shared<int>(0);
     // The error banner (5 s), and what the composer was last given
     // (applyComposerAccess hands changes on only).
+    ui::View                  *_errorBar         = nullptr; // the banner: text + close
     ui::Label                 *_errorBanner      = nullptr;
     bool                       _ownsBackendError = false; // set ctx.backend.onError
     plat::TimerId              _errorTimer       = 0;

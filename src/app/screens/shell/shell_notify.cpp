@@ -27,10 +27,13 @@ namespace shell {
 
 namespace {
 
-constexpr int    kNotifyResolveStep  = 150; // ms between tries to resolve names
-constexpr int    kNotifyResolveTries = 10;
-constexpr size_t kMaxBody            = 100;
-constexpr int    kNotifyTimeoutMs    = 5000;
+constexpr int     kNotifyResolveStep    = 150; // ms between tries to resolve names
+constexpr int     kNotifyResolveTries   = 10;
+constexpr size_t  kMaxBody              = 100;
+constexpr int     kNotifyTimeoutMs      = 5000;
+// "Notify once until read": a read that never reaches us (another client,
+// a lost event) silences a conversation for at most this long.
+constexpr int64_t kNotifyOnceExpirySecs = 3600;
 
 // The body's cap: 97 characters and "…".
 std::string capped(std::string_view s) {
@@ -139,6 +142,13 @@ uint64_t Shell::post(const plat::Notification &n) {
 }
 
 void Shell::postNotification(plat::Notification n, std::vector<std::string> pics, Notified where) {
+    // Pop-ups off: the sound alone, nothing shown, nothing to click or
+    // take back later.
+    if (!_settings.notifyPopups) {
+        if (_settings.notifySound)
+            sounds::play(_ctx.app.platform(), _settings.soundId);
+        return;
+    }
     n.timeoutMs    = kNotifyTimeoutMs;
     // The chosen sound is ours to play; whether the OS plays its own is
     // sounds.h's call.
@@ -217,6 +227,27 @@ void Shell::maybeNotify(
     if (effectiveLevel(c) != model::NotifyLevel::All && !important)
         return;
 
+    // Once until read: the first message alerts, the rest wait for the
+    // read. Claimed before the names resolve, so a burst that defers
+    // still alerts once; the deferred re-entry finds its own claim.
+    if (!_settings.notifyOnceUntilRead) {
+        _alertedUnread.clear();
+    } else {
+        const std::string tag = str::concat({key, "\x1F", c.id, "\x1F", std::to_string(root)});
+        const int64_t     now = base::nowSecs();
+        auto              it  = _alertedUnread.find(tag);
+        if (it != _alertedUnread.end() && it->second.ts != m.ts) {
+            const bool read  = !root && c.lastRead >= it->second.ts;
+            const bool stale = now - it->second.at >= kNotifyOnceExpirySecs;
+            if (!read && !stale)
+                return;
+            _alertedUnread.erase(it);
+            it = _alertedUnread.end();
+        }
+        if (it == _alertedUnread.end())
+            _alertedUnread[tag] = {m.ts, now};
+    }
+
     // The author and raw mentions resolved
     // first (at most ~1.5 s), so the text names people.
     if (allowDefer) {
@@ -270,13 +301,23 @@ void Shell::maybeNotify(
 // Read on any client: the conversation's top-level messages up to its read
 // cursor, or a thread's replies up to ch.ts. Huddles and reminders stay.
 void Shell::withdrawRead(const model::Store &st, const std::string &key, const model::Change &ch) {
-    if (_notified.empty() || ch.conv >= st.conversationCount())
+    if (ch.conv >= st.conversationCount())
         return;
     const model::Conversation &c      = st.conversation(ch.conv);
     const bool                 thread = ch.kind == model::ChangeKind::ThreadRead;
     const Ts                   root   = thread ? ch.thread : 0;
     const Ts                   upTo   = thread ? ch.ts : c.lastRead;
     if (!upTo)
+        return;
+    // A thread's read lifts its "once until read" hold (a conversation's is
+    // checked against lastRead as it alerts).
+    if (thread && !_alertedUnread.empty()) {
+        const auto it =
+            _alertedUnread.find(str::concat({key, "\x1F", c.id, "\x1F", std::to_string(root)}));
+        if (it != _alertedUnread.end() && it->second.ts <= upTo)
+            _alertedUnread.erase(it);
+    }
+    if (_notified.empty())
         return;
     std::vector<uint64_t> gone;
     for (const auto &[id, n] : _notified)

@@ -25,8 +25,33 @@ namespace shell {
 
 namespace {
 
-constexpr float kColumnMaxW  = 1040; // the editor column, Slack's measure
-constexpr int   kSaveDelayMs = 2500; // autosave this long after typing stops
+constexpr float kColumnMaxW  = 1040;  // the editor column, Slack's measure
+constexpr int   kSaveDelayMs = 2500;  // autosave this long after typing stops
+constexpr int   kRetryMaxMs  = 60000; // a failing save retries at most this far apart
+
+// A refusal no retry can turn around: the sign-in (token type, scopes,
+// workspace policy) can't write canvases at all. Retrying these every few
+// seconds only re-raised the error banner for good (issue #200).
+bool permanentSaveError(const std::string &e) {
+    static const char *const kCodes[] = {
+        "not_allowed_token_type",
+        "missing_scope",
+        "no_permission",
+        "access_denied",
+        "restricted_action",
+        "unknown_method",
+        "method_deprecated",
+        "org_login_required",
+        "enterprise_is_restricted",
+        "team_is_restricted",
+        "user_is_restricted",
+        "ekm_access_denied",
+    };
+    for (const char *c : kCodes)
+        if (e == c)
+            return true;
+    return false;
+}
 
 using EditAt = std::function<void(uint32_t at)>;
 
@@ -242,8 +267,12 @@ void CanvasPage::dropTimer() {
 }
 
 void CanvasPage::armSave() {
+    // After failures, slower each time: 2.5 s, 5 s, 10 s … up to a minute.
+    int delay = kSaveDelayMs;
+    for (int i = 1; i < _failures && delay < kRetryMaxMs; ++i)
+        delay *= 2;
     dropTimer();
-    _saveTimer = _ctx.app.addTimer(kSaveDelayMs, false, [this] {
+    _saveTimer = _ctx.app.addTimer(std::min(delay, kRetryMaxMs), false, [this] {
         _saveTimer = 0;
         flushPendingSave();
     });
@@ -274,6 +303,7 @@ void CanvasPage::openFile(ConvRef conv, const std::string &fileId, const std::st
     _lastHtml    = {};
     _serverTitle = _fileId.empty() ? std::string() : title;
     _refetching  = false;
+    _failures    = 0;
     setReadOnly(ReadOnly::None);
     _loading = true;
     _title->setText(_serverTitle);
@@ -706,9 +736,13 @@ void CanvasPage::flushPendingSave() {
                 if (fileId.empty()) {
                     _saving    = false;
                     _bodyDirty = true;
-                    // Every failure shows the banner.
-                    if (onError)
+                    // The first failure of a run shows the banner; retries don't.
+                    if (_failures++ == 0 && onError)
                         onError(arg(tr("Could not create canvas: %1"), error));
+                    if (permanentSaveError(error)) {
+                        setReadOnly(ReadOnly::NotPermitted);
+                        return;
+                    }
                     // It had a canvas we didn't know about (a free team's
                     // canvas tab): adopt it and save as an edit instead.
                     if (error.find("already_exists") != std::string::npos) {
@@ -724,7 +758,8 @@ void CanvasPage::flushPendingSave() {
                     armSave();
                     return;
                 }
-                _fileId = std::move(fileId);
+                _failures = 0;
+                _fileId   = std::move(fileId);
                 _menuBtn->setVisible(true);
                 auto finish = [this, alive, seq](bool, const std::string &) {
                     if (alive.expired())
@@ -783,16 +818,22 @@ void CanvasPage::flushPendingSave() {
             if (seq != _seq)
                 return;
             if (ok) {
+                _failures = 0;
                 loadContent();
                 return;
             }
-            // Every failure shows the banner.
-            if (onError)
+            // The first failure of a run shows the banner; retries (slower
+            // each time) don't, or it would never go away.
+            if (_failures++ == 0 && onError)
                 onError(arg(tr("Canvas edit failed: %1"), error));
             if (error.find("canvas_not_found") != std::string::npos) {
                 // Not addressable as a canvas (a free team's tab made in
                 // Slack's own editor): retrying can never succeed.
                 setReadOnly(ReadOnly::NotAddressable);
+                return;
+            }
+            if (permanentSaveError(error)) { // nor where this sign-in can't write
+                setReadOnly(ReadOnly::NotPermitted);
                 return;
             }
             // The edits stay and the next save retries — as a whole document:
@@ -814,7 +855,12 @@ void CanvasPage::setReadOnly(ReadOnly cause) {
                      "editable through the Slack API — it is read-only here.")
               )
         : cause == ReadOnly::NoAccess ? std::string(tr("You don't have access to this canvas."))
-                                      : std::string()
+        : cause == ReadOnly::NotPermitted
+            ? std::string(
+                  tr("Slack doesn't let this sign-in edit canvases, so changes here can't be "
+                     "saved — it is read-only here.")
+              )
+            : std::string()
     );
     _notice->setVisible(readOnly);
     _title->setEnabled(!readOnly);
@@ -893,6 +939,7 @@ void CanvasPage::clear() {
     _lastHtml.clear();
     _serverTitle.clear();
     _refetching = _saving = false;
+    _failures             = 0;
     setReadOnly(ReadOnly::None);
     _loading = true;
     _title->clear();

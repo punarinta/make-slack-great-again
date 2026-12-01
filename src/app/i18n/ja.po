@@ -276,7 +276,7 @@ msgstr "Claude Code がメッセージを受け取りませんでした。"
 msgid "Claude Code stopped before it answered."
 msgstr "Claude Codeは回答する前に停止しました。"
 
-#: src/app/claude/backend_manage.cpp src/app/claude/backend_send.cpp src/app/slack/slack_actions.cpp
+#: src/app/claude/backend_manage.cpp src/app/claude/backend_send.cpp src/app/mattermost/backend.cpp src/app/slack/slack_actions.cpp
 msgid "Couldn't send message: %1"
 msgstr "メッセージを送信できませんでした: %1"
 
@@ -702,6 +702,10 @@ msgstr "サーバーのURLが無効です"
 msgid "network error"
 msgstr "ネットワークエラー"
 
+#: src/app/mattermost/backend.cpp
+msgid "Couldn't open the conversation: %1"
+msgstr "会話を開けませんでした: %1"
+
 #: src/app/media/audio_errors.cpp
 msgid "Audio playback failed"
 msgstr "音声の再生に失敗しました"
@@ -1027,6 +1031,10 @@ msgid "Add reaction"
 msgstr "リアクションを追加"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Reply in thread"
+msgstr "スレッドで返信"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Forward message"
 msgstr "メッセージを転送"
 
@@ -1063,6 +1071,10 @@ msgid "Several people are typing…"
 msgstr "複数の人が入力中…"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Open thread"
+msgstr "スレッドを開く"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Remove from saved"
 msgstr "保存済みから削除"
 
@@ -1081,14 +1093,6 @@ msgstr "Slack はサードパーティ製アプリからこの種類のボット
 #: src/app/screens/messages/message_list.cpp
 msgid "Couldn't press the button: %1"
 msgstr "ボタンを押せませんでした: %1"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "Reply in thread"
-msgstr "スレッドで返信"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "Open thread"
-msgstr "スレッドを開く"
 
 #: src/app/screens/messages/message_list.cpp src/app/screens/messages/thread_panel.cpp
 msgid "Mute thread"
@@ -1942,8 +1946,16 @@ msgid "Notify me when a huddle starts"
 msgstr "ハドルが開始したら通知する"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Notify once per conversation until it's read"
+msgstr "会話を読むまで通知は1回だけにする"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Highlight mentions-only channels for any new message"
 msgstr "「メンションのみ」のチャンネルも新着メッセージがあれば強調表示する"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show notification pop-ups"
+msgstr "通知のポップアップを表示する"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Play a sound for notifications"
@@ -2532,6 +2544,10 @@ msgid "Login failed"
 msgstr "ログインに失敗しました"
 
 #: src/app/screens/shell/accounts.cpp
+msgid "This workspace needs msga Multibackend, the build with more services. Download it from msga.app to open it."
+msgstr "このワークスペースには、より多くのサービスに対応したビルド msga Multibackend が必要です。msga.app からダウンロードして開いてください。"
+
+#: src/app/screens/shell/accounts.cpp
 msgid "Convert to session"
 msgstr "セッションに切り替え"
 
@@ -2638,6 +2654,10 @@ msgstr "このキャンバスは Slack の組み込みエディタで作成さ�
 #: src/app/screens/shell/canvas_page.cpp
 msgid "You don't have access to this canvas."
 msgstr "このキャンバスにアクセスする権限がありません。"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Slack doesn't let this sign-in edit canvases, so changes here can't be saved — it is read-only here."
+msgstr "このサインインでは Slack がキャンバスの編集を許可していないため、ここでの変更は保存できません。ここでは読み取り専用です。"
 
 #: src/app/screens/shell/canvas_page.cpp
 msgid "Delete canvas"
@@ -4083,6 +4103,82 @@ msgstr "そのセッションは拒否されました — クッキーの有効�
 #: src/app/screens/shell/signin_dialogs.cpp
 msgid "That workspace loaded but Slack didn't hand out a session token — the cookie has probably expired, or it belongs to an account without access to that workspace. Sign in to Slack again and copy a fresh cookie."
 msgstr "ワークスペースは読み込めましたが、Slackがセッショントークンを返しませんでした — クッキーの有効期限が切れているか、そのワークスペースにアクセスできないアカウントのクッキーである可能性があります。Slackに再度サインインして、新しいクッキーをコピーしてください。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Add Mattermost server"
+msgstr "Mattermost サーバーを追加"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Sign in with your Mattermost account. Every team you're in is added as a workspace."
+msgstr "Mattermost アカウントでサインインしてください。参加しているすべてのチームがワークスペースとして追加されます。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Server"
+msgstr "サーバー"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Email or username"
+msgstr "メールアドレスまたはユーザー名"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Login"
+msgstr "ログイン"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Password"
+msgstr "パスワード"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "MFA code"
+msgstr "MFA コード"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Token"
+msgstr "トークン"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Use an access token instead"
+msgstr "代わりにアクセストークンを使う"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter your server's address (e.g. chat.example.com)."
+msgstr "サーバーのアドレスを入力してください（例: chat.example.com）。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Paste a personal access token."
+msgstr "個人用アクセストークンを貼り付けてください。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter your login and password."
+msgstr "ログインとパスワードを入力してください。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Signing in…"
+msgstr "サインインしています…"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter the code from your authenticator app."
+msgstr "認証アプリに表示されたコードを入力してください。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "No Mattermost server answered at that address."
+msgstr "そのアドレスで応答する Mattermost サーバーはありませんでした。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "That login or password was rejected."
+msgstr "そのログインまたはパスワードは拒否されました。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "That token was rejected."
+msgstr "そのトークンは拒否されました。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "This account isn't in any team on that server."
+msgstr "このアカウントはそのサーバーのどのチームにも参加していません。"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't sign in: %1"
+msgstr "サインインできませんでした: %1"
 
 #: src/app/screens/shell/signin_dialogs.cpp
 msgid "OK"

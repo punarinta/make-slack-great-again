@@ -192,6 +192,7 @@ public:
     void               setShape(ImageCache::Shape s, float radius = 0); // radius logical px
     // Play GIF frames; `emoji`: gated by animateEmoji(), not animate().
     void               setAnimated(bool on, bool emoji = false);
+    bool               animated() const { return _animated; }
     void               setPlaceholder(ui::C c) { _placeholder = c; }
     // "Loading image…": text centred over the placeholder until the
     // picture is there (Font::Body in `color`).

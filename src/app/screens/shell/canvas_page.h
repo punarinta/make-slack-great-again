@@ -66,7 +66,8 @@ public:
     void          confirmDelete(); // the menu's "Delete canvas"
 
 private:
-    enum class ReadOnly : uint8_t { None, NotAddressable, NoAccess };
+    // NotPermitted: the sign-in can't write canvases (not_allowed_token_type, …).
+    enum class ReadOnly : uint8_t { None, NotAddressable, NoAccess, NotPermitted };
     void loadContent();
     void applyRemoteHtml(const std::string &html);
     void setBody(const std::string &editorHtml);
@@ -95,6 +96,7 @@ private:
     uint64_t                 _seq       = 0; // invalidates answers for an earlier open
     uint32_t                 _saveTimer = 0; // plat::TimerId
     ReadOnly                 _ro        = ReadOnly::None;
+    int                      _failures  = 0; // saves failed in a row (backoff, one banner)
     bool                     _loading = false, _refetching = false, _saving = false;
     bool                     _bodyDirty = false, _titleDirty = false;
     std::shared_ptr<bool>    _alive;

@@ -461,8 +461,9 @@ TEST("typing: a click on the message list, then typing, goes on in the composer"
     pump();
     CHECK(edit.focused());
     CHECK_STR(edit.text(), "hi");
-    // Navigation keys and chords stay with the list.
-    hooks().injectPointerMove(h.win->native(), {700, 300});
+    // Navigation keys and chords stay with the list (the click below the
+    // hover toolbar: the first one opened the thread, the list is narrower).
+    hooks().injectPointerMove(h.win->native(), {700, 400});
     hooks().injectButton(h.win->native(), plat::Button::Left, true);
     hooks().injectButton(h.win->native(), plat::Button::Left, false);
     pump();

@@ -217,14 +217,15 @@ bool parseManifest(std::string_view text, Manifest *out) {
     return true;
 }
 
-std::string assetFor(std::string_view os, std::string_view arch) {
+std::string assetFor(std::string_view os, std::string_view arch, bool multi) {
+    const std::string_view m = multi ? "-multi" : "";
     if (os == "linux" && arch == "x86_64")
-        return "msga-linux-x86_64";
+        return str::concat({"msga-linux-x86_64", m});
     if (os == "windows" && arch == "x86_64")
-        return "msga-windows-x86_64.exe";
+        return str::concat({"msga-windows-x86_64", m, ".exe"});
     if (os == "macos" && arch == "arm64")
-        return "msga-macos-arm64.dmg";
-    if (os == "macos" && arch == "x86_64")
+        return str::concat({"msga-macos-arm64", m, ".dmg"});
+    if (os == "macos" && arch == "x86_64" && !multi) // no Multibackend build for Intel Macs
         return "msga-macos-x86_64.dmg";
     return {};
 }
@@ -246,7 +247,11 @@ std::string asset() {
 #else
     const char *arch = "";
 #endif
+#ifdef MSGA_MULTIBACKEND
+    return assetFor(os, arch, true);
+#else
     return assetFor(os, arch);
+#endif
 }
 
 std::string assetUrl() {

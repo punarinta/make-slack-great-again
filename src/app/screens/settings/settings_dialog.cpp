@@ -107,6 +107,8 @@ bool shell::Settings::*const kNotifyBools[] = {
     &shell::Settings::notifyHuddles,
     &shell::Settings::boldMentionsOnly,
     &shell::Settings::notifySound,
+    &shell::Settings::notifyPopups,
+    &shell::Settings::notifyOnceUntilRead,
 };
 
 // Language names stay in their own language, readable whatever the UI is.
@@ -1118,6 +1120,9 @@ void SettingsDialog::buildNotifications() {
     );
     _p->notifyHuddles =
         check(_content, tr("Notify me when a huddle starts"), &d.notifyHuddles, true);
+    _p->notifyOnce = check(
+        _content, tr("Notify once per conversation until it's read"), &d.notifyOnceUntilRead, true
+    );
     // Shapes the conversation list, not alerts: independent of the master switch.
     check(
         _content,
@@ -1125,7 +1130,8 @@ void SettingsDialog::buildNotifications() {
         &d.boldMentionsOnly,
         true
     );
-    _p->notifySound = check(_content, tr("Play a sound for notifications"), &d.notifySound, true);
+    _p->notifyPopups = check(_content, tr("Show notification pop-ups"), &d.notifyPopups, true);
+    _p->notifySound  = check(_content, tr("Play a sound for notifications"), &d.notifySound, true);
 
     // The sound chooser: the bundled chime, then the OS's own sounds (listed
     // off the UI thread, afresh each time the page opens), and a preview.
@@ -1203,6 +1209,7 @@ void SettingsDialog::buildNotifications() {
 
     andThen(master, [this](bool) { syncNotifyEnabled(); });
     andThen(_p->notifySound, [this](bool) { syncNotifyEnabled(); });
+    andThen(_p->notifyPopups, [this](bool) { syncNotifyEnabled(); });
     syncNotifyEnabled();
     saveButton(&SettingsDialog::saveNotifications);
 }
@@ -1211,10 +1218,13 @@ void SettingsDialog::syncNotifyEnabled() {
     const bool on = _draft.notifications;
     _p->notifyLevel->setEnabled(on);
     _p->notifyHuddles->setEnabled(on);
+    _p->notifyOnce->setEnabled(on);
+    _p->notifyPopups->setEnabled(on);
     _p->notifySound->setEnabled(on);
     _p->soundRow->setEnabled(on && _draft.notifySound);
-    _p->sample->setEnabled(on);
-    _p->sampleTest->setEnabled(on);
+    // The samples are pop-ups: nothing to try with those off.
+    _p->sample->setEnabled(on && _draft.notifyPopups);
+    _p->sampleTest->setEnabled(on && _draft.notifyPopups);
 }
 
 void SettingsDialog::saveNotifications() {
