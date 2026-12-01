@@ -623,7 +623,7 @@ bool isUrlChar(char c) {
     return u > ' ' && c != '<' && c != '>' && c != '"' && c != '\'' && c != '`';
 }
 
-// The bare http(s) URLs of `text`, stopping at a byte `covered` marks (the
+// The bare HTTP(S) and Slack URLs of `text`, stopping at a byte `covered` marks (the
 // ones a token of the text already owns; empty: nothing stops them).
 std::vector<BareUrl> scanBareUrls(std::string_view text, const std::string &covered) {
     const auto           at = [&covered](size_t i) { return !covered.empty() && covered[i]; };
@@ -635,6 +635,8 @@ std::vector<BareUrl> scanBareUrls(std::string_view text, const std::string &cove
             scheme = 8;
         else if (text.compare(i, 7, "http://") == 0)
             scheme = 7;
+        else if (str::iequals(text.substr(i, 8), "slack://"))
+            scheme = 8;
         if (!scheme || at(i))
             continue;
         size_t j = i + scheme;

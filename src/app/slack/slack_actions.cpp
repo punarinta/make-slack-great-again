@@ -2274,6 +2274,19 @@ void SlackBackend::loadBookmarks(ConvRef conv, BookmarksDone done) {
         });
 }
 
+void SlackBackend::loadFile(const std::string &id, FileDone done) {
+    api("files.info",
+        net::formEncode({{"file", id}}),
+        [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (!done || err == "cancelled")
+                return;
+            model::File file;
+            if (err.empty())
+                file = mapjson::toSharedFile(doc.root()["file"], _store).file;
+            done(std::move(file), err);
+        });
+}
+
 void SlackBackend::loadConversationFiles(
     ConvRef conv, int page, std::function<void(FilesPage)> done
 ) {

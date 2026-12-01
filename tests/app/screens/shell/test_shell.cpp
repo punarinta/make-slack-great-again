@@ -35,6 +35,7 @@
 #include "ui/controls.h"
 #include "screens/shell/quick_switcher.h"
 #include "screens/shell/shortcuts.h"
+#include "screens/shell/slack_deep_link.h"
 #include "screens/shell/shell.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/threads_page.h"
@@ -45,6 +46,7 @@
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
+#include "app/screens/messages/rich.h"
 #include "app/screens/messages/thread_panel.h"
 #endif
 
@@ -4069,6 +4071,12 @@ struct LiveFake : fake::FakeBackend {
     }
     bool threadFollowed(ConvRef, Ts root) const override { return root == followedRoot; }
     void requestPresence(UserRef u) override { presenceAsked.push_back(u); }
+    void loadFile(const std::string &id, FileDone done) override {
+        requestedFile = id;
+        done(fileForLink, {});
+    }
+    std::string          requestedFile;
+    File                 fileForLink;
     std::vector<UserRef> presenceAsked;
     PresenceMode         mode         = PresenceMode::Native;
     int                  activity     = 0;
@@ -5203,6 +5211,171 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
         )
     );
     CHECK(w.a.conversation(design).messages.size() == inA); // nothing in the source
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("workspaces: a labeled Slack permalink opens the original thread in its workspace") {
+    TwoWorkspaces w;
+    w.a.workspaceUrl              = "https://lumen.slack.com/";
+    w.b.workspaceUrl              = "https://second.slack.com/";
+    const ConvRef            dest = w.b.findConversation("C0DESIGN");
+    const Ts                 root = w.b.conversation(dest).messages.back().ts;
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    // Both workspaces have this channel ID. The permalink names the second.
+    const std::string original = w.b.permalink(dest, root + 1000, root);
+    screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, original}, w.win.get(), {}, {});
+    CHECK(opened.empty());
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->current() == dest);
+    auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+    REQUIRE(thread != nullptr);
+    CHECK(thread->list().threadRoot() == root);
+
+    // A neutral host cannot identify one of two workspaces with the same channel.
+    const std::string neutral = "https://slack.com" + original.substr(w.b.workspaceUrl.size() - 1);
+    screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, neutral}, w.win.get(), {}, {});
+    REQUIRE(opened.size() == 1);
+    CHECK_STR(opened.back(), neutral);
+}
+
+TEST("workspaces: Slack message permalinks open in channels and DMs") {
+    TwoWorkspaces w;
+    w.a.workspaceUrl = "https://lumen.slack.com/";
+    struct Chat {
+        const char *id;
+        ConvKind    kind;
+    };
+    const Chat chats[] = {
+        {"C0PUBLIC", ConvKind::Channel},
+        {"G0PRIVATE", ConvKind::Private},
+        {"D0DIRECT", ConvKind::Dm},
+        {"G0GROUP", ConvKind::Group},
+    };
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    constexpr Ts root = 1786008939071009;
+    for (const Chat &chat : chats) {
+        Conversation conversation;
+        conversation.id    = chat.id;
+        conversation.name  = chat.id;
+        conversation.kind  = chat.kind;
+        const ConvRef dest = w.a.addConversation(std::move(conversation));
+        Message       message;
+        message.ts   = root;
+        message.user = w.a.me;
+        message.text = "Original";
+        w.a.addMessage(dest, std::move(message));
+
+        const std::string original = w.a.permalink(dest, root);
+        const auto        chip     = mrkdwn::refToToken(mrkdwn::parseMessageLink(original));
+        screens::activateTarget(w.ctx, {mrkdwn::Kind::MessageLink, chip}, w.win.get(), {}, {});
+        CHECK(w.sh->current() == dest);
+        CHECK(!w.sh->threadOpen());
+
+        const std::string reply = w.a.permalink(dest, root + 1000, root);
+        screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, reply}, w.win.get(), {}, {});
+        REQUIRE(w.sh->threadOpen());
+        auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+        REQUIRE(thread != nullptr);
+        CHECK(thread->list().threadRoot() == root);
+    }
+    CHECK(opened.empty());
+}
+#endif
+TEST("workspaces: Slack deep links switch workspaces, open conversations and open DMs") {
+    TwoWorkspaces            w;
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    CHECK(w.sh->openSlackLink("slack://open?team=T0SECOND"));
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->openSlackLink("slack://open"));
+    CHECK(&w.ctx.store() == &w.b);
+
+    w.sh->setWorkspaceLive(kKeyB, false);
+    w.show(kKeyA);
+    CHECK(w.sh->openSlackLink("slack://channel?team=T0SECOND&id=C0DESIGN"));
+    CHECK(&w.ctx.store() == &w.a); // cold launch, the target is still connecting
+    w.sh->setWorkspaceLive(kKeyB, true);
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->current() == w.b.findConversation("C0DESIGN"));
+
+    CHECK(w.sh->openSlackLink("https://slack.com/app_redirect?channel=general&team=T0SECOND"));
+    CHECK(w.sh->current() == w.b.findConversation("C0GENERAL"));
+
+    CHECK(w.sh->openSlackLink("slack://user?id=U0MIRA&team=T0SECOND"));
+    REQUIRE(until([&] { return w.sh->current() == w.b.findConversation("D0MIRA"); }));
+    const Conversation &dm = w.b.conversation(w.sh->current());
+    CHECK(dm.kind == ConvKind::Dm);
+    CHECK(dm.dmUser == w.b.findUser("U0MIRA"));
+    CHECK(opened.empty());
+}
+
+TEST("workspaces: Slack App Home links hand the requested tab to the web client") {
+    TwoWorkspaces w;
+    std::string   opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened = url; };
+    for (const std::string tab : {"home", "about", "messages"}) {
+        CHECK(w.sh->openSlackLink("slack://app?team=T0SECOND&id=A0TEST&tab=" + tab));
+        CHECK_STR(opened, "https://app.slack.com/client/T0SECOND/A0TEST?tab=" + tab);
+    }
+    CHECK(w.sh->openSlackLink("https://slack.com/app_redirect?team=T0SECOND&app=A0TEST"));
+    CHECK_STR(opened, "https://app.slack.com/client/T0SECOND/A0TEST");
+}
+
+TEST("workspaces: Slack file links open the file and only share on confirmation") {
+    TwoWorkspaces w;
+    w.fb.fileForLink.id        = "F0TEST";
+    w.fb.fileForLink.name      = "Test document";
+    w.fb.fileForLink.permalink = "https://second.slack.com/files/U0MIRA/F0TEST";
+    std::string opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened = url; };
+
+    CHECK(w.sh->openSlackLink("slack://file?team=T0SECOND&id=F0TEST"));
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK_STR(w.fb.requestedFile, "F0TEST");
+    CHECK_STR(opened, w.fb.fileForLink.permalink);
+
+    const ConvRef general = w.b.findConversation("C0GENERAL");
+    const size_t  before  = w.b.conversation(general).messages.size();
+    CHECK(w.sh->openSlackLink("slack://share-file?team=T0SECOND&id=F0TEST"));
+    pump();
+    auto *dialog = w.win->topPopup();
+    REQUIRE(dialog != nullptr);
+    CHECK(w.b.conversation(general).messages.size() == before);
+    typeInto(*w.win, "#gen");
+    press(*w.win, plat::Key::Enter);
+    auto *share = static_cast<ui::Clickable *>(findNamed(dialog, "Share"));
+    REQUIRE(share != nullptr && share->enabled());
+    share->onClick();
+    pump();
+    REQUIRE(w.b.conversation(general).messages.size() == before + 1);
+    CHECK_STR(w.b.conversation(general).messages.back().text, w.fb.fileForLink.permalink);
+}
+
+TEST("Slack deep links reject malformed IDs, hosts and timestamps") {
+    using Kind = shell::SlackDeepLink::Kind;
+    CHECK(shell::parseSlackDeepLink("slack://unknown?team=T0123").kind == Kind::Workspace);
+    CHECK(shell::parseSlackDeepLink("slack://channel?id=%430123").id == "C0123");
+    CHECK(shell::parseSlackDeepLink("slack://file?team=T0123&id=F1%2Fbad").kind == Kind::None);
+    CHECK(
+        shell::parseSlackDeepLink("https://app.slack.com.evil.test/client/T0123/C0123").kind ==
+        Kind::None
+    );
+    CHECK(
+        shell::parseSlackDeepLink("https://example.slack.com/archives/C0123/p999999999999123456")
+            .kind == Kind::None
+    );
+    const auto web = shell::parseSlackDeepLink(
+        "https://app.slack.com/client/T0123/C0123/p1786008939071009?thread_ts=1786008933.000000"
+    );
+    CHECK(web.kind == Kind::Conversation);
+    CHECK_STR(web.team, "T0123");
+    CHECK(web.message == 1786008939071009);
+    CHECK(web.thread == 1786008933000000);
 }
 
 TEST("workspaces: the presence mode and real input reach every running workspace") {

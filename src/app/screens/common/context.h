@@ -130,6 +130,8 @@ struct Context {
         Ts      root = 0;
     };
     std::vector<UnreadHold> unreadHolds;
+    // Route a Slack deep link or permalink. False leaves the URL to its system handler.
+    std::function<bool(const std::string &)> openSlackLink;
     bool                    unreadHeld(ConvRef conv, Ts root) const {
         for (const UnreadHold &h : unreadHolds)
             if (h.conv == conv && h.root == root)

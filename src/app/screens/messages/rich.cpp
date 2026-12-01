@@ -376,14 +376,10 @@ bool RichLabel::onEvent(ui::Event &e) {
 
 namespace {
 
-// A message link's permalink ("" for the app's own links, or a
-// conversation this workspace can't see).
-std::string messageLinkUrl(Context &ctx, const std::string &token) {
-    const mrkdwn::MessageRef ref = mrkdwn::refFromToken(token);
-    const model::ConvRef     c   = ctx.store().findConversation(ref.conv);
-    if (c == model::kNoConv || ref.host.empty())
-        return {};
-    return ctx.store().permalink(c, model::parseTs(ref.ts), model::parseTs(ref.threadTs));
+// Keep the original workspace in the link, including when the same channel
+// is in more than one workspace.
+std::string messageLinkUrl(const std::string &token) {
+    return mrkdwn::messagePermalink(mrkdwn::refFromToken(token));
 }
 
 } // namespace
@@ -424,7 +420,7 @@ bool TargetHover::move(
     if (tg && tg->kind == Kind::Link)
         url = net::percentDecode(tg->data);
     else if (tg && tg->kind == Kind::MessageLink)
-        url = messageLinkUrl(ctx, tg->data);
+        url = messageLinkUrl(tg->data);
     _tip = url.empty() || url == shown() ? std::string() : url;
     return true;
 }
@@ -441,6 +437,10 @@ void activateTarget(
         const model::ConvRef     c      = ctx.store().findConversation(ref.conv);
         const model::Ts          thread = model::parseTs(ref.threadTs);
         if (!ref.host.empty()) {
+            if (ctx.openSlackLink) {
+                openLink(ctx, mrkdwn::messagePermalink(ref), w, at);
+                break;
+            }
             // Only this workspace's conversations can be jumped to; a
             // link into another team (or one we can't see) is still a link.
             if (c == model::kNoConv) {
@@ -480,7 +480,7 @@ void activateTarget(
 
 bool showTargetMenu(Context &ctx, const LinkTarget &tg, ui::Window &w, ui::PointF windowPos) {
     const std::string url = tg.kind == Kind::Link          ? tg.data
-                            : tg.kind == Kind::MessageLink ? messageLinkUrl(ctx, tg.data)
+                            : tg.kind == Kind::MessageLink ? messageLinkUrl(tg.data)
                                                            : std::string();
     if (url.empty())
         return false;
@@ -807,6 +807,8 @@ void copyAddress(Context &ctx, const std::string &url, ui::Window *w, ui::PointF
 
 void openLink(Context &ctx, const std::string &url, ui::Window *w, ui::PointF at) {
     if (url.size() <= 7 || !str::iequals(std::string_view(url).substr(0, 7), "mailto:")) {
+        if (ctx.openSlackLink && ctx.openSlackLink(url))
+            return;
         if (ctx.openUrl)
             ctx.openUrl(url);
         return;

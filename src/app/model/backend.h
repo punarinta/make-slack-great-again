@@ -669,6 +669,13 @@ public:
     // Store's messages and replies, newest first, in one page.
     virtual void loadConversationFiles(ConvRef conv, int page, std::function<void(FilesPage)> done);
 
+    using FileDone = std::function<void(File, const std::string &)>;
+    virtual void loadFile(const std::string &id, FileDone done) {
+        (void)id;
+        if (done)
+            done({}, "not_supported");
+    }
+
     // One message by ts — top-level, a thread root or a reply — as a copy, for
     // what the loaded history may not hold (the Saved messages page's
     // previews). ok = false: gone, or not readable.
