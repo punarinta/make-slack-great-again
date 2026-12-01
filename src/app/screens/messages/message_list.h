@@ -160,6 +160,8 @@ public:
     MessageRow           *toolbarRow() const { return _toolbarRow; }
     // The toolbar's one-click reactions (Context::quickReactions), a button each.
     ui::View             *quickReactionBar() const { return _tbQuick; }
+    // The toolbar's Reply in thread (Open thread on a read-only agent thread).
+    ui::View             *replyButton() const;
     // Tests: how many times a message row was (re)bound so far.
     int                   rowBinds() const { return _rowBinds; }
     bool                  flashing(Ts ts) const { return ts == _flashTs; }
@@ -225,6 +227,9 @@ public:
     void pressButton(Ts ts, const model::Button &button, ui::PointF windowPos);
     void showToast(const std::string &text, int ms, ui::PointF windowPos);
     void reply(Ts ts);
+    // The thread item a message offers — kReply, kOpenThread, or 0 (none):
+    // the menu's first item and the toolbar's Reply in thread.
+    int  replyItem(const model::Message &m) const;
     // "Mark unread": what the message's read cursor is — 0 for the
     // conversation's (a top-level message, a thread's root, a reply also
     // sent to the channel), else the thread's root (a reply).
@@ -336,7 +341,7 @@ private:
     std::vector<std::string>   _quickNames;  // what _tbQuick's buttons are for
     std::vector<std::string>   _quickImages; // and their pictures (Store::EmojiGlyph::image)
     ui::Clickable             *_tbEmoji = nullptr, *_tbForward = nullptr, *_tbMore = nullptr;
-    class ActionButton        *_tbSave = nullptr, *_tbAgent = nullptr;
+    class ActionButton        *_tbReply = nullptr, *_tbSave = nullptr, *_tbAgent = nullptr;
     ui::View                  *_fileBar = nullptr, *_fileView = nullptr; // the hovered file
     class ActionButton        *_fbReact = nullptr;
     Ts                         _fileTs  = 0;

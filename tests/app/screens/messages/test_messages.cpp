@@ -1421,6 +1421,49 @@ std::string clipboard(const char *mime = "text/plain;charset=utf-8") {
 
 } // namespace
 
+TEST("actions: the toolbar's Reply in thread opens the thread; not in the thread panel") {
+    Env           e(true);
+    const ConvRef design = e.conv("C0DESIGN");
+    Ts            root   = 0;
+    for (const model::Message &m : e.store.conversation(design).messages)
+        if (m.replyCount > 0)
+            root = m.ts;
+    REQUIRE(root != 0);
+    auto *h     = app().platform().testHooks();
+    auto  hover = [&](Ts ts) {
+        ui::View *row = e.row(ts);
+        REQUIRE(row != nullptr);
+        const ui::RectF rr = row->windowRect();
+        h->injectPointerMove(e.win->native(), {rr.x + 300, rr.y + std::min(rr.h / 2, 12.f)});
+        pump(4);
+        REQUIRE(e.list->toolbarRow() != nullptr);
+        CHECK(e.list->toolbarRow()->ts() == ts);
+    };
+    e.list->showConversation(design);
+    e.list->scrollToMessage(root, false, false);
+    pump(8);
+    hover(root);
+    ui::View *reply = e.list->replyButton();
+    REQUIRE(reply->visible());
+    CHECK_STR(reply->tooltip(), "Reply in thread");
+    // The menu still has it first.
+    CHECK(menuLabels(e.list->menuItems(root)).rfind("Reply in thread|", 0) == 0);
+    const ui::RectF br = reply->windowRect();
+    h->injectPointerMove(e.win->native(), {br.x + br.w / 2, br.y + br.h / 2});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump(4);
+    REQUIRE(e.threads.size() == 1);
+    CHECK(e.threads[0].first == design && e.threads[0].second == root);
+    // In the thread itself: no Reply in thread, on the root or a reply.
+    e.list->showThread(design, root);
+    REQUIRE(until([&] { return e.list->items().size() >= 3; }));
+    pump(8);
+    hover(root);
+    CHECK(!e.list->replyButton()->visible());
+    CHECK(menuLabels(e.list->menuItems(root)).find("Reply in thread") == std::string::npos);
+}
 TEST("actions: the message menu, item for item, acts through the backend") {
     Env           e(true);
     const ConvRef eng = e.conv("C0ENG");
@@ -2041,7 +2084,7 @@ TEST("actions: hovering an avatar asks for the profile card; right click on the 
     CHECK(e.win->topPopup() == nullptr);
 }
 
-TEST("actions: the hover toolbar — react, forward, save, more; save toggles") {
+TEST("actions: the hover toolbar — react, reply, forward, save, more; save toggles") {
     Env           e(true);
     const ConvRef design  = e.conv("C0DESIGN");
     ConvRef       fwdConv = model::kNoConv;
@@ -2061,34 +2104,35 @@ TEST("actions: the hover toolbar — react, forward, save, more; save toggles") 
     const ui::RectF rr = row->windowRect();
     h->injectPointerMove(e.win->native(), {rr.x + 300, rr.y + 20});
     pump(4);
-    // The four buttons after the (empty) one-click reactions, their tooltips,
+    // The five buttons after the (empty) one-click reactions, their tooltips,
     // 28-px buttons in a 16/12-padded card
     // (Ask agent hidden: no agent links here).
     ui::View *fwd = findByTooltip(e.win->root().child(0), "Forward message");
     REQUIRE(fwd != nullptr);
     ui::View *card = fwd->parent();
     REQUIRE(card->visible());
-    REQUIRE(card->childCount() == 6);
+    REQUIRE(card->childCount() == 7);
     CHECK_FALSE(card->child(0)->visible()); // no one-click reactions without the shell
     CHECK_STR(card->child(1)->tooltip(), "Add reaction");
-    CHECK_STR(card->child(3)->tooltip(), "Save for later");
-    CHECK_FALSE(card->child(4)->visible());
-    CHECK_STR(card->child(5)->tooltip(), "More actions");
-    CHECK(near(card->frame().w, 16 + 4 * 28 + 3 * 4) && near(card->frame().h, 40));
+    CHECK_STR(card->child(2)->tooltip(), "Reply in thread");
+    CHECK_STR(card->child(4)->tooltip(), "Save for later");
+    CHECK_FALSE(card->child(5)->visible());
+    CHECK_STR(card->child(6)->tooltip(), "More actions");
+    CHECK(near(card->frame().w, 16 + 5 * 28 + 4 * 4) && near(card->frame().h, 40));
     // It straddles the row's top edge, 12 px from the right.
     CHECK(near(card->windowRect().y, rr.y - 20, 1));
     CHECK(near(card->windowRect().x + card->frame().w, e.win->size().w - 12, 1));
     // Forward asks the shell for its dialog; Save toggles the bookmark.
-    static_cast<ui::Clickable *>(card->child(2))->activate();
+    static_cast<ui::Clickable *>(card->child(3))->activate();
     CHECK(fwdConv == design && fwdTs == last.ts && fwdFile.empty());
-    static_cast<ui::Clickable *>(card->child(3))->activate();
+    static_cast<ui::Clickable *>(card->child(4))->activate();
     CHECK(e.store.findMessage(design, last.ts)->saved);
-    CHECK_STR(card->child(3)->tooltip(), "Remove from saved");
-    static_cast<ui::Clickable *>(card->child(3))->activate();
+    CHECK_STR(card->child(4)->tooltip(), "Remove from saved");
+    static_cast<ui::Clickable *>(card->child(4))->activate();
     CHECK_FALSE(e.store.findMessage(design, last.ts)->saved);
     // A reminder is a saved item too: Save removes it whole.
     e.backend.setReminder(design, last.ts, base::nowSecs() + 3600);
-    static_cast<ui::Clickable *>(card->child(3))->activate();
+    static_cast<ui::Clickable *>(card->child(4))->activate();
     CHECK(e.store.reminderAt(design, last.ts) == 0 && !e.store.findMessage(design, last.ts)->saved);
     // No toolbar on a pending send.
     e.backend.send(design, "pending one", 0, nullptr);
@@ -2136,7 +2180,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     REQUIRE(robot != nullptr);
     REQUIRE(robot->visible());
     CHECK(robot->icon() == gfx::Icon::Bot);
-    CHECK(robot->parent()->child(5) == findByTooltip(e.win->root().child(0), "More actions"));
+    CHECK(robot->parent()->child(6) == findByTooltip(e.win->root().child(0), "More actions"));
     CHECK(robot->ink() != ui::C::Accent);
     robot->activate();
     REQUIRE(actions.size() == 1);

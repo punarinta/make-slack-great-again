@@ -1031,6 +1031,10 @@ msgid "Add reaction"
 msgstr "リアクションを追加"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Reply in thread"
+msgstr "スレッドで返信"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Forward message"
 msgstr "メッセージを転送"
 
@@ -1067,6 +1071,10 @@ msgid "Several people are typing…"
 msgstr "複数の人が入力中…"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Open thread"
+msgstr "スレッドを開く"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Remove from saved"
 msgstr "保存済みから削除"
 
@@ -1085,14 +1093,6 @@ msgstr "Slack はサードパーティ製アプリからこの種類のボット
 #: src/app/screens/messages/message_list.cpp
 msgid "Couldn't press the button: %1"
 msgstr "ボタンを押せませんでした: %1"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "Reply in thread"
-msgstr "スレッドで返信"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "Open thread"
-msgstr "スレッドを開く"
 
 #: src/app/screens/messages/message_list.cpp src/app/screens/messages/thread_panel.cpp
 msgid "Mute thread"

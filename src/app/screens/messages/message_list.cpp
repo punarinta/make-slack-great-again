@@ -533,8 +533,9 @@ MessageList::MessageList(Context &ctx)
     };
     _typing = add<ui::Label>("", Font::Small, C::TextMuted);
     _typing->setMaxLines(1);
-    // The hover toolbar: the one-click reactions, Add reaction, Forward
-    // message, Save for later, Ask agent (agent thread links), More actions.
+    // The hover toolbar: the one-click reactions, Add reaction, Reply in
+    // thread, Forward message, Save for later, Ask agent (agent thread
+    // links), More actions.
     _toolbar = add<ToolbarCard>();
     _tbQuick = _toolbar->add<ui::View>();
     _tbQuick->style().row().spacing(4).items(ui::Align::Center);
@@ -544,6 +545,11 @@ MessageList::MessageList(Context &ctx)
             const ui::RectF r = _tbEmoji->windowRect();
             openReactionPicker(_toolbarRow->ts(), {r.x, r.y + r.h, 0, 0});
         }
+    };
+    _tbReply = _toolbar->add<ActionButton>(gfx::Icon::MessageSquareReply, tr("Reply in thread"));
+    _tbReply->onClick = [this] {
+        if (_toolbarRow)
+            reply(_toolbarRow->ts());
     };
     _tbForward          = _toolbar->add<ActionButton>(gfx::Icon::Forward, tr("Forward message"));
     _tbForward->onClick = [this] {
@@ -588,6 +594,10 @@ MessageList::MessageList(Context &ctx)
         openFileMenu(_fileTs, _filePath, {r.x, r.y + r.h});
     };
     _fileBar->setVisible(false);
+}
+
+ui::View *MessageList::replyButton() const {
+    return _tbReply;
 }
 
 void MessageList::toggleSaved(Ts ts) {
@@ -1331,6 +1341,11 @@ void MessageList::placeToolbar() {
     // takes reactions); Save: caps.messageReminders (not agent sessions).
     _tbEmoji->setVisible(!(agent && m->user == _ctx.store().me));
     syncQuickReactions(_tbEmoji->visible());
+    // Reply in thread: where the menu offers it (not in the thread panel,
+    // not on a reply); Open thread on an agent thread that takes no replies.
+    const int replyId = replyItem(*m);
+    _tbReply->setVisible(replyId != 0);
+    _tbReply->setTooltip(replyId == kOpenThread ? tr("Open thread") : tr("Reply in thread"));
     _tbSave->setVisible(!agent && _ctx.backend().capabilities().messageReminders);
     const bool saved = m->saved || _ctx.store().reminderAt(_conv, m->ts) != 0;
     _tbSave->setIcon(saved ? gfx::Icon::BookmarkFilled : gfx::Icon::Bookmark);
@@ -1544,6 +1559,19 @@ void MessageList::reply(Ts ts) {
         onReply(_conv, ts);
     else if (_ctx.openThread)
         _ctx.openThread(_conv, ts);
+}
+
+// In the conversation's own list, on a top-level message. Agent sessions
+// (Claude Code): only where a thread exists (a subagent run or a /btw
+// branch), "Reply in thread" where it takes replies, else "Open thread".
+int MessageList::replyItem(const model::Message &m) const {
+    if (_root != 0 || m.isReply())
+        return 0;
+    if (!_ctx.backend().isAgentSession(_conv))
+        return kReply;
+    if (m.replyCount == 0)
+        return 0;
+    return _ctx.backend().threadAcceptsReplies(_conv, m.ts) ? kReply : kOpenThread;
 }
 
 Ts MessageList::unreadThreadOf(const model::Message &m) const {
@@ -1849,14 +1877,8 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     const bool   agent = _ctx.backend().isAgentSession(_conv);
     const bool   canDelete =
         screens::canDeleteMessage(st, *m, agent, _ctx.backend().canDeleteMessage(_conv, ts));
-    if (_root == 0 && !m->isReply()) {
-        if (!agent)
-            addItem(items, kReply);
-        else if (m->replyCount > 0)
-            addItem(
-                items, _ctx.backend().threadAcceptsReplies(_conv, m->ts) ? kReply : kOpenThread
-            );
-    }
+    if (const int id = replyItem(*m))
+        addItem(items, id);
     // Mute the thread this message belongs to (a root with replies, a reply);
     // the thread panel has its own toggle.
     if (_root == 0 && (m->replyCount > 0 || m->isReply())) {
