@@ -357,7 +357,7 @@ private:
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);
-    void        buildMain(ui::View *parent);
+    void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
     void        addWorkspace(ui::PointF anchor);

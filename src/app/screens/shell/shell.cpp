@@ -507,11 +507,11 @@ private:
     float _startX = 0, _startW = 0;
 };
 
-// The windowed frame: the right panel keeps 4 px off the window's right and
-// bottom edges unless maximized or full screen, and the rail colour shows
-// there (a nav-coloured margin).
+// The windowed frame: a 4 px rail-coloured margin on the right and bottom.
 class InsetPane final : public View {
 public:
+    explicit InsetPane(bool flushEdges) : _flushEdges(flushEdges) {}
+
     void paint(gfx::Painter &p) override {
         const auto &pad = currentStyle().pad;
         if (pad.r > 0 || pad.b > 0)
@@ -519,8 +519,9 @@ public:
         p.fillRect({0, 0, width() - pad.r, height() - pad.b}, color(C::Surface));
     }
     void layout() override {
-        const bool edge =
-            window() && (window()->native().isMaximized() || window()->native().isFullscreen());
+        const bool edge = _flushEdges ||
+                          (window() &&
+                           (window()->native().isMaximized() || window()->native().isFullscreen()));
         const float want = edge ? 0 : 4;
         if (currentStyle().pad.r != want || currentStyle().pad.b != want) {
             style().pad.r = want;
@@ -528,6 +529,9 @@ public:
         }
         View::layout();
     }
+
+private:
+    const bool _flushEdges;
 };
 
 // The splitter handle between the messages and the thread panel: the panel's soft shadow cast
@@ -898,13 +902,15 @@ Shell::Shell(
     auto *screen = win.root().add<View>();
     screen->style().column();
     buildTitleBar(screen);
+    bool hideDecorations = false;
 #ifdef MSGA_FREEDESKTOP
     // Honor the setting users carried over from Qt on native Wayland.
     const char *disableDecoration = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
-    if (std::strcmp(ctx.app.platform().backendName(), "wayland") == 0 &&
-        disableDecoration && std::strcmp(disableDecoration, "1") == 0)
-        _titleBar->setVisible(false);
+    hideDecorations = std::strcmp(ctx.app.platform().backendName(), "wayland") == 0 &&
+                      disableDecoration && std::strcmp(disableDecoration, "1") == 0;
 #endif
+    if (hideDecorations)
+        _titleBar->setVisible(false);
 #ifdef MSGA_SELF_UPDATE
     _updateBar            = screen->add<UpdateBar>();
     _updateBar->onRestart = [this] { applyUpdate(); };
@@ -936,10 +942,10 @@ Shell::Shell(
         saveSettingsSoon();
     };
     _listHandle = body->add<ListHandle>(*_sidebar);
-    buildMain(body);
+    buildMain(body, hideDecorations);
     // With no workspace signed in (setSignedIn(false)) this takes the
     // sidebar's and the main pane's place.
-    _signedOut = body->add<InsetPane>();
+    _signedOut = body->add<InsetPane>(hideDecorations);
     _signedOut->style().flex(1);
     auto *page = _signedOut->add<SignedOutPage>();
     page->style().flex(1);
@@ -1592,8 +1598,8 @@ void Shell::buildRail(View *parent) {
 // The right panel: the header and the tab strip span the pane; below
 // them the messages (list, typing indicator, composer) and the thread panel
 // sit on a 1 px splitter.
-void Shell::buildMain(View *parent) {
-    _mainPane = parent->add<InsetPane>();
+void Shell::buildMain(View *parent, bool flushEdges) {
+    _mainPane = parent->add<InsetPane>(flushEdges);
     _mainPane->style().flex(1);
     _mainPane->style().minW = 360;
 
