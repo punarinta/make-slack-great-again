@@ -507,7 +507,9 @@ private:
     float _startX = 0, _startW = 0;
 };
 
-// The windowed frame: a 4 px rail-coloured margin on the right and bottom.
+// The windowed frame: the right panel keeps 4 px off the window's right and
+// bottom edges unless maximized, full screen or flush (window decorations
+// turned off), and the rail colour shows there (a nav-coloured margin).
 class InsetPane final : public View {
 public:
     explicit InsetPane(bool flushEdges) : _flushEdges(flushEdges) {}
@@ -519,9 +521,9 @@ public:
         p.fillRect({0, 0, width() - pad.r, height() - pad.b}, color(C::Surface));
     }
     void layout() override {
-        const bool edge = _flushEdges ||
-                          (window() &&
-                           (window()->native().isMaximized() || window()->native().isFullscreen()));
+        const bool edge =
+            _flushEdges ||
+            (window() && (window()->native().isMaximized() || window()->native().isFullscreen()));
         const float want = edge ? 0 : 4;
         if (currentStyle().pad.r != want || currentStyle().pad.b != want) {
             style().pad.r = want;
@@ -904,10 +906,12 @@ Shell::Shell(
     buildTitleBar(screen);
     bool hideDecorations = false;
 #ifdef MSGA_FREEDESKTOP
-    // Honor the setting users carried over from Qt on native Wayland.
-    const char *disableDecoration = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
-    hideDecorations = std::strcmp(ctx.app.platform().backendName(), "wayland") == 0 &&
-                      disableDecoration && std::strcmp(disableDecoration, "1") == 0;
+    // On Wayland, QT_WAYLAND_DISABLE_WINDOWDECORATION=1 (set by tiling-WM
+    // users for all their apps) drops the title strip and the frame margin.
+    if (std::strcmp(ctx.app.platform().backendName(), "wayland") == 0) {
+        const char *v   = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
+        hideDecorations = v && std::strcmp(v, "1") == 0;
+    }
 #endif
     if (hideDecorations)
         _titleBar->setVisible(false);
