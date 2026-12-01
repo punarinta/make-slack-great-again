@@ -389,7 +389,9 @@ void addMenuSeparator(std::vector<MenuItem> &out);
 // an item's hint is its shortcut ("E", "Del", "Ctrl+C" choose it), Up/Down/
 // Home/End move, Enter/Space choose, Escape closes, other letters jump to the
 // next item starting with them. Submenus open on a short hover, Right or
-// Enter, and close with Left or Escape.
+// Enter, and close with Left or Escape. A menu taller than the window
+// scrolls (wheel, touchpad, scrollbar; the keys bring the current row into
+// view; a menu opened with a current row shows it in the middle).
 class Menu : public Popup {
 public:
     Menu(std::vector<MenuItem> items, std::function<void(int id)> onSelect);
@@ -413,7 +415,10 @@ public:
     void                         setMinWidth(float w);
     const std::vector<MenuItem> &items() const { return _items; }
     int                          current() const { return _current; }
+    // Also scrolls the row into view (when the menu scrolls).
     void                         setCurrent(int index);
+    // Content px scrolled above the rows' viewport (0 when it all fits).
+    float                        scrollOffset() const;
     // The open submenu (null when none) and the menu this one hangs off.
     Menu                        *submenu() const { return _child; }
     Menu                        *parentMenu() const { return _parent; }
@@ -424,14 +429,21 @@ public:
     RectF                        itemRect(std::string_view label) const;
 
     SizeF measureContent(float availW, float availH) override;
+    void  layout() override;
     void  paint(gfx::Painter &p) override;
     bool  onEvent(Event &e) override;
     void  styleChanged() override;
     void  willClose() override;
 
 private:
+    class Scroller; // the rows' scroll offset, input and scrollbar
+
     int   itemAt(float y) const;
-    float itemTop(int index) const;
+    float itemTop(int index) const; // local: the scroll offset applied
+    float rowsHeight() const;
+    void  select(int index, bool reveal);
+    void  reveal(int index, bool center);
+    void  hoverAfterScroll();
     void  choose(int index);
     void  step(int dir);
     void  syncSubmenuLater(); // hover: open/close the submenu after a short pause
@@ -441,10 +453,13 @@ private:
     std::vector<std::unique_ptr<text::Layout>> _labels, _hints;
     std::function<void(int)>                   _onSelect;
     Menu                                      *_parent = nullptr, *_child = nullptr;
+    Scroller                                  *_scroller   = nullptr;
     plat::TimerId                              _hoverTimer = 0;
     float                                      _minW       = 0;
     int                                        _current = -1, _childFor = -1;
     int                                        _hoverTimerFor = -1; // the row it was armed on
+    bool _revealPending = false; // setCurrent before the first layout: centre it then
+    bool _revealing     = false; // scrolling to a row, not under the pointer
 };
 
 } // namespace ui
