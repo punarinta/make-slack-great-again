@@ -1052,14 +1052,13 @@ void paintCardFrame(gfx::Painter &p, ui::RectF r, float radius, ui::C border) {
 
 namespace {
 
-RichOptions attachmentBodyOptions(
-    const model::Attachment &attachment, bool expanded, int &chars, int &lines
-) {
+RichOptions
+attachmentBodyOptions(const model::Attachment &attachment, bool expanded, int &chars, int &lines) {
     RichOptions options;
     options.maxLines = attachment.linkPreview ? 3 : 0;
     if (!attachment.linkPreview && !expanded) {
-        chars = 700;
-        lines = 5;
+        chars            = 700;
+        lines            = 5;
         options.cutChars = &chars;
         options.cutLines = &lines;
     }
@@ -1069,9 +1068,9 @@ RichOptions attachmentBodyOptions(
 } // namespace
 
 std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m) {
-    Context &ctx = list.ctx();
+    Context                 &ctx = list.ctx();
     std::vector<std::string> out;
-    auto appendBody = [&](std::string_view text, const RichOptions &options) {
+    auto                     appendBody = [&](std::string_view text, const RichOptions &options) {
         for (std::string &part : bodyTexts(ctx, text, options))
             out.push_back(std::move(part));
     };
@@ -1105,7 +1104,7 @@ std::vector<std::string> selectableTexts(const MessageList &list, const model::M
         const auto &attachment = m.attachments()[i];
         if (attachment.msgUnfurl || attachment.text.empty() || list.attachmentHidden(m, i))
             continue;
-        int chars = 0, lines = 0;
+        int        chars = 0, lines = 0;
         const auto options =
             attachmentBodyOptions(attachment, list.unfurlExpanded(m.ts, int(i)), chars, lines);
         appendBody(attachment.text, options);
@@ -1791,8 +1790,8 @@ void MessageRow::buildAttachment(ui::View *col, const model::Message &m, size_t 
         const int  key      = int(index);
         const bool expanded = root && _list.unfurlExpanded(m.ts, key);
         int        chars = 0, lines = 0;
-        auto       o     = attachmentBodyOptions(a, !root || expanded, chars, lines);
-        o.labels         = root ? &_sel : nullptr;
+        auto       o = attachmentBodyOptions(a, !root || expanded, chars, lines);
+        o.labels     = root ? &_sel : nullptr;
         if (buildBody(ctx, c, a.text, o, this) != UINT32_MAX || expanded) {
             auto *more = c->add<RichLabel>(ctx, this);
             more->setContent(

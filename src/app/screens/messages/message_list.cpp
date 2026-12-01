@@ -2493,9 +2493,9 @@ std::string MessageList::selectedText() const {
     if (a.ts > f.ts || (a.ts == f.ts && a.offset > f.offset))
         std::swap(a, f);
     std::string           out;
-    const model::Message *first = nullptr;
+    const model::Message *first    = nullptr;
     bool                  multiple = false;
-    auto header = [&](const model::Message &m) {
+    auto                  header   = [&](const model::Message &m) {
         return str::concat(
             {authorName(_ctx.store(), m), "  ", base::formatTime(model::tsSecs(m.ts)), "\n"}
         );

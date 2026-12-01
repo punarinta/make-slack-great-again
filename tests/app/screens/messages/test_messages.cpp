@@ -3310,12 +3310,12 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
 }
 
 TEST("selection: bot alert text in a legacy attachment can be dragged and copied") {
-    Env e(false);
-    const int64_t t0 = base::nowSecs() - 3600;
-    model::Message alert = msg(model::kNoUser, t0, "");
-    alert.extras().botName = "Monitor";
+    Env            e(false);
+    const int64_t  t0                              = base::nowSecs() - 3600;
+    model::Message alert                           = msg(model::kNoUser, t0, "");
+    alert.extras().botName                         = "Monitor";
     alert.extras().attachments.emplace_back().text = "*Service alert*";
-    const Ts ts = alert.ts;
+    const Ts                    ts                 = alert.ts;
     std::vector<model::Message> messages;
     messages.push_back(std::move(alert));
     const ConvRef c = addConv(e.store, std::move(messages));
@@ -3324,8 +3324,8 @@ TEST("selection: bot alert text in a legacy attachment can be dragged and copied
     ui::View *label = findLeaf(e.row(ts), "Service alert");
     REQUIRE(label != nullptr);
     const ui::RectF r = label->windowRect();
-    ui::Event down{ui::EventType::PointerDown};
-    down.button = plat::Button::Left;
+    ui::Event       down{ui::EventType::PointerDown};
+    down.button    = plat::Button::Left;
     down.windowPos = {r.x + 1, r.y + r.h / 2};
     CHECK(e.list->onEvent(down));
     ui::Event move{ui::EventType::PointerMove};
@@ -3341,11 +3341,11 @@ TEST("selection: bot alert text in a legacy attachment can be dragged and copied
 }
 
 TEST("selection: attachment copy uses the same collapsed preview as the row") {
-    Env e(false);
+    Env            e(false);
     model::Message alert = msg(0, base::nowSecs() - 3600, "Alert summary");
     alert.extras().attachments.emplace_back().text =
         "line one\nline two\nline three\nline four\nline five\nfull diagnostics";
-    const Ts ts = alert.ts;
+    const Ts                    ts = alert.ts;
     std::vector<model::Message> messages;
     messages.push_back(std::move(alert));
     const ConvRef c = addConv(e.store, std::move(messages));
@@ -3353,7 +3353,7 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     pump(8);
     auto checkOffsets = [&] {
         const auto parts = selectableTexts(*e.list, *e.store.findMessage(c, ts));
-        auto *row = static_cast<MessageRow *>(e.row(ts));
+        auto      *row   = static_cast<MessageRow *>(e.row(ts));
         REQUIRE(row != nullptr);
         const auto &labels = row->selectionLabels();
         REQUIRE(labels.size() == parts.size());
@@ -3367,8 +3367,10 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     pump(8);
     checkOffsets();
     e.list->select({ts, 0}, {ts, UINT32_MAX});
-    CHECK_STR(e.list->selectedText(),
-              "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics");
+    CHECK_STR(
+        e.list->selectedText(),
+        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics"
+    );
 }
 
 TEST("selection: a pointer drag runs from one message's text into the next ones") {
@@ -3381,12 +3383,12 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     const ConvRef c = addConv(e.store, std::move(ms));
     e.list->showConversation(c);
     pump(8);
-    const Ts  a = t0 * 1000000, d = (t0 + 120) * 1000000;
+    const Ts          a = t0 * 1000000, d = (t0 + 120) * 1000000;
     const std::string expected = "Me  " + base::formatTime(t0) + "\nfirst message here\n\nMe  " +
                                  base::formatTime(t0 + 60) + "\nsecond one\n\nMe  " +
                                  base::formatTime(t0 + 120) + "\nthird text";
-    ui::View *l1 = findLeaf(e.row(a), "first message here");
-    ui::View *l3 = findLeaf(e.row(d), "third text");
+    ui::View         *l1       = findLeaf(e.row(a), "first message here");
+    ui::View         *l3       = findLeaf(e.row(d), "third text");
     REQUIRE(l1 != nullptr && l3 != nullptr);
     const ui::RectF r1 = l1->windowRect(), r3 = l3->windowRect();
     auto           *h = app().platform().testHooks();
