@@ -62,6 +62,7 @@
 #include <algorithm>
 #include <tuple>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 using namespace ui;
@@ -897,6 +898,13 @@ Shell::Shell(
     auto *screen = win.root().add<View>();
     screen->style().column();
     buildTitleBar(screen);
+#ifdef MSGA_FREEDESKTOP
+    // Honor the setting users carried over from Qt on native Wayland.
+    const char *disableDecoration = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
+    if (std::strcmp(ctx.app.platform().backendName(), "wayland") == 0 &&
+        disableDecoration && std::strcmp(disableDecoration, "1") == 0)
+        _titleBar->setVisible(false);
+#endif
 #ifdef MSGA_SELF_UPDATE
     _updateBar            = screen->add<UpdateBar>();
     _updateBar->onRestart = [this] { applyUpdate(); };
