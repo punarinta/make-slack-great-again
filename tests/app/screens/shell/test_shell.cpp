@@ -5081,6 +5081,31 @@ TEST("forward: portable text for another workspace — mentions become words") {
     CHECK_STR(shell::portableMrkdwn(w.a, "<@U0NOBODY|ghost> &lt;b&gt;"), "@ghost &lt;b&gt;");
 }
 
+TEST("forward: an attachment-only Slack alert shares the original message link") {
+    TwoWorkspaces w;
+    const ConvRef source = w.a.findConversation("C0DESIGN");
+    const ConvRef dest   = w.a.findConversation("C0GENERAL");
+    w.a.workspaceUrl     = "https://lumen.slack.com/";
+    Message alert;
+    alert.ts                                       = w.a.conversation(source).latest + 1000;
+    alert.extras().attachments.emplace_back().text = "*Service alert*";
+    const Ts ts                                    = alert.ts;
+    w.a.addMessage(source, std::move(alert));
+    w.ctx.forwardMessage(source, ts, {});
+    pump();
+    auto *dlg = w.win->topPopup();
+    REQUIRE(dlg != nullptr);
+    typeInto(*w.win, "#gen");
+    press(*w.win, plat::Key::Enter);
+    auto *button = static_cast<ui::Clickable *>(findNamed(dlg, "Forward"));
+    REQUIRE(button != nullptr && button->enabled());
+    const size_t before = w.a.conversation(dest).messages.size();
+    button->onClick();
+    pump();
+    REQUIRE(w.a.conversation(dest).messages.size() == before + 1);
+    CHECK_STR(w.a.conversation(dest).messages.back().text, w.a.permalink(source, ts));
+}
+
 TEST("forward: with two workspaces a picker sends it into the other one") {
     TwoWorkspaces w;
     const ConvRef design = w.a.findConversation("C0DESIGN");
