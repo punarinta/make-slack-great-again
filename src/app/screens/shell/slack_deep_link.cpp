@@ -58,6 +58,15 @@ SlackDeepLink parseNative(std::string_view url) {
     if (action == "channel") {
         if (!conversationId(out.id))
             return {};
+        // Slack's browser handoff supplies the message position on the channel URL.
+        const std::string message = net::queryValue(query, "message");
+        const std::string thread  = net::queryValue(query, "thread_ts");
+        out.message               = linkTimestamp(message);
+        out.thread                = linkTimestamp(thread);
+        if ((!message.empty() && !out.message) || (!thread.empty() && !out.thread))
+            return {};
+        if (!out.message)
+            out.message = out.thread;
         out.kind = Kind::Conversation;
     } else if (action == "user") {
         if (!idWithPrefix(out.id, "UW"))

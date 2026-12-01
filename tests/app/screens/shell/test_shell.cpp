@@ -5284,6 +5284,50 @@ TEST("workspaces: Slack message permalinks open in channels and DMs") {
     }
     CHECK(opened.empty());
 }
+
+TEST("workspaces: a Slack desktop message link scrolls and flashes its target") {
+    TwoWorkspaces w;
+    const ConvRef dest    = w.b.findConversation("C0DESIGN");
+    const Ts      root    = w.b.conversation(dest).messages.front().ts;
+    const Ts      replyTs = root + 1000;
+    Message       reply;
+    reply.ts       = replyTs;
+    reply.threadTs = root;
+    reply.user     = w.b.me;
+    reply.text     = "A thread reply";
+    w.b.addMessage(dest, std::move(reply));
+    for (int i = 0; i < 60; ++i)
+        w.post(w.b, "C0DESIGN", "A more recent message");
+    w.show(kKeyB);
+    w.sh->open(dest);
+    pump();
+    auto *messages = static_cast<screens::MessageList *>(w.sh->messagesView());
+    messages->list().scrollToBottom();
+    pump();
+    const auto rootVisible = [&] {
+        for (int i = std::max(0, messages->list().firstVisible());
+             i <= messages->list().lastVisible() && size_t(i) < messages->items().size();
+             ++i)
+            if (messages->items()[size_t(i)].ts == root)
+                return true;
+        return false;
+    };
+    REQUIRE(!rootVisible());
+
+    const std::string channel = "slack://channel?team=T0SECOND&id=C0DESIGN&host=slack.com";
+    REQUIRE(w.sh->openSlackLink(channel + "&message=" + model::formatTs(root)));
+    CHECK(messages->flashing(root));
+    REQUIRE(until(rootVisible));
+    CHECK(!w.sh->threadOpen());
+
+    REQUIRE(w.sh->openSlackLink(
+        channel + "&message=" + model::formatTs(replyTs) + "&thread_ts=" + model::formatTs(root)
+    ));
+    auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+    REQUIRE(thread != nullptr && w.sh->threadOpen());
+    CHECK(thread->root() == root);
+    CHECK(thread->list().flashing(replyTs));
+}
 #endif
 TEST("workspaces: Slack deep links switch workspaces, open conversations and open DMs") {
     TwoWorkspaces            w;
