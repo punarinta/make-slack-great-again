@@ -104,7 +104,7 @@ public:
         bool     operator==(const TextPos &o) const { return ts == o.ts && offset == o.offset; }
     };
     bool        hasSelection() const;
-    std::string selectedText() const; // the messages' texts, '\n' between them
+    std::string selectedText() const; // include author and time when copying multiple messages
     void        clearSelection();
     void        select(TextPos anchor, TextPos focus);
     // The position under a window point (ts 0: not over message text).
@@ -149,7 +149,7 @@ public:
     void               setTypingRow(bool on);
 
     // ── Internal (rows) ─────────────────────────────────────────────────────
-    Context              &ctx() { return _ctx; }
+    Context              &ctx() const { return _ctx; }
     const model::Message *message(Ts ts) const;
     void                  rowHovered(MessageRow *row, bool on);
     void                  rowMade(MessageRow *row);

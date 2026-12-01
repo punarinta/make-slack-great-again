@@ -3271,10 +3271,10 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
     pump(8);
     const Ts   a = t0 * 1000000, b = (t0 + 600) * 1000000, d = (t0 + 1200) * 1000000;
     // What a selection runs over, also for rows not on screen.
-    const auto texts = selectableTexts(e.ctx, *e.store.findMessage(c, b));
+    const auto texts = selectableTexts(*e.list, *e.store.findMessage(c, b));
     REQUIRE(texts.size() == 2);
     CHECK_STR(texts[1], "with code");
-    CHECK_STR(selectableTexts(e.ctx, *e.store.findMessage(c, d)).back(), "edited text (edited)");
+    CHECK_STR(selectableTexts(*e.list, *e.store.findMessage(c, d)).back(), "edited text (edited)");
     // A point on the first message's text maps to it.
     ui::View *l = findLeaf(e.row(a), "first message here");
     REQUIRE(l != nullptr);
@@ -3283,28 +3283,94 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
     CHECK(p.ts == a && p.offset == 0);
     CHECK(e.list->textPosAt({r.x + 1, r.y - 30}).ts == 0); // the header is not text
     // From "message" in the first to "with" in the second.
+    const std::string expected = "Me  " + base::formatTime(t0) + "\nmessage here\n\nMira  " +
+                                 base::formatTime(t0 + 600) + "\nsecond one\nwith";
     e.list->select({a, 6}, {b, 15}); // "second one\nwith code"
     CHECK(e.list->hasSelection());
-    CHECK_STR(e.list->selectedText(), "message here\nsecond one\nwith");
+    CHECK_STR(e.list->selectedText(), expected);
     auto *lab = static_cast<ui::Label *>(l);
     CHECK(lab->selectionFrom() == 6 && lab->selectionTo() == 18);
     // Backwards is the same selection.
     e.list->select({b, 15}, {a, 6});
-    CHECK_STR(e.list->selectedText(), "message here\nsecond one\nwith");
+    CHECK_STR(e.list->selectedText(), expected);
     ui::Event copy = key(plat::Key::C, plat::primaryMod());
     CHECK(e.list->onEvent(copy));
-    CHECK_STR(clipboard(), "message here\nsecond one\nwith");
+    CHECK_STR(clipboard(), expected);
     // NumLock and CapsLock ride along as modifiers; Ctrl+C still copies.
     app().platform().setClipboardText("before");
     ui::Event locked = key(plat::Key::C, plat::primaryMod() | plat::ModNum | plat::ModCaps);
     CHECK(e.list->onEvent(locked));
-    CHECK_STR(clipboard(), "message here\nsecond one\nwith");
+    CHECK_STR(clipboard(), expected);
     ui::Event esc = key(plat::Key::Escape, 0);
     CHECK(e.list->onEvent(esc));
     CHECK_FALSE(e.list->hasSelection());
     CHECK(lab->selectionTo() == 0);
     ui::Event copy2 = key(plat::Key::C, plat::primaryMod());
     CHECK_FALSE(e.list->onEvent(copy2)); // nothing selected: not ours
+}
+
+TEST("selection: bot alert text in a legacy attachment can be dragged and copied") {
+    Env            e(false);
+    const int64_t  t0                              = base::nowSecs() - 3600;
+    model::Message alert                           = msg(model::kNoUser, t0, "");
+    alert.extras().botName                         = "Monitor";
+    alert.extras().attachments.emplace_back().text = "*Service alert*";
+    const Ts                    ts                 = alert.ts;
+    std::vector<model::Message> messages;
+    messages.push_back(std::move(alert));
+    const ConvRef c = addConv(e.store, std::move(messages));
+    e.list->showConversation(c);
+    pump(8);
+    ui::View *label = findLeaf(e.row(ts), "Service alert");
+    REQUIRE(label != nullptr);
+    const ui::RectF r = label->windowRect();
+    ui::Event       down{ui::EventType::PointerDown};
+    down.button    = plat::Button::Left;
+    down.windowPos = {r.x + 1, r.y + r.h / 2};
+    CHECK(e.list->onEvent(down));
+    ui::Event move{ui::EventType::PointerMove};
+    move.windowPos = {r.x + r.w - 1, r.y + r.h / 2};
+    CHECK(e.list->onEvent(move));
+    ui::Event up{ui::EventType::PointerUp};
+    up.button = plat::Button::Left;
+    CHECK(e.list->onEvent(up));
+    CHECK_STR(e.list->selectedText(), "Service alert");
+    ui::Event copy = key(plat::Key::C, plat::primaryMod());
+    CHECK(e.list->onEvent(copy));
+    CHECK_STR(clipboard(), "Service alert");
+}
+
+TEST("selection: attachment copy uses the same collapsed preview as the row") {
+    Env            e(false);
+    model::Message alert = msg(0, base::nowSecs() - 3600, "Alert summary");
+    alert.extras().attachments.emplace_back().text =
+        "line one\nline two\nline three\nline four\nline five\nfull diagnostics";
+    const Ts                    ts = alert.ts;
+    std::vector<model::Message> messages;
+    messages.push_back(std::move(alert));
+    const ConvRef c = addConv(e.store, std::move(messages));
+    e.list->showConversation(c);
+    pump(8);
+    auto checkOffsets = [&] {
+        const auto parts = selectableTexts(*e.list, *e.store.findMessage(c, ts));
+        auto      *row   = static_cast<MessageRow *>(e.row(ts));
+        REQUIRE(row != nullptr);
+        const auto &labels = row->selectionLabels();
+        REQUIRE(labels.size() == parts.size());
+        for (size_t i = 0; i < parts.size(); ++i)
+            CHECK(labels[i]->textSize() == parts[i].size());
+    };
+    checkOffsets();
+    e.list->select({ts, 0}, {ts, UINT32_MAX});
+    CHECK(e.list->selectedText().find("full diagnostics") == std::string::npos);
+    e.list->toggleUnfurl(ts, 0);
+    pump(8);
+    checkOffsets();
+    e.list->select({ts, 0}, {ts, UINT32_MAX});
+    CHECK_STR(
+        e.list->selectedText(),
+        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics"
+    );
 }
 
 TEST("selection: a pointer drag runs from one message's text into the next ones") {
@@ -3317,9 +3383,12 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     const ConvRef c = addConv(e.store, std::move(ms));
     e.list->showConversation(c);
     pump(8);
-    const Ts  a = t0 * 1000000, d = (t0 + 120) * 1000000;
-    ui::View *l1 = findLeaf(e.row(a), "first message here");
-    ui::View *l3 = findLeaf(e.row(d), "third text");
+    const Ts          a = t0 * 1000000, d = (t0 + 120) * 1000000;
+    const std::string expected = "Me  " + base::formatTime(t0) + "\nfirst message here\n\nMe  " +
+                                 base::formatTime(t0 + 60) + "\nsecond one\n\nMe  " +
+                                 base::formatTime(t0 + 120) + "\nthird text";
+    ui::View         *l1       = findLeaf(e.row(a), "first message here");
+    ui::View         *l3       = findLeaf(e.row(d), "third text");
     REQUIRE(l1 != nullptr && l3 != nullptr);
     const ui::RectF r1 = l1->windowRect(), r3 = l3->windowRect();
     auto           *h = app().platform().testHooks();
@@ -3334,7 +3403,7 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     }
     h->injectPointerMove(e.win->native(), {r3.x + r3.w, r3.y + r3.h / 2});
     pump(2);
-    CHECK_STR(e.list->selectedText(), "first message here\nsecond one\nthird text");
+    CHECK_STR(e.list->selectedText(), expected);
     // Over the header between texts: the next message's start.
     const ui::RectF r2 = findLeaf(e.row(d - 60000000), "second one")->windowRect();
     h->injectPointerMove(e.win->native(), {r2.x + 40, r2.y - 4});
@@ -3346,7 +3415,7 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     pump(2);
     h->injectButton(e.win->native(), plat::Button::Left, false);
     pump(2);
-    CHECK_STR(e.list->selectedText(), "first message here\nsecond one\nthird text");
+    CHECK_STR(e.list->selectedText(), expected);
 }
 
 TEST("selection: a click copies inline code or a whole code block; a drag still selects") {
@@ -3688,7 +3757,7 @@ TEST("selection: runs over a table's cells, tab apart, a row per line") {
     e.list->showConversation(c);
     pump(8);
     const Ts   a     = t0 * 1000000;
-    const auto texts = selectableTexts(e.ctx, *e.store.findMessage(c, a));
+    const auto texts = selectableTexts(*e.list, *e.store.findMessage(c, a));
     REQUIRE(texts.size() == 2);
     CHECK_STR(texts[1], "Name\tScore\nAnn\t12\nBob\t7");
     auto *tv = static_cast<TableView *>(findLeaf(e.row(a), "*Name* | Score"));

@@ -52,9 +52,8 @@ std::string callStatusText(const Store &st, const model::Call &c);
 // (msga's inactive look is a fade; it has no greyscale filter).
 float       callAvatarAlpha(const model::Call &c);
 
-// The texts a message's selection runs over (MessageRow::selectionLabels'),
-// for rows not on screen: its body, or its text blocks.
-std::vector<std::string> selectableTexts(Context &ctx, const model::Message &m);
+// The texts in MessageRow::selectionLabels, also for rows not on screen.
+std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m);
 
 // A canvas card: its title as shown, and the start of the document as text — headings larger, list
 // markers, inline formats, member mentions as chips with names, emoji (custom

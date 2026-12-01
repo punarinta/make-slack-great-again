@@ -2492,8 +2492,14 @@ std::string MessageList::selectedText() const {
     TextPos a = _selAnchor, f = _selFocus;
     if (a.ts > f.ts || (a.ts == f.ts && a.offset > f.offset))
         std::swap(a, f);
-    std::string out;
-    bool        any = false;
+    std::string           out;
+    const model::Message *first    = nullptr;
+    bool                  multiple = false;
+    auto                  header   = [&](const model::Message &m) {
+        return str::concat(
+            {authorName(_ctx.store(), m), "  ", base::formatTime(model::tsSecs(m.ts)), "\n"}
+        );
+    };
     for (const Item &it : _items) {
         if (it.kind != Kind::Message || it.ts < a.ts || it.ts > f.ts)
             continue;
@@ -2501,7 +2507,7 @@ std::string MessageList::selectedText() const {
         if (!m)
             continue;
         // Joined by '\n', as the offsets count.
-        const std::vector<std::string> parts = selectableTexts(const_cast<Context &>(_ctx), *m);
+        const std::vector<std::string> parts = selectableTexts(*this, *m);
         std::string                    text;
         for (size_t k = 0; k < parts.size(); ++k) {
             if (k)
@@ -2512,10 +2518,17 @@ std::string MessageList::selectedText() const {
         const size_t to   = it.ts == f.ts ? std::min<size_t>(f.offset, text.size()) : text.size();
         if (to <= from)
             continue;
-        if (any)
-            out += '\n';
+        if (first) {
+            if (!multiple) {
+                out.insert(0, header(*first));
+                multiple = true;
+            }
+            out += "\n\n";
+            out += header(*m);
+        } else {
+            first = m;
+        }
         out.append(text, from, to - from);
-        any = true;
     }
     return out;
 }
