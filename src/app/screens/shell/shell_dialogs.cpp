@@ -536,7 +536,7 @@ public:
             at          = 0;
         }
         _sourceIsSlack = _workspaces[size_t(at)].key.starts_with("slack:");
-        _src = contextFor(ctx, ctx.store(), *srcBackend);
+        _src           = contextFor(ctx, ctx.store(), *srcBackend);
         // A picker above the selector when there is a choice of
         // workspace, starting on the message's.
         if (_workspaces.size() > 1) {
@@ -659,12 +659,16 @@ private:
         bool hasFiles = false;
         for (const model::File &f : m->files())
             hasFiles = hasFiles || !f.source().empty();
-        const bool        quote = _onlyFile.empty() && (!body.empty() || hasFiles);
+        const bool  quote  = _onlyFile.empty() && (!body.empty() || hasFiles);
         std::string quoted = quote ? quotedForward(_src->store(), _conv, *m, body) : std::string();
-        if (quoted.empty() && _onlyFile.empty() && _sourceIsSlack && !m->pending &&
+        // An app's message may say it all in attachments or blocks (an alert
+        // with no text, files or not): its link, which Slack previews for
+        // those who can see the original.
+        if (body.empty() && _onlyFile.empty() && _sourceIsSlack && !m->pending &&
             (!m->attachments().empty() || (m->extra && !m->extra->blocks.empty()))) {
-            // Let Slack preview the original attachments or blocks for recipients with access.
-            quoted = _src->store().permalink(_conv, m->ts, m->isReply() ? m->threadTs : 0);
+            const std::string link =
+                _src->store().permalink(_conv, m->ts, m->isReply() ? m->threadTs : 0);
+            quoted = quoted.empty() ? link : str::concat({quoted, "\n", link});
         }
         const std::string full    = comment.empty()  ? quoted
                                     : quoted.empty() ? comment
@@ -760,7 +764,7 @@ private:
     std::string                              _onlyFile;
     std::function<void(const std::string &)> _onError;
     std::vector<ForwardWorkspace>            _workspaces;
-    int                                      _target = -1;
+    int                                      _target        = -1;
     bool                                     _sourceIsSlack = false;
     std::unique_ptr<screens::Context>        _src, _tctx; // the message's; the pick's (if other)
     PrefillTeammate                          _prefillTeammate;
