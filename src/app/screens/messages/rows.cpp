@@ -1879,10 +1879,19 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
             {{mrkdwn::Kind::Link, {}}},
             {}
         );
-        posted->onLink = [this, channel = a.channel, ts = a.ts, thread](uint32_t) {
-            const model::ConvRef c = _list.ctx().store().findConversation(channel);
-            if (c != model::kNoConv && _list.ctx().openMessage)
-                _list.ctx().openMessage(c, ts, thread);
+        posted->onLink = [this,
+                          channel = a.channel,
+                          ts      = a.ts,
+                          thread,
+                          permalink = mrkdwn::messagePermalink(ref)](uint32_t) {
+            Context &ctx = _list.ctx();
+            if (!permalink.empty() && ctx.openSlackLink) {
+                openLink(ctx, permalink, window(), {});
+                return;
+            }
+            const model::ConvRef c = ctx.store().findConversation(channel);
+            if (c != model::kNoConv && ctx.openMessage)
+                ctx.openMessage(c, ts, thread);
         };
         posted->setMaxLines(1);
     }
