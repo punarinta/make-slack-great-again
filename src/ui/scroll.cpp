@@ -285,9 +285,13 @@ bool ScrollArea::onEvent(Event &e) {
     case EventType::KeyDown: {
         // The usual scroll-area keys: a page for PageUp/PageDown (plus the
         // macOS alternates), a line for Up/Down whatever the modifiers, and
-        // an exact jump to the bottom for End.
-        if (e.key == plat::Key::End && !(e.mods & kModMask) && canScroll()) {
-            scrollToBottom();
+        // a jump to a defined boundary for Home and End.
+        const bool home = e.key == plat::Key::Home && _homeKeyEnabled;
+        if ((home || e.key == plat::Key::End) && !(e.mods & kModMask) && canScroll()) {
+            if (home)
+                scrollTo(0);
+            else
+                scrollToBottom();
             return true;
         }
         if (const int dir = pageStep(e.key, e.mods)) {

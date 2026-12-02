@@ -1300,6 +1300,50 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 } // namespace
 
+TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
+    Env                         e(false);
+    const int64_t               start = base::nowSecs() - 7200;
+    const Ts                    root  = start * 1000000;
+    std::vector<model::Message> channel;
+    channel.push_back(msg(0, start, "Thread root"));
+    for (int i = 1; i <= 60; ++i)
+        channel.push_back(msg(0, start + i, "Channel history"));
+    const ConvRef               conv = addConv(e.store, std::move(channel));
+    std::vector<model::Message> replies;
+    for (int i = 1; i <= 60; ++i) {
+        auto reply     = msg(1, start + 60 + i, "Thread reply");
+        reply.threadTs = root;
+        replies.push_back(std::move(reply));
+    }
+    e.store.addPage(conv, std::move(replies));
+
+    auto      &list      = e.list->list();
+    const auto pressHome = [&] {
+        list.focus();
+        auto &hooks = *app().platform().testHooks();
+        hooks.injectKey(e.win->native(), plat::Key::Home, true);
+        hooks.injectKey(e.win->native(), plat::Key::Home, false);
+        pump();
+    };
+    e.list->showThread(conv, root);
+    pump();
+    list.scrollToBottom();
+    pump();
+    REQUIRE(list.scrollOffset() > 0);
+    pressHome();
+    CHECK(list.scrollOffset() == 0);
+    CHECK(e.row(root) != nullptr);
+
+    e.list->showConversation(conv);
+    pump();
+    list.scrollToBottom();
+    pump();
+    const float channelEnd = list.scrollOffset();
+    REQUIRE(channelEnd > 0);
+    pressHome();
+    CHECK(list.scrollOffset() == channelEnd);
+}
+
 TEST("thread: download fetches the thread and writes it in the background, past the panel") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");

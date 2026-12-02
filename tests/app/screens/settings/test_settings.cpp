@@ -447,6 +447,22 @@ TEST("settings: the gear opens a window-filling overlay; Escape and the backdrop
     CHECK(h.sh->settingsDialog() == nullptr);
 }
 
+TEST("settings: Home returns the page to the top after scrolling") {
+    Harness h;
+    auto   &scroll = h.open().scroll();
+    REQUIRE(scroll.canScroll());
+    scroll.scrollToBottom();
+    pump();
+    REQUIRE(scroll.scrollOffset() > 0);
+    const ui::RectF r = scroll.windowRect();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w - 24, r.y + 35});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    pump();
+    REQUIRE(scroll.focused());
+    h.key(plat::Key::Home);
+    CHECK(scroll.scrollOffset() == 0);
+}
+
 TEST("settings: the pages and their sections, in order") {
     Harness         h;
     SettingsDialog &d = h.open();

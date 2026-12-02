@@ -357,6 +357,8 @@ TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor
     REQUIRE(w.until([&] { return left->scrollOffset() > afterGesture + 10; }));
     w.key(plat::Key::End);
     CHECK(left->scrollOffset() == left->contentExtent() - left->height());
+    w.key(plat::Key::Home);
+    CHECK(left->scrollOffset() == 0);
 
     edit->focus();
     edit->setSelection(2, 2);
@@ -368,6 +370,9 @@ TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor
     w.key(plat::Key::End);
     CHECK(edit->focused());
     CHECK(edit->caret() == 10);
+    CHECK(near(right->scrollOffset(), beforeEnd));
+    w.key(plat::Key::Home);
+    CHECK(edit->caret() == 0);
     CHECK(near(right->scrollOffset(), beforeEnd));
 }
 

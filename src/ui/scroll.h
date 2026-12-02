@@ -38,6 +38,8 @@ public:
     virtual void scrollTo(float y, bool animated = false);
     virtual void scrollToBottom(bool animated = false);
     void         stopScrolling(); // cancels glide/fling
+    // Lists that load more content above their first row can opt out of Home.
+    void         setHomeKeyEnabled(bool on) { _homeKeyEnabled = on; }
 
     // After every offset change (load older history near the top, etc.).
     std::function<void()> onScroll;
@@ -80,6 +82,7 @@ private:
     float  _glideLeft = 0, _velocity = 0, _dragGrab = 0;
     Anim   _anim     = Anim::None;
     bool   _barHover = false, _dragging = false;
+    bool   _homeKeyEnabled = true;
     C      _thinColor = C::None; // setThinThumb; None = the default bar
 };
 
