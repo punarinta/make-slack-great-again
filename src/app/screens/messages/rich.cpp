@@ -691,7 +691,7 @@ uint32_t walkBody(
             if (parent) {
                 auto *row = parent->add<ui::View>();
                 row->style().row().margins(float(bl.indent) * 22, 0, 0, 0);
-                std::string marker = bl.ordinal ? str::number(bl.ordinal) + "." : "•";
+                std::string marker = mrkdwn::listMarkerText(bl);
                 auto       *m      = row->add<ui::Label>(std::move(marker), o.font, o.color);
                 // At the top: stretched to a wrapped item's height, the label
                 // would centre the bullet halfway down it.

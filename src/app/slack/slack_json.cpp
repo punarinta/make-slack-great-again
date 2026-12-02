@@ -139,14 +139,21 @@ void richText(std::string &out, const Value &block) {
             }
             out += '\n';
         } else if (stype == "rich_text_list") {
+            // The official client's fallback: 4 spaces a level, "•" "◦" "▪"
+            // by level; the renderer draws nested numbers as "a." / "i.".
+            static constexpr std::string_view kBullets[] = {
+                "\xE2\x80\xA2 ", "\xE2\x97\xA6 ", "\xE2\x96\xAA "
+            };
             const bool        ordered = section["style"].str() == "ordered";
             int64_t           n       = section["offset"].integer();
-            const std::string indent(
-                size_t(std::clamp<int64_t>(section["indent"].integer(), 0, 3)) * 4, ' '
-            );
+            const int64_t     level   = std::clamp<int64_t>(section["indent"].integer(), 0, 7);
+            const std::string indent(size_t(level) * 4, ' ');
             for (const Value item : section["elements"]) {
                 out += indent;
-                out.append(ordered ? str::concat({str::number(++n), ". "}) : std::string("• "));
+                out.append(
+                    ordered ? str::concat({str::number(++n), ". "})
+                            : std::string(kBullets[level % 3])
+                );
                 richInlines(out, item["elements"]);
                 out += '\n';
             }

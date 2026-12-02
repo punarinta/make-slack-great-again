@@ -1475,6 +1475,18 @@ TEST("slack read: mappers — blocks, rich text, message_changed, conversations"
     CHECK_STR(
         slack::mapjson::toMessage(d.root(), store).text, "a &amp; b.\n\ndid:\n• x -&gt; y\n• z\nend"
     );
+    // Nested lists from blocks: 4 spaces a level, the bullet by level.
+    REQUIRE(d.parse(
+        std::string_view(R"({"ts": "3.5", "blocks": [{"type": "rich_text", "elements": [
+          {"type": "rich_text_list", "style": "bullet", "elements": [
+            {"type": "rich_text_section", "elements": [{"type": "text", "text": "a"}]}]},
+          {"type": "rich_text_list", "style": "bullet", "indent": 1, "elements": [
+            {"type": "rich_text_section", "elements": [{"type": "text", "text": "b"}]}]},
+          {"type": "rich_text_list", "style": "ordered", "indent": 2, "elements": [
+            {"type": "rich_text_section", "elements": [{"type": "text", "text": "c"}]}]}]}]})"),
+        nullptr
+    ));
+    CHECK_STR(slack::mapjson::toMessage(d.root(), store).text, "• a\n    ◦ b\n        1. c");
     REQUIRE(d.parse(
         std::string_view(R"({"id": "C5", "name": "dev", "is_private": true,
         "last_read": "10.0", "latest": {"ts": "20.0"}, "unread_count": 0,
