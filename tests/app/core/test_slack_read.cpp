@@ -337,6 +337,48 @@ TEST("slack read: history pages arrive oldest first, hasMoreBefore follows has_m
     CHECK_STR(l.get("conversations.history", 1)["form"]["inclusive"].str(), "false");
 }
 
+TEST("slack read: a Work Object attachment (Linear's issue card) becomes a card") {
+    if (!haveServer())
+        return;
+    Env           e(nullptr);
+    const ConvRef c = e.addChannel("C1");
+    script("conversations.history", R"([
+      {"ok": true, "has_more": false, "messages": [
+        {"type": "message", "ts": "1700000300.000300", "bot_id": "B1", "text": "",
+         "bot_profile": {"name": "Linear"},
+         "attachments": [{"id": 1, "from_url": "https://linear.app/x/issue/CIT-66/docs",
+          "work_object_entity": {"external_url": "https://linear.app/x/issue/CIT-66/docs",
+           "product_name": "Linear",
+           "layouts": {"expanded": {
+             "title": {"text": "DOCS editing"}, "subtitle": {"text": "Issue CIT-66 in Linear"},
+             "header_title": {"text": "Linear"},
+             "product_icon": {"type": "image", "image_url": "https://a/36.png"},
+             "fields": {"type": "fields", "elements": [
+               {"type": "field", "label": "Status", "field_type": "rich_text",
+                "rich_text": {"type": "rich_text", "elements": [{"type": "rich_text_section",
+                  "elements": [{"type": "text", "text": "In Review"}]}]}},
+               {"type": "field", "label": "Assignee", "field_type": "rich_text",
+                "rich_text": {"type": "rich_text", "elements": [{"type": "rich_text_section",
+                  "elements": [{"type": "user", "user_id": "UMIRA"}]}]}}]}}}}}]}]}
+    ])");
+    REQUIRE(e.history(c, 0));
+    const model::Conversation &conv = e.store.conversation(c);
+    REQUIRE(conv.messages.size() == 1);
+    REQUIRE(conv.messages[0].attachments().size() == 1);
+    const model::Attachment &a = conv.messages[0].attachments()[0];
+    CHECK(a.linkPreview);
+    CHECK_STR(a.title, "DOCS editing");
+    CHECK_STR(a.text, "Issue CIT-66 in Linear");
+    CHECK_STR(a.link, "https://linear.app/x/issue/CIT-66/docs");
+    CHECK_STR(a.service, "Linear");
+    CHECK_STR(a.favicon, "https://a/36.png");
+    REQUIRE(a.fields.size() == 2);
+    CHECK_STR(a.fields[0].title, "Status");
+    CHECK_STR(a.fields[0].value, "In Review");
+    CHECK_STR(a.fields[1].title, "Assignee");
+    CHECK_STR(a.fields[1].value, "<@UMIRA>");
+}
+
 TEST("slack read: a thread loads every replies page and refreshes its root") {
     if (!haveServer())
         return;
