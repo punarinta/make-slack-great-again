@@ -701,6 +701,13 @@ public:
 #endif
         composer->setTarget(conv, root);
     }
+    void focusMessages() {
+#ifdef MSGA_HAVE_MESSAGES
+        panel->list().list().focus();
+#else
+        list->focus();
+#endif
+    }
     // Over the messages: a back arrow in the header leads back to them.
     void setCovering(bool on) {
 #ifdef MSGA_HAVE_MESSAGES
@@ -2328,7 +2335,9 @@ void Shell::openThread(ConvRef conv, Ts root) {
     _splitter->setVisible(true);
     _ctx.backend().loadThread(conv, root, nullptr);
     _ctx.backend().setActiveConversation(conv, root);
-    // The focus stays where it was (the reply bar that opened it).
+    // Navigation works in the thread immediately. The first printable key
+    // hands focus to its composer through typeIntoComposer.
+    _thread->focusMessages();
 }
 
 void Shell::closeThread() {
