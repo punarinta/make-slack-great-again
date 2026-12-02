@@ -103,7 +103,12 @@ public:
         p.strokeRoundRect(b, 8, 1, ui::color(C::FormDivider));
         View::paint(p);
     }
-    bool onEvent(ui::Event &e) override { return e.type == ui::EventType::PointerDown; }
+    bool onEvent(ui::Event &e) override {
+        if (e.type == ui::EventType::ContextMenu && onMenu)
+            return onMenu(e.windowPos);
+        return e.type == ui::EventType::PointerDown && e.button == plat::Button::Left;
+    }
+    std::function<bool(ui::PointF)> onMenu;
 };
 
 // Click anywhere or Escape to close.
@@ -536,7 +541,11 @@ MessageList::MessageList(Context &ctx)
     // The hover toolbar: the one-click reactions, Add reaction, Reply in
     // thread, Forward message, Save for later, Ask agent (agent thread
     // links), More actions.
-    _toolbar = add<ToolbarCard>();
+    auto *toolbar   = add<ToolbarCard>();
+    toolbar->onMenu = [this](ui::PointF at) {
+        return _toolbarRow && openMenu(_toolbarRow->ts(), at);
+    };
+    _toolbar = toolbar;
     _tbQuick = _toolbar->add<ui::View>();
     _tbQuick->style().row().spacing(4).items(ui::Align::Center);
     _tbEmoji          = _toolbar->add<ActionButton>(gfx::Icon::Smile, tr("Add reaction"));
@@ -575,7 +584,9 @@ MessageList::MessageList(Context &ctx)
     };
     _toolbar->setVisible(false);
     // The file action bar: Download, Share, Add reaction, More actions.
-    _fileBar          = add<ToolbarCard>();
+    auto *fileBar     = add<ToolbarCard>();
+    fileBar->onMenu   = [this](ui::PointF at) { return openMenu(_fileTs, at); };
+    _fileBar          = fileBar;
     auto *download    = _fileBar->add<ActionButton>(gfx::Icon::Download, tr("Download"));
     download->onClick = [this] { downloadFile(_fileTs, _filePath); };
     auto *share       = _fileBar->add<ActionButton>(gfx::Icon::Share2, tr("Share"));
@@ -1740,6 +1751,7 @@ namespace {
 
 // The hint is the shortcut (the key chooses it while the menu is open).
 constexpr ui::MenuDef kItemDefs[] = {
+    {MessageList::kAddReaction, uint16_t(gfx::Icon::Smile), N_("Add reaction"), nullptr, "R"},
     {MessageList::kReply,
      uint16_t(gfx::Icon::MessageSquareReply),
      N_("Reply in thread"),
@@ -1928,6 +1940,8 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     // Always offered where AI is wired: without a provider it says so (and
     // links to Settings → AI assistance).
     addItem(items, kSummarize, _ctx.ai != nullptr);
+    if (!isSystem(*m) && !(agent && m->user == st.me))
+        addItem(items, kAddReaction);
     // Agent thread links (asking is the toolbar's robot): let the author
     // ask too, unlink from the root.
     if (const Context::AgentLink link =
@@ -2001,18 +2015,24 @@ std::vector<Ts> MessageList::threadRoots(Ts except) const {
     return out;
 }
 
-void MessageList::openMenu(Ts ts, ui::PointF at) {
+bool MessageList::openMenu(Ts ts, ui::PointF at, const std::string &link) {
     if (!window())
-        return;
+        return false;
     std::vector<ui::MenuItem> items = menuItems(ts);
     if (items.empty())
-        return;
+        return false;
+    if (!link.empty()) {
+        ui::addMenuSeparator(items);
+        addItem(items, kOpenLink);
+        addItem(items, kCopyLinkUrl).label = tr("Copy link address");
+    }
     std::weak_ptr<char> alive = _alive;
     const ConvRef       conv  = _conv;
-    ui::Menu::popupAt(*window(), at, std::move(items), [this, alive, conv, ts, at](int id) {
+    ui::Menu::popupAt(*window(), at, std::move(items), [this, alive, conv, ts, at, link](int id) {
         if (!alive.expired() && conv == _conv)
-            runMenuAction(ts, id, {}, at);
+            runMenuAction(ts, id, link, at);
     });
+    return true;
 }
 
 void MessageList::openFileMenu(Ts ts, const std::string &path, ui::PointF at) {
@@ -2053,6 +2073,16 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         return;
     }
     switch (id) {
+    case kAddReaction:
+        openReactionPicker(ts, {at.x, at.y, 0, 0});
+        break;
+    case kOpenLink:
+        if (_ctx.openUrl)
+            _ctx.openUrl(path);
+        break;
+    case kCopyLinkUrl:
+        copy = path;
+        break;
     case kReply:
     case kOpenThread:
         reply(ts);

@@ -165,7 +165,7 @@ public:
     // Tests: how many times a message row was (re)bound so far.
     int                   rowBinds() const { return _rowBinds; }
     bool                  flashing(Ts ts) const { return ts == _flashTs; }
-    void                  openMenu(Ts ts, ui::PointF windowPos);
+    bool                  openMenu(Ts ts, ui::PointF windowPos, const std::string &link = {});
     // The menus as data, and what their items do (tests drive these). Items,
     // order, wording and icons are in message_list.cpp.
     enum MenuId : int {
@@ -199,6 +199,7 @@ public:
         kDeleteFile, // "Delete image…" / "Delete file…"
         kAllowAsker, // agent thread links (Context::agentLink)
         kUnlinkAgent,
+        kAddReaction,
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };

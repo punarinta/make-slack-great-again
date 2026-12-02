@@ -290,8 +290,10 @@ void TableGrid::paint(
 
 // ── TableView ───────────────────────────────────────────────────────────────
 
-TableView::TableView(Context &ctx, std::vector<std::vector<std::string>> cells)
-    : _ctx(ctx), _cells(std::move(cells)) {
+TableView::TableView(
+    Context &ctx, std::vector<std::vector<std::string>> cells, MessageMenuTarget message
+)
+    : _ctx(ctx), _message(message), _cells(std::move(cells)) {
     setHoverRepaint(true);
     setRole(ui::Role::Group);
     _anim = std::make_unique<EmojiFrameTimer>(ctx, *this);
@@ -491,7 +493,7 @@ bool TableView::onEvent(ui::Event &e) {
         // Only from a right click (raw set), as RichLabel's.
         const uint32_t id = e.raw ? linkAt(e.pos) : 0;
         return id && id <= _targets.size() && window() &&
-               showTargetMenu(_ctx, _targets[id - 1], *window(), e.windowPos);
+               showTargetMenu(_ctx, _targets[id - 1], *window(), e.windowPos, _message);
     }
     default:
         return false;
