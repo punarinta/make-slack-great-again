@@ -9,6 +9,7 @@
 #include "plat/testing.h"
 #include "base/utf8.h"
 #include "screens/common/message_text.h"
+#include "screens/shell/activity_page.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/header.h"
 #include "screens/shell/message_search.h"
@@ -19,6 +20,7 @@
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/emoji_picker.h"
 #include "app/screens/messages/image_cache.h"
+#include "app/screens/messages/message_list.h"
 #endif
 
 #include <cstring>
@@ -440,6 +442,75 @@ TEST("shortcuts: Alt+Left/Right and Back/Forward walk the conversations opened")
     h.sh->closeThread();
     alt(K::Left);
     CHECK(h.sh->current() == eng);
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Startup scrolling fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(h.edit().focused());
+    REQUIRE(list.canScroll());
+    REQUIRE(list.atEnd());
+    h.key(K::PageUp);
+    CHECK(!list.atEnd());
+    CHECK(h.edit().focused());
+    for (int i = 0; i < 20 && !list.atEnd(); ++i)
+        h.key(K::PageDown);
+    CHECK(list.atEnd());
+    h.key(K::H);
+    CHECK(h.edit().focused());
+    CHECK_STR(h.edit().text(), "h");
+}
+#endif
+
+TEST("shortcuts: Activity scrolls on opening and after wheel focus without a click") {
+    Harness              h;
+    const ConvRef        conv    = h.sh->current();
+    const Ts             start   = h.store.conversation(conv).messages.back().ts;
+    const std::string    mention = "<@" + h.store.user(h.store.me).id + "> Activity fixture";
+    std::vector<Message> activity;
+    for (int i = 1; i <= 60; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me == 0 ? 1 : 0;
+        m.text = mention;
+        activity.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(activity));
+    h.sh->showPage(shell::Shell::Page::Activity);
+    auto &page = *h.sh->activityPage();
+    for (int i = 0; i < 200 && !page.scroll().canScroll(); ++i)
+        app().pump(5);
+    auto &scroll = page.scroll();
+    REQUIRE(scroll.canScroll());
+    REQUIRE(scroll.focused());
+    h.key(K::PageDown);
+    CHECK(scroll.scrollOffset() > 0);
+    h.key(K::Home);
+    CHECK(scroll.scrollOffset() == 0);
+
+    h.sh->sidebar().focus();
+    const ui::RectF rect = scroll.windowRect();
+    hooks().injectPointerMove(h.win->native(), {rect.x + rect.w / 2, rect.y + 40});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    pump();
+    REQUIRE(scroll.focused());
+    h.key(K::End);
+    CHECK(scroll.atEnd());
+    h.key(K::Up);
+    CHECK(!scroll.atEnd());
 }
 
 TEST("typing: a click on the message list, then typing, goes on in the composer") {

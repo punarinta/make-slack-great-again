@@ -160,6 +160,10 @@ void ScrollArea::scrollTo(float y, bool animated) {
     scrollBy(y - offset(), animated);
 }
 
+void ScrollArea::scrollToBottom(bool animated) {
+    scrollTo(std::max(0.f, contentExtent() - height()), animated);
+}
+
 bool ScrollArea::tick(double now) {
     const float dt = float(std::clamp(now - _lastTick, 1.0, 64.0));
     _lastTick      = now;
@@ -280,8 +284,16 @@ bool ScrollArea::onEvent(Event &e) {
         return false;
     case EventType::KeyDown: {
         // The usual scroll-area keys: a page for PageUp/PageDown (plus the
-        // macOS alternates), a line for Up/Down
-        // whatever the modifiers; Home/End are not handled.
+        // macOS alternates), a line for Up/Down whatever the modifiers, and
+        // a jump to a defined boundary for Home and End.
+        const bool home = e.key == plat::Key::Home && _homeKeyEnabled;
+        if ((home || e.key == plat::Key::End) && !(e.mods & kModMask) && canScroll()) {
+            if (home)
+                scrollTo(0);
+            else
+                scrollToBottom();
+            return true;
+        }
         if (const int dir = pageStep(e.key, e.mods)) {
             scrollBy(float(dir) * height() * 0.9f, true);
             return true;

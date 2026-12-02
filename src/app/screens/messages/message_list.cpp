@@ -777,6 +777,7 @@ void MessageList::showConversation(ConvRef conv) {
         if (_openAnchor.conv.empty())
             _openLastRead = _ctx.store().conversation(conv).lastRead;
     }
+    _list->setHomeKeyEnabled(false); // Channel history can extend above the loaded page.
     _list->setBottomAligned(true);
     rebuild(false);
     resetRows();
@@ -799,6 +800,7 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _jumpTs        = 0;
     _loadingThread = false;
     // A thread reads from its root down; a short one sits at the top.
+    _list->setHomeKeyEnabled(root != 0);
     _list->setBottomAligned(false);
     rebuild(false);
     resetRows();

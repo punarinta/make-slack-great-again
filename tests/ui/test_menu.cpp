@@ -343,6 +343,12 @@ TEST("menu: one taller than the window scrolls; a dropdown shows its choice (iss
     w.frame();
     CHECK(m->current() == 0);
     CHECK(m->scrollOffset() == 0);
+    w.key(plat::Key::PageDown);
+    CHECK(m->current() > 1);
+    CHECK(m->scrollOffset() > 0);
+    w.key(plat::Key::PageUp);
+    CHECK(m->current() == 0);
+    CHECK(m->scrollOffset() == 0);
     // Hovering a row doesn't scroll; the wheel does, and the highlight
     // follows the row now under the still pointer.
     w.move(r.x + 40, r.y + r.h - 20);

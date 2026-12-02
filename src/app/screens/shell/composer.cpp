@@ -855,6 +855,12 @@ bool Composer::keyDown(const Event &e) {
     // The pick list takes its navigation keys first.
     if (_pick && _pick->handleKey(e))
         return true;
+    // The editor has no use for PageUp/PageDown: they scroll the messages.
+    if ((e.key == plat::Key::PageUp || e.key == plat::Key::PageDown) && !mods && pageTarget &&
+        pageTarget->visible()) {
+        ui::Event page = e;
+        return pageTarget->onEvent(page);
+    }
     // A suggested reply is taken with → or Tab from the empty editor.
     if ((e.key == plat::Key::Right || e.key == plat::Key::Tab) && !mods && acceptSuggestion())
         return true;

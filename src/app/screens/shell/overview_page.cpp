@@ -53,6 +53,7 @@ OverviewPage::OverviewPage(screens::Context &ctx, Avatars &avatars, std::string 
     header->add<Label>(std::move(title), Font::Title)->style().flex(1);
     _rule   = add<Separator>(false, C::FormDivider);
     _scroll = add<ScrollView>();
+    _scroll->setClickFocus(true); // a click or the wheel, and its keys scroll it
     _scroll->style().flex(1);
     View *content = _scroll->content();
     content->style().padding(24).spacing(24);

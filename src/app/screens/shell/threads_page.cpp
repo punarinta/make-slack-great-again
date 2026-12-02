@@ -268,6 +268,8 @@ ThreadsPage::ThreadsPage(
     std::function<void(Composer &)> setup
 )
     : OverviewPage(ctx, avatars, tr("Threads")), _drafts(drafts), _setupComposer(std::move(setup)) {
+    // A card's reply box keeps its caret when one of its buttons is pressed.
+    _scroll->setClickFocus(false);
     _more = _scroll->content()->add<Button>(
         tr("Show more threads"), Button::Kind::Secondary, Button::Form::Small
     );
