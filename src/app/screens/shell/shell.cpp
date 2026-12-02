@@ -1106,11 +1106,15 @@ Shell::Shell(
     win.native().setHitTest([this](plat::Point p) { return hitTest(p); });
 #ifdef MSGA_HAVE_MESSAGES
     // The emoji picker's "Frequently used" and skin tone.
-    screens::EmojiPicker::restoreState(_settings.emojiRecent, _settings.emojiSkinTone);
+    screens::EmojiPicker::restoreState(
+        _settings.emojiRecent, _settings.emojiSkinTone, _settings.emojiUsage
+    );
     screens::EmojiPicker::setStateObserver(
-        [this](const std::vector<std::string> &recent, int tone) {
+        [this](const std::vector<std::string> &recent, int tone,
+               const screens::EmojiPicker::Usage &usage) {
             _settings.emojiRecent   = recent;
             _settings.emojiSkinTone = tone;
+            _settings.emojiUsage    = usage;
             saveSettingsSoon();
         }
     );

@@ -932,8 +932,12 @@ TEST("emoji picker: the search finds what a fold-per-name search finds; recents 
         });
         ep->filter(q);
         REQUIRE(ep->cellCount() == want.size());
-        for (size_t i = 0; i < want.size(); ++i)
-            CHECK_STR(ep->cellName(i), want[i]);
+        std::vector<std::string> got;
+        for (size_t i = 0; i < ep->cellCount(); ++i)
+            got.push_back(ep->cellName(i));
+        std::sort(got.begin(), got.end());
+        std::sort(want.begin(), want.end());
+        CHECK(got == want);
     }
     // "Frequently used": a custom one found by name, a gone one skipped.
     screens::EmojiPicker::restoreState({"zed_caps", "tada", "gone_one"}, 0);
@@ -942,6 +946,38 @@ TEST("emoji picker: the search finds what a fold-per-name search finds; recents 
     CHECK_STR(ep->cellName(0), "zed_caps");
     CHECK_STR(ep->cellName(1), "tada");
     CHECK_STR(ep->sections()[0], "Frequently used");
+    screens::EmojiPicker::restoreState({}, 0);
+    ep->close();
+    pump();
+}
+
+TEST("emoji picker: exact searches and frequent partial matches rank ahead of unused names") {
+    Harness h;
+    h.store.setCustomEmoji("party_parrot", "https://emoji.example/p.png");
+    h.store.setCustomEmoji("party_blob", "https://emoji.example/b.png");
+    screens::EmojiPicker::restoreState(
+        {"party_blob", "party_parrot"},
+        0,
+        {{"party_blob", 2}, {"party_parrot", 12}, {"fire_engine", 30}, {"heart_on_fire", 8}}
+    );
+    auto *ep = screens::EmojiPicker::show(*h.win, {400, 700, 20, 20}, h.ctx, nullptr);
+    const auto first = [&](std::string_view query, const char *shortcode) {
+        ep->filter(query);
+        REQUIRE(ep->cellCount() > 0);
+        CHECK_STR(ep->cellName(0), shortcode);
+        CHECK(ep->selected() == 0);
+    };
+    first("party", "party_parrot"); // more uses beats the more recent pick
+    first("FiRe", "fire"); // exact beats a high-use partial match
+    REQUIRE(ep->cellCount() > 2);
+    CHECK_STR(ep->cellName(1), "fire_engine");
+    CHECK_STR(ep->cellName(2), "heart_on_fire");
+    first(" white check mark ", "white_check_mark");
+    first(":wave:", "wave");
+    first("+1", "+1");
+    ep->filter("zzz-no-match");
+    CHECK(ep->cellCount() == 0);
+    CHECK(ep->selected() == -1);
     screens::EmojiPicker::restoreState({}, 0);
     ep->close();
     pump();
