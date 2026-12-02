@@ -2079,7 +2079,7 @@ TEST("actions: right click on a message opens its menu, and R opens the reaction
     pump(2);
     CHECK(lastMode == 0);
     auto openContext = [&](ui::PointF point) {
-        h->injectPointerMove(e.win->native(), point);
+        h->injectPointerMove(e.win->native(), {point.x, point.y});
         pump(2);
         h->injectButton(e.win->native(), plat::Button::Right, true);
         h->injectButton(e.win->native(), plat::Button::Right, false);
@@ -2124,7 +2124,7 @@ TEST("actions: right clicking a link keeps the message menu and offers the click
         {label->textOrigin().x + hit[0].x + hit[0].w / 2,
          label->textOrigin().y + hit[0].y + hit[0].h / 2}
     );
-    h->injectPointerMove(e.win->native(), p);
+    h->injectPointerMove(e.win->native(), {p.x, p.y});
     pump(2);
     h->injectButton(e.win->native(), plat::Button::Right, true);
     h->injectButton(e.win->native(), plat::Button::Right, false);
