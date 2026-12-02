@@ -1123,6 +1123,10 @@ msgid "Copy link from message"
 msgstr "メッセージ内のリンクをコピー"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Copy selected text"
+msgstr "選択したテキストをコピー"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Copy message"
 msgstr "メッセージをコピー"
 

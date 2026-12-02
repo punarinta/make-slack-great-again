@@ -104,6 +104,7 @@ public:
         bool     operator==(const TextPos &o) const { return ts == o.ts && offset == o.offset; }
     };
     bool        hasSelection() const;
+    bool        selectionCovers(Ts ts) const; // the selection reaches message ts
     std::string selectedText() const; // include author and time when copying multiple messages
     void        clearSelection();
     void        select(TextPos anchor, TextPos focus);
@@ -200,6 +201,7 @@ public:
         kAllowAsker, // agent thread links (Context::agentLink)
         kUnlinkAgent,
         kAddReaction,
+        kCopySelection,     // "Copy selected text": shown while text is selected
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };

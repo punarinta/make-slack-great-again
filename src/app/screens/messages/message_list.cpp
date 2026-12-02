@@ -1781,6 +1781,11 @@ constexpr ui::MenuDef kItemDefs[] = {
      N_("Copy link from message"),
      nullptr,
      nullptr},
+    {MessageList::kCopySelection,
+     uint16_t(gfx::Icon::Copy),
+     N_("Copy selected text"),
+     nullptr,
+     "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
@@ -1913,7 +1918,14 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
         addItem(items, kCopyLink);
     if (!firstLink(m->text).empty())
         addItem(items, kCopyLinkInText);
-    addItem(items, kCopyText);
+    // Text selected in this message (or across it): copy just that, as
+    // Ctrl/Cmd+C does; "Copy message" then gives up the shortcut.
+    if (selectionCovers(ts)) {
+        addItem(items, kCopySelection);
+        addItem(items, kCopyText).hint.clear();
+    } else {
+        addItem(items, kCopyText);
+    }
     ui::addMenuSeparator(items);
     // A reply only where the thread has a cursor of its own to move back
     // (a followed thread); otherwise the conversation's, where I'm in it.
@@ -2106,6 +2118,9 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         break;
     case kCopyLinkInText:
         copy = firstLink(msg->text);
+        break;
+    case kCopySelection:
+        copy = selectedText();
         break;
     case kCopyText: // shortened link labels copy as their full URLs
         copy = plainText(_ctx.store(), msg->text, true);
@@ -2497,6 +2512,13 @@ void MessageList::stopDragScroll() {
 
 bool MessageList::hasSelection() const {
     return _selAnchor.ts && _selFocus.ts && !(_selAnchor == _selFocus);
+}
+
+bool MessageList::selectionCovers(Ts ts) const {
+    if (!hasSelection())
+        return false;
+    const auto [lo, hi] = std::minmax(_selAnchor.ts, _selFocus.ts);
+    return ts >= lo && ts <= hi;
 }
 
 void MessageList::select(TextPos a, TextPos f) {

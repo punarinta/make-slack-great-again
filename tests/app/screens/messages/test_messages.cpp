@@ -3371,7 +3371,7 @@ ui::Event key(plat::Key k, uint32_t mods) {
 
 } // namespace
 
-TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears") {
+TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Escape clears") {
     Env                         e(false);
     const int64_t               t0 = base::nowSecs() - 3600;
     std::vector<model::Message> ms;
@@ -3415,12 +3415,35 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
     ui::Event locked = key(plat::Key::C, plat::primaryMod() | plat::ModNum | plat::ModCaps);
     CHECK(e.list->onEvent(locked));
     CHECK_STR(clipboard(), expected);
+    // The menu of a message the selection reaches offers to copy just the
+    // selection (it takes the Ctrl+C hint); one outside it doesn't.
+    auto hintOf = [](const std::vector<ui::MenuItem> &items, int id) {
+        for (const ui::MenuItem &it : items)
+            if (it.id == id)
+                return it.hint;
+        return std::string("?");
+    };
+    for (Ts ts : {a, b}) {
+        const auto items = e.list->menuItems(ts);
+        CHECK(menuLabels(items).find("Copy selected text|Copy message|") != std::string::npos);
+        CHECK_STR(hintOf(items, MessageList::kCopySelection), "Ctrl+C");
+        CHECK_STR(hintOf(items, MessageList::kCopyText), "");
+    }
+    {
+        const auto items = e.list->menuItems(d);
+        CHECK(menuLabels(items).find("Copy selected text") == std::string::npos);
+        CHECK_STR(hintOf(items, MessageList::kCopyText), "Ctrl+C");
+    }
+    app().platform().setClipboardText("before");
+    e.list->runMenuAction(b, MessageList::kCopySelection);
+    CHECK_STR(clipboard(), expected);
     ui::Event esc = key(plat::Key::Escape, 0);
     CHECK(e.list->onEvent(esc));
     CHECK_FALSE(e.list->hasSelection());
     CHECK(lab->selectionTo() == 0);
     ui::Event copy2 = key(plat::Key::C, plat::primaryMod());
     CHECK_FALSE(e.list->onEvent(copy2)); // nothing selected: not ours
+    CHECK(menuLabels(e.list->menuItems(a)).find("Copy selected text") == std::string::npos);
 }
 
 TEST("selection: bot alert text in a legacy attachment can be dragged and copied") {
