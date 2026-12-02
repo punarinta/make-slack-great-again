@@ -293,7 +293,6 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     _sections->style().width(kListW).padding(0, 8, 0, 8).noShrink();
     _sections->onChange = [this](int i) { showPage(Page(i)); };
     _scroll             = bodyRow->add<PageScroll>();
-    _scroll->setClickFocus(true);
     _scroll->style().flex(1);
     _content = _scroll->content();
     _content->style().padding(24, 16, 24, 16).spacing(16);

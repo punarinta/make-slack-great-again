@@ -351,6 +351,7 @@ QuickSwitcher::QuickSwitcher(
     // The list: every match, scrolling, at least kListH (300) tall.
     _rows = std::make_unique<Rows>(*this);
     _list = add<VirtualList>(_rows.get());
+    _list->setClickFocus(false); // the query field handles result selection
     _list->setGap(1);
     _list->style().height(kListH);
     // In the list's place when nothing matches.

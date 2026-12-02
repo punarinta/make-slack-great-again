@@ -152,6 +152,7 @@ PickList::PickList(Avatars *avatars, std::vector<Item> items, bool wide, Pick on
     style().padding(4);
     applyWidth(wide);
     _scroll = add<ScrollView>();
+    _scroll->setClickFocus(false); // the composer retains the keyboard
     _scroll->content()->style().spacing(1);
     build();
 }
@@ -1038,6 +1039,7 @@ HistorySearch::HistorySearch(std::vector<std::string> entries, RectF box) : _box
         _folded.push_back(utf8::foldCase(e));
     style().width(box.w).padding(kHistMargins).spacing(kHistMargins);
     _scroll = add<ScrollView>();
+    _scroll->setClickFocus(false); // the popup closes when its search field loses focus
     _empty  = add<Label>(tr("No earlier prompt matches"), Font::Control, C::FormTextMuted);
     _empty->setAlign(text::LayoutOptions::Align::Center);
     _empty->style().padding(8);

@@ -10,6 +10,7 @@
 #include "base/utf8.h"
 #include "screens/common/message_text.h"
 #include "screens/shell/composer.h"
+#include "screens/shell/activity_page.h"
 #include "screens/shell/header.h"
 #include "screens/shell/message_search.h"
 #include "screens/shell/quick_switcher.h"
@@ -19,6 +20,7 @@
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/emoji_picker.h"
 #include "app/screens/messages/image_cache.h"
+#include "app/screens/messages/message_list.h"
 #endif
 
 #include <cstring>
@@ -217,7 +219,6 @@ TEST("shortcuts: tooltips and chips spell the keys per platform") {
 
 TEST("shortcuts: Ctrl+K opens the switcher once, Enter opens the pick, Ctrl+W closes it") {
     Harness h;
-    REQUIRE(h.edit().focused()); // the composer holds focus
     h.chord(kCtrl, K::K);
     auto *sw = h.sh->quickSwitcher();
     REQUIRE(sw != nullptr);
@@ -411,6 +412,7 @@ TEST("shortcuts: Alt+Left/Right and Back/Forward walk the conversations opened")
         h.chord(kAlt, k);
     };
 #else
+    h.edit().focus();
     REQUIRE(h.edit().focused()); // from the composer: TextEdit leaves Alt+arrows alone
     const auto alt = [&](K k) { h.chord(kAlt, k); };
 #endif
@@ -440,6 +442,73 @@ TEST("shortcuts: Alt+Left/Right and Back/Forward walk the conversations opened")
     h.sh->closeThread();
     alt(K::Left);
     CHECK(h.sh->current() == eng);
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("shortcuts: the first conversation scrolls by keyboard before any pointer input") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Startup scrolling fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(list.focused());
+    REQUIRE(list.canScroll());
+    REQUIRE(list.atEnd());
+    h.key(K::PageUp);
+    CHECK(!list.atEnd());
+    h.key(K::End);
+    CHECK(list.atEnd());
+    h.key(K::H);
+    CHECK(h.edit().focused());
+    CHECK_STR(h.edit().text(), "h");
+}
+#endif
+
+TEST("shortcuts: Activity scrolls on opening and after wheel focus without a click") {
+    Harness              h;
+    const ConvRef        conv    = h.sh->current();
+    const Ts             start   = h.store.conversation(conv).messages.back().ts;
+    const std::string    mention = "<@" + h.store.user(h.store.me).id + "> Activity fixture";
+    std::vector<Message> activity;
+    for (int i = 1; i <= 60; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me == 0 ? 1 : 0;
+        m.text = mention;
+        activity.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(activity));
+    h.sh->showPage(shell::Shell::Page::Activity);
+    auto &page = *h.sh->activityPage();
+    for (int i = 0; i < 200 && !page.scroll().canScroll(); ++i)
+        app().pump(5);
+    auto &scroll = page.scroll();
+    REQUIRE(scroll.canScroll());
+    REQUIRE(scroll.focused());
+    h.key(K::PageDown);
+    CHECK(scroll.scrollOffset() > 0);
+    h.key(K::Home);
+    CHECK(scroll.scrollOffset() == 0);
+
+    h.sh->sidebar().focus();
+    const ui::RectF rect = scroll.windowRect();
+    hooks().injectPointerMove(h.win->native(), {rect.x + rect.w / 2, rect.y + 40});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    pump();
+    REQUIRE(scroll.focused());
+    h.key(K::End);
+    CHECK(scroll.atEnd());
+    h.key(K::Up);
+    CHECK(!scroll.atEnd());
 }
 
 TEST("typing: a click on the message list, then typing, goes on in the composer") {
@@ -643,6 +712,7 @@ TEST("shortcuts: the composer's formatting keys") {
     Harness    h;
     auto      &c     = h.composer();
     auto      &e     = h.edit();
+    e.focus();
     const auto fresh = [&](const char *text) {
         e.clear();
         e.insertText(text);
@@ -709,6 +779,7 @@ TEST("shortcuts: the composer's formatting keys") {
 TEST("shortcuts: stubbed composer keys fall through as with the feature off") {
     Harness h;
     auto   &e = h.edit();
+    e.focus();
     e.insertText("ab");
     h.chord(kCtrl, K::Z); // no undo-send chip: the editor's undo
     CHECK(e.empty());
@@ -722,6 +793,7 @@ TEST("shortcuts: Enter sends, Shift+Enter breaks the line; the Ctrl+Enter option
     Harness       h;
     const ConvRef design = h.conv("C0DESIGN");
     auto         &e      = h.edit();
+    e.focus();
     const size_t  before = h.store.conversation(design).messages.size();
     e.insertText("one");
     h.chord(kShift, K::Enter);
@@ -749,6 +821,7 @@ TEST("shortcuts: Up in an empty composer edits my last message, Escape leaves th
     Harness       h;
     const ConvRef design = h.conv("C0DESIGN");
     auto         &c      = h.composer();
+    h.edit().focus();
     h.edit().insertText("mine");
     h.key(K::Enter);
     // Until the send has landed (the fake answers after a delay): Up edits
@@ -796,6 +869,7 @@ TEST("shortcuts: Shift+Del removes an idle Claude Code session, and only that") 
     CHECK(h.sh->sidebar().rowState(dm).exists);
     // With a selection in the composer the key is the editor's.
     h.store.user(peer).active = false;
+    h.edit().focus();
     h.edit().insertText("keep");
     h.edit().selectAll();
     h.chord(kShift, K::Delete);

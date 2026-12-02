@@ -175,6 +175,7 @@ class Menu::Scroller final : public ScrollArea {
 public:
     explicit Scroller(Menu &m) : _menu(m) {
         setRole(Role::None);
+        setClickFocus(false);    // the menu owns the selected row and its keys
         setHitTransparent(true); // off the scrollbar, presses reach the menu's rows
     }
 
@@ -646,6 +647,25 @@ bool Menu::onEvent(Event &e) {
         case plat::Key::Down:
             step(1);
             return true;
+        case plat::Key::PageUp:
+        case plat::Key::PageDown: {
+            const int dir = e.key == plat::Key::PageDown ? 1 : -1;
+            if (_current < 0)
+                step(1);
+            if (_current < 0)
+                return true;
+            const float target = itemTop(_current) + float(dir) * _scroller->height();
+            int         next   = _current;
+            for (int i = _current + dir; i >= 0 && i < int(_items.size()); i += dir) {
+                if (selectable(_items[size_t(i)])) {
+                    next = i;
+                    if (float(dir) * (itemTop(i) - target) >= 0)
+                        break;
+                }
+            }
+            setCurrent(next);
+            return true;
+        }
         case plat::Key::Home:
             select(-1, false);
             step(1);

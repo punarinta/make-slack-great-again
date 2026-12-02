@@ -113,6 +113,7 @@ MessageSearch::MessageSearch(screens::Context &ctx) : _ctx(ctx) {
     auto *closeBtn    = header->add<GlyphButton>(Icon::X, 24, 14, C::FormIcon, tr("Close search"));
     closeBtn->onClick = [this] { close(); };
     _list             = _card->add<ScrollView>();
+    _list->setClickFocus(false); // the query field handles result selection
     _list->setBackground(C::FormBg);
     _list->setVisible(false); // shown only once a search is run
     // The dimmed area below the results card.

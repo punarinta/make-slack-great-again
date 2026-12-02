@@ -322,7 +322,6 @@ TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor
     auto *right = panes->add<ui::ScrollView>();
     for (auto *pane : {left, right}) {
         pane->style().flex(1);
-        pane->setClickFocus(true);
         for (int i = 0; i < 20; ++i)
             pane->content()->add<Box>(10, 50);
     }

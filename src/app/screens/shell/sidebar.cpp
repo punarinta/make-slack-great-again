@@ -844,7 +844,6 @@ Sidebar::Sidebar(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(
     _scroll = add<ScrollView>();
     // A click focuses the list, and then its keys scroll it (they never change the selection). Tab
     // already stops on each row here, so the list itself is click-focus only.
-    _scroll->setClickFocus(true);
     _scroll->setThinThumb(C::SidebarScrollbar);
     _scroll->style().flex(1);
     auto *items      = static_cast<ListItems *>(_scroll->setContent(std::make_unique<ListItems>()));

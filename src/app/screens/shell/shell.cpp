@@ -1986,6 +1986,7 @@ std::function<void(ConvRef)> Shell::opener() {
 void Shell::open(ConvRef conv) {
     if (!_signedIn || conv == kNoConv || conv >= _ctx.store().conversationCount())
         return;
+    const bool editing = _composer->edit().focused();
     // Opened again: one marked unread is read like any other now.
     _ctx.releaseUnread(conv, 0);
     leaveTeammate(); // the teammate page keeps what was typed to it
@@ -2019,15 +2020,21 @@ void Shell::open(ConvRef conv) {
     _ctx.backend().setActiveConversation(conv, 0);
 #ifdef MSGA_HAVE_MESSAGES
     // The list loads history and marks read once the newest message shows.
-    static_cast<screens::MessageList *>(_messages)->showConversation(conv);
+    auto &messages = *static_cast<screens::MessageList *>(_messages);
+    messages.showConversation(conv);
+    if (!editing)
+        messages.list().focus();
 #else
     static_cast<MessageStandIn *>(_messages)->setTarget(conv, 0);
     _ctx.backend().loadHistory(conv, 0, nullptr);
     const auto &c = _ctx.store().conversation(conv);
     if (c.latest && c.latest > c.lastRead)
         _ctx.backend().markRead(conv, c.latest);
+    if (!editing)
+        _messages->focus();
 #endif
-    _composer->edit().focus();
+    if (editing)
+        _composer->edit().focus();
 }
 
 void Shell::leaveWorkspace() {
@@ -2438,6 +2445,7 @@ void Shell::showPage(Page p) {
     _sidebar->selectNav(p);
     page->setVisible(true);
     page->open();
+    page->scroll().focus();
     noteNav({_activeKey, {}, uint8_t(p)}); // back/forward lands here too
 }
 

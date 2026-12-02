@@ -44,6 +44,7 @@ int pageStep(plat::Key k, uint32_t mods) {
 
 ScrollArea::ScrollArea() {
     setClipChildren(true);
+    setClickFocus(true);
     setLayoutBoundary(true);
     setRole(Role::ScrollArea);
 }
