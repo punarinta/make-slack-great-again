@@ -29,6 +29,7 @@
 #include "screens/shell/context_menus.h"
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
+#include "screens/shell/message_search.h"
 #include "screens/shell/sidebar_footer.h"
 #include "screens/shell/profile_card.h"
 #include "screens/shell/shell_dialogs.h"
@@ -4075,6 +4076,20 @@ struct LiveFake : fake::FakeBackend {
         requestedFile = id;
         done(fileForLink, {});
     }
+    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override {
+        if (searchHits.empty())
+            fake::FakeBackend::search(std::move(query), std::move(done));
+        else
+            done(searchHits);
+    }
+    void loadMessage(ConvRef c, Ts ts, MessageDone done) override {
+        if (onLookupMessage)
+            onLookupMessage(c, ts, std::move(done));
+        else
+            fake::FakeBackend::loadMessage(c, ts, std::move(done));
+    }
+    std::vector<SearchHit> searchHits;
+    std::function<void(ConvRef, Ts, MessageDone)> onLookupMessage;
     std::string          requestedFile;
     File                 fileForLink;
     std::vector<UserRef> presenceAsked;
@@ -5214,6 +5229,105 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
 }
 
 #ifdef MSGA_HAVE_MESSAGES
+namespace {
+bool showsJump(screens::MessageList &list, Ts ts) {
+    if (!list.visible() || !list.flashing(ts))
+        return false;
+    for (int i = std::max(0, list.list().firstVisible());
+         i <= list.list().lastVisible() && size_t(i) < list.items().size(); ++i)
+        if (list.items()[size_t(i)].ts == ts)
+            return true;
+    return false;
+}
+}
+
+TEST("search jumps: a reply result opens its thread and shows the exact reply") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts root = w.a.conversation(conv).messages.front().ts;
+    const Ts target = root + 70000000;
+    std::vector<Message> replies;
+    for (int i = 1; i <= 100; ++i) {
+        Message reply;
+        reply.ts = root + i * 1000000;
+        reply.threadTs = root;
+        reply.user = w.a.me;
+        reply.text = reply.ts == target ? "Needle in this thread" : "Another reply";
+        replies.push_back(std::move(reply));
+    }
+    w.a.addPage(conv, std::move(replies));
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.runSearch("Needle in this thread");
+    REQUIRE(until([&] { return search.results().size() == 1; }));
+    CHECK(search.results().front().thread == root);
+    search.activate(0);
+    REQUIRE(w.sh->threadOpen());
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    CHECK(list.threadRoot() == root);
+    REQUIRE(until([&] { return showsJump(list, target); }));
+}
+
+TEST("search jumps: a result in the current channel switches back from Canvas to Messages") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts target = w.a.conversation(conv).messages.front().ts;
+    for (int i = 0; i < 60; ++i)
+        w.post(w.a, "C0DESIGN", "A more recent message");
+    auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
+    list.list().scrollToBottom();
+    w.sh->showCanvas(true);
+    REQUIRE_FALSE(list.visible());
+    w.fa.searchHits = {{conv, target, 0, "A hit in the current channel"}};
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.runSearch("query");
+    search.activate(0);
+    REQUIRE(until([&] { return showsJump(list, target); }));
+}
+
+TEST("search jumps: an old result opens by timestamp without adding gaps to the channel") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts target = w.a.conversation(conv).messages.front().ts - 1000000000;
+    w.a.updateConversation(conv, [](Conversation &c) { c.hasMoreBefore = true; });
+    w.fa.searchHits = {{conv, target, 0, "An old result"}};
+    model::Backend::MessageDone lookup;
+    w.fa.onLookupMessage = [&](ConvRef got, Ts ts, model::Backend::MessageDone done) {
+        CHECK(got == conv);
+        CHECK(ts == target);
+        lookup = std::move(done);
+    };
+    const auto select = [&] {
+        w.sh->openSearch();
+        auto &search = *w.sh->messageSearch();
+        search.runSearch("query");
+        search.activate(0);
+    };
+    const auto answer = [&] {
+        Message old;
+        old.ts = target;
+        old.user = w.a.me;
+        old.text = "An old result";
+        std::exchange(lookup, {})(true, std::move(old));
+    };
+
+    select();
+    REQUIRE(until([&] { return bool(lookup); }));
+    w.sh->showCanvas(true); // the old result must not take over a later navigation
+    answer();
+    CHECK_FALSE(w.sh->threadOpen());
+    CHECK(w.a.findMessage(conv, target) == nullptr);
+
+    select();
+    REQUIRE(until([&] { return bool(lookup); }));
+    answer();
+    REQUIRE(w.sh->threadOpen());
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    REQUIRE(until([&] { return showsJump(list, target); }));
+    CHECK(w.a.indexOf(conv, target) == SIZE_MAX); // history can still page from its real beginning
+}
+
 TEST("workspaces: a labeled Slack permalink opens the original thread in its workspace") {
     TwoWorkspaces w;
     w.a.workspaceUrl              = "https://lumen.slack.com/";
