@@ -518,11 +518,16 @@ TEST("typing: a click on the message list, then typing, goes on in the composer"
     auto   &edit = h.sh->composer().edit();
     edit.focus();
     pump();
+    const auto clickTimeline = [&] {
+        const ui::RectF timeline = h.sh->messagesView()->windowRect();
+        hooks().injectPointerMove(h.win->native(), {timeline.x + 8, timeline.y + 10});
+        hooks().injectButton(h.win->native(), plat::Button::Left, true);
+        hooks().injectButton(h.win->native(), plat::Button::Left, false);
+        pump();
+    };
     // The list takes the focus on a click (its keys scroll it)…
-    hooks().injectPointerMove(h.win->native(), {700, 300});
-    hooks().injectButton(h.win->native(), plat::Button::Left, true);
-    hooks().injectButton(h.win->native(), plat::Button::Left, false);
-    pump();
+    clickTimeline();
+    REQUIRE(!h.sh->threadOpen());
     REQUIRE(!edit.focused());
     // …but a key that types hands it back to the composer, the key with it.
     for (plat::Key k : {plat::Key::H, plat::Key::I}) {
@@ -532,16 +537,41 @@ TEST("typing: a click on the message list, then typing, goes on in the composer"
     pump();
     CHECK(edit.focused());
     CHECK_STR(edit.text(), "hi");
-    // Navigation keys and chords stay with the list (the click below the
-    // hover toolbar: the first one opened the thread, the list is narrower).
-    hooks().injectPointerMove(h.win->native(), {700, 400});
-    hooks().injectButton(h.win->native(), plat::Button::Left, true);
-    hooks().injectButton(h.win->native(), plat::Button::Left, false);
-    pump();
+    // Navigation keys stay with the list.
+    clickTimeline();
     hooks().injectKey(h.win->native(), plat::Key::PageUp, true);
     hooks().injectKey(h.win->native(), plat::Key::PageUp, false);
     pump();
     CHECK(!edit.focused());
+}
+
+TEST("typing: opening a thread leaves its editor unfocused until the first printable key") {
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    const Ts      root = h.store.conversation(conv).messages.front().ts;
+    h.edit().insertText("channel draft");
+    h.sh->openThread(conv, root);
+    pump();
+    auto &reply = h.sh->threadComposer()->edit();
+    CHECK(!reply.focused());
+    CHECK(!h.edit().focused());
+    h.key(K::PageDown);
+    CHECK(!reply.focused());
+    h.key(K::H);
+    CHECK(reply.focused());
+    CHECK_STR(reply.text(), "h");
+    CHECK_STR(h.edit().text(), "channel draft");
+    // Opened again while a reply is being typed: the reply keeps the focus.
+    h.sh->openThread(conv, root);
+    pump();
+    CHECK(reply.focused());
+
+    h.sh->closeThread();
+    CHECK(h.edit().focused());
+    h.sh->openThread(conv, root);
+    CHECK(!reply.focused());
+    h.key(K::Escape);
+    CHECK(!h.sh->threadOpen());
 }
 
 TEST("navigation: the mouse's side buttons walk the history") {
