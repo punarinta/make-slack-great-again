@@ -889,10 +889,12 @@ Shell::Shell(
             jumpToMessage(c, ts, thread);
             return;
         }
+        cancelMessageJump();
+        const uint64_t request = _messageJump;
         std::weak_ptr<int> alive = _agentAlive;
         _ctx.backend().joinChannel(
-            c, [this, alive, ts, thread](ConvRef joined, const std::string &err) {
-                if (alive.expired())
+            c, [this, alive, request, ts, thread](ConvRef joined, const std::string &err) {
+                if (alive.expired() || request != _messageJump)
                     return;
                 if (joined == kNoConv)
                     showError(err);
@@ -1725,9 +1727,9 @@ void Shell::buildMain(View *parent, bool flushEdges) {
 #endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
     _search                    = areaHost->add<MessageSearch>(_ctx);
-    // A result: the conversation opened the usual way, then the
-    // jump (it waits for the first page if that is still loading).
-    _search->onResult          = [this](ConvRef conv, Ts ts) { jumpToMessage(conv, ts, 0); };
+    _search->onResult          = [this](ConvRef conv, Ts ts, Ts thread) {
+        jumpToMessage(conv, ts, thread);
+    };
     _search->onHidden          = [this] {
         if (_current != kNoConv)
             _composer->edit().focus();
@@ -2323,6 +2325,7 @@ bool Shell::removeIdleSession(const Event &e) {
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
+    cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
 #ifdef MSGA_HAVE_MESSAGES
@@ -2341,6 +2344,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
 void Shell::closeThread() {
     if (!threadOpen())
         return;
+    cancelMessageJump();
     _thread->composer->stashNow();
     static_cast<ThreadBody *>(_thread->parent())->setFull(false);
     _thread->setVisible(false);
@@ -2376,9 +2380,12 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    // A thread or channel: the channel (and
-    // the thread panel) the usual way.
-    _threadsPage->onOpenThread  = [this](ConvRef c, Ts root) { openThread(c, root); };
+    _threadsPage->onOpenThread  = [this](ConvRef c, Ts root, Ts message) {
+        if (message)
+            jumpToMessage(c, message, root);
+        else
+            openThread(c, root);
+    };
     _threadsPage->onOpenChannel = [this](ConvRef c) { open(c); };
     _sidebar->onThreads         = [this] { showPage(Page::Threads); };
 }
@@ -2388,9 +2395,6 @@ void Shell::buildThreadsPage(View *stack) {
 void Shell::buildActivityPage(View *stack) {
     _activityPage = stack->add<ActivityPage>(_ctx, _avatars);
     _activityPage->setVisible(false);
-    // A thread: the channel and the thread panel; a message: the jump to
-    // it (inside its thread for a reply).
-    _activityPage->onOpenThread  = [this](ConvRef c, Ts root) { openThread(c, root); };
     _activityPage->onOpenMessage = [this](ConvRef c, Ts ts, Ts thread) {
         jumpToMessage(c, ts, thread);
     };
@@ -2456,6 +2460,7 @@ void Shell::showPage(Page p) {
 }
 
 void Shell::leaveConversationChrome(bool keepComposer) {
+    cancelMessageJump();
     _search->hideNow();
     if (threadOpen())
         closeThread();
@@ -2686,6 +2691,23 @@ void Shell::openSlackFile(const std::string &id, bool share) {
     );
 }
 
+void Shell::cancelMessageJump() {
+    ++_messageJump;
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->cancelJump();
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
+        panel->list().cancelJump();
+#endif
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+void Shell::revealThreadMessage(ConvRef conv, Ts ts, Ts root) {
+    openThread(conv, root);
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
+        panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
+}
+#endif
+
 void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
     if (conv == kNoConv || !ts)
         return;
@@ -2694,14 +2716,42 @@ void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
     if (conv != _current)
         return;
 #ifdef MSGA_HAVE_MESSAGES
-    if (!thread) {
-        showMessageArea();
-        static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+    showTab(ConvTabs::kMessages);
+    if (thread) {
+        revealThreadMessage(conv, ts, thread);
         return;
     }
-    openThread(conv, thread);
-    if (screens::ThreadPanel *p = static_cast<screens::ThreadPanel *>(threadPanel()))
-        p->list().jumpTo(ts);
+    auto &messages = *static_cast<screens::MessageList *>(_messages);
+    const uint64_t request = _messageJump;
+    messages.jumpTo(ts, [this, conv, ts, request] {
+        if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
+            revealThreadMessage(conv, ts, m->threadTs);
+            return;
+        }
+        std::weak_ptr<int> alive = _agentAlive;
+        _ctx.backend().loadMessage(conv, ts, [this, alive, request, conv, ts](
+            bool ok, model::Message message
+        ) {
+            if (alive.expired() || request != _messageJump)
+                return;
+            if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
+                static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+                return;
+            }
+            if (!ok || message.ts != ts) {
+                showError(tr("Couldn't find the message."));
+                return;
+            }
+            if (message.isReply()) {
+                revealThreadMessage(conv, ts, message.threadTs);
+                return;
+            }
+            // An isolated old message belongs in the thread viewer.
+            // Inserting it into the channel history would skip the intervening pages.
+            _ctx.store().setThreadRoot(conv, std::move(message));
+            revealThreadMessage(conv, ts, ts);
+        });
+    });
 #else
     (void)ts;
     if (thread)
@@ -2780,6 +2830,7 @@ void Shell::showCanvas(bool on) {
 }
 
 void Shell::showTab(int tab) {
+    cancelMessageJump();
     showMessageArea(); // the tabs live where the messages are
     if (_current == kNoConv || (tab != ConvTabs::kCanvas && tab != ConvTabs::kFiles))
         tab = ConvTabs::kMessages;

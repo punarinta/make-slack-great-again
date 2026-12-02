@@ -37,8 +37,8 @@ public:
     void reset();
     bool shown() const { return visible() && !_closing; }
 
-    // A result picked: its conversation and message. The search closes.
-    std::function<void(model::ConvRef, model::Ts ts)> onResult;
+    // A result picked: its conversation, message and optional thread. The search closes.
+    std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onResult;
     // The search hid (closed or toggled off) while its field had the focus.
     std::function<void()>                             onHidden;
 

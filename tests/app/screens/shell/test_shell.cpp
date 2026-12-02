@@ -30,6 +30,7 @@
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
 #include "screens/shell/message_search.h"
+#include "screens/shell/saved_page.h"
 #include "screens/shell/sidebar_footer.h"
 #include "screens/shell/profile_card.h"
 #include "screens/shell/shell_dialogs.h"
@@ -79,6 +80,21 @@ void pump(int n = 10) {
     for (int i = 0; i < n; ++i)
         app().pump(2);
 }
+
+#ifdef MSGA_HAVE_MESSAGES
+bool showsJump(screens::MessageList &list, Ts ts) {
+    if (!list.visible() || !list.flashing(ts))
+        return false;
+    for (int i = std::max(0, list.list().firstVisible());
+         i <= list.list().lastVisible() && size_t(i) < list.items().size(); ++i) {
+        const auto &item = list.items()[size_t(i)];
+        using Kind = screens::MessageList::ItemKind;
+        if (item.ts == ts && (item.kind == Kind::Message || item.kind == Kind::System))
+            return true;
+    }
+    return false;
+}
+#endif
 
 // A whole shell over the test fixture, loaded synchronously.
 struct Harness {
@@ -3677,10 +3693,17 @@ TEST("activity page: an item opens its message or its thread and is read") {
     const size_t dm = firstOf(page, Kind::Dm);
     REQUIRE(dm != SIZE_MAX);
     const ConvRef dmConv = page.item(dm).conv;
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts dmTarget = page.item(dm).ts;
+#endif
     page.activate(dm);
     CHECK(!h.sh->pageOpen(shell::Shell::Page::Activity));
     CHECK(h.sh->current() == dmConv);
     CHECK(!h.sh->threadOpen());
+#ifdef MSGA_HAVE_MESSAGES
+    auto &messages = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    CHECK(until([&] { return showsJump(messages, dmTarget); }));
+#endif
 
     // A thread: its thread panel. Read since: unread no more after a reload.
     h.sh->showPage(shell::Shell::Page::Activity);
@@ -3690,10 +3713,17 @@ TEST("activity page: an item opens its message or its thread and is read") {
     REQUIRE(th != SIZE_MAX);
     const ConvRef thConv = page.item(th).conv;
     const Ts      root   = page.item(th).thread;
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts      reply  = page.item(th).ts;
+#endif
     const auto    key    = page.item(th).key;
     page.activate(th);
     CHECK(h.sh->current() == thConv);
     CHECK(h.sh->threadOpen());
+#ifdef MSGA_HAVE_MESSAGES
+    auto &list = static_cast<screens::ThreadPanel *>(h.sh->threadPanel())->list();
+    CHECK(until([&] { return showsJump(list, reply); }));
+#endif
     h.sh->showPage(shell::Shell::Page::Activity);
     waitForActivity(page);
     for (size_t i = 0; i < page.itemCount(); ++i)
@@ -5229,18 +5259,6 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
 }
 
 #ifdef MSGA_HAVE_MESSAGES
-namespace {
-bool showsJump(screens::MessageList &list, Ts ts) {
-    if (!list.visible() || !list.flashing(ts))
-        return false;
-    for (int i = std::max(0, list.list().firstVisible());
-         i <= list.list().lastVisible() && size_t(i) < list.items().size(); ++i)
-        if (list.items()[size_t(i)].ts == ts)
-            return true;
-    return false;
-}
-}
-
 TEST("search jumps: a reply result opens its thread and shows the exact reply") {
     TwoWorkspaces w;
     const ConvRef conv = w.a.findConversation("C0DESIGN");
@@ -5326,6 +5344,73 @@ TEST("search jumps: an old result opens by timestamp without adding gaps to the 
     auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
     REQUIRE(until([&] { return showsJump(list, target); }));
     CHECK(w.a.indexOf(conv, target) == SIZE_MAX); // history can still page from its real beginning
+}
+
+TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts root = w.a.conversation(conv).messages.back().ts;
+    const Ts target = root + 1500000;
+    w.a.workspaceUrl = "https://lumen.slack.com/";
+    w.fa.onLookupMessage = [&](ConvRef got, Ts ts, model::Backend::MessageDone done) {
+        CHECK(got == conv);
+        CHECK(ts == target);
+        Message reply;
+        reply.ts = target;
+        reply.threadTs = root;
+        reply.user = w.a.me;
+        reply.text = "The omitted original reply";
+        done(true, std::move(reply));
+    };
+    REQUIRE(w.sh->openSlackLink(w.a.permalink(conv, target)));
+    REQUIRE(w.sh->threadOpen());
+    Message reply;
+    reply.ts = target;
+    reply.threadTs = root;
+    reply.user = w.a.me;
+    reply.text = "The omitted original reply";
+    w.a.addMessage(conv, std::move(reply));
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    CHECK(list.threadRoot() == root);
+    REQUIRE(until([&] { return showsJump(list, target); }));
+}
+
+TEST("message jumps: Saved and Threads reveal the selected reply") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts root = w.a.conversation(conv).messages.front().ts;
+    const Ts target = root + 90000000;
+    std::vector<Message> replies;
+    for (int i = 1; i <= 90; ++i) {
+        Message reply;
+        reply.ts = root + i * 1000000;
+        reply.threadTs = root;
+        reply.user = w.a.me;
+        reply.text = "A reply in the followed thread";
+        replies.push_back(std::move(reply));
+    }
+    w.a.addPage(conv, std::move(replies));
+    w.a.setSavedItem(conv, target, true);
+    w.a.setSavedPreview(conv, target, w.a.findMessage(conv, target));
+    w.sh->showPage(shell::Shell::Page::Saved);
+    auto &saved = *w.sh->savedPage();
+    REQUIRE(saved.cardCount() == 1);
+    saved.activate(0);
+    REQUIRE(w.sh->threadOpen());
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    REQUIRE(until([&] { return showsJump(list, target); }));
+
+    w.fa.setThreadFollowed(conv, root, true);
+    w.sh->showPage(shell::Shell::Page::Threads);
+    auto &threads = *w.sh->threadsPage();
+    REQUIRE(until([&] { return threads.cardCount() != 0; }));
+    for (size_t i = 0; i < threads.cardCount(); ++i)
+        if (threads.card(i).root() == root) {
+            threads.card(i).openThread(target - 1000000);
+            break;
+        }
+    REQUIRE(w.sh->threadOpen());
+    REQUIRE(until([&] { return showsJump(list, target - 1000000); }));
 }
 
 TEST("workspaces: a labeled Slack permalink opens the original thread in its workspace") {
@@ -5851,6 +5936,9 @@ TEST("reminders: the due notification names the place; its click opens the messa
     w.sh->open(a.findConversation("C0DESIGN"));
     pump();
     const Message &m = a.conversation(general).messages.front();
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts target = m.ts;
+#endif
     a.setSavedItem(general, m.ts, true, 1);
     a.setSavedPreview(general, m.ts, &m);
     const uint64_t before = lastNotification(nullptr);
@@ -5868,6 +5956,10 @@ TEST("reminders: the due notification names the place; its click opens the messa
     w.sh->handleAppEvent(e);
     pump();
     CHECK(w.sh->current() == general);
+#ifdef MSGA_HAVE_MESSAGES
+    auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
+    CHECK(until([&] { return showsJump(list, target); }));
+#endif
     // Without a preview: the stand-in sentence.
     a.setSavedItem(general, m.ts, false);
     a.setSavedItem(general, m.ts + 1, true, 1);

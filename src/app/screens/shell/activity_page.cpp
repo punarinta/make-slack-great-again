@@ -320,13 +320,8 @@ void ActivityPage::activate(size_t i) {
         _ctx.backend().setActivityRead(it, true);
         it.unread = false;
     }
-    const ConvRef conv = it.conv;
-    if (it.kind == Kind::Thread) {
-        if (onOpenThread)
-            onOpenThread(conv, it.thread);
-    } else if (onOpenMessage) {
-        onOpenMessage(conv, it.ts, it.thread);
-    }
+    if (onOpenMessage)
+        onOpenMessage(it.conv, it.ts ? it.ts : it.thread, it.thread);
 }
 
 void ActivityPage::toggleRead(size_t i) {

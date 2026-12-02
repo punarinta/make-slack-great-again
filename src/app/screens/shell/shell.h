@@ -357,6 +357,11 @@ public:
 private:
     void        openSlackFile(const std::string &id, bool share);
     std::string _pendingSlackLink;
+    void        cancelMessageJump();
+    uint64_t    _messageJump = 0;
+#ifdef MSGA_HAVE_MESSAGES
+    void        revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
+#endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);
