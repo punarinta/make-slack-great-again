@@ -636,6 +636,16 @@ void Window::scroll(const plat::Event &pe) {
         latched ? (e.pos = t->mapFromWindow(_pointer), t->onEvent(e)) : dispatch(t, e);
     if (!latched)
         _scrollLatch = handled && pe.phase == plat::ScrollPhase::Begin ? _handled : nullptr;
+    // Give keyboard navigation to the pane that took the vertical scroll.
+    // Momentum is left over from an earlier gesture, and editing keeps focus.
+    View *receiver = latched ? _scrollLatch : _handled;
+    if (handled && receiver && receiver->window() == this && receiver->flag(View::FocusOnClick) &&
+        e.dy != 0 && e.phase != plat::ScrollPhase::End && e.phase != plat::ScrollPhase::Momentum &&
+        (!_focus || _focus->role() != Role::TextInput)) {
+        Popup *popup = topPopup();
+        if (!popup || !popup->modal() || popup->isAncestorOf(receiver))
+            setFocus(receiver);
+    }
 }
 
 void Window::key(const plat::Event &pe) {

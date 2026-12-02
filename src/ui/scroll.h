@@ -36,6 +36,7 @@ public:
     // Relative / absolute scrolling; animated honours reduced motion.
     void         scrollBy(float dy, bool animated = false);
     virtual void scrollTo(float y, bool animated = false);
+    virtual void scrollToBottom(bool animated = false);
     void         stopScrolling(); // cancels glide/fling
 
     // After every offset change (load older history near the top, etc.).
@@ -175,7 +176,7 @@ public:
     // Animated jumps glide the last ~viewport of distance even from far away
     // (a far jump lands near the target first), honouring reduced motion.
     void scrollToItem(int index, ItemAlign a = ItemAlign::Start, bool animated = true);
-    void scrollToBottom(bool animated = false);
+    void scrollToBottom(bool animated = false) override;
     bool pinned() const { return _pinned; } // stuck to the bottom
 
     int   firstVisible() const; // -1 when empty
