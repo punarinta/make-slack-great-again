@@ -798,7 +798,9 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _root          = root;
     _markedTs      = 0; // shown again: it reads itself again (unless held)
     _jumpTs        = 0;
-    _loadingThread = false;
+    _refreshingThread = conv != model::kNoConv && root != 0;
+    _loadingThread = _refreshingThread &&
+                     (!_ctx.store().replies(conv, root) || !_ctx.store().findMessage(conv, root));
     // A thread reads from its root down; a short one sits at the top.
     _list->setHomeKeyEnabled(root != 0);
     _list->setBottomAligned(false);
@@ -806,22 +808,23 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     resetRows();
     subscribe();
     updateTyping();
-    // Its replies, and its root when that is older than the loaded history
-    // (a live reply can land in a thread whose root the Store lacks).
-    if (conv != model::kNoConv &&
-        (!_ctx.store().replies(conv, root) || !_ctx.store().findMessage(conv, root))) {
-        // The ring shows, not the root, until the thread's page is in.
-        _loadingThread = true;
-        rebuild(false);
-        resetRows();
+    // Refresh even a cached thread. A link can name a reply absent from the cache.
+    const uint64_t load = ++_threadLoad;
+    if (_refreshingThread) {
         std::weak_ptr<char> alive = _alive;
-        _ctx.backend().loadThread(conv, root, [this, alive, conv, root](bool, const std::string &) {
-            if (alive.expired() || !_loadingThread || conv != _conv || root != _root)
-                return;
-            _loadingThread = false;
-            rebuild(false);
-            resetRows();
-        });
+        _ctx.backend().loadThread(
+            conv, root, [this, alive, conv, root, load](bool, const std::string &) {
+                if (alive.expired() || conv != _conv || root != _root || load != _threadLoad)
+                    return;
+                _refreshingThread = false;
+                if (_loadingThread) {
+                    _loadingThread = false;
+                    rebuild(false);
+                    resetRows();
+                }
+                finishJumpPage();
+            }
+        );
     }
     updateState();
     if (conv != model::kNoConv)
@@ -1027,8 +1030,8 @@ void MessageList::onChange(const model::Change &ch) {
     } else {
         rebuild(true);
     }
-    applyOpenTarget();
-    applyJump();
+    if (!applyJump())
+        applyOpenTarget();
     scheduleEdgeCheck();
 }
 
@@ -1317,9 +1320,7 @@ void MessageList::checkEdges() {
                 return;
             _loadingOlder = false;
             if (conv == _conv) {
-                // The page is in: a jump target it didn't bring won't come.
-                if (!applyJump())
-                    _jumpTs = 0;
+                finishJumpPage();
                 updateState(); // an empty first page changes no messages
                 scheduleEdgeCheck();
             }
@@ -1335,7 +1336,9 @@ void MessageList::layout() {
     _state->setFrame(_list->frame());
     _typing->setFrame({16, std::max(0.f, h - _typingH), std::max(0.f, w - 32), _typingH});
     placeToolbar();
-    applyOpenTarget(); // the first layout knows the height a third of which it needs
+    // Both placements need the viewport size. An explicit jump takes priority.
+    if (!applyJump())
+        applyOpenTarget();
 }
 
 void MessageList::placeToolbar() {
@@ -2330,7 +2333,7 @@ void MessageList::openCsvPreview(const model::File &f) {
 
 void MessageList::jumpTo(Ts ts) {
     _jumpTs = ts;
-    if (applyJump() || _conv == model::kNoConv)
+    if (applyJump() || _conv == model::kNoConv || itemIndex(ts) >= 0)
         return;
     // Not loaded: wait for one older page (checkEdges asks for it while a
     // jump is pending, wherever the list is scrolled) and give up when that
@@ -2339,7 +2342,7 @@ void MessageList::jumpTo(Ts ts) {
     // message. A thread's replies come in one load (Saved messages jumps to
     // a reply).
     if (threadMode()) {
-        if (!_loadingThread && _ctx.store().replies(_conv, _root))
+        if (!_refreshingThread)
             _jumpTs = 0;
         return;
     }
@@ -2349,11 +2352,20 @@ void MessageList::jumpTo(Ts ts) {
     // come) is never going to show up by loading further back.
     if (!c.hasMoreBefore || (!c.messages.empty() && ts >= c.messages.front().ts))
         _jumpTs = 0;
+    else
+        scheduleEdgeCheck();
+}
+
+void MessageList::finishJumpPage() {
+    if (_jumpTs && itemIndex(_jumpTs) < 0)
+        _jumpTs = 0;
+    applyJump();
 }
 
 bool MessageList::applyJump() {
-    if (!_jumpTs || itemIndex(_jumpTs) < 0)
+    if (!_jumpTs || _list->width() <= 0 || _list->height() <= 0 || itemIndex(_jumpTs) < 0)
         return false;
+    _openPending = false;
     scrollToMessage(std::exchange(_jumpTs, 0));
     return true;
 }

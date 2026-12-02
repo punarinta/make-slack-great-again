@@ -2331,7 +2331,9 @@ void Shell::openThread(ConvRef conv, Ts root) {
 #endif
     _thread->setVisible(true); // ThreadBody fits the saved width to the window
     _splitter->setVisible(true);
+#ifndef MSGA_HAVE_MESSAGES
     _ctx.backend().loadThread(conv, root, nullptr);
+#endif
     _ctx.backend().setActiveConversation(conv, root);
     // The focus stays where it was (the reply bar that opened it).
 }

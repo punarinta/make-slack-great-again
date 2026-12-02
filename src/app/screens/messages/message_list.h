@@ -287,6 +287,7 @@ private:
     void toggleQuickReaction(const std::string &name);
     void placeFileBar();
     bool applyJump();
+    void finishJumpPage();
 
 public:
     std::vector<Ts> threadRoots(Ts except) const; // for "Move to thread…"
@@ -363,6 +364,8 @@ private:
     uint32_t                   _bodyEpoch = 0;
     MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
     bool                       _loadingOlder = false, _loadingThread = false, _waiting = false;
+    uint64_t                   _threadLoad       = 0;
+    bool                       _refreshingThread = false;
     // Selection.
     TextPos                    _selAnchor, _selFocus;
     bool                       _selDragging = false;

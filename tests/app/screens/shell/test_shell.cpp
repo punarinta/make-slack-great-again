@@ -5229,9 +5229,17 @@ TEST("workspaces: a labeled Slack permalink opens the original thread in its wor
     std::vector<std::string> opened;
     w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
 
+    const auto followOriginal = [&](const std::string &url) {
+        std::vector<screens::LinkTarget> targets;
+        const auto                       label =
+            screens::richText(w.ctx, "<" + url + "|View original message>", {}, nullptr, &targets);
+        CHECK_STR(label.text, "View original message");
+        REQUIRE(targets.size() == 1);
+        screens::activateTarget(w.ctx, targets.front(), w.win.get(), {}, {});
+    };
     // Both workspaces have this channel ID. The permalink names the second.
     const std::string original = w.b.permalink(dest, replyTs, root);
-    screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, original}, w.win.get(), {}, {});
+    followOriginal(original);
     CHECK(opened.empty());
     CHECK(&w.ctx.store() == &w.b);
     CHECK(w.sh->current() == dest);
@@ -5251,14 +5259,27 @@ TEST("workspaces: a labeled Slack permalink opens the original thread in its wor
     }
     w.b.addPage(dest, std::move(replies));
     auto &messages = thread->list();
-    REQUIRE(until([&] {
+    const auto showing  = [&](Ts ts) {
         for (int i = std::max(0, messages.list().firstVisible());
              i <= messages.list().lastVisible();
              ++i)
-            if (messages.items()[size_t(i)].ts == replyTs)
-                return messages.flashing(replyTs);
+            if (messages.items()[size_t(i)].ts == ts)
+                return messages.flashing(ts);
         return false;
-    }));
+    };
+    REQUIRE(until([&] { return showing(replyTs); }));
+
+    // A cached thread still refreshes if the linked reply is missing.
+    const Ts uncachedTs = root + 70500000;
+    followOriginal(w.b.permalink(dest, uncachedTs, root));
+    CHECK(messages.state() == screens::MessageList::State::None);
+    Message uncached;
+    uncached.ts       = uncachedTs;
+    uncached.threadTs = root;
+    uncached.user     = w.b.me;
+    uncached.text     = "Original reply absent from the cache";
+    w.b.addMessage(dest, std::move(uncached));
+    REQUIRE(until([&] { return showing(uncachedTs); }));
 
     // A neutral host cannot identify one of two workspaces with the same channel.
     const std::string neutral = "https://slack.com" + original.substr(w.b.workspaceUrl.size() - 1);
