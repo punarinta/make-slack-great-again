@@ -1479,7 +1479,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
         menuLabels(e.list->menuItems(linked)),
         "Reply in thread|Get notified about new replies|-|Copy link|Copy link from message|"
         "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
-        "Summarize down"
+        "Summarize down|Add reaction"
     );
     const auto items = e.list->menuItems(linked);
     CHECK_STR(items[0].hint, "T");
@@ -1534,7 +1534,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
         menuLabels(e.list->menuItems(mine)),
         "Reply in thread|Turn off notifications for replies|-|Edit message|-|Copy link|"
         "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
-        "Move to thread…|Summarize down|-|Delete message…"
+        "Move to thread…|Summarize down|Add reaction|-|Delete message…"
     );
     e.list->runMenuAction(mine, M::kEdit);
     CHECK(editing == mine);
@@ -2056,7 +2056,7 @@ TEST("actions: a remote CSV's Preview downloads it to a temporary file, removed 
     CHECK_FALSE(file::exists(e.backend.asked.back().to));
 }
 
-TEST("actions: hovering an avatar asks for the profile card; right click on the row is nothing") {
+TEST("actions: right click on a message opens its menu, and R opens the reaction picker") {
     Env            e(true);
     const ConvRef  eng      = e.conv("C0ENG");
     model::UserRef hovered  = model::kNoUser;
@@ -2078,10 +2078,70 @@ TEST("actions: hovering an avatar asks for the profile card; right click on the 
     h->injectPointerMove(e.win->native(), {av.x + 400, av.y + 30});
     pump(2);
     CHECK(lastMode == 0);
+    auto openContext = [&](ui::PointF point) {
+        h->injectPointerMove(e.win->native(), point);
+        pump(2);
+        h->injectButton(e.win->native(), plat::Button::Right, true);
+        h->injectButton(e.win->native(), plat::Button::Right, false);
+        pump(4);
+        return static_cast<ui::Menu *>(e.win->topPopup());
+    };
+    auto *menu = openContext({av.x + 5, av.y + 5});
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()) == menuLabels(e.list->menuItems(last.ts)));
+    menu->close();
+    menu = openContext({av.x + 400, av.y + 30});
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()) == menuLabels(e.list->menuItems(last.ts)));
+    h->injectKey(e.win->native(), plat::Key::R, true);
+    h->injectKey(e.win->native(), plat::Key::R, false);
+    pump(4);
+    REQUIRE(e.win->topPopup() && e.win->topPopup() != menu);
+    static_cast<EmojiPicker *>(e.win->topPopup())->pick("tada");
+    pump(4);
+    const auto &reactions = e.store.findMessage(eng, last.ts)->reactions;
+    CHECK(std::any_of(reactions.begin(), reactions.end(), [&](const model::Reaction &r) {
+        return r.name == "tada" && e.store.reactedByMe(r);
+    }));
+}
+
+TEST("actions: right clicking a link keeps the message menu and offers the clicked address") {
+    Env                         e(false);
+    const int64_t               t0 = base::nowSecs() - 3600;
+    const Ts                    ts = t0 * 1000000;
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "<https://first.test|First> and <https://second.test|Second>"));
+    const ConvRef ch = addConv(e.store, std::move(ms));
+    e.list->showConversation(ch);
+    pump(8);
+    auto *row = static_cast<MessageRow *>(e.row(ts));
+    REQUIRE(row && !row->selectionLabels().empty());
+    auto      *label = static_cast<RichLabel *>(row->selectionLabels().front());
+    auto      *h     = app().platform().testHooks();
+    const auto hit   = label->textLayout()->selectionRects(10, 11);
+    REQUIRE(!hit.empty());
+    const auto p = label->mapToWindow(
+        {label->textOrigin().x + hit[0].x + hit[0].w / 2,
+         label->textOrigin().y + hit[0].y + hit[0].h / 2}
+    );
+    h->injectPointerMove(e.win->native(), p);
+    pump(2);
     h->injectButton(e.win->native(), plat::Button::Right, true);
     h->injectButton(e.win->native(), plat::Button::Right, false);
     pump(4);
-    CHECK(e.win->topPopup() == nullptr);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()).starts_with(menuLabels(e.list->menuItems(ts))));
+    const auto &items = menu->items();
+    const auto  copy  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kCopyLinkUrl;
+    });
+    REQUIRE(copy != items.end());
+    menu->setCurrent(int(copy - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK_STR(clipboard(), "https://second.test");
 }
 
 TEST("actions: the hover toolbar — react, reply, forward, save, more; save toggles") {
@@ -2209,7 +2269,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(menuLabels(e.list->menuItems(last.ts)).find("agent") == std::string::npos);
 }
 
-TEST("actions: the file bar on hovered files; right click on them does nothing") {
+TEST("actions: the file bar on hovered files; right click opens the message menu") {
     Env           e(true);
     const ConvRef general = e.conv("C0GENERAL");
     std::string   shared;
@@ -2277,7 +2337,9 @@ TEST("actions: the file bar on hovered files; right click on them does nothing")
     h->injectButton(e.win->native(), plat::Button::Right, true);
     h->injectButton(e.win->native(), plat::Button::Right, false);
     pump(2);
-    CHECK(e.win->topPopup() == nullptr);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()) == menuLabels(e.list->menuItems(csvTs)));
 }
 
 TEST("actions: the file bar reacts to an image thumbnail too") {

@@ -95,7 +95,9 @@ private:
 class TableView : public ui::View, public SelectableText {
 public:
     // cells: mrkdwn, row-major.
-    TableView(Context &ctx, std::vector<std::vector<std::string>> cells);
+    TableView(
+        Context &ctx, std::vector<std::vector<std::string>> cells, MessageMenuTarget message = {}
+    );
     ~TableView() override;
 
     // Message text the list selects across (tableText): the I-beam over it.
@@ -135,6 +137,7 @@ private:
     uint32_t linkAt(ui::PointF local, ui::RectF *cell = nullptr) const;
 
     Context                                       &_ctx;
+    MessageMenuTarget                              _message;
     std::vector<std::vector<std::string>>          _cells;
     TableGrid                                      _grid;
     std::vector<std::string>                       _images;  // emoji box id i: [i - 1]
