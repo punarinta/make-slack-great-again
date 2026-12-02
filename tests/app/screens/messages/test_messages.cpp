@@ -997,6 +997,26 @@ TEST(
     CHECK_FALSE(e.list->flashing(6000 * 1000000LL));
 }
 
+TEST("anchoring: a jump before the first layout takes priority over the saved position") {
+    Env                         e(false);
+    const int64_t               start = base::nowSecs() - 3600;
+    std::vector<model::Message> messages;
+    for (int i = 0; i < 80; ++i)
+        messages.push_back(msg(0, start + i, "A message from the conversation"));
+    const ConvRef conv   = addConv(e.store, std::move(messages));
+    const Ts      target = (start + 5) * 1000000;
+    e.list->setVisible(false);
+    auto *list = e.win->root().add<MessageList>(e.ctx);
+    list->showConversation(conv);
+    list->jumpTo(target);
+    REQUIRE(until([&] {
+        for (int i = std::max(0, list->list().firstVisible()); i <= list->list().lastVisible(); ++i)
+            if (list->items()[size_t(i)].ts == target)
+                return list->flashing(target);
+        return false;
+    }));
+}
+
 TEST("actions: a reaction pill toggles mine; the newest message on screen marks read") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");

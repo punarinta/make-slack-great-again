@@ -5219,12 +5219,18 @@ TEST("workspaces: a labeled Slack permalink opens the original thread in its wor
     w.a.workspaceUrl              = "https://lumen.slack.com/";
     w.b.workspaceUrl              = "https://second.slack.com/";
     const ConvRef            dest = w.b.findConversation("C0DESIGN");
-    const Ts                 root = w.b.conversation(dest).messages.back().ts;
+    const Ts                 root = w.b.conversation(dest).messages.back().ts + 1000000;
+    Message                  parent;
+    parent.ts   = root;
+    parent.user = w.b.me;
+    parent.text = "Original thread";
+    w.b.addMessage(dest, std::move(parent));
+    const Ts                 replyTs = root + 30000000;
     std::vector<std::string> opened;
     w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
 
     // Both workspaces have this channel ID. The permalink names the second.
-    const std::string original = w.b.permalink(dest, root + 1000, root);
+    const std::string original = w.b.permalink(dest, replyTs, root);
     screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, original}, w.win.get(), {}, {});
     CHECK(opened.empty());
     CHECK(&w.ctx.store() == &w.b);
@@ -5232,6 +5238,27 @@ TEST("workspaces: a labeled Slack permalink opens the original thread in its wor
     auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
     REQUIRE(thread != nullptr);
     CHECK(thread->list().threadRoot() == root);
+    REQUIRE(thread->list().state() == screens::MessageList::State::Loading);
+    // Slack writes the fetched replies to the store before the load callback.
+    std::vector<Message> replies;
+    for (int i = 1; i <= 80; ++i) {
+        Message reply;
+        reply.ts       = root + i * 1000000;
+        reply.threadTs = root;
+        reply.user     = w.b.me;
+        reply.text     = reply.ts == replyTs ? "The original message" : "Another reply";
+        replies.push_back(std::move(reply));
+    }
+    w.b.addPage(dest, std::move(replies));
+    auto &messages = thread->list();
+    REQUIRE(until([&] {
+        for (int i = std::max(0, messages.list().firstVisible());
+             i <= messages.list().lastVisible();
+             ++i)
+            if (messages.items()[size_t(i)].ts == replyTs)
+                return messages.flashing(replyTs);
+        return false;
+    }));
 
     // A neutral host cannot identify one of two workspaces with the same channel.
     const std::string neutral = "https://slack.com" + original.substr(w.b.workspaceUrl.size() - 1);
