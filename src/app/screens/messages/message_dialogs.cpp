@@ -210,7 +210,6 @@ public:
         auto *stack = content()->add<ui::View>();
         stack->style().stack().height(280);
         _list = stack->add<ui::ScrollView>();
-        _list->setClickFocus(false); // the filter field handles thread selection
         for (Ts r : roots)
             if (const model::Message *m = ctx.store().findMessage(conv, r)) {
                 auto *row    = _list->content()->add<ThreadRow>(ctx, *m, int(_roots.size()));

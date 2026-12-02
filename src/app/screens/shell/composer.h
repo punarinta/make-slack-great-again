@@ -285,6 +285,8 @@ public:
     // Set: Enter / Send call it instead of sending (the
     // forward dialog's composer).
     std::function<bool()> onSendRequest;
+    // The messages above: PageUp/PageDown typed here scroll them.
+    ui::ScrollArea       *pageTarget = nullptr;
 
 private:
     void rebuildChips();

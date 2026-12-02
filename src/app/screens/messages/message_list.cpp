@@ -514,6 +514,9 @@ MessageList::MessageList(Context &ctx)
     setLayoutBoundary(true);
     style().dir = ui::Dir::None;
     _list       = add<ui::VirtualList>(_adapter.get());
+    // The list takes focus on click, so PageUp/PageDown
+    // and the arrows scroll it from then on.
+    _list->setClickFocus(true);
     _list->setStickToBottom(true);
     _list->setBottomAligned(true);
     _list->setOverscan(200);

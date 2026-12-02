@@ -83,7 +83,7 @@ private:
     Anim   _anim     = Anim::None;
     bool   _barHover = false, _dragging = false;
     bool   _homeKeyEnabled = true;
-    C      _thinColor = C::None; // setThinThumb; None = the default bar
+    C      _thinColor      = C::None; // setThinThumb; None = the default bar
 };
 
 // ── ScrollView ──────────────────────────────────────────────────────────────

@@ -285,7 +285,6 @@ FileBrowser::FileBrowser(const plat::FileDialogDesc &d, Done done)
     _eye->onClick = [this] { setShowHidden(!_hidden); };
 
     auto *scroll = _card->add<ScrollView>();
-    scroll->setClickFocus(false); // the file list owns selection navigation
     scroll->style().flex(1);
     scroll->setBackground(C::InputBg);
     scroll->setBorder(C::InputBorder);

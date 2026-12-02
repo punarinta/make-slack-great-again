@@ -663,6 +663,7 @@ public:
         composer =
             static_cast<Composer *>(panel->setComposer(std::make_unique<Composer>(ctx, drafts)));
         composer->setThreadMode(true);
+        composer->pageTarget           = &panel->list().list();
         // "Also send to channel": one reply's worth; an edit or attachments
         // untick it until they are gone.
         composer->broadcastWanted      = [this] { return panel->broadcastWanted(); };
@@ -1712,6 +1713,11 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     _typing     = area->add<TypingIndicator>(_ctx);
     _composer   = area->add<Composer>(_ctx, _drafts);
     _composer->setEnabled(false); // until a conversation is open
+#ifdef MSGA_HAVE_MESSAGES
+    _composer->pageTarget = &static_cast<screens::MessageList *>(_messages)->list();
+#else
+    _composer->pageTarget = static_cast<MessageStandIn *>(_messages);
+#endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
     _search                    = areaHost->add<MessageSearch>(_ctx);
     // A result: the conversation opened the usual way, then the
@@ -1986,7 +1992,6 @@ std::function<void(ConvRef)> Shell::opener() {
 void Shell::open(ConvRef conv) {
     if (!_signedIn || conv == kNoConv || conv >= _ctx.store().conversationCount())
         return;
-    const bool editing = _composer->edit().focused();
     // Opened again: one marked unread is read like any other now.
     _ctx.releaseUnread(conv, 0);
     leaveTeammate(); // the teammate page keeps what was typed to it
@@ -2020,21 +2025,15 @@ void Shell::open(ConvRef conv) {
     _ctx.backend().setActiveConversation(conv, 0);
 #ifdef MSGA_HAVE_MESSAGES
     // The list loads history and marks read once the newest message shows.
-    auto &messages = *static_cast<screens::MessageList *>(_messages);
-    messages.showConversation(conv);
-    if (!editing)
-        messages.list().focus();
+    static_cast<screens::MessageList *>(_messages)->showConversation(conv);
 #else
     static_cast<MessageStandIn *>(_messages)->setTarget(conv, 0);
     _ctx.backend().loadHistory(conv, 0, nullptr);
     const auto &c = _ctx.store().conversation(conv);
     if (c.latest && c.latest > c.lastRead)
         _ctx.backend().markRead(conv, c.latest);
-    if (!editing)
-        _messages->focus();
 #endif
-    if (editing)
-        _composer->edit().focus();
+    _composer->edit().focus();
 }
 
 void Shell::leaveWorkspace() {

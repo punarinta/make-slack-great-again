@@ -321,6 +321,7 @@ TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor
     auto *left  = panes->add<ui::ScrollView>();
     auto *right = panes->add<ui::ScrollView>();
     for (auto *pane : {left, right}) {
+        pane->setClickFocus(true);
         pane->style().flex(1);
         for (int i = 0; i < 20; ++i)
             pane->content()->add<Box>(10, 50);
@@ -373,6 +374,20 @@ TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor
     w.key(plat::Key::Home);
     CHECK(edit->caret() == 0);
     CHECK(near(right->scrollOffset(), beforeEnd));
+}
+
+TEST("scroll: a button in a plain scroll view leaves the editor focused") {
+    Win   w(400, 340);
+    auto *edit = w.root().add<ui::TextEdit>();
+    edit->style().height(40);
+    auto *sv = w.root().add<ui::ScrollView>();
+    sv->style().flex(1);
+    auto *button = sv->content()->add<ui::Button>("Press");
+    w.frame();
+    edit->focus();
+    const ui::RectF r = button->windowRect();
+    w.click(r.x + r.w / 2, r.y + r.h / 2);
+    CHECK(edit->focused());
 }
 
 TEST("scroll: a thin thumb grabs only on itself and keeps its width") {
