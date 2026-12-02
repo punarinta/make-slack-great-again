@@ -3221,9 +3221,9 @@ TEST("loading: a thread whose root is older than the loaded history loads and sh
     for (const auto &it : e.list->items())
         messages += it.kind == Kind::Message;
     CHECK(messages == 2);
-    // Shown again, root and replies held: no new load.
+    // Reopening refreshes the replies while leaving the cached thread visible.
     e.list->showThread(c, rootTs);
-    CHECK(e.backend.threads.size() == 1);
+    CHECK(e.backend.threads.size() == 2);
     CHECK(e.list->state() == State::None);
 }
 

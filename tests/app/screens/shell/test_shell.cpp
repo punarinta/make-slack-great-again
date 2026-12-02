@@ -5374,7 +5374,7 @@ TEST("workspaces: a Slack desktop message link scrolls and flashes its target") 
     auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
     REQUIRE(thread != nullptr && w.sh->threadOpen());
     CHECK(thread->root() == root);
-    CHECK(thread->list().flashing(replyTs));
+    REQUIRE(until([&] { return thread->list().flashing(replyTs); }));
 }
 #endif
 TEST("workspaces: Slack deep links switch workspaces, open conversations and open DMs") {
