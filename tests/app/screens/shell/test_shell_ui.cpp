@@ -2428,6 +2428,7 @@ TEST("pickers: the emoji picks and skin tone are kept in Settings") {
     pump();
     REQUIRE(!h.settings.emojiRecent.empty());
     CHECK_STR(h.settings.emojiRecent.front(), "wave");
+    CHECK(h.settings.emojiUsage["wave"] == 1);
     // A new shell starts from what was saved.
     h.settings.emojiRecent = {"rocket"};
     h.sh.reset();
@@ -2436,6 +2437,8 @@ TEST("pickers: the emoji picks and skin tone are kept in Settings") {
     pump();
     CHECK(ep2->skinTone() == 4);
     CHECK(ep2->cellCount() > 0 && ep2->cellName(0) == "rocket");
+    ep2->pick("wave::skin-tone-5");
+    CHECK(h.settings.emojiUsage["wave"] == 2);
     h.win->closeAllPopups();
     pump();
 }

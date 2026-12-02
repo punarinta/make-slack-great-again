@@ -292,6 +292,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.smileyMap                          = ":-) :wave:\n:) \xF0\x9F\x99\x82";
     s.spellLanguages                     = {"en_US", "de_DE_frami"};
     s.emojiRecent                        = {"tada", "+1"};
+    s.emojiUsage                         = {{"tada", 3}, {"+1", 24}};
     s.emojiSkinTone                      = 3;
     s.quickReactions                     = 2;
     s.quickReactionNames                 = {"tada", "fire", "eyes"};
@@ -339,6 +340,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_STR(r.spellLanguages[1], "de_DE_frami");
     REQUIRE(r.emojiRecent.size() == 2);
     CHECK_STR(r.emojiRecent[0], "tada");
+    CHECK(r.emojiUsage == s.emojiUsage);
     CHECK(r.emojiSkinTone == 3);
     CHECK(r.quickReactions == 2);
     REQUIRE(r.quickReactionNames.size() == 3);

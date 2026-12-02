@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 using namespace ui;
@@ -31,6 +33,10 @@ std::vector<std::string> &recents() {
     static std::vector<std::string> r;
     return r;
 }
+EmojiPicker::Usage &usage() {
+    static EmojiPicker::Usage counts;
+    return counts;
+}
 int g_tone = 0;
 
 EmojiPicker::StateObserver &stateObserver() {
@@ -40,7 +46,7 @@ EmojiPicker::StateObserver &stateObserver() {
 
 void stateChanged() {
     if (stateObserver())
-        stateObserver()(recents(), g_tone);
+        stateObserver()(recents(), g_tone, usage());
 }
 
 std::string toneGlyph(int tone) {
@@ -435,10 +441,13 @@ int EmojiPicker::skinTone() const {
     return g_tone;
 }
 
-void EmojiPicker::restoreState(std::vector<std::string> recent, int tone) {
+void EmojiPicker::restoreState(std::vector<std::string> recent, int tone, Usage counts) {
     if (recent.size() > size_t(kRecentMax))
         recent.resize(kRecentMax);
+    for (const std::string &name : recent)
+        counts.try_emplace(name, 1); // older settings recorded picks without counts
     recents() = std::move(recent);
+    usage()   = std::move(counts);
     g_tone    = tone >= 2 && tone <= 6 ? tone : 0;
 }
 
@@ -503,8 +512,11 @@ bool EmojiPicker::onEvent(Event &e) {
 void EmojiPicker::pick(const std::string &name) {
     // The tone-stripped name leads "Frequently used".
     if (_remember) {
-        const std::string base = name.substr(0, name.find("::"));
-        auto             &r    = recents();
+        const std::string base  = name.substr(0, name.find("::"));
+        int              &count = usage()[base];
+        if (count < std::numeric_limits<int>::max())
+            ++count;
+        auto &r = recents();
         r.erase(std::remove(r.begin(), r.end(), base), r.end());
         r.insert(r.begin(), base);
         if (r.size() > size_t(kRecentMax))
@@ -522,6 +534,12 @@ void EmojiPicker::filter(std::string_view q) {
     std::vector<EmojiGrid::Section> sections;
     _tabSection.clear();
     std::vector<Icon> icons;
+    // ":wave:" and a ":wav" on its way there search as "wave" and "wav".
+    q = str::trim(q);
+    if (q.starts_with(':'))
+        q.remove_prefix(1);
+    if (q.ends_with(':'))
+        q.remove_suffix(1);
     _searching                  = !q.empty();
     const model::Store &store   = _ctx.store();
     const auto         &customs = store.customEmojiImages();
@@ -537,11 +555,10 @@ void EmojiPicker::filter(std::string_view q) {
             cells.push_back(std::move(c));
     };
     if (_searching) {
-        // One "Search results" section: workspace emoji first, then every
-        // built-in whose name contains the query.
-        // The query folded once, the names folded once (the workspace's per
-        // picker until they change; built-in names are folded as they are).
-        const std::string fq = utf8::foldCase(q);
+        // Match either a shortcode or its space-separated name.
+        const std::string fq        = utf8::foldCase(q);
+        std::string       shortcode = fq;
+        std::replace(shortcode.begin(), shortcode.end(), ' ', '_');
         if (_customRev != store.customEmojiRevision()) {
             _customRev = store.customEmojiRevision();
             _customFolded.clear();
@@ -549,20 +566,44 @@ void EmojiPicker::filter(std::string_view q) {
             for (const auto &c : customs)
                 _customFolded.push_back(utf8::foldCase(c.name));
         }
-        std::vector<EmojiGrid::Cell> hits;
+        struct Hit {
+            EmojiGrid::Cell             cell;
+            std::tuple<bool, int, bool> rank;
+        };
+        const auto matches = [&](std::string_view name) {
+            return utf8::containsPrefolded(name, fq) ||
+                   (shortcode != fq && utf8::containsPrefolded(name, shortcode));
+        };
+        std::vector<Hit> hits;
+        const auto       addHit = [&](EmojiGrid::Cell cell, std::string_view name) {
+            const auto count = usage().find(std::string_view(cell.name));
+            hits.push_back(
+                {std::move(cell),
+                 {name != fq && name != shortcode,
+                  count == usage().end() ? 0 : -count->second,
+                  !name.starts_with(fq) && !name.starts_with(shortcode)}}
+            );
+        };
         for (size_t i = 0; i < customs.size(); ++i)
-            if (utf8::containsPrefolded(_customFolded[i], fq))
-                hits.push_back(
-                    {std::string(customs[i].name), {}, std::string(customs[i].image), false}
+            if (matches(_customFolded[i]))
+                addHit(
+                    {std::string(customs[i].name), {}, std::string(customs[i].image), false},
+                    _customFolded[i]
                 );
         emoji::forEachName([&](std::string_view n) {
-            if (utf8::containsPrefolded(n, fq)) // only a hit's glyph is decoded
-                hits.push_back(
-                    {std::string(n), emoji::toUnicode(n), {}, emoji::supportsSkinTone(n)}
-                );
+            if (matches(n)) // only a hit's glyph is decoded
+                addHit({std::string(n), emoji::toUnicode(n), {}, emoji::supportsSkinTone(n)}, n);
             return true;
         });
-        add(tr("Search results"), Icon::Search, false, std::move(hits));
+        if (hits.size() > 1)
+            std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
+                return a.rank < b.rank;
+            });
+        std::vector<EmojiGrid::Cell> results;
+        results.reserve(hits.size());
+        for (Hit &hit : hits)
+            results.push_back(std::move(hit.cell));
+        add(tr("Search results"), Icon::Search, false, std::move(results));
     } else {
         std::vector<EmojiGrid::Cell> freq;
         for (const std::string &n : recents()) {
