@@ -5277,7 +5277,7 @@ TEST("search jumps: a result in the current channel switches back from Canvas to
     auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
     list.list().scrollToBottom();
     w.sh->showCanvas(true);
-    REQUIRE_FALSE(list.visible());
+    REQUIRE(!list.visible());
     w.fa.searchHits = {{conv, target, 0, "A hit in the current channel"}};
     w.sh->openSearch();
     auto &search = *w.sh->messageSearch();
