@@ -1219,6 +1219,10 @@ msgid "Custom…"
 msgstr "カスタム…"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Copy link address"
+msgstr "リンクのアドレスをコピー"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "image"
 msgstr "画像"
 

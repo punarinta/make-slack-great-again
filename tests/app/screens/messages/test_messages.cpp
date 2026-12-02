@@ -3206,7 +3206,7 @@ TEST("actions: Summarize down without an AI provider says so and links to the se
     REQUIRE(disabled != disabledItems.end());
     CHECK_FALSE(disabled->enabled);
     e.ctx.ai           = &ai;
-    const auto items = e.list->menuItems(ts);
+    const auto items   = e.list->menuItems(ts);
     const auto summary = std::find_if(items.begin(), items.end(), isSummary);
     REQUIRE(summary != items.end());
     CHECK_STR(summary->label, "Summarize down");
