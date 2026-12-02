@@ -2336,8 +2336,10 @@ void Shell::openThread(ConvRef conv, Ts root) {
     _ctx.backend().loadThread(conv, root, nullptr);
     _ctx.backend().setActiveConversation(conv, root);
     // Navigation works in the thread immediately. The first printable key
-    // hands focus to its composer through typeIntoComposer.
-    _thread->focusMessages();
+    // hands focus to its composer through typeIntoComposer. A reply being
+    // typed (the thread opened again) keeps it.
+    if (View *f = _win.focusView(); !f || !_thread->composer->isAncestorOf(f))
+        _thread->focusMessages();
 }
 
 void Shell::closeThread() {

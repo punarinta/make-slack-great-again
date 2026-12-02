@@ -561,6 +561,10 @@ TEST("typing: opening a thread leaves its editor unfocused until the first print
     CHECK(reply.focused());
     CHECK_STR(reply.text(), "h");
     CHECK_STR(h.edit().text(), "channel draft");
+    // Opened again while a reply is being typed: the reply keeps the focus.
+    h.sh->openThread(conv, root);
+    pump();
+    CHECK(reply.focused());
 
     h.sh->closeThread();
     CHECK(h.edit().focused());
