@@ -960,7 +960,7 @@ TEST("emoji picker: exact searches and frequent partial matches rank ahead of un
         0,
         {{"party_blob", 2}, {"party_parrot", 12}, {"fire_engine", 30}, {"heart_on_fire", 8}}
     );
-    auto *ep = screens::EmojiPicker::show(*h.win, {400, 700, 20, 20}, h.ctx, nullptr);
+    auto      *ep    = screens::EmojiPicker::show(*h.win, {400, 700, 20, 20}, h.ctx, nullptr);
     const auto first = [&](std::string_view query, const char *shortcode) {
         ep->filter(query);
         REQUIRE(ep->cellCount() > 0);
@@ -968,12 +968,13 @@ TEST("emoji picker: exact searches and frequent partial matches rank ahead of un
         CHECK(ep->selected() == 0);
     };
     first("party", "party_parrot"); // more uses beats the more recent pick
-    first("FiRe", "fire"); // exact beats a high-use partial match
+    first("FiRe", "fire");          // exact beats a high-use partial match
     REQUIRE(ep->cellCount() > 2);
     CHECK_STR(ep->cellName(1), "fire_engine");
     CHECK_STR(ep->cellName(2), "heart_on_fire");
     first(" white check mark ", "white_check_mark");
     first(":wave:", "wave");
+    first(":wav", "wave"); // typed on the way to ":wave:"
     first("+1", "+1");
     ep->filter("zzz-no-match");
     CHECK(ep->cellCount() == 0);

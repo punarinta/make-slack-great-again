@@ -281,8 +281,9 @@ void fromJson(const json::Value r, Settings &s) {
                 (s.*k.field).emplace_back(e.str());
     for (const json::Value e : r["emojiUsage"])
         if (!e.key().empty() && e.integer() > 0)
-            s.emojiUsage.emplace(std::string(e.key()),
-                                 int(std::min<int64_t>(e.integer(), INT32_MAX)));
+            s.emojiUsage.emplace(
+                std::string(e.key()), int(std::min<int64_t>(e.integer(), INT32_MAX))
+            );
     if (s.emojiSkinTone == 1)
         s.emojiSkinTone = 0; // tones are 2-6
     s.lastUpdateCheck = r["lastUpdateCheck"].integer();
