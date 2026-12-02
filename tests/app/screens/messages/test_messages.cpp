@@ -3198,12 +3198,20 @@ TEST("actions: Summarize down without an AI provider says so and links to the se
     const Ts ts = firstTs(e.store, eng, "search index");
     REQUIRE(ts != 0);
     // Not wired (no Context::ai): shown, disabled.
-    CHECK_FALSE(e.list->menuItems(ts).back().enabled);
-    e.ctx.ai         = &ai;
+    const auto isSummary = [](const ui::MenuItem &item) {
+        return item.id == MessageList::kSummarize;
+    };
+    const auto disabledItems = e.list->menuItems(ts);
+    const auto disabled      = std::find_if(disabledItems.begin(), disabledItems.end(), isSummary);
+    REQUIRE(disabled != disabledItems.end());
+    CHECK_FALSE(disabled->enabled);
+    e.ctx.ai           = &ai;
     const auto items = e.list->menuItems(ts);
-    CHECK_STR(items.back().label, "Summarize down");
-    CHECK(items.back().icon == uint16_t(gfx::Icon::Sparkles));
-    CHECK(items.back().enabled); // always offered; the notice explains
+    const auto summary = std::find_if(items.begin(), items.end(), isSummary);
+    REQUIRE(summary != items.end());
+    CHECK_STR(summary->label, "Summarize down");
+    CHECK(summary->icon == uint16_t(gfx::Icon::Sparkles));
+    CHECK(summary->enabled); // always offered; the notice explains
     e.list->runMenuAction(ts, MessageList::kSummarize);
     CHECK(model::jobs().count() == 0); // fails fast: no job, no fetches
     ui::Popup *dlg = e.win->topPopup();
