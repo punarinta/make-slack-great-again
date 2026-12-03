@@ -785,12 +785,14 @@ std::string hexColor(std::string_view c) {
 }
 
 // A Work Object (Linear's issue card, …): an attachment with none of the
-// legacy fields, its card in work_object_entity.layouts.expanded: title,
-// subtitle, the app's name and icon, and labelled rich-text fields.
+// legacy fields, its card in work_object_entity.layouts: title, subtitle,
+// the app's name and icon, and labelled rich-text fields. A lone link gets
+// the "expanded" layout; several links in one message get "compact" ones.
 void workObject(const Value &w, model::Attachment &a) {
     if (!w.isObject())
         return;
-    const Value l = w["layouts"]["expanded"];
+    const Value layouts = w["layouts"];
+    const Value l       = layouts.has("expanded") ? layouts["expanded"] : layouts["compact"];
     if (a.title.empty())
         a.title = owned(l["title"]["text"]);
     if (a.text.empty())

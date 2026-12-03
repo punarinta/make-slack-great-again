@@ -379,6 +379,46 @@ TEST("slack read: a Work Object attachment (Linear's issue card) becomes a card"
     CHECK_STR(a.fields[1].value, "<@UMIRA>");
 }
 
+TEST("slack read: Work Objects with only a compact layout (several links) become cards") {
+    if (!haveServer())
+        return;
+    Env           e(nullptr);
+    const ConvRef c = e.addChannel("C1");
+    script("conversations.history", R"([
+      {"ok": true, "has_more": false, "messages": [
+        {"type": "message", "ts": "1700000300.000300", "bot_id": "B1", "text": "",
+         "bot_profile": {"name": "Linear"},
+         "attachments": [
+          {"id": 1, "from_url": "https://linear.app/x/issue/CIT-470/a",
+           "work_object_entity": {"external_url": "https://linear.app/x/issue/CIT-470/a",
+            "product_name": "Linear",
+            "layouts": {"compact": {
+              "title": {"text": "Hide the button"}, "subtitle": {"text": "Issue CIT-470 in Linear"},
+              "header_title": {"text": "Linear"},
+              "product_icon": {"type": "image", "image_url": "https://a/36.png"}}}}},
+          {"id": 2, "from_url": "https://linear.app/x/issue/CIT-467/b",
+           "work_object_entity": {"external_url": "https://linear.app/x/issue/CIT-467/b",
+            "product_name": "Linear",
+            "layouts": {"compact": {
+              "title": {"text": "Cancel return trip"}, "subtitle": {"text": "Issue CIT-467 in Linear"},
+              "header_title": {"text": "Linear"}}}}}]}]}
+    ])");
+    REQUIRE(e.history(c, 0));
+    const model::Conversation &conv = e.store.conversation(c);
+    REQUIRE(conv.messages.size() == 1);
+    REQUIRE(conv.messages[0].attachments().size() == 2);
+    const model::Attachment &a = conv.messages[0].attachments()[0];
+    CHECK_STR(a.title, "Hide the button");
+    CHECK_STR(a.text, "Issue CIT-470 in Linear");
+    CHECK_STR(a.link, "https://linear.app/x/issue/CIT-470/a");
+    CHECK_STR(a.service, "Linear");
+    CHECK_STR(a.favicon, "https://a/36.png");
+    const model::Attachment &b = conv.messages[0].attachments()[1];
+    CHECK_STR(b.title, "Cancel return trip");
+    CHECK_STR(b.text, "Issue CIT-467 in Linear");
+    CHECK_STR(b.link, "https://linear.app/x/issue/CIT-467/b");
+}
+
 TEST("slack read: a thread loads every replies page and refreshes its root") {
     if (!haveServer())
         return;
