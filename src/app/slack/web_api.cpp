@@ -183,21 +183,16 @@ std::string parseApiResponse(net::Response r, json::Document *doc) {
     return err.empty() ? "unknown_error" : err;
 }
 
-bool isTransportError(const std::string &e) {
-    static const char *const kReasons[] = {
-        "dns",
-        "connect",
-        "tls",
-        "timeout",
-        "protocol",
-        "too_many_redirects",
-        "bad_json",
-    };
+bool isConnectionError(const std::string &e) {
     const std::string_view head = std::string_view(e).substr(0, e.find(':'));
-    for (const char *r : kReasons)
-        if (head == r)
-            return true;
-    return false;
+    return head == "dns" || head == "connect" || head == "tls" || head == "timeout" ||
+           e == "protocol: truncated head" || e == "protocol: truncated body";
+}
+
+bool isTransportError(const std::string &e) {
+    const std::string_view head = std::string_view(e).substr(0, e.find(':'));
+    return isConnectionError(e) || head == "protocol" || head == "too_many_redirects" ||
+           head == "bad_json";
 }
 
 bool isTransientSlackError(const std::string &e) {

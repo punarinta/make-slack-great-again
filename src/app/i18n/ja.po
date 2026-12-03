@@ -1011,6 +1011,10 @@ msgid "No messages yet"
 msgstr "まだメッセージはありません"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Lost connection to the servers, attempting to reconnect..."
+msgstr "サーバーとの接続が切れました。再接続を試みています…"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Oh my gosh, I really apologize, but your company is a reaaaly active Slack user. Still loading..."
 msgstr "申し訳ありません。御社は本っ当にSlackをよく使っていますね。まだ読み込み中です..."
 

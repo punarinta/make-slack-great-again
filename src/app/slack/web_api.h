@@ -54,6 +54,8 @@ using ApiDone = std::function<void(const json::Document &doc, const std::string 
 // without ": detail") or one that isn't Slack's ("bad_json": a proxy's 5xx
 // or HTML gateway page). The request may or may not have reached Slack.
 bool isTransportError(const std::string &error);
+// Failed to reach the server or lost the connection before its response arrived.
+bool isConnectionError(const std::string &error);
 // Slack's own "likely a transient issue on our end" codes.
 bool isTransientSlackError(const std::string &error);
 // The endpoint itself is refused for this token (an internal method on

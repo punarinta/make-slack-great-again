@@ -281,6 +281,7 @@ public:
     // Starts notifying about incoming messages (after the initial load); also
     // ends the first-load state (waiting()).
     void setLive(bool on);
+    void setWorkspaceConnectionLost(bool lost);
     // The first workspace load with nothing cached: the conversation
     // column hidden and the message area's loading ring (with its hints)
     // until the conversations arrive. On while signed in with none yet.
