@@ -93,6 +93,7 @@ struct Accounts::Running {
     net::RequestId                  iconReq    = 0;
     model::ConvRef                  lastOpen   = model::kNoConv; // shown when it was left
     bool                            live       = false;          // connected once
+    bool                            connectionLost = false;
 #ifdef MSGA_MULTIBACKEND
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
 #endif
@@ -115,6 +116,7 @@ Accounts::Accounts(
     // The links live in the Claude Code workspace's files (links.json) and
     // fetch the askers' files into its cache.
     plat::App        &pa    = ctx.app.platform();
+    _networkOffline         = !pa.networkOnline().value_or(true);
     const std::string data  = identity::dataDir(pa);
     const std::string cache = identity::cacheDir(pa);
     _links                  = std::make_unique<claude::Links>(
@@ -353,7 +355,16 @@ void Accounts::adoptRecord(auth::WorkspaceRecord rec) {
     activate(key);
 }
 
+void Accounts::updateLoadingConnection() {
+    if (_active)
+        _shell.setWorkspaceConnectionLost(
+            !_active->claude && (_networkOffline || _active->connectionLost)
+        );
+}
+
 void Accounts::networkChanged(bool online) {
+    _networkOffline = !online;
+    updateLoadingConnection();
     if (auto sock = _socketMode.lock())
         sock->networkChanged(online);
 }
@@ -456,6 +467,13 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         auto backend =
             std::make_unique<slack::SlackBackend>(st, pa, _client, slack::fromRecord(*rec));
+        backend->onConnectionLostChanged = [this, serial](bool lost) {
+            if (Running *x = bySerial(serial)) {
+                x->connectionLost = lost;
+                if (x == _active)
+                    updateLoadingConnection();
+            }
+        };
         // Dead credentials found by any later call: the same as at connect().
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         // A refresh rotated the token: this workspace's record keeps the new one.
@@ -622,6 +640,7 @@ void Accounts::activate(const std::string &key) {
     refreshRail();
     _shell.setSignedIn(true);
     _shell.setLive(r->live);
+    updateLoadingConnection();
     _shell.workspaceChanged();
     restoreLast(*r);
 }
@@ -689,6 +708,11 @@ void Accounts::connect(uint64_t serial) {
         if (slack::SlackBackend::authError(error)) {
             authLost(serial, error);
             return;
+        }
+        if (!r->slack && !r->claude) {
+            r->connectionLost = slack::isConnectionError(error);
+            if (r == _active)
+                updateLoadingConnection();
         }
         // Offline or Slack unreachable: keep the workspace, try again.
         LOG_INFO("accounts", "%s: connect failed (%s), retrying", r->key.c_str(), error.c_str());
