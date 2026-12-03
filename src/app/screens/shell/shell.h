@@ -72,6 +72,9 @@ public:
     // sidebar and the conversation.
     void                                   setSignedIn(bool on);
     bool                                   signedIn() const { return _signedIn; }
+    void                                   setWorkspaceNeedsSignIn(bool on);
+    bool                  workspaceNeedsSignIn() const { return _workspaceNeedsSignIn; }
+    std::function<void()> onReconnectWorkspace;
     // The rail's "+" and "Log in to workspace";
     // `anchor` is where the service menu opens (window coordinates).
     std::function<void(ui::PointF anchor)> onAddWorkspace;
@@ -548,6 +551,7 @@ private:
     bool                   _haveWorkspaces = false; // setWorkspaces was called
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
     bool                   _signedIn = true;
+    bool                   _workspaceNeedsSignIn = false;
 
     // The workspace whose collapsed sections the sidebar holds: they are
     // stored under it, and loaded again only for another one.
@@ -663,6 +667,7 @@ private:
     // The error banner (5 s), and what the composer was last given
     // (applyComposerAccess hands changes on only).
     ui::View                  *_errorBar         = nullptr; // the banner: text + close
+    ui::View                  *_reconnectBar     = nullptr;
     ui::Label                 *_errorBanner      = nullptr;
     bool                       _ownsBackendError = false; // set ctx.backend.onError
     plat::TimerId              _errorTimer       = 0;

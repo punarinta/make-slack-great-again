@@ -3525,6 +3525,10 @@ msgid "Log in to workspace"
 msgstr "ワークスペースにログイン"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Reconnect to send messages"
+msgstr "メッセージを送信するには再接続してください"
+
+#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
 
@@ -3547,6 +3551,14 @@ msgstr "ウィンドウの固定を解除"
 #: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
 msgid "Add workspace"
 msgstr "ワークスペースを追加"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Slack sign-in expired. Showing cached messages."
+msgstr "Slack のサインインの有効期限が切れました。キャッシュされたメッセージを表示しています。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect"
+msgstr "再接続"
 
 #: src/app/screens/shell/shell.cpp
 msgid "The same app keys are running on another device and keep interrupting your Slack connection."
