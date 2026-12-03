@@ -330,6 +330,88 @@ TEST("search: Enter searches, the arrows pick a result, Enter opens it and close
     CHECK(h.edit().focused());
 }
 
+TEST("search: wheel, touchpad and paging keep arrows and Enter on the exact result") {
+    Harness           h;
+    const ConvRef     conv = h.conv("C0DESIGN");
+    const Ts          latest = h.store.conversation(conv).messages.back().ts;
+    const std::string query = "scrollable search fixture";
+    std::vector<Message> history;
+    for (int i = 1; i <= 135; ++i) {
+        Message m;
+        m.ts   = latest + i * 1000000;
+        m.user = h.store.me;
+        m.text = i <= 80 ? query + " " + std::to_string(i) : "More recent channel history";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    h.chord(kCtrl, K::F);
+    auto &search = *h.sh->messageSearch();
+    auto &list = *static_cast<ui::ScrollView *>(search.list());
+    REQUIRE(search.field().focused());
+    search.field().setText(query);
+    h.key(K::Enter);
+    const auto waitFor = [](auto condition) {
+        const int64_t end = base::monotonicMs() + 2500;
+        while (!condition() && base::monotonicMs() < end)
+            app().pump(8);
+        return condition();
+    };
+    REQUIRE(waitFor([&] { return search.results().size() == 80 && list.canScroll(); }));
+    h.key(K::Down);
+    REQUIRE(search.selected() == 0);
+    const ui::RectF area = list.windowRect();
+    hooks().injectPointerMove(h.win->native(), {area.x + area.w / 2, area.y + 50});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 4; }));
+    list.stopScrolling();
+    h.key(K::Down);
+    REQUIRE(search.selected() == 1);
+    REQUIRE(search.field().focused());
+
+    list.scrollTo(0);
+    using Phase = plat::ScrollPhase;
+    hooks().injectPhasedScroll(h.win->native(), 0, 0, Phase::Begin);
+    hooks().injectPhasedScroll(h.win->native(), 0, 42, Phase::Update);
+    hooks().injectPhasedScroll(h.win->native(), 0, 0, Phase::End);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 4; }));
+    list.stopScrolling();
+    h.key(K::Down);
+    REQUIRE(search.selected() == 2);
+
+    list.scrollTo(0);
+    h.key(K::PageDown);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 50; }));
+    list.stopScrolling();
+    const float paged = list.scrollOffset();
+    h.key(K::PageUp);
+    REQUIRE(waitFor([&] { return list.scrollOffset() < paged - 30; }));
+    list.stopScrolling();
+    CHECK(search.selected() == 2);
+
+    search.field().setSelection(2, 2);
+    h.key(K::End);
+    CHECK(search.field().caret() == query.size());
+    h.key(K::Home);
+    CHECK(search.field().caret() == 0);
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts selected = search.results()[2].ts;
+    auto &messages = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    const auto messageInView = [&] {
+        for (int i = messages.list().firstVisible(); i >= 0 && i <= messages.list().lastVisible(); ++i)
+            if (size_t(i) < messages.items().size() && messages.items()[size_t(i)].ts == selected)
+                return true;
+        return false;
+    };
+    CHECK_FALSE(messageInView());
+#endif
+    h.key(K::Enter);
+    REQUIRE(!search.shown());
+    CHECK(h.sh->current() == conv);
+#ifdef MSGA_HAVE_MESSAGES
+    REQUIRE(waitFor([&] { return messages.flashing(selected) && messageInView(); }));
+#endif
+}
+
 TEST("search: a user resolving later renames the rows in place; the pick stays") {
     Harness h;
     h.chord(kCtrl, K::F);

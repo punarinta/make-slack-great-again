@@ -23,6 +23,7 @@ class View;
 class Window;
 class App;
 class Popup;
+class ScrollArea;
 
 struct SizeF {
     float w = 0, h = 0;
@@ -400,6 +401,8 @@ protected:
         HoverRepaint   = 1u << 13,
         Ticking        = 1u << 14,
         WatchesHide    = 1u << 15,
+        ScrollKeys     = 1u << 16,
+        TextEditor     = 1u << 17,
         UserFlag0      = 1u << 24, // free for subclasses
         UserFlag1      = 1u << 25,
         UserFlag2      = 1u << 26,
@@ -597,6 +600,7 @@ private:
     float                              _scale = 1;
     View                              *_focus = nullptr, *_capture = nullptr, *_dropView = nullptr;
     View                              *_scrollLatch = nullptr, *_handled = nullptr;
+    ScrollArea                        *_scrollKeys  = nullptr; // wheel destination while editing
     std::vector<View *>                _hoverChain; // leaf first
     std::vector<View *>                _hoverNext;  // updateHover's scratch
     std::vector<View *>                _ticking, _tickScratch;

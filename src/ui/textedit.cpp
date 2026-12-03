@@ -28,6 +28,7 @@ enum : int { kCut = 1, kCopy, kPaste, kSelectAll };
 
 TextEdit::TextEdit() : _alive(std::make_shared<char>(0)) {
     setRole(Role::TextInput);
+    setFlag(TextEditor, true);
     setFocusable(true);
     setCursor(plat::Cursor::IBeam);
     style().padding(8, 6);
