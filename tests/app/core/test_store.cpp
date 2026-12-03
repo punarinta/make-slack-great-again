@@ -198,6 +198,33 @@ TEST("store: user revisions tell profile changes from presence flips") {
     CHECK(s.textRevision() != t0);
 }
 
+TEST("store: usersTouched re-hashes only the users addUser touched") {
+    Store s;
+    User  a, b, c;
+    a.id = "UA";
+    b.id = "UB";
+    c.id = "UC";
+    s.addUser(a);
+    const UserRef rb = s.addUser(b);
+    s.addUser(c);
+    s.usersChanged();
+    const uint64_t p0      = s.profileRevision();
+    // b changed in place without saying so; a users page brings a again.
+    s.user(rb).displayName = "Bee";
+    a.displayName          = "Ay";
+    const UserRef ra       = s.addUser(a);
+    int           emits    = 0;
+    const auto    id       = s.observe(Store::kAnyConv, [&](const Change &ch) {
+        emits += ch.kind == ChangeKind::Users;
+    });
+    s.usersTouched();
+    s.unobserve(id);
+    CHECK(emits == 1);
+    CHECK(s.profileRevision() > p0);
+    CHECK(s.userRevision(ra) == s.profileRevision());
+    CHECK(s.userRevision(rb) == p0); // not looked at: only touched users are
+}
+
 TEST("store: pages prepend, append and insert with the right change kinds") {
     Fixture  f;
     Recorder r;

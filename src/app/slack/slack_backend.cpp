@@ -923,7 +923,7 @@ void SlackBackend::Read::mergeUsers(std::vector<model::User> users) {
         // Presence may already have answered for a user only interned so far.
         b.mergeUser(std::move(u));
     }
-    s.usersChanged();
+    s.usersTouched();
 }
 
 // The whole users.list is in: known users it never named are off the roster.

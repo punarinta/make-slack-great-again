@@ -61,6 +61,7 @@ private:
     void reload();
     void loadPage(std::string cursor);
     void rebuild() override;
+    void addRows(size_t from); // rows for _items[from..], after what is shown
     void onChange(const model::Change &ch) override;
 
     TabStrip          *_tabs   = nullptr;
@@ -74,6 +75,7 @@ private:
     std::string        _nextCursor;
     bool               _loading    = false;
     uint32_t           _generation = 0; // the load an answer belongs to
+    uint64_t           _namedRev   = 0; // Store::namedRevision the rows were built at
 };
 
 // One item of the list.

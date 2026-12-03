@@ -506,6 +506,33 @@ TEST("saved messages: an item whose message isn't known asks for it once") {
     CHECK(findIn(page->card(0), "No preview available") != nullptr);
 }
 
+TEST("saved messages: a preview that comes in redoes its own card alone") {
+    Harness       h;
+    const ConvRef general = h.conv("C0GENERAL");
+    const Ts      known   = h.store.conversation(general).messages.front().ts;
+    const Ts      unknown = 1'000'000'000'000'123;
+    h.backend.setSaved(general, known, true);
+    h.store.setSavedItem(general, unknown, true, 0, 5);
+    h.sh->showPage(shell::Shell::Page::Saved);
+    pump();
+    shell::SavedPage *page = h.sh->savedPage();
+    REQUIRE(page->cardCount() == 2);
+    // Hidden: a card this test touched (a new one may take the old address).
+    page->card(0)->setVisible(false);
+    page->card(1)->setVisible(false);
+    model::Message m;
+    m.ts   = unknown;
+    m.user = h.store.me;
+    m.text = "found it later";
+    h.store.setSavedPreview(general, unknown, &m);
+    pump();
+    REQUIRE(page->cardCount() == 2);
+    // One card is new and shows the text; the other is the same view.
+    CHECK(page->card(0)->visible() != page->card(1)->visible());
+    const size_t redone = page->card(0)->visible() ? 0 : 1;
+    CHECK(findIn(page->card(redone), "found it later") != nullptr);
+}
+
 // ── Visit stamps, "Clear state" ─────────────────────────────────────────────
 
 TEST("visited: the stamps round-trip through the settings file") {

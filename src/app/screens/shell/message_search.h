@@ -90,6 +90,7 @@ private:
     double                                 _start        = -1;
     bool                                   _closing      = false;
     bool                                   _renameQueued = false;
+    uint64_t _namedRev = 0; // Store::namedRevision the rows were named at
 };
 
 } // namespace shell

@@ -310,8 +310,9 @@ public:
     // Window-chrome hit test for Decorations::Custom (logical window coords).
     plat::HitArea               hitTest(plat::Point p) const;
     // Everything worth saving happens on close: geometry + stashed drafts,
-    // the settings written at once.
-    void                        saveState();
+    // the settings written at once (now, on quit) or on a worker (a hide
+    // to the tray: no fsync on the UI thread).
+    void                        saveState(bool now = true);
     // Issue #45: a window the work area can't hold
     // shrinks to it (its minimum first) and one hanging off it is pulled
     // back; a window that fits is left alone. At start, on every show and

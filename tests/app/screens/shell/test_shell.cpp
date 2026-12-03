@@ -3730,6 +3730,28 @@ TEST("history: back and forward step through the Activity page (issue #127)") {
     CHECK(h.sh->pageOpen(shell::Shell::Page::Activity));
 }
 
+TEST("activity page: a presence change keeps the rows; a new name redraws them") {
+    Harness h;
+    h.sh->sidebar().onActivity();
+    shell::ActivityPage &page = *h.sh->activityPage();
+    waitForActivity(page);
+    REQUIRE(page.itemCount() > 0);
+    h.store.usersChanged(); // the fixture's users, named since the rows came
+    pump();
+    // A hidden row is one this test touched: a rebuilt one is visible again
+    // (addresses can't tell, a new row may take the old one's).
+    page.row(0).setVisible(false);
+    model::User &me = h.store.user(h.store.me);
+    me.active       = !me.active;
+    h.store.usersChanged(h.store.me);
+    pump();
+    CHECK_FALSE(page.row(0).visible()); // presence shows nowhere in a row
+    me.displayName = "Someone new";
+    h.store.usersChanged(h.store.me);
+    pump();
+    CHECK(page.row(0).visible());
+}
+
 TEST("activity page: mark as read / unread, and the unread filter") {
     Harness h;
     h.sh->showPage(shell::Shell::Page::Activity);

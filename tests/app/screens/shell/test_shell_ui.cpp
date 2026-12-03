@@ -277,6 +277,15 @@ TEST("sidebar: channels outside the relevant days go under \"N more channels\"")
     h.settings.relevantDays = 14;
     h.sh->applySettings();
     CHECK(h.sidebar().hiddenChannels() == 0);
+    // Shown for this workspace only: a switch (its collapsed set coming in)
+    // folds them back.
+    h.settings.relevantDays = 1;
+    h.sh->applySettings();
+    pump();
+    CHECK(h.sidebar().hiddenChannels() == 0);
+    h.sidebar().setCollapsed({});
+    pump();
+    CHECK(h.sidebar().hiddenChannels() == hidden);
 }
 
 TEST("sidebar: \"Show only unread conversations\" keeps the unread, the open and the starred") {

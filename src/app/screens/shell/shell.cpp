@@ -3119,7 +3119,7 @@ void Shell::minimize() {
 bool Shell::hideWindow() {
     if (!_tray || !_tray->isVisible())
         return false;
-    saveState();
+    saveState(false); // no fsync on the UI thread for a hide
     _hiddenMaximized = _win.native().isMaximized();
     _win.native().hide();
     _hidden = true;
@@ -3310,8 +3310,10 @@ void Shell::updateAttention() {
     const AppBadge  badge = appBadge(sum, _settings.badgeLevel == 0);
     if (badge != _lastBadge)
         _ctx.app.platform().setBadgeCount(badge.count, badge.dot);
+    // The tray picture has three states (dot() reads the same two facts
+    // refreshTrayIcon draws), so a new count alone draws nothing new.
     const int tray = sum.dot();
-    if (n != _lastBadge.count || tray != _lastTray)
+    if (tray != _lastTray)
         refreshTrayIcon(n, sum.unread || n > 0);
     _lastBadge = badge;
     _lastTray  = tray;
@@ -4149,7 +4151,7 @@ void Shell::storeCollapsed() {
     });
 }
 
-void Shell::saveState() {
+void Shell::saveState(bool now) {
     _composer->stashNow();
     storeVisited();
     if (_thread)
@@ -4166,8 +4168,13 @@ void Shell::saveState() {
             _settings.y           = int(pos->y);
         }
     }
-    saveSettingsNow();
-    saveNotifiedNow();
+    if (now) {
+        saveSettingsNow();
+        saveNotifiedNow();
+    } else {
+        saveSettingsAsync();
+        saveNotifiedSoon();
+    }
 }
 
 } // namespace shell

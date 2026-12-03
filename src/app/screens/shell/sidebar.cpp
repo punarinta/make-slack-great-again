@@ -1654,6 +1654,9 @@ void Sidebar::setCollapsed(Collapsed collapsed) {
     });
     _collapsed = std::move(collapsed);
     _openedUp.clear();
+    // "N more channels" was opened for the last workspace, not this one.
+    if (std::exchange(_showAllChannels, false))
+        rebuildSoon(false);
     _collapsedOf = &_ctx.store();
     _prunedOf    = nullptr; // another state: checked again
     for (SectionHeader *h : _sections) {
@@ -1690,6 +1693,10 @@ void Sidebar::restoreCollapse(SectionHeader *h) {
 void Sidebar::toggleCollapse(SectionHeader *h) {
     h->collapsed = !h->collapsed;
     applyCollapse(h);
+    // Folding Channels folds "N more channels" back too: every member
+    // channel kept as a row costs views and text for the whole session.
+    if (h->collapsed && h->kind == Channels && std::exchange(_showAllChannels, false))
+        rebuildSoon(false);
     const std::string key = sectionKey(h->kind, h->sectionId);
     if (key.empty())
         return;

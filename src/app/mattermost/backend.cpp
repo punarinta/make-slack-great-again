@@ -755,7 +755,7 @@ struct Backend::Impl {
                     mergeUser(u);
                     ++n;
                 }
-                store.usersChanged();
+                store.usersTouched();
                 if (n == size_t(kUserPage) && page < 50)
                     return loadUsers(page + 1);
                 fetchMissingUsers();
@@ -795,7 +795,7 @@ struct Backend::Impl {
                 if (err.empty()) {
                     for (json::Value u : doc.root())
                         mergeUser(u);
-                    store.usersChanged();
+                    store.usersTouched();
                 }
                 if (std::exchange(usersAgain, false))
                     fetchMissingUsers();
@@ -1210,8 +1210,7 @@ struct Backend::Impl {
             for (json::Value t : data["channel_times"])
                 viewedElsewhere(t.key(), t.integer());
         } else if (ev == "user_updated") {
-            mergeUser(data["user"]);
-            store.usersChanged();
+            store.usersChanged(mergeUser(data["user"]));
         } else if (ev == "preferences_changed" || ev == "preferences_deleted") {
             json::Document p;
             if (p.parse(std::string(data["preferences"].str()), nullptr)) {
@@ -2142,7 +2141,7 @@ void Backend::loadMembers(model::ConvRef conv, MembersDone done) {
                     if (const UserRef r = _impl->mergeUser(u); r != kNoUser)
                         out.push_back(r);
             if (err.empty())
-                _store.usersChanged();
+                _store.usersTouched();
             if (done)
                 done(std::move(out), err);
         }

@@ -460,18 +460,31 @@ namespace {
 
 // The settings writes, numbered as they are asked for (UI thread): per
 // path the number of the newest one on disk, so a write overtaken by a
-// newer one is skipped.
-base::Mutex                               g_writeMutex;
-std::unordered_map<std::string, uint64_t> g_written;
-uint64_t                                  g_asked = 0;
+// newer one is skipped; and the text that write put there, so a save that
+// changes nothing (a sort or collapse set back, the same emoji picked
+// again) costs no temp file, fsync and rename.
+struct Written {
+    uint64_t    n = 0;
+    std::string text;
+};
+base::Mutex                              g_writeMutex;
+std::unordered_map<std::string, Written> g_written;
+uint64_t                                 g_asked = 0;
 
 bool writeSettings(const std::string &path, const std::string &text, uint64_t n) {
     base::Lock lock(g_writeMutex);
-    uint64_t  &done = g_written[path];
-    if (n <= done)
+    Written   &done = g_written[path];
+    if (n <= done.n)
         return true;
-    done = n;
-    return file::writeAtomic(path, text, 0600);
+    done.n = n;
+    if (!done.text.empty() && text == done.text)
+        return true;
+    if (!file::writeAtomic(path, text, 0600)) {
+        done.text.clear(); // what is on disk is unknown now
+        return false;
+    }
+    done.text = text;
+    return true;
 }
 
 } // namespace

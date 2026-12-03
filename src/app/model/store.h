@@ -113,6 +113,9 @@ public:
     // The same after changing only user u in place: only u is re-hashed
     // (see userRevision).
     void        usersChanged(UserRef u);
+    // After addUser calls only (a users page loaded): fires Users, and only
+    // the users addUser touched are re-hashed, not every user.
+    void        usersTouched();
     // Clears every status whose expiry is at or before nowSecs (notifying
     // each user changed); true when any was.
     bool        clearEndedStatuses(int64_t nowSecs);

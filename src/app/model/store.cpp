@@ -229,6 +229,10 @@ void Store::usersChanged() {
     emit({ChangeKind::Users});
 }
 
+void Store::usersTouched() {
+    emit({ChangeKind::Users});
+}
+
 void Store::usersChanged(UserRef u) {
     if (u < _users.size())
         _touchedUsers.push_back(u);
