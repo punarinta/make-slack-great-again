@@ -7,6 +7,7 @@
 // a send, which reconciles: Slack has no idempotency key, so a post that may
 // or may not have arrived is looked for in recent history before it is ever
 // posted again (a blind retransmit would duplicate the message).
+#include "app/model/download.h"
 #include "app/model/image_size.h"
 #include "app/model/jobs.h"
 #include "app/model/timers.h"
@@ -1410,51 +1411,40 @@ void SlackBackend::react(ConvRef conv, Ts ts, std::string_view name, bool add) {
     _write->react(conv, ts, std::string(name), add);
 }
 
-// The bytes with the workspace's token (and,
-// for session auth, its d cookie), then written to disk on a worker. Slack
-// answers a request it doesn't accept with its sign-in page (HTML, 200):
-// that is a failure, not the file.
+namespace {
+
+// Slack answers a file request it doesn't accept with its sign-in page
+// (HTML, 200): that is a failure, not the file.
+std::string signInPage(const net::Response &r, std::string_view head) {
+    return str::startsWith(r.header("Content-Type"), "text/html") &&
+                   head.find("<html") != std::string_view::npos &&
+                   r.url.find("files.slack.com") != std::string::npos
+               ? std::string("not_authed")
+               : std::string();
+}
+
+} // namespace
+
+// The bytes with the workspace's token (and, for session auth, its d
+// cookie), streamed to disk (model::downloadToFile).
 void SlackBackend::downloadFile(const std::string &url, std::string toPath, Done done) {
     net::Request req;
     req.url       = url;
     req.timeoutMs = kUploadTimeoutMs;
     addAuthHeaders(req.headers, _auth);
-    // Held here too: a workspace switch (our destructor) cancels the
-    // transfer and still answers it, so the caller's background job ends.
-    auto held = std::make_shared<Done>(std::move(done));
-    _downloads.push_back(held);
-    transfers().send(std::move(req), [this, held, toPath = std::move(toPath)](net::Response r) {
-        std::erase(_downloads, held);
-        Done done = std::exchange(*held, nullptr);
-        if (r.error == "cancelled") {
+    model::downloadToFile(
+        transfers(),
+        std::move(req),
+        std::move(toPath),
+        _downloads,
+        [done = std::move(done)](bool ok, const std::string &err) {
+            if (!ok && err != "cancelled")
+                LOG_WARN("slack", "download: %s", err.c_str());
             if (done)
-                done(false, "cancelled");
-            return;
-        }
-        std::string err = r.error;
-        if (err.empty() && !r.ok())
-            err = str::concat({"http ", str::number(r.status)});
-        if (err.empty() && str::startsWith(r.header("Content-Type"), "text/html") &&
-            r.body.find("<html") != std::string::npos &&
-            r.url.find("files.slack.com") != std::string::npos)
-            err = "not_authed";
-        if (!err.empty()) {
-            LOG_WARN("slack", "download: %s", err.c_str());
-            if (done)
-                done(false, err);
-            return;
-        }
-        auto body = std::make_shared<std::string>(std::move(r.body));
-        auto ok   = std::make_shared<bool>(false);
-        model::runInBackground(
-            _app,
-            [body, ok, toPath] { *ok = file::writeAtomic(toPath, *body); },
-            [ok, done] {
-                if (done) // the file is written either way: no alive check
-                    done(*ok, *ok ? std::string() : std::string("write_failed"));
-            }
-        );
-    });
+                done(ok, err);
+        },
+        signInPage
+    );
 }
 
 void SlackBackend::deleteFile(ConvRef conv, Ts ts, const std::string &fileId) {

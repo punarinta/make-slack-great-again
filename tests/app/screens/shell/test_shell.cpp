@@ -24,6 +24,7 @@
 #include "base/str.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/remote_images.h"
+#include "screens/shell/pick_field.h"
 #include "screens/shell/channel_dialogs.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/context_menus.h"
@@ -2504,6 +2505,39 @@ TEST("forward: the picker's field follows the theme, so its text stays readable"
         pump();
     }
     app().setThemeMode(ui::ThemeMode::System);
+}
+
+TEST("forward: Down moves the picker's highlight and Enter takes that row") {
+    Harness       h;
+    const ConvRef design = h.conv("C0DESIGN");
+    h.ctx.forwardMessage(design, h.store.conversation(design).messages.back().ts, {});
+    pump();
+    auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
+    REQUIRE(dlg != nullptr);
+    typeInto(*h.win, "#");             // every channel
+    REQUIRE(h.win->topPopup() != dlg); // the list, over the dialog
+    auto *list = static_cast<shell::PickerList *>(h.win->topPopup());
+    REQUIRE(list != nullptr);
+    REQUIRE(list->count() >= 2);
+    CHECK(list->current() == 0);
+    press(*h.win, plat::Key::Down);
+    CHECK(list->current() == 1);
+    const std::string second = list->label(1);
+    press(*h.win, plat::Key::Enter);
+    pump();
+    CHECK(h.win->topPopup() == dlg); // the list closed on the pick
+    // The chip shows the second row.
+    std::function<bool(ui::View *)> shows = [&](ui::View *v) -> bool {
+        if (v->visible() && v->accessibleName() == second)
+            return true;
+        for (size_t i = 0; i < v->childCount(); ++i)
+            if (shows(v->child(i)))
+                return true;
+        return false;
+    };
+    CHECK(shows(dlg));
+    dlg->reject();
+    pump();
 }
 
 TEST("forward: Escape with the picker's list open closes both") {

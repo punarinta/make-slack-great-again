@@ -2651,40 +2651,16 @@ void Composer::computePickList() {
         }
         wide      = _threadMode && !dm;
         int added = 0;
-        if (_foldedStore != &st) { // another workspace: its revisions are its own
-            _folded.clear();
-            _foldedStore = &st;
-        }
-        if (_folded.size() < st.userCount())
-            _folded.resize(st.userCount());
         for (model::UserRef u = 0; u < st.userCount() && added < 50; ++u) {
             const model::User &user = st.user(u);
             if (user.placeholder || user.deleted)
                 continue;
-            const std::string_view label = user.label();
-            FoldedUser            &f     = _folded[u];
-            // Both names match whichever one shows (Settings → Names).
-            if (const uint64_t rev = st.userRevision(u); f.rev != rev || f.id != user.id) {
-                f.rev      = rev; // new or changed
-                f.id       = user.id;
-                f.folded   = utf8::foldCase(label);
-                f.labelEnd = uint32_t(f.folded.size());
-                f.folded += '\n';
-                f.folded += utf8::foldCase(user.name);
-                f.nameEnd = uint32_t(f.folded.size());
-                f.folded += '\n';
-                f.folded += utf8::foldCase(str::concat({user.realName, "\n", user.profileName}));
-                ++_mentionFolds;
-            }
-            // One search over all four: the query is a word (no line break),
-            // so a match never spans two of them.
+            const std::string_view     label = user.label();
+            const screens::FoldedUser &f     = _ctx.people.folded(st, u);
             if (!query.empty() && !utf8::containsPrefolded(f.folded, fq))
                 continue;
-            const std::string_view flabel(f.folded.data(), f.labelEnd);
-            const std::string_view fname(
-                f.folded.data() + f.labelEnd + 1, f.nameEnd - f.labelEnd - 1
-            );
-            PickList::Item it;
+            const std::string_view flabel = f.label(), fname = f.name();
+            PickList::Item         it;
             it.kind    = PickList::Item::Kind::Mention;
             // The chip reads as names show elsewhere (Settings → Names).
             it.display = str::concat({"@", label});

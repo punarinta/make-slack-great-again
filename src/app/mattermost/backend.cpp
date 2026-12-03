@@ -2,6 +2,7 @@
 
 #include "app/claude/render.h"
 #include "app/identity.h"
+#include "app/model/download.h"
 #include "app/model/image_size.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/model/jobs.h"
@@ -1964,32 +1965,12 @@ void Backend::downloadFile(const std::string &url, std::string toPath, Done done
     req.timeoutMs = kUploadTimeoutMs;
     if (ownsUrl(url))
         addAuthHeader(req.headers);
-    plat::App &app  = _impl->app;
-    auto       held = std::make_shared<Done>(std::move(done));
-    _impl->downloads.push_back(held);
-    _impl->transferClient().send(
-        std::move(req), [this, &app, held, toPath = std::move(toPath)](net::Response r) {
-            std::erase(_impl->downloads, held);
-            Done        done = std::exchange(*held, nullptr);
-            std::string err  = r.error;
-            if (err.empty() && !r.ok())
-                err = str::concat({"http ", str::number(r.status)});
-            if (!err.empty()) {
-                if (done)
-                    done(false, err);
-                return;
-            }
-            auto body = std::make_shared<std::string>(std::move(r.body));
-            auto ok   = std::make_shared<bool>(false);
-            model::runInBackground(
-                app,
-                [body, ok, toPath] { *ok = file::writeAtomic(toPath, *body); },
-                [ok, done] {
-                    if (done)
-                        done(*ok, *ok ? std::string() : std::string("write_failed"));
-                }
-            );
-        }
+    model::downloadToFile(
+        _impl->transferClient(),
+        std::move(req),
+        std::move(toPath),
+        _impl->downloads,
+        std::move(done)
     );
 }
 
