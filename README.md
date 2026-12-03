@@ -64,6 +64,10 @@ Mention a teammate (`@Engineer`, `@Designer`, …) in a session and it gets to w
 
 ![Claude Code sessions in msga](gfx/screenshots/recording-claude.webp)
 
+## Driving Slack from an agent (MCP)
+
+msga can also run a local [MCP](https://modelcontextprotocol.io) server, so a coding agent such as Claude Code can read and write the Slack workspaces you're already signed in to, over a loopback-only HTTP endpoint. Writes are off by default and gated per tool group and per channel. Turn it on in **Settings → System → MCP server**; the **[MCP server guide](https://github.com/punarinta/make-slack-great-again/blob/master/docs/MCP.md)** covers the token, the gates and the one-line Claude Code setup.
+
 ## Or build your own version
 
 You can build msga yourself, for example to bake your own Slack app keys into the binary. Note that **Slack session sign-in and Claude Code need no keys at all**: they work with a plain build.
