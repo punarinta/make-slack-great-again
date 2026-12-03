@@ -33,6 +33,7 @@
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
 
+#include <atomic>
 #include <cstdlib>
 
 namespace shell {
@@ -84,33 +85,23 @@ void releaseLater(plat::App &app, std::unique_ptr<T> &p) {
     app.post([dying] {});
 }
 
-#ifdef MSGA_MCP
-// The gate fields as the settings hold them. Compared to decide whether a
-// running server needs a restart (its options carry a pointer to `_gates`,
-// which the change would update in place, but restarting keeps the policy the
-// server was started with and the settings in step).
-bool sameGates(const mcp::Gates &a, const mcp::Gates &b) {
-    return a.addMessage == b.addMessage && a.reaction == b.reaction && a.mark == b.mark &&
-           a.attachment == b.attachment && a.channelMembership == b.channelMembership &&
-           a.usergroupsWrite == b.usergroupsWrite && a.savedWrite == b.savedWrite &&
-           a.enabledTools == b.enabledTools;
-}
-#endif
-
 } // namespace
 
 struct Accounts::Running {
-    uint64_t                        serial = 0;
-    std::string                     key;
-    model::Store                    store; // before backend: it outlives it
-    std::unique_ptr<model::Backend> backend;
-    slack::SlackBackend            *slack          = nullptr; // backend, a Slack workspace
-    claude::Backend                *claude         = nullptr; // backend, a Claude Code workspace
-    plat::TimerId                   retryTimer     = 0;
-    net::RequestId                  iconReq        = 0;
-    model::ConvRef                  lastOpen       = model::kNoConv; // shown when it was left
-    bool                            live           = false;          // connected once
-    bool                            connectionLost = false;
+    uint64_t                           serial = 0;
+    std::string                        key;
+    model::Store                       store; // before backend: it outlives it
+    std::unique_ptr<model::Backend>    backend;
+    slack::SlackBackend               *slack          = nullptr; // backend, a Slack workspace
+    claude::Backend                   *claude         = nullptr; // backend, a Claude Code workspace
+    plat::TimerId                      retryTimer     = 0;
+    net::RequestId                     iconReq        = 0;
+    model::ConvRef                     lastOpen       = model::kNoConv; // shown when it was left
+    bool                               live           = false;          // connected once
+    bool                               connectionLost = false;
+    // Flipped false before the Store/Auth go, so an MCP request still in
+    // flight stops touching them (mcp::Workspace::isAlive).
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
 #ifdef MSGA_MULTIBACKEND
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
 #endif
@@ -151,6 +142,10 @@ Accounts::~Accounts() {
     // The MCP server stops first: it resolves workspaces out of _running, so
     // it must never outlive a backend it could hand out.
     _mcp.reset();
+    // Any request that was already running holds a Workspace with this guard:
+    // it must see the Stores as dead before shutdown() touches them.
+    for (const auto &r : _running)
+        r->alive->store(false, std::memory_order_release);
 #endif
     plat::App &pa = _ctx.app.platform();
     // The screens let go first (their observers move to the blank Store):
@@ -602,6 +597,9 @@ void Accounts::drop(Running *r, bool keepCache) {
         return;
     if (r == _active)
         showSignedOut(); // the screens let go of it first
+    // Before shutdown(): an MCP callback still in flight checks this and
+    // stops touching r->store / r->slack->auth() before they are torn down.
+    r->alive->store(false, std::memory_order_release);
     shutdown(*r, keepCache);
     plat::App &pa = _ctx.app.platform();
     for (auto it = _running.begin(); it != _running.end(); ++it)
@@ -1105,10 +1103,10 @@ void Accounts::applyMcpSettings() {
         _settings.setMcpToken(pa, token);
     }
 
-    // Already listening on this port and token with these gates: nothing to
-    // restart. The server reads `_gates` live, so copying the new policy is
-    // enough.
-    if (_mcp && _mcpPort == _settings.mcpPort && _mcpToken == token && sameGates(_gates, gates)) {
+    // Already listening on this port and token: nothing to rebind. The server
+    // holds a pointer to `_gates` and reads it live, so copying the new
+    // policy in place applies a gate-only edit without a restart.
+    if (_mcp && _mcpPort == _settings.mcpPort && _mcpToken == token) {
         _gates = std::move(gates);
         return;
     }
@@ -1154,6 +1152,7 @@ std::vector<mcp::Workspace> Accounts::list() const {
         w.auth   = &r->slack->auth();
         w.store  = &r->store;
         w.active = r.get() == _active;
+        w.alive  = r->alive;
         _mcpScratch.push_back(std::move(w));
     }
     return _mcpScratch;

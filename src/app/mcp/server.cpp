@@ -8,6 +8,7 @@
 #include "base/str.h"
 #include "plat/plat.h"
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -41,6 +42,13 @@ bool parseResourceUri(std::string_view uri, std::string *slug, std::string *kind
     if (slug->empty())
         return false;
     return *kind == "channels" || *kind == "users";
+}
+
+// The workspace segment of a /mcp/<workspace> path, percent-decoded, so a
+// display name with a space (or any reserved character) routes:
+// /mcp/Acme%20Corp → "Acme Corp". A malformed '%' stays as it is.
+std::string percentDecode(std::string_view s) {
+    return str::percentDecode(s);
 }
 
 // The workspaces a selector could have named, for an unknown-workspace error.
@@ -80,22 +88,33 @@ const Gates &allGates() {
 constexpr int kToolTimeoutMs = 30 * 1000;
 
 struct ToolCall {
-    plat::App    *app   = nullptr;
-    plat::TimerId timer = 0;
-    bool          fired = false;
-    http::Reply   reply;
-    std::string   id;
+    plat::App                         *app   = nullptr;
+    plat::TimerId                      timer = 0;
+    bool                               fired = false;
+    http::Reply                        reply;
+    std::string                        id;
+    // Flipped when the call answers (its own `done` or the timeout), so a
+    // multi-step hydration chain (infoNext, hydrateNext, savedHydrateNext)
+    // stops touching the Store/Auth/Client instead of finishing work whose
+    // answer is already dropped.
+    std::shared_ptr<std::atomic<bool>> cancelled = std::make_shared<std::atomic<bool>>(false);
 
-    void finish(std::string result) {
+    // Answers with an already-framed JSON-RPC body (a tool result, or a
+    // resources/read failure). Idempotent: the loser of the done/timer race is
+    // dropped.
+    void finishBody(std::string body) {
         if (fired)
             return;
         fired = true;
+        cancelled->store(true, std::memory_order_release);
         if (app && timer)
             app->cancelTimer(timer); // a no-op when the timer itself fired
         http::Response r;
-        r.body = jsonrpc::success(id, result);
+        r.body = std::move(body);
         reply(std::move(r));
     }
+
+    void finish(std::string result) { finishBody(jsonrpc::success(id, result)); }
 };
 
 } // namespace
@@ -115,6 +134,11 @@ struct Server::Impl {
     // is enough, and Task 10's tools read it.
     std::string              bound;
     std::optional<Workspace> boundWorkspace;
+
+    // Flipped in ~Server, before the listener stops: an in-flight tool call or
+    // hydration chain sees it through Ctx::serverAlive and stops touching the
+    // Store/Auth/App/Client that the workspace host may be tearing down.
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
 
     Impl(plat::App *a, net::Client *c, Workspaces &w, ServerOptions o)
         : app(a), client(c), workspaces(w), opts(std::move(o)) {}
@@ -136,6 +160,9 @@ Server::Server(plat::App *app, net::Client *client, Workspaces &w, ServerOptions
 }
 
 Server::~Server() {
+    // Before anything else: in-flight tool work must stop touching the
+    // Store/Auth/App/Client, which the host may free as soon as this returns.
+    _impl->alive->store(false, std::memory_order_release);
     if (_impl->listener) {
         // Stop the listener now (freeing the port for a restart) rather than
         // when the last shared reference to Impl goes: a queued handler may
@@ -207,7 +234,26 @@ void Server::handleWithWorkspaceAsync(
     }
 
     const json::Value root = doc.root();
-    const std::string id   = idJson(root["id"]);
+    // JSON-RPC 2.0: a request is an object with a string method. Anything else
+    // (an array, a bare number, a missing method) is an invalid request.
+    if (!root.isObject() || !root["method"].isString()) {
+        http::Response r;
+        r.body = jsonrpc::failure(idJson(root["id"]), jsonrpc::kInvalidRequest, "invalid request");
+        reply(std::move(r));
+        return;
+    }
+    // A notification carries no "id" member (notifications/initialized,
+    // notifications/cancelled, …): MCP Streamable HTTP answers 202 Accepted
+    // with no body. It is not an error and it has no JSON-RPC response.
+    if (!root["id"].exists()) {
+        http::Response r;
+        r.status = 202;
+        r.body.clear();
+        reply(std::move(r));
+        return;
+    }
+
+    const std::string id = idJson(root["id"]);
     const std::string method(root["method"].str());
 
     if (method == "initialize") {
@@ -251,10 +297,20 @@ void Server::handleWithWorkspaceAsync(
         const std::string uri(root["params"]["uri"].str());
         std::string       slug, kind;
         const Workspace  *found = nullptr;
-        if (parseResourceUri(uri, &slug, &kind))
-            found = _impl->workspaces.find(slug);
-        // An unknown URI or a slug that names no signed-in workspace is a
-        // resource-not-found error (-32002), never a tool result.
+        if (parseResourceUri(uri, &slug, &kind)) {
+            if (!_impl->bound.empty()) {
+                // A client pinned to /mcp/<workspace> reads only that
+                // workspace's directories: slack://other/users must never
+                // resolve here.
+                if (_impl->boundWorkspace && matchWorkspace({*_impl->boundWorkspace}, slug))
+                    found = &*_impl->boundWorkspace;
+            } else {
+                found = _impl->workspaces.find(slug);
+            }
+        }
+        // An unknown URI, a slug that names no signed-in workspace, or a slug
+        // outside the bound workspace is a resource-not-found error (-32002),
+        // never a tool result.
         if (!found) {
             http::Response r;
             r.body = jsonrpc::failure(
@@ -263,16 +319,36 @@ void Server::handleWithWorkspaceAsync(
             reply(std::move(r));
             return;
         }
+
+        // The read may hydrate through Slack calls; a one-shot timer bounds it
+        // like tools/call, and serverAlive/cancelled stop the chain on teardown
+        // or timeout.
+        auto call   = std::make_shared<ToolCall>();
+        call->app   = _impl->app;
+        call->reply = reply;
+        call->id    = id;
+
         tools::Ctx ctx;
-        ctx.app       = _impl->app;
-        ctx.client    = _impl->client;
-        ctx.workspace = *found; // a copy: `found` is registry scratch
-        ctx.gates     = _impl->opts.gates;
-        tools::resourceRead(ctx, kind, [reply, id, uri](std::string csv, std::string err) {
-            http::Response r;
+        ctx.app         = _impl->app;
+        ctx.client      = _impl->client;
+        ctx.workspace   = *found; // a copy: `found` is registry scratch
+        ctx.gates       = _impl->opts.gates;
+        ctx.serverAlive = _impl->alive;
+        ctx.cancelled   = call->cancelled;
+        if (_impl->app) {
+            call->timer = _impl->app->addTimer(kToolTimeoutMs, false, [call] {
+                call->finishBody(
+                    jsonrpc::failure(
+                        call->id,
+                        jsonrpc::kInternal,
+                        "resource read timed out after 30 seconds; Slack did not answer"
+                    )
+                );
+            });
+        }
+        tools::resourceRead(ctx, kind, [call, uri](std::string csv, std::string err) {
             if (!err.empty()) {
-                r.body = jsonrpc::failure(id, jsonrpc::kInternal, err);
-                reply(std::move(r));
+                call->finishBody(jsonrpc::failure(call->id, jsonrpc::kInternal, err));
                 return;
             }
             json::Writer w;
@@ -289,8 +365,7 @@ void Server::handleWithWorkspaceAsync(
                 .endObject()
                 .endArray()
                 .endObject();
-            r.body = jsonrpc::success(id, w.take());
-            reply(std::move(r));
+            call->finishBody(jsonrpc::success(call->id, w.take()));
         });
         return;
     }
@@ -343,12 +418,15 @@ void Server::handleWithWorkspaceAsync(
             return;
         }
 
-        // list_workspaces needs every account, which only the server has.
+        // list_workspaces needs every account, which only the server has — but
+        // a pinned /mcp/<workspace> route reports only its own workspace, so it
+        // cannot enumerate the others.
         if (name == "list_workspaces") {
-            http::Response r;
-            r.body = jsonrpc::success(
-                id, tools::successResult(tools::workspacesCsv(_impl->workspaces.list()))
-            );
+            const std::vector<Workspace> all = !_impl->bound.empty()
+                                                   ? std::vector<Workspace>{*_impl->boundWorkspace}
+                                                   : _impl->workspaces.list();
+            http::Response               r;
+            r.body = jsonrpc::success(id, tools::successResult(tools::workspacesCsv(all)));
             reply(std::move(r));
             return;
         }
@@ -381,13 +459,23 @@ void Server::handleWithWorkspaceAsync(
             return;
         }
 
+        // The answer holder exists before dispatch: its cancellation flag is
+        // what a multi-step chain reads, and its one-shot reply wins either the
+        // tool's `done` or the timeout.
+        auto call   = std::make_shared<ToolCall>();
+        call->app   = _impl->app;
+        call->reply = reply;
+        call->id    = id;
+
         tools::Ctx ctx;
-        ctx.app       = _impl->app;
-        ctx.client    = _impl->client;
-        ctx.workspace = *found; // a copy: `found` is registry scratch
+        ctx.app         = _impl->app;
+        ctx.client      = _impl->client;
+        ctx.workspace   = *found; // a copy: `found` is registry scratch
         // The handler re-checks its gate (defense in depth); null
         // when no gates are configured, which the handler reads as all-on.
-        ctx.gates     = _impl->opts.gates;
+        ctx.gates       = _impl->opts.gates;
+        ctx.serverAlive = _impl->alive;
+        ctx.cancelled   = call->cancelled;
 
         // A gated tool that names a channel must pass its group's channel
         // policy, checked against the canonical id (#name/@user resolved).
@@ -407,11 +495,7 @@ void Server::handleWithWorkspaceAsync(
             }
         }
 
-        auto call   = std::make_shared<ToolCall>();
-        call->app   = _impl->app;
-        call->reply = reply;
-        call->id    = id;
-        ctx.done    = [call](std::string result) { call->finish(std::move(result)); };
+        ctx.done = [call](std::string result) { call->finish(std::move(result)); };
         if (_impl->app) {
             call->timer = _impl->app->addTimer(kToolTimeoutMs, false, [call] {
                 call->finish(
@@ -440,7 +524,8 @@ void Server::handleHttpAsync(const http::Request &req, http::Reply reply) {
     }
 
     // Only the aggregate /mcp and the per-workspace /mcp/<workspace> routes
-    // exist; anything else is a 404.
+    // exist; anything else is a 404. A trailing slash names no workspace, so
+    // /mcp/ is not silently the aggregate endpoint.
     if (req.path != "/mcp" && req.path.rfind("/mcp/", 0) != 0) {
         http::Response r;
         r.status = 404;
@@ -448,13 +533,22 @@ void Server::handleHttpAsync(const http::Request &req, http::Reply reply) {
         reply(std::move(r));
         return;
     }
+    if (req.path == "/mcp/") {
+        http::Response r;
+        r.status = 404;
+        r.body   = R"({"error":"not found"})";
+        reply(std::move(r));
+        return;
+    }
 
-    // We offer no server-initiated SSE stream and no sessions, so GET and
-    // DELETE have no meaning on /mcp*.
-    if (req.method == "GET" || req.method == "DELETE") {
+    // We offer no server-initiated SSE stream and no sessions, so nothing but
+    // POST has a meaning on /mcp*: GET/DELETE/PUT/PATCH/HEAD/OPTIONS are all
+    // 405, with the allowed method named.
+    if (req.method != "POST") {
         http::Response r;
         r.status = 405;
         r.body   = R"({"error":"method not allowed"})";
+        r.headers.push_back({"Allow", "POST"});
         reply(std::move(r));
         return;
     }
@@ -476,9 +570,11 @@ void Server::handleHttpAsync(const http::Request &req, http::Reply reply) {
     }
 
     // /mcp/<workspace> binds the request to one account; /mcp is aggregate.
+    // The workspace segment is percent-decoded, so /mcp/Acme%20Corp reaches the
+    // workspace displayed as "Acme Corp".
     std::string bound;
     if (req.path.rfind("/mcp/", 0) == 0)
-        bound = req.path.substr(5);
+        bound = percentDecode(std::string_view(req.path).substr(5));
     handleWithWorkspaceAsync(req, bound, std::move(reply));
 }
 

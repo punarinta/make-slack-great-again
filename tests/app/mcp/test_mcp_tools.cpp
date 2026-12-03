@@ -398,7 +398,11 @@ TEST("mcp_tools: every tool schema is valid JSON with a workspace property") {
     for (json::Value t : tools) {
         CHECK(t["name"].exists());
         CHECK(t["inputSchema"].isObject());
-        CHECK(t["inputSchema"]["properties"]["workspace"].isObject());
+        // list_workspaces ignores the selector every other tool takes.
+        if (std::string(t["name"].str()) == "list_workspaces")
+            CHECK_FALSE(t["inputSchema"]["properties"].has("workspace"));
+        else
+            CHECK(t["inputSchema"]["properties"]["workspace"].isObject());
         CHECK(t["annotations"].isObject());
     }
     size_t                 count = 0;
@@ -1519,4 +1523,195 @@ TEST("mcp_tools: usergroups_me list is refused when an allowlist excludes it") {
     CHECK(w.done);
     CHECK(w.out.find(R"("isError":true)") != std::string::npos);
     CHECK(w.out.find("disabled") != std::string::npos);
+}
+
+// ── Hardening: channel resolution, gates, liveness and attachment safety ────
+
+TEST("mcp_tools: a capitalized channel name resolves through the directory") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w; // the store's channel is "general" ("C1")
+    w.run("conversations_history", R"({"channel_id":"General","limit":"50"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    // "General" starts with G and is otherwise alphanumeric, which used to pass
+    // as a raw Slack id and go out verbatim instead of resolving to C1.
+    CHECK(w.out.find(R"("isError":true)") == std::string::npos);
+    CHECK_STR(Log().get("conversations.history")["form"]["channel"].str(), "C1");
+}
+
+TEST("mcp_tools: saved_update enforces the saved-write channel policy") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx allow;
+    allow.gates.savedWrite = "C1"; // allowlist
+    allow.run("saved_update", R"({"item_id":"C1","ts":"1700000000.000100","mark":"completed"})");
+    REQUIRE(pumpUntil([&] { return allow.done; }));
+    CHECK(allow.out.find(R"("isError":true)") == std::string::npos);
+
+    WriteCtx outside;
+    outside.gates.savedWrite = "C1";
+    outside.run("saved_update", R"({"item_id":"C2","ts":"1700000000.000100","mark":"completed"})");
+    CHECK(outside.done);
+    CHECK(outside.out.find("not allowed") != std::string::npos);
+    CHECK(Log().count("saved.update") == 1); // only the allowed one went out
+
+    WriteCtx blocked;
+    blocked.gates.savedWrite = "!C2"; // denylist
+    blocked.run("saved_update", R"({"item_id":"C2","ts":"1700000000.000100","mark":"completed"})");
+    CHECK(blocked.done);
+    CHECK(blocked.out.find("not allowed") != std::string::npos);
+    blocked.done = false;
+    blocked.out.clear();
+    blocked.run("saved_update", R"({"item_id":"C1","ts":"1700000000.000100","mark":"completed"})");
+    REQUIRE(pumpUntil([&] { return blocked.done; }));
+    CHECK(blocked.out.find(R"("isError":true)") == std::string::npos);
+    CHECK(Log().count("saved.update") == 2);
+}
+
+TEST("mcp_tools: attachment_get_data enforces the attachment channel policy") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    const std::string url = server() + "/files-pri/T1-F1/file.txt";
+    const std::string fileIn =
+        R"({"ok":true,"file":{"id":"F1","name":"in.txt","channels":["C1"],"url_private":")" + url +
+        R"("}})";
+    const std::string fileOut =
+        R"({"ok":true,"file":{"id":"F2","name":"out.txt","channels":["C2"],"url_private":")" + url +
+        R"("}})";
+    auto scriptFiles = [&](const std::string &first, const std::string &second) {
+        ctl("POST",
+            "/_ctl/script",
+            R"({"method":"files.info","responses":[)" + first + "," + second + "]}");
+    };
+
+    scriptFiles(fileIn, fileOut);
+    WriteCtx allow;
+    allow.gates.attachment = "C1"; // allowlist: a file in C1 passes, one in C2 does not
+    allow.run("attachment_get_data", R"({"file_id":"F1"})");
+    REQUIRE(pumpUntil([&] { return allow.done; }));
+    CHECK(allow.out.find(R"("isError":true)") == std::string::npos);
+    CHECK(resultText(allow.out).find(R"("file_id":"F1")") != std::string::npos);
+
+    WriteCtx outside;
+    outside.gates.attachment = "C1";
+    outside.run("attachment_get_data", R"({"file_id":"F2"})");
+    REQUIRE(pumpUntil([&] { return outside.done; }));
+    CHECK(outside.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(outside.out.find("not in an allowed channel") != std::string::npos);
+
+    scriptFiles(fileOut, fileIn);
+    WriteCtx blocked;
+    blocked.gates.attachment = "!C2"; // denylist: C2 is refused even though C1 passes
+    blocked.run("attachment_get_data", R"({"file_id":"F2"})");
+    REQUIRE(pumpUntil([&] { return blocked.done; }));
+    CHECK(blocked.out.find("not in an allowed channel") != std::string::npos);
+    blocked.done = false;
+    blocked.out.clear();
+    blocked.run("attachment_get_data", R"({"file_id":"F1"})");
+    REQUIRE(pumpUntil([&] { return blocked.done; }));
+    CHECK(blocked.out.find(R"("isError":true)") == std::string::npos);
+}
+
+TEST("mcp_tools: attachment_get_data refuses a non-Slack download host") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"F9","name":"x.txt",
+        "url_private":"https://evil.example.com/file.txt"}}]})");
+    WriteCtx w; // every gate on
+    w.run("attachment_get_data", R"({"file_id":"F9"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("untrusted attachment URL") != std::string::npos);
+    CHECK(Log().count("download") == 0); // the credentials never left
+}
+
+TEST("mcp_tools: attachment_get_data caps the bytes it actually downloaded") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    // Inflate the fake's request log past the 5 MB cap so /_ctl/log serves a
+    // body over it; the metadata below omits size, so only the real byte count
+    // can trip the cap.
+    {
+        net::Client  client(app());
+        net::Request req;
+        req.method = "POST";
+        req.url    = server() + "/api/users.prefs.get";
+        req.headers.push_back({"Content-Type", "application/x-www-form-urlencoded"});
+        req.body  = "x=" + std::string(5 * 1024 * 1024 + 4096, 'a');
+        bool sent = false;
+        client.send(std::move(req), [&](net::Response) { sent = true; });
+        REQUIRE(pumpUntil([&] { return sent; }));
+    }
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"FB","name":"big.bin",
+        "url_private":")" +
+            server() + R"(/_ctl/log"}}]})");
+    WriteCtx w;
+    w.run("attachment_get_data", R"({"file_id":"FB"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("byte cap") != std::string::npos);
+    ctl("POST", "/_ctl/reset"); // drop the inflated log for the tests after this
+}
+
+TEST("mcp_tools: conversations_search_messages rejects an unknown user filter") {
+    WriteCtx w; // alice and bob are the only users; no API call should happen
+    w.run(
+        "conversations_search_messages", R"({"search_query":"deploy","filter_users_from":"nobody"})"
+    );
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("unknown user: nobody") != std::string::npos);
+
+    WriteCtx v;
+    v.run(
+        "conversations_search_messages", R"({"search_query":"deploy","filter_users_with":"@ghost"})"
+    );
+    CHECK(v.done);
+    CHECK(v.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(v.out.find("unknown user: @ghost") != std::string::npos);
+}
+
+TEST("mcp_tools: API tools fail cleanly when the ctx has no app") {
+    model::Store store;
+    fillStore(store);
+    net::Client client(app());
+    slack::Auth auth;
+    auth.token  = "xoxc-test";
+    auth.cookie = "xoxd-test";
+    auth.base   = "http://127.0.0.1:1/api/";
+    mcp::tools::Ctx ctx; // no app: the retry timer has nothing to run on
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    struct Case {
+        const char *name, *args;
+    };
+    for (const Case &c :
+         {Case{"conversations_unreads", "{}"},
+          Case{"saved_list", "{}"},
+          Case{"attachment_get_data", R"({"file_id":"F1"})"}}) {
+        out.clear();
+        done = false;
+        json::Document d;
+        d.parse(c.args);
+        mcp::tools::call(ctx, c.name, d.root());
+        CHECK(done);
+        CHECK(out.find(R"("isError":true)") != std::string::npos);
+        CHECK(out.find("live Slack session") != std::string::npos);
+    }
 }

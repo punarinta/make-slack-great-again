@@ -190,7 +190,7 @@ const Row kTools[] = {
         "list_workspaces",
         "List Workspaces",
         "List the signed-in Slack workspaces",
-        R"J({"type":"object","properties":{"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{}})J",
         "",
     },
 };
@@ -350,14 +350,17 @@ std::string channelLabel(const model::Store &store, const model::Conversation &c
 }
 
 // Resolve a "#name"/"@user"/id to a conversation id via the live Store. A raw
-// C/D/G id is returned as-is. "" when nothing matches.
+// C/D/G id is returned as-is (uppercase letters and digits only, so a channel
+// named "General" is looked up instead of passing as a fake id). "" when
+// nothing matches.
 std::string resolveChannel(const model::Store *store, std::string_view raw) {
     std::string s = trimStr(raw);
     if (s.empty())
         return {};
     if (s.size() > 1 && (s[0] == 'C' || s[0] == 'D' || s[0] == 'G') &&
         std::all_of(s.begin() + 1, s.end(), [](char c) {
-            return std::isalnum(static_cast<unsigned char>(c));
+            return std::isupper(static_cast<unsigned char>(c)) ||
+                   std::isdigit(static_cast<unsigned char>(c));
         }))
         return s;
     std::string needle = s;
@@ -521,14 +524,54 @@ bool isActivitySubtype(std::string_view subtype) {
 using Done = std::function<void(std::string)>;
 
 // Defined with the write tools; forward-declared so the gated attachment read
-// can re-check its gate too (defense in depth).
+// can re-check its gate and channel policy too (defense in depth).
 bool toolAllowed(const Ctx &ctx, std::string_view name);
+bool channelAllowedFor(const Ctx &ctx, std::string_view group, std::string_view channelId);
 
 void ok(const Done &done, std::string csv) {
     done(successResult(csv));
 }
 void fail(const Done &done, std::string msg) {
     done(errorResult(msg));
+}
+
+// A workspace has an app, client and auth while it is running; a call without
+// them cannot reach Slack.
+bool writeReady(const Ctx &ctx) {
+    return ctx.app && ctx.client && ctx.workspace.auth;
+}
+
+constexpr const char *kNoSession = "workspace is not running; this tool needs a live Slack session";
+
+// One Slack API call. With an app (the running server) it goes through
+// mcp::slack_api::call, so a 429 is retried; without one (a bare test Ctx) the
+// backend call is used directly. Either way the ctx's liveness guard gates the
+// reply, and the ctx is copied into the callback so the handler can check it
+// again before touching `store`, auth or client.
+void apiCall(Ctx &ctx, std::string_view method, std::string form, slack::ApiDone done) {
+    if (!ctx.app) {
+        slack::apiCall(
+            *ctx.client,
+            *ctx.workspace.auth,
+            method,
+            std::move(form),
+            [ctx, done = std::move(done)](const json::Document &doc, const std::string &err) {
+                if (!ctx.alive())
+                    return;
+                done(doc, err);
+            }
+        );
+        return;
+    }
+    slack_api::call(
+        *ctx.app,
+        *ctx.client,
+        *ctx.workspace.auth,
+        method,
+        std::move(form),
+        std::move(done),
+        [ctx]() { return ctx.alive(); }
+    );
 }
 
 // ── channels_list / channels_me (from the live Store) ──────────────────────
@@ -666,6 +709,12 @@ struct ChannelInfo {
 };
 
 void infoNext(const std::shared_ptr<ChannelInfo> &st) {
+    if (!st->ctx.alive())
+        return;
+    // A DM has no Slack purpose, so conversations.info would be a wasted
+    // round-trip; skip it (and an empty id) without a call.
+    while (st->idx < st->ids.size() && (st->ids[st->idx].empty() || st->ids[st->idx][0] == 'D'))
+        ++st->idx;
     if (st->idx >= st->ids.size() || st->idx >= kMaxHydrations) {
         st->done();
         return;
@@ -673,12 +722,13 @@ void infoNext(const std::shared_ptr<ChannelInfo> &st) {
     const std::string id = st->ids[st->idx];
     std::string       form;
     slack::addParam(form, "channel", id);
-    slack::apiCall(
-        *st->ctx.client,
-        *st->ctx.workspace.auth,
+    apiCall(
+        st->ctx,
         "conversations.info",
         std::move(form),
         [st, id](const json::Document &doc, const std::string &err) {
+            if (!st->ctx.alive())
+                return;
             if (err.empty()) {
                 const std::string purpose(doc.root()["channel"]["purpose"]["value"].str());
                 if (!purpose.empty())
@@ -1087,29 +1137,27 @@ void handleHistory(Ctx &ctx, const json::Value &args, bool replies, Done done) {
         }
     }
 
-    const bool          includeActivity = args["include_activity_messages"].boolean();
-    const model::Store *store           = ctx.workspace.store;
-    const std::string   teamId          = ctx.workspace.teamId;
-    slack::apiCall(
-        *ctx.client,
-        *ctx.workspace.auth,
+    const bool includeActivity = args["include_activity_messages"].boolean();
+    apiCall(
+        ctx,
         replies ? "conversations.replies" : "conversations.history",
         std::move(form),
-        [done, store, channel, teamId, includeActivity](
-            const json::Document &doc, const std::string &err
-        ) {
+        [ctx, done, channel, includeActivity](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
             }
-            const json::Value root = doc.root();
-            const std::string nextCursor(root["response_metadata"]["next_cursor"].str());
+            const model::Store &store = *ctx.workspace.store;
+            const json::Value   root  = doc.root();
+            const std::string   nextCursor(root["response_metadata"]["next_cursor"].str());
             std::vector<std::vector<std::string>> rows;
             rows.push_back(splitStrings(kMessageHeader, ','));
             for (json::Value m : root["messages"]) {
                 if (isActivitySubtype(m["subtype"].str()) && !includeActivity)
                     continue;
-                rows.push_back(messageRow(m, *store, channel, teamId, ""));
+                rows.push_back(messageRow(m, store, channel, ctx.workspace.teamId, ""));
             }
             if (rows.size() > 1 && !nextCursor.empty())
                 rows.back().back() = nextCursor;
@@ -1254,8 +1302,7 @@ std::string searchRowsCsv(
 }
 
 void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
-    const model::Store *store  = ctx.workspace.store;
-    const std::string   teamId = ctx.workspace.teamId;
+    const model::Store *store = ctx.workspace.store;
 
     std::vector<std::string> parts;
     const std::string        query = trimStr(paramStr(args, "search_query"));
@@ -1293,12 +1340,25 @@ void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
             parts.push_back(str::concat({"in:", inIm}));
         }
     }
-    const std::string withUser = resolveUser(store, paramStr(args, "filter_users_with"));
-    if (!withUser.empty())
+    const std::string rawWith = trimStr(paramStr(args, "filter_users_with"));
+    if (!rawWith.empty()) {
+        const std::string withUser = resolveUser(store, rawWith);
+        if (withUser.empty()) {
+            // Silently dropping the filter would return everyone's messages.
+            fail(done, str::concat({"unknown user: ", rawWith}));
+            return;
+        }
         parts.push_back(str::concat({"with:<@", withUser, ">"}));
-    const std::string fromUser = resolveUser(store, paramStr(args, "filter_users_from"));
-    if (!fromUser.empty())
+    }
+    const std::string rawFrom = trimStr(paramStr(args, "filter_users_from"));
+    if (!rawFrom.empty()) {
+        const std::string fromUser = resolveUser(store, rawFrom);
+        if (fromUser.empty()) {
+            fail(done, str::concat({"unknown user: ", rawFrom}));
+            return;
+        }
         parts.push_back(str::concat({"from:<@", fromUser, ">"}));
+    }
 
     for (const auto &[key, prefix] :
          {std::pair{"filter_date_before", "before"},
@@ -1333,12 +1393,13 @@ void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
     slack::addParam(form, "page", std::to_string(page));
     slack::addParam(form, "sort", "timestamp");
     slack::addParam(form, "sort_dir", "desc");
-    slack::apiCall(
-        *ctx.client,
-        *ctx.workspace.auth,
+    apiCall(
+        ctx,
         "search.messages",
         std::move(form),
-        [done, store, teamId, fallbackChannel](const json::Document &doc, const std::string &err) {
+        [ctx, done, fallbackChannel](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -1350,28 +1411,33 @@ void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
             if (pageCnt > 0 && pageNo < pageCnt)
                 nextCursor = std::to_string(int(pageNo) + 1);
             ok(done,
-               searchRowsCsv(payload["matches"], *store, fallbackChannel, teamId, nextCursor));
+               searchRowsCsv(
+                   payload["matches"],
+                   *ctx.workspace.store,
+                   fallbackChannel,
+                   ctx.workspace.teamId,
+                   nextCursor
+               ));
         }
     );
 }
 
 // A Slack URL: read the one message (or its thread) directly.
 void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
-    const model::Store *store   = ctx.workspace.store;
-    const std::string   teamId  = ctx.workspace.teamId;
-    const std::string   channel = url.channel;
+    const std::string channel = url.channel;
 
     if (!url.threadTs.empty()) {
         std::string form;
         slack::addParam(form, "channel", channel);
         slack::addParam(form, "ts", url.threadTs);
         slack::addParam(form, "limit", "100");
-        slack::apiCall(
-            *ctx.client,
-            *ctx.workspace.auth,
+        apiCall(
+            ctx,
             "conversations.replies",
             std::move(form),
-            [done, store, channel, teamId](const json::Document &doc, const std::string &err) {
+            [ctx, done, channel](const json::Document &doc, const std::string &err) {
+                if (!ctx.alive())
+                    return;
                 if (!err.empty()) {
                     fail(done, err);
                     return;
@@ -1379,7 +1445,9 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
                 std::vector<std::vector<std::string>> rows;
                 rows.push_back(splitStrings(kMessageHeader, ','));
                 for (json::Value m : doc.root()["messages"])
-                    rows.push_back(messageRow(m, *store, channel, teamId, ""));
+                    rows.push_back(
+                        messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                    );
                 ok(done, csvAll(rows));
             }
         );
@@ -1392,14 +1460,15 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
     slack::addParam(form, "oldest", url.messageTs);
     slack::addParam(form, "latest", url.messageTs);
     slack::addParam(form, "inclusive", "true");
-    slack::apiCall(
-        *ctx.client,
-        *ctx.workspace.auth,
+    apiCall(
+        ctx,
         "conversations.history",
         std::move(form),
-        [done, store, channel, teamId, ts = url.messageTs](
+        [ctx, done, channel, ts = url.messageTs](
             const json::Document &doc, const std::string &err
         ) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -1410,13 +1479,17 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
             for (json::Value m : doc.root()["messages"]) {
                 if (std::string(m["ts"].str()) != ts)
                     continue;
-                rows.push_back(messageRow(m, *store, channel, teamId, ""));
+                rows.push_back(
+                    messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                );
                 matched = true;
             }
             if (!matched) {
                 // The window missed it; fall back to the newest message.
                 for (json::Value m : doc.root()["messages"])
-                    rows.push_back(messageRow(m, *store, channel, teamId, ""));
+                    rows.push_back(
+                        messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                    );
             }
             ok(done, csvAll(rows));
         }
@@ -1544,6 +1617,8 @@ struct HydrateState {
 };
 
 void hydrateNext(const std::shared_ptr<HydrateState> &st) {
+    if (!st->ctx.alive())
+        return;
     if (st->idx >= st->cands.size()) {
         ok(st->done, csvAll(st->rows));
         return;
@@ -1557,12 +1632,13 @@ void hydrateNext(const std::shared_ptr<HydrateState> &st) {
         slack::addParam(form, "oldest", c.lastRead);
         slack::addParam(form, "inclusive", "false");
     }
-    slack::apiCall(
-        *st->ctx.client,
-        *st->ctx.workspace.auth,
+    apiCall(
+        st->ctx,
         "conversations.history",
         std::move(form),
         [st, chan](const json::Document &doc, const std::string &err) {
+            if (!st->ctx.alive())
+                return;
             if (err.empty())
                 for (json::Value m : doc.root()["messages"])
                     st->rows.push_back(
@@ -1611,8 +1687,8 @@ void finishUnreads(
 }
 
 void handleUnreads(Ctx &ctx, const json::Value &args, Done done) {
-    if (!ctx.client || !ctx.workspace.auth || !ctx.workspace.store) {
-        fail(done, "workspace is not running; this tool needs a live Slack session");
+    if (!writeReady(ctx) || !ctx.workspace.store) {
+        fail(done, kNoSession);
         return;
     }
     const bool includeMessages =
@@ -1662,6 +1738,8 @@ void handleUnreads(Ctx &ctx, const json::Value &args, Done done) {
          maxMessages,
          allowed,
          store](const json::Document &doc, const std::string &err) mutable {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -1674,6 +1752,8 @@ void handleUnreads(Ctx &ctx, const json::Value &args, Done done) {
             auto finish = [ctx, done, includeMessages, maxChannels, maxMessages, cands](
                               const std::set<std::string> &muted
                           ) mutable {
+                if (!ctx.alive())
+                    return;
                 std::vector<UnreadCand> kept;
                 for (UnreadCand &c : cands)
                     if (!muted.count(c.id))
@@ -1702,11 +1782,15 @@ void handleUnreads(Ctx &ctx, const json::Value &args, Done done) {
                 *ctx.app,
                 *ctx.client,
                 *ctx.workspace.auth,
-                [finish](const json::Document &pdoc, const std::string &perr) mutable {
+                [ctx, finish](const json::Document &pdoc, const std::string &perr) mutable {
+                    if (!ctx.alive())
+                        return;
                     finish(perr.empty() ? mutedChannels(pdoc) : std::set<std::string>());
-                }
+                },
+                [ctx]() { return ctx.alive(); }
             );
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -1728,6 +1812,8 @@ struct SavedHydrate {
 };
 
 void savedHydrateNext(const std::shared_ptr<SavedHydrate> &st) {
+    if (!st->ctx.alive())
+        return;
     if (st->idx >= st->items.size()) {
         if (st->msgRows.empty()) {
             ok(st->done, st->summary);
@@ -1755,12 +1841,13 @@ void savedHydrateNext(const std::shared_ptr<SavedHydrate> &st) {
     slack::addParam(form, "oldest", ts);
     slack::addParam(form, "latest", ts);
     slack::addParam(form, "inclusive", "true");
-    slack::apiCall(
-        *st->ctx.client,
-        *st->ctx.workspace.auth,
+    apiCall(
+        st->ctx,
         "conversations.history",
         std::move(form),
         [st, itemId](const json::Document &doc, const std::string &err) {
+            if (!st->ctx.alive())
+                return;
             if (err.empty()) {
                 json::Value first;
                 for (json::Value m : doc.root()["messages"]) {
@@ -1784,14 +1871,15 @@ void savedHydrateNext(const std::shared_ptr<SavedHydrate> &st) {
                             threadTs.empty() ? std::string(first["ts"].str()) : threadTs
                         );
                         slack::addParam(rform, "limit", std::to_string(st->maxMessages));
-                        slack::apiCall(
-                            *st->ctx.client,
-                            *st->ctx.workspace.auth,
+                        apiCall(
+                            st->ctx,
                             "conversations.replies",
                             std::move(rform),
                             [st,
                              itemId,
                              firstDoc](const json::Document &rdoc, const std::string &rerr) {
+                                if (!st->ctx.alive())
+                                    return;
                                 bool any = false;
                                 if (rerr.empty()) {
                                     for (json::Value m : rdoc.root()["messages"]) {
@@ -1821,8 +1909,8 @@ void savedHydrateNext(const std::shared_ptr<SavedHydrate> &st) {
 }
 
 void handleSavedList(Ctx &ctx, const json::Value &args, Done done) {
-    if (!ctx.client || !ctx.workspace.auth || !ctx.workspace.store) {
-        fail(done, "workspace is not running; this tool needs a live Slack session");
+    if (!writeReady(ctx) || !ctx.workspace.store) {
+        fail(done, kNoSession);
         return;
     }
     std::string filter = trimStr(paramStr(args, "filter"));
@@ -1854,6 +1942,8 @@ void handleSavedList(Ctx &ctx, const json::Value &args, Done done) {
         [ctx, done, store, includeMessages, maxMessages](
             const json::Document &doc, const std::string &err
         ) mutable {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -1894,7 +1984,8 @@ void handleSavedList(Ctx &ctx, const json::Value &args, Done done) {
             st->maxMessages = maxMessages;
             st->summary     = summary;
             savedHydrateNext(st);
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -1914,12 +2005,13 @@ void handleUsergroupsList(Ctx &ctx, const json::Value &args, Done done) {
     slack::addParam(form, "include_users", includeUsers ? "true" : "false");
     slack::addParam(form, "include_count", includeCount ? "true" : "false");
     slack::addParam(form, "include_disabled", includeDisabled ? "true" : "false");
-    slack::apiCall(
-        *ctx.client,
-        *ctx.workspace.auth,
+    apiCall(
+        ctx,
         "usergroups.list",
         std::move(form),
-        [done, includeUsers](const json::Document &doc, const std::string &err) {
+        [ctx, done, includeUsers](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -1960,13 +2052,81 @@ void handleUsergroupsList(Ctx &ctx, const json::Value &args, Done done) {
 
 constexpr int64_t kMaxAttachmentBytes = 5 * 1024 * 1024;
 
+// The channel ids a file's metadata says it is shared in: the legacy
+// channels/groups/ims arrays, else the shares.public / shares.private maps.
+std::vector<std::string> fileChannelIds(const json::Value &file) {
+    std::vector<std::string> ids;
+    for (const char *key : {"channels", "groups", "ims"})
+        for (json::Value ch : file[key]) {
+            const std::string id(ch.str());
+            if (!id.empty())
+                ids.push_back(id);
+        }
+    if (!ids.empty())
+        return ids;
+    for (const char *share : {"public", "private"})
+        for (json::Value kv : file["shares"][share])
+            if (!kv.key().empty())
+                ids.emplace_back(kv.key());
+    return ids;
+}
+
+// Whether a file's channels pass the `attachment` gate. `channelAllowedFor`
+// answers per channel, so: a gate that allows an unnamed channel (All, and a
+// denylist like "!C3") must let every listed channel pass, while an allowlist
+// ("C1,C2") needs the file shared in at least one allowed channel.
+bool attachmentChannelsAllowed(const Ctx &ctx, const json::Value &file) {
+    const std::vector<std::string> ids = fileChannelIds(file);
+    if (channelAllowedFor(ctx, "attachment", ""))
+        return std::all_of(ids.begin(), ids.end(), [&](const std::string &id) {
+            return channelAllowedFor(ctx, "attachment", id);
+        });
+    return !ids.empty() && std::any_of(ids.begin(), ids.end(), [&](const std::string &id) {
+        return channelAllowedFor(ctx, "attachment", id);
+    });
+}
+
+// A Slack file URL we may hand the workspace's credentials to: https on Slack's
+// own hosts, or plain http on loopback when the workspace session itself points
+// at loopback (the fake Slack the tests run against). "" when trusted, else the
+// reason to refuse.
+std::string untrustedFileUrl(const std::string &url, const slack::Auth &auth) {
+    const size_t scheme = url.find("://");
+    if (scheme == std::string::npos)
+        return "refusing to send Slack credentials to untrusted attachment URL";
+    const std::string proto = str::asciiLower(url.substr(0, scheme));
+    const size_t      start = scheme + 3;
+    size_t            end   = url.find_first_of("/?#", start);
+    if (end == std::string::npos)
+        end = url.size();
+    std::string  host = str::asciiLower(url.substr(start, end - start));
+    const size_t port = host.find(':');
+    if (port != std::string::npos)
+        host = host.substr(0, port);
+
+    const bool slackHost =
+        (host == "slack.com" || str::endsWith(host, ".slack.com") || host == "slack-gov.com" ||
+         str::endsWith(host, ".slack-gov.com"));
+    if (proto == "https" && slackHost)
+        return {};
+
+    const bool        loopbackHost = host == "127.0.0.1" || host == "localhost";
+    const std::string base         = str::asciiLower(auth.base);
+    const bool        loopbackBase =
+        str::startsWith(base, "http://127.0.0.1") || str::startsWith(base, "http://localhost");
+    if (proto == "http" && loopbackHost && loopbackBase)
+        return {};
+
+    return "refusing to send Slack credentials to untrusted attachment URL";
+}
+
 void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
     if (!toolAllowed(ctx, "attachment_get_data")) {
         fail(done, "attachment_get_data is disabled");
         return;
     }
-    if (!ctx.client || !ctx.workspace.auth) {
-        fail(done, "workspace is not running; this tool needs a live Slack session");
+    if (!writeReady(ctx)) {
+        fail(done, kNoSession);
         return;
     }
     const std::string fileId = trimStr(paramStr(args, "file_id"));
@@ -1980,6 +2140,8 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
         *ctx.workspace.auth,
         fileId,
         [ctx, done, fileId](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -1987,6 +2149,20 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
             const json::Value file = doc.root()["file"];
             if (!file.exists()) {
                 fail(done, str::concat({"file not found: ", fileId}));
+                return;
+            }
+            // The file id the reply names; the gate message uses it too.
+            const std::string fileIdOut =
+                file["id"].str().empty() ? fileId : std::string(file["id"].str());
+            if (!attachmentChannelsAllowed(ctx, file)) {
+                fail(
+                    done,
+                    str::concat(
+                        {"file ",
+                         fileIdOut,
+                         " is not in an allowed channel for attachment_get_data"}
+                    )
+                );
                 return;
             }
             const int64_t size = file["size"].integer();
@@ -2010,12 +2186,15 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                 fail(done, str::concat({"file ", fileId, " has no downloadable private URL"}));
                 return;
             }
+            const std::string refusal = untrustedFileUrl(url, *ctx.workspace.auth);
+            if (!refusal.empty()) {
+                fail(done, refusal);
+                return;
+            }
             // Copy the fields the reply needs out of `file` now: `file` is a
             // {document,index} handle into `doc`, and the owning Document dies
             // when this callback returns, while the download's callback runs
             // later and would read freed memory if it captured `file`.
-            const std::string fileIdOut =
-                file["id"].str().empty() ? fileId : std::string(file["id"].str());
             const std::string fileName(file["name"].str());
             const std::string fileMime(file["mimetype"].str());
             const std::string fileType(file["filetype"].str());
@@ -2025,11 +2204,28 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                 *ctx.client,
                 *ctx.workspace.auth,
                 std::move(url),
-                [done, fileIdOut, fileName, fileMime, fileType](
+                [ctx, done, fileIdOut, fileName, fileMime, fileType](
                     std::string body, const std::string &dlErr
                 ) {
+                    if (!ctx.alive())
+                        return;
                     if (!dlErr.empty()) {
                         fail(done, dlErr);
+                        return;
+                    }
+                    // The metadata's size can lie (or be omitted), so cap the
+                    // bytes we actually got before base64-encoding them.
+                    if (int64_t(body.size()) > kMaxAttachmentBytes) {
+                        fail(
+                            done,
+                            str::concat(
+                                {"file is ",
+                                 std::to_string(body.size()),
+                                 " bytes, over the ",
+                                 std::to_string(kMaxAttachmentBytes),
+                                 " byte cap"}
+                            )
+                        );
                         return;
                     }
                     json::Writer w;
@@ -2048,9 +2244,11 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                         .value(crypto::base64(body));
                     w.endObject();
                     done(successResult(w.take()));
-                }
+                },
+                [ctx]() { return ctx.alive(); }
             );
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -2070,21 +2268,12 @@ bool channelAllowedFor(const Ctx &ctx, std::string_view group, std::string_view 
     return !ctx.gates || ctx.gates->channelAllowed(group, channelId);
 }
 
-// One write call through mcp::slack_api::call, which retries a 429 like the
-// backend does. `ctx.app` is required: the retry needs an app timer.
+// One write call, through the same helper as the reads: a 429 is retried and
+// a dead workspace drops the reply. `ctx.app` is required (writeReady checks
+// it), since the retry needs an app timer.
 void apiWrite(Ctx &ctx, std::string_view method, std::string form, slack::ApiDone done) {
-    slack_api::call(
-        *ctx.app, *ctx.client, *ctx.workspace.auth, method, std::move(form), std::move(done)
-    );
+    apiCall(ctx, method, std::move(form), std::move(done));
 }
-
-// A workspace has an app, client and auth while it is running; a write without
-// them cannot reach Slack.
-bool writeReady(const Ctx &ctx) {
-    return ctx.app && ctx.client && ctx.workspace.auth;
-}
-
-constexpr const char *kNoSession = "workspace is not running; this tool needs a live Slack session";
 
 // The signed-in user's id, from the live Store; "" when unknown.
 std::string myUserId(const model::Store *store) {
@@ -2286,13 +2475,16 @@ void updateUsergroupUsers(
         *ctx.workspace.auth,
         usergroupId,
         joined,
-        [done, users](const json::Document &doc, const std::string &err) {
+        [ctx, done, users](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
             }
             ok(done, updatedUsergroupCsv(doc.root()["usergroup"], users));
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -2366,16 +2558,16 @@ void handleAddMessage(Ctx &ctx, const json::Value &args, Done done) {
     slack::addParam(form, "unfurl_links", "false");
     slack::addParam(form, "unfurl_media", "false");
 
-    const model::Store *store  = ctx.workspace.store;
-    const std::string   teamId = ctx.workspace.teamId;
-    const std::string   myUid  = myUserId(store);
+    const std::string myUid = myUserId(ctx.workspace.store);
     apiWrite(
         ctx,
         "chat.postMessage",
         std::move(form),
-        [done, store, channel, teamId, sentText, threadTs, myUid](
+        [ctx, done, channel, sentText, threadTs, myUid](
             const json::Document &doc, const std::string &err
         ) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -2403,7 +2595,9 @@ void handleAddMessage(Ctx &ctx, const json::Value &args, Done done) {
             }
             std::vector<std::vector<std::string>> rows;
             rows.push_back(splitStrings(kMessageHeader, ','));
-            rows.push_back(messageRow(message, *store, channel, teamId, ""));
+            rows.push_back(
+                messageRow(message, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+            );
             ok(done, csvAll(rows));
         }
     );
@@ -2461,9 +2655,11 @@ void handleReaction(Ctx &ctx, const json::Value &args, bool adding, Done done) {
         ctx,
         adding ? "reactions.add" : "reactions.remove",
         std::move(form),
-        [done, channel, timestamp, emoji, adding](
+        [ctx, done, channel, timestamp, emoji, adding](
             const json::Document &doc, const std::string &err
         ) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -2496,7 +2692,9 @@ void markChannel(Ctx &ctx, const std::string &channel, const std::string &ts, Do
         ctx,
         "conversations.mark",
         std::move(form),
-        [done, channel, ts](const json::Document &doc, const std::string &err) {
+        [ctx, done, channel, ts](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -2552,6 +2750,8 @@ void handleMark(Ctx &ctx, const json::Value &args, Done done) {
         "conversations.history",
         std::move(form),
         [ctx, done, channel](const json::Document &doc, const std::string &err) mutable {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -2596,7 +2796,9 @@ void leavePlain(Ctx &ctx, const std::string &channel, Done done) {
         ctx,
         "conversations.leave",
         std::move(form),
-        [done, channel](const json::Document &doc, const std::string &err) {
+        [ctx, done, channel](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -2623,6 +2825,8 @@ void leaveChannel(Ctx &ctx, const std::string &channel, Done done) {
             "conversations.leave",
             std::move(form),
             [ctx, channel, done](const json::Document &doc, const std::string &err) mutable {
+                if (!ctx.alive())
+                    return;
                 if (err.empty()) {
                     leaveResult(done, channel, doc);
                     return;
@@ -2666,7 +2870,9 @@ void handleChannelMembership(Ctx &ctx, const json::Value &args, bool joining, Do
             ctx,
             "conversations.join",
             std::move(form),
-            [done, channel](const json::Document &doc, const std::string &err) {
+            [ctx, done, channel](const json::Document &doc, const std::string &err) {
+                if (!ctx.alive())
+                    return;
                 if (!err.empty()) {
                     fail(done, err);
                     return;
@@ -2719,7 +2925,9 @@ void handleUsergroupsMe(Ctx &ctx, const json::Value &args, Done done) {
             ctx,
             "usergroups.list",
             std::move(form),
-            [done, me](const json::Document &doc, const std::string &err) {
+            [ctx, done, me](const json::Document &doc, const std::string &err) {
+                if (!ctx.alive())
+                    return;
                 if (!err.empty()) {
                     fail(done, err);
                     return;
@@ -2768,6 +2976,8 @@ void handleUsergroupsMe(Ctx &ctx, const json::Value &args, Done done) {
             [ctx, done, usergroupId, me, action](
                 const json::Document &doc, const std::string &err
             ) mutable {
+                if (!ctx.alive())
+                    return;
                 if (!err.empty()) {
                     fail(done, err);
                     return;
@@ -2817,13 +3027,16 @@ void handleUsergroupsCreate(Ctx &ctx, const json::Value &args, Done done) {
         trimStr(paramStr(args, "handle")),
         trimStr(paramStr(args, "description")),
         trimStr(paramStr(args, "channels")),
-        [done](const json::Document &doc, const std::string &err) {
+        [ctx, done](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
             }
             ok(done, singleUsergroupCsv(doc.root()["usergroup"], /*includeUsers=*/true));
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -2858,13 +3071,16 @@ void handleUsergroupsUpdate(Ctx &ctx, const json::Value &args, Done done) {
         handle,
         description,
         channels,
-        [done](const json::Document &doc, const std::string &err) {
+        [ctx, done](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
             }
             ok(done, singleUsergroupCsv(doc.root()["usergroup"], /*includeUsers=*/true));
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -2931,6 +3147,10 @@ void handleSavedUpdate(Ctx &ctx, const json::Value &args, Done done) {
         fail(done, str::concat({"unknown channel: ", rawItem}));
         return;
     }
+    if (!channelAllowedFor(ctx, "saved-write", itemId)) {
+        fail(done, str::concat({"channel ", itemId, " is not allowed for saved_update"}));
+        return;
+    }
     const std::string ts = trimStr(paramStr(args, "ts"));
     if (ts.empty()) {
         fail(done, "ts must not be empty");
@@ -2957,7 +3177,9 @@ void handleSavedUpdate(Ctx &ctx, const json::Value &args, Done done) {
         ts,
         mark,
         due,
-        [done, itemId, ts](const json::Document &doc, const std::string &err) {
+        [ctx, done, itemId, ts](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -2972,7 +3194,8 @@ void handleSavedUpdate(Ctx &ctx, const json::Value &args, Done done) {
                 .value(ts)
                 .endObject();
             ok(done, w.take());
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -2989,7 +3212,9 @@ void handleSavedClearCompleted(Ctx &ctx, Done done) {
         *ctx.app,
         *ctx.client,
         *ctx.workspace.auth,
-        [done](const json::Document &doc, const std::string &err) {
+        [ctx, done](const json::Document &doc, const std::string &err) {
+            if (!ctx.alive())
+                return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
@@ -3002,7 +3227,8 @@ void handleSavedClearCompleted(Ctx &ctx, Done done) {
                 .value("cleared_completed")
                 .endObject();
             ok(done, w.take());
-        }
+        },
+        [ctx]() { return ctx.alive(); }
     );
 }
 
@@ -3060,7 +3286,11 @@ std::string schemaJson(const Gates &gates) {
 
 std::string gatedChannelId(const model::Store *store, const json::Value &args) {
     // A raw C…/D…/G… id resolves without the directory; a #name/@user needs it.
-    return resolveChannel(store, paramStr(args, "channel_id"));
+    std::string id = resolveChannel(store, paramStr(args, "channel_id"));
+    // saved_update names its channel `item_id` instead.
+    if (id.empty())
+        id = resolveChannel(store, paramStr(args, "item_id"));
+    return id;
 }
 
 std::string successResult(std::string_view text) {

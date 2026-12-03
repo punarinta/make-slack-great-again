@@ -28,7 +28,10 @@ struct Request {
 enum class ParseResult { Incomplete, Complete, Bad };
 
 // Parses the first request in `buf`. Complete: *consumed is its length. Bad:
-// *badStatus is the HTTP status to answer (400 malformed, 431 header too big).
+// *badStatus is the HTTP status to answer (400 malformed, 413 body too large,
+// 431 header too big, 501 a transfer-encoding this server cannot frame).
+// Transfer-Encoding: chunked is decoded; anything else is 501. A reused
+// Request is reset, so it never keeps a previous request's fields.
 // `maxHeader`/`maxBody` bound a single request.
 ParseResult parseRequest(
     std::string_view buf,

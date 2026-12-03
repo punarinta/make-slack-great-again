@@ -45,6 +45,65 @@ std::string_view trim(std::string_view s) {
     return s;
 }
 
+// Decodes an HTTP/1.1 chunked body (RFC 9112 §7.1): <hex-size>[;ext]\r\n then
+// the chunk's bytes and \r\n, repeated, ended by a zero-size chunk and the
+// trailer section. `body` is the request buffer from just past the headers.
+struct ChunkedBody {
+    ParseResult result = ParseResult::Incomplete;
+    size_t      used   = 0; // Complete: bytes of the whole chunked message
+    int         bad    = 0; // Bad: 400 malformed framing, 413 over the limit
+};
+
+ChunkedBody decodeChunked(std::string_view body, std::string *out, size_t limit) {
+    out->clear();
+    size_t pos = 0;
+    for (;;) {
+        const size_t eol = body.find("\r\n", pos);
+        if (eol == std::string_view::npos)
+            return {ParseResult::Incomplete, 0, 0};
+        std::string_view line = body.substr(pos, eol - pos);
+        // A chunk extension (;name=value) is ignored.
+        const size_t     semi = line.find(';');
+        if (semi != std::string_view::npos)
+            line = line.substr(0, semi);
+        line = trim(line);
+        if (line.empty())
+            return {ParseResult::Bad, 0, 400};
+        size_t size = 0;
+        for (char c : line) {
+            const int digit = c >= '0' && c <= '9'   ? c - '0'
+                              : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                              : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                                     : -1;
+            if (digit < 0)
+                return {ParseResult::Bad, 0, 400};
+            size = size * 16 + size_t(digit);
+            if (size > limit) // a chunk this big cannot fit the body limit
+                return {ParseResult::Bad, 0, 413};
+        }
+        pos = eol + 2;
+        if (size == 0) {
+            // Trailer section: header lines, then an empty line.
+            for (;;) {
+                const size_t end = body.find("\r\n", pos);
+                if (end == std::string_view::npos)
+                    return {ParseResult::Incomplete, 0, 0};
+                if (end == pos)
+                    return {ParseResult::Complete, end + 2, 0};
+                pos = end + 2;
+            }
+        }
+        if (body.size() < pos + size + 2)
+            return {ParseResult::Incomplete, 0, 0};
+        if (out->size() + size > limit)
+            return {ParseResult::Bad, 0, 413};
+        out->append(body.substr(pos, size));
+        if (body.substr(pos + size, 2) != "\r\n")
+            return {ParseResult::Bad, 0, 400};
+        pos += size + 2;
+    }
+}
+
 } // namespace
 
 std::string Request::header(std::string_view name) const {
@@ -62,6 +121,8 @@ ParseResult parseRequest(
     size_t           maxHeader,
     size_t           maxBody
 ) {
+    *req = Request{}; // a reused request must not keep the previous one's fields
+
     const size_t headEnd = buf.find("\r\n\r\n");
     if (headEnd == std::string_view::npos) {
         if (buf.size() > maxHeader) {
@@ -114,6 +175,26 @@ ParseResult parseRequest(
         pos = end + 2;
     }
 
+    // Body: Transfer-Encoding: chunked takes precedence over Content-Length
+    // (RFC 9112 §6.3), and a coding this server cannot frame is unanswerable.
+    const size_t      bodyStart = headEnd + 4;
+    const std::string te        = req->header("transfer-encoding");
+    if (!te.empty()) {
+        if (!iequals(trim(te), "chunked")) {
+            *badStatus = 501;
+            return ParseResult::Bad;
+        }
+        const ChunkedBody chunked = decodeChunked(buf.substr(bodyStart), &req->body, maxBody);
+        if (chunked.result == ParseResult::Bad) {
+            *badStatus = chunked.bad;
+            return ParseResult::Bad;
+        }
+        if (chunked.result == ParseResult::Incomplete)
+            return ParseResult::Incomplete;
+        *consumed = bodyStart + chunked.used;
+        return ParseResult::Complete;
+    }
+
     // Body by Content-Length.
     size_t            len = 0;
     const std::string cl  = req->header("content-length");
@@ -130,7 +211,6 @@ ParseResult parseRequest(
             }
         }
     }
-    const size_t bodyStart = headEnd + 4;
     if (buf.size() < bodyStart + len)
         return ParseResult::Incomplete;
     req->body = std::string(buf.substr(bodyStart, len));
@@ -142,6 +222,8 @@ const char *statusText(int status) {
     switch (status) {
     case 200:
         return "OK";
+    case 202:
+        return "Accepted";
     case 204:
         return "No Content";
     case 400:
@@ -152,12 +234,16 @@ const char *statusText(int status) {
         return "Not Found";
     case 405:
         return "Method Not Allowed";
+    case 411:
+        return "Length Required";
     case 413:
         return "Payload Too Large";
     case 431:
         return "Request Header Fields Too Large";
     case 500:
         return "Internal Server Error";
+    case 501:
+        return "Not Implemented";
     case 503:
         return "Service Unavailable";
     case 504:
@@ -243,6 +329,12 @@ bool setNonBlockingCloexec(NativeSocket s) {
 #else
     if (::fcntl(s, F_SETFD, FD_CLOEXEC) != 0)
         return false;
+#ifdef SO_NOSIGPIPE
+    // macOS/BSD have no MSG_NOSIGNAL: a write to a vanished peer raises
+    // SIGPIPE unless the socket opts out here.
+    const int one = 1;
+    ::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
     const int flags = ::fcntl(s, F_GETFL);
     return flags >= 0 && ::fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0;
 #endif
@@ -258,15 +350,19 @@ bool retryable() {
 #endif
 }
 
-// > 0 bytes, 0 on orderly close (or a spurious readiness), -1 on an error.
+// > 0 bytes, 0 on orderly close, -2 when there was nothing to read yet (or a
+// signal interrupted the call), -1 on a fatal error. Returning 0 for a
+// spurious readiness would look like EOF and kill a live connection.
 int readSocket(NativeSocket s, char *buf, int len) {
 #ifdef _WIN32
     const int n = ::recv(s, buf, len, 0);
-    return n == SOCKET_ERROR ? (retryable() ? 0 : -1) : n;
+    if (n == SOCKET_ERROR)
+        return retryable() ? -2 : -1;
+    return n;
 #else
     const ssize_t n = ::read(s, buf, size_t(len));
     if (n < 0)
-        return retryable() ? 0 : -1;
+        return retryable() ? -2 : -1;
     return int(n);
 #endif
 }
@@ -274,6 +370,41 @@ int readSocket(NativeSocket s, char *buf, int len) {
 // > 0 bytes written, -2 when the socket is full or a signal interrupted,
 // -1 on a fatal error.
 int writeSocket(NativeSocket s, const char *buf, int len) {
+#ifdef _WIN32
+    const int n = ::send(s, buf, len, 0);
+    if (n == SOCKET_ERROR)
+        return retryable() ? -2 : -1;
+    return n;
+#else
+#ifdef MSG_NOSIGNAL
+    constexpr int kFlags = MSG_NOSIGNAL; // a peer that vanished must not raise SIGPIPE
+#else
+    constexpr int kFlags = 0; // BSD/macOS: SO_NOSIGPIPE is set on the socket instead
+#endif
+    const ssize_t n = ::send(s, buf, size_t(len), kFlags);
+    if (n < 0)
+        return retryable() ? -2 : -1;
+    return int(n);
+#endif
+}
+
+// The wake channel is a pipe on POSIX, where ::send does not work on an fd,
+// and a loopback UDP socket pair on Windows. Same return convention.
+int readWake(NativeSocket s, char *buf, int len) {
+#ifdef _WIN32
+    const int n = ::recv(s, buf, len, 0);
+    if (n == SOCKET_ERROR)
+        return retryable() ? -2 : -1;
+    return n;
+#else
+    const ssize_t n = ::read(s, buf, size_t(len));
+    if (n < 0)
+        return retryable() ? -2 : -1;
+    return int(n);
+#endif
+}
+
+int writeWake(NativeSocket s, const char *buf, int len) {
 #ifdef _WIN32
     const int n = ::send(s, buf, len, 0);
     if (n == SOCKET_ERROR)
@@ -351,7 +482,8 @@ public:
     // UDP socket) is non-blocking: read until it has nothing left.
     void drainWake() {
         char buf[64];
-        while (readSocket(_wake, buf, int(sizeof buf)) > 0) {
+        // Stops on 0 (drained), -2 (nothing left right now) and -1 alike.
+        while (readWake(_wake, buf, int(sizeof buf)) > 0) {
         }
     }
 
@@ -381,24 +513,36 @@ private:
 struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
     struct Conn {
         NativeSocket fd = kNoSocket;
-        std::string  buf;        // input so far
-        std::string  out;        // response bytes not yet written
-        size_t       outOff = 0; // bytes of `out` already written
+        std::string  buf;                     // input so far
+        std::string  out;                     // response bytes not yet written
+        size_t       outOff          = 0;     // bytes of `out` already written
+        bool         closing         = false; // no more reads are served
+        bool         closeAfterFlush = false; // close once `out` has drained
+        bool         sentContinue    = false; // a 100 Continue went out
     };
 
-    plat::App                                    &app;
-    Handler                                       handler;
-    NativeSocket                                  listen   = kNoSocket;
-    NativeSocket                                  wakeRecv = kNoSocket;
-    NativeSocket                                  wakeSend = kNoSocket;
-    base::Thread                                  thread;
-    base::Mutex                                   lock;         // guards `out`
-    std::vector<std::pair<uint64_t, std::string>> out;          // conn id → bytes
-    std::map<uint64_t, Conn>                      conns;        // id → connection
-    uint64_t                                      nextId   = 1; // listener thread only
+    // A reply queued from the loop thread: the connection id (an fd may be
+    // closed and reused before it is written), the bytes, and whether the
+    // connection must close after they are flushed.
+    struct Queued {
+        uint64_t    id;
+        std::string bytes;
+        bool        close;
+    };
+
+    plat::App               &app;
+    Handler                  handler;
+    NativeSocket             listen   = kNoSocket;
+    NativeSocket             wakeRecv = kNoSocket;
+    NativeSocket             wakeSend = kNoSocket;
+    base::Thread             thread;
+    base::Mutex              lock;         // guards `out`
+    std::vector<Queued>      out;          // conn id → bytes to write
+    std::map<uint64_t, Conn> conns;        // id → connection
+    uint64_t                 nextId   = 1; // listener thread only
     // Written by stop() on the loop thread, read by the listener loop: atomic so
     // the listener is guaranteed to observe it (a plain bool would be a race).
-    std::atomic<bool>                             stopping = false;
+    std::atomic<bool>        stopping = false;
 
     Impl(plat::App &a, Handler h) : app(a), handler(std::move(h)) {}
 
@@ -406,19 +550,21 @@ struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
         if (!validSocket(wakeSend))
             return;
         const char                 c = 1;
-        [[maybe_unused]] const int n = writeSocket(wakeSend, &c, 1);
+        [[maybe_unused]] const int n = writeWake(wakeSend, &c, 1);
     }
 
     // Called from the loop thread (the handler's reply). Queued by connection id,
     // not fd: by the time it is written the fd may have closed and been reused.
+    // `r.close` (Connection: close, or an error) closes the socket after the
+    // bytes are flushed.
     void reply(uint64_t id, const Response &r) {
         base::Lock l(lock);
-        out.emplace_back(id, serialize(r));
+        out.push_back(Queued{id, serialize(r), r.close});
         wakeUp();
     }
 
     void loop();
-    void serve(uint64_t id, std::string &buf);
+    void serve(uint64_t id, Conn &c);
     // Opens the wake channel (a self-pipe on POSIX, a loopback UDP pair on
     // Windows) and closes it; false when the OS refuses.
     bool openWake();
@@ -449,33 +595,60 @@ bool Listener::Impl::flushConn(Conn &c) {
     return true;
 }
 
-void Listener::Impl::serve(uint64_t id, std::string &buf) {
-    Request req;
-    size_t  used = 0;
-    int     bad  = 0;
+void Listener::Impl::serve(uint64_t id, Conn &c) {
+    size_t used = 0;
+    int    bad  = 0;
     for (;;) {
-        const ParseResult pr = parseRequest(buf, &req, &used, &bad);
-        if (pr == ParseResult::Incomplete)
+        // A fresh request per attempt: parseRequest fills one in place, and a
+        // pipelined or retried parse must not inherit the previous fields.
+        Request           req;
+        const ParseResult pr = parseRequest(c.buf, &req, &used, &bad);
+        if (pr == ParseResult::Incomplete) {
+            // Expect: 100-continue: the headers are complete (that is why the
+            // body is what is missing), so answer once before waiting for it.
+            // A client that never sends the body just leaves the connection to
+            // time out; the interim reply is a hint, not a promise.
+            if (!c.sentContinue && c.buf.find("\r\n\r\n") != std::string::npos &&
+                iequals(trim(req.header("expect")), "100-continue")) {
+                c.out += "HTTP/1.1 100 Continue\r\n\r\n";
+                c.sentContinue = true;
+                flushConn(c);
+            }
             return;
+        }
         if (pr == ParseResult::Bad) {
             Response r;
             r.status = bad;
             r.body   = R"({"error":"bad request"})";
             r.close  = true;
+            // Nothing after malformed bytes can be framed, so drop them rather
+            // than re-parse and answer the same error forever.
+            c.buf.clear();
+            c.closing = true;
             reply(id, r);
             return;
         }
-        Request copy = req; // the loop owns it
+        c.sentContinue         = false; // this request is whole; the next may ask again
+        Request    copy        = req;   // the loop owns it
+        const bool clientClose = iequals(copy.header("connection"), "close");
         // The handler must run on the loop thread; its reply may come later and
         // is written from the listener thread. Capture the shared Impl so both
         // survive a Listener destroyed while this is still queued.
-        auto    self = shared_from_this();
-        app.post([self, copy, id] {
-            self->handler(copy, [self, id](Response r) { self->reply(id, r); });
+        auto       self        = shared_from_this();
+        app.post([self, copy, id, clientClose] {
+            self->handler(copy, [self, id, clientClose](Response r) {
+                if (clientClose)
+                    r.close = true;
+                self->reply(id, r);
+            });
         });
-        buf.erase(0, used);
-        if (copy.header("connection") == "close")
+        c.buf.erase(0, used);
+        if (clientClose) {
+            // The client asked for one request only: ignore anything pipelined
+            // behind it and close once this reply is flushed.
+            c.closing = true;
             return;
+        }
     }
 }
 
@@ -486,10 +659,16 @@ void Listener::Impl::loop() {
         poller.add(listen, true, false);
         poller.add(wakeRecv, true, false);
         for (auto &[id, c] : conns) {
+            // A connection waiting on an async reply after its last request
+            // takes no reads and has nothing to write: keep it out of the wait
+            // so a hang-up on it cannot spin the loop before the reply comes.
+            if (c.closing && c.outOff >= c.out.size())
+                continue;
             // Wait for writability only when a response is still partly
             // unwritten, so a large body (an attachment's base64, a big CSV)
-            // is flushed as the socket drains instead of being dropped.
-            poller.add(c.fd, true, c.outOff < c.out.size());
+            // is flushed as the socket drains instead of being dropped. A
+            // connection closing after its flush takes no more reads.
+            poller.add(c.fd, !c.closing, c.outOff < c.out.size());
         }
         if (!poller.wait(500))
             continue;
@@ -499,26 +678,36 @@ void Listener::Impl::loop() {
 
         // Responses to write: look the id up and drop a reply whose connection
         // has closed, rather than write to a socket the OS may have reused.
-        std::vector<std::pair<uint64_t, std::string>> pending;
+        std::vector<Queued> pending;
         {
             base::Lock l(lock);
             pending.swap(out);
         }
-        for (auto &[id, bytes] : pending) {
-            auto it = conns.find(id);
+        for (auto &q : pending) {
+            auto it = conns.find(q.id);
             if (it == conns.end())
                 continue;
-            it->second.out += bytes; // flush below, so a partial write is kept
+            it->second.out += q.bytes; // flush below, so a partial write is kept
+            if (q.close)
+                it->second.closing = it->second.closeAfterFlush = true;
         }
         // Flush every connection that has output queued. A partial write stays
         // in `out` and a writable wait (above) wakes us when the socket drains.
         for (auto it = conns.begin(); it != conns.end();) {
-            if (!flushConn(it->second)) {
-                closeSocket(it->second.fd);
+            Conn &c = it->second;
+            if (!flushConn(c)) {
+                closeSocket(c.fd);
                 it = conns.erase(it);
-            } else {
-                ++it;
+                continue;
             }
+            // A response that ends the conversation (Connection: close, an
+            // error) closes the socket once all of its bytes are out.
+            if (c.out.empty() && c.closeAfterFlush) {
+                closeSocket(c.fd);
+                it = conns.erase(it);
+                continue;
+            }
+            ++it;
         }
 
         if (poller.readable(listen)) {
@@ -546,19 +735,23 @@ void Listener::Impl::loop() {
         // Reads.
         for (auto it = conns.begin(); it != conns.end();) {
             Conn &c = it->second;
-            if (!poller.readable(c.fd)) {
+            if (c.closing || !poller.readable(c.fd)) {
                 ++it;
                 continue;
             }
             char      buf[16 * 1024];
             const int n = readSocket(c.fd, buf, int(sizeof buf));
-            if (n <= 0) {
+            if (n == -2) {
+                ++it; // spurious readiness (EAGAIN/EINTR): the connection is live
+                continue;
+            }
+            if (n == 0 || n == -1) {
                 closeSocket(c.fd);
                 it = conns.erase(it);
                 continue;
             }
             c.buf.append(buf, size_t(n));
-            serve(it->first, c.buf);
+            serve(it->first, c);
             ++it;
         }
     }
@@ -577,12 +770,12 @@ bool Listener::Impl::openWake() {
     sockaddr_in recvAddr{};
     recvAddr.sin_family      = AF_INET;
     recvAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    // Bind both sockets before either connect(): Winsock implicitly binds a
+    // UDP socket on connect(), and the later explicit bind() then fails.
     if (::bind(wakeRecv, reinterpret_cast<sockaddr *>(&recvAddr), sizeof recvAddr) != 0)
         return false;
     int len = sizeof recvAddr;
     if (::getsockname(wakeRecv, reinterpret_cast<sockaddr *>(&recvAddr), &len) != 0)
-        return false;
-    if (::connect(wakeSend, reinterpret_cast<sockaddr *>(&recvAddr), sizeof recvAddr) != 0)
         return false;
     sockaddr_in sendAddr{};
     sendAddr.sin_family      = AF_INET;
@@ -591,6 +784,8 @@ bool Listener::Impl::openWake() {
         return false;
     len = sizeof sendAddr;
     if (::getsockname(wakeSend, reinterpret_cast<sockaddr *>(&sendAddr), &len) != 0)
+        return false;
+    if (::connect(wakeSend, reinterpret_cast<sockaddr *>(&recvAddr), sizeof recvAddr) != 0)
         return false;
     if (::connect(wakeRecv, reinterpret_cast<sockaddr *>(&sendAddr), sizeof sendAddr) != 0)
         return false;

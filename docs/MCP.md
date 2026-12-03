@@ -38,7 +38,7 @@ through this endpoint.
 ## Writing to Slack
 
 Reading is always allowed. Writes are **off by default** and turned on per
-group. Each group takes the same policy text:
+group. The groups that act on a channel take this policy text:
 
 | Value      | Meaning                                        |
 |------------|------------------------------------------------|
@@ -60,6 +60,12 @@ is resolved to one first. The groups are:
   `usergroups_update`, `usergroups_users_update`
 - **Saved items** — `saved_update`, `saved_clear_completed`
 
+**Add messages**, **Reactions**, **Mark read/unread**, **Attachments**,
+**Channel membership** and **Saved items** take the channel allowlists and
+denylists above. **User groups** is an on/off switch: its writes are not tied
+to a channel, so a channel list there does not apply (use `off`, `on`, `true`
+or `false`).
+
 **Enabled tools** is an optional comma-separated allowlist that pins the whole
 surface down; when it is empty, every tool the gates allow is exposed. A gated
 tool that is off is left out of `tools/list` and refused if it is called
@@ -78,9 +84,10 @@ Every other tool also takes an optional `workspace` string; without one, the
 active workspace is used. An unknown selector is an error naming the known
 workspaces, never a silent fallback.
 
-Requests go to `127.0.0.1:<port>`; `GET` and `DELETE` on `/mcp*` return `405`,
-because the server offers no server-initiated stream and no sessions. A
-missing or wrong token is `401` with a JSON body.
+Requests go to `127.0.0.1:<port>`; any method other than `POST` on `/mcp*`
+(for example `GET` or `DELETE`) returns `405`, because the server offers no
+server-initiated stream and no sessions. A missing or wrong token is `401`
+with a JSON body.
 
 ## Adding it to Claude Code
 

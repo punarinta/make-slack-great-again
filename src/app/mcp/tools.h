@@ -9,8 +9,10 @@
 #include "app/mcp/workspaces.h"
 #include "base/json.h"
 
+#include <atomic>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,19 +63,32 @@ std::string gatedChannelId(const model::Store *store, const json::Value &args);
 std::string successResult(std::string_view text);
 std::string errorResult(std::string_view msg);
 
-// Everything a handler needs. The pointers must outlive any pending Slack
-// call (the caller keeps the workspace alive). `done` receives the tools/call
-// `result` object exactly once, possibly after `call` returned.
+// Everything a handler needs. Async callbacks and multi-step chains must check
+// `alive()` before touching `workspace.store`, `workspace.auth`, `app` or
+// `client`. `done` receives the tools/call `result` object at most once,
+// possibly after `call` returned.
 struct Ctx {
-    plat::App                       *app    = nullptr;
-    net::Client                     *client = nullptr;
-    Workspace                        workspace; // a copy: find()'s is scratch
+    plat::App                               *app    = nullptr;
+    net::Client                             *client = nullptr;
+    Workspace                                workspace; // a copy: find()'s is scratch
     // The gates the server was built with; null = no gating configured (tests,
     // and the pre-settings default), so every tool runs. A handler checks this
     // itself too: the server refuses a disabled tool before
     // dispatch, and the handler refuses it again if called directly.
-    const Gates                     *gates = nullptr;
-    std::function<void(std::string)> done;
+    const Gates                             *gates = nullptr;
+    std::shared_ptr<const std::atomic<bool>> serverAlive;
+    std::shared_ptr<const std::atomic<bool>> cancelled;
+    std::function<void(std::string)>         done;
+
+    bool alive() const {
+        if (!workspace.isAlive())
+            return false;
+        if (serverAlive && !serverAlive->load(std::memory_order_acquire))
+            return false;
+        if (cancelled && cancelled->load(std::memory_order_acquire))
+            return false;
+        return true;
+    }
 };
 
 // Dispatches `name` with `args`. An unknown name, a missing workspace or bad

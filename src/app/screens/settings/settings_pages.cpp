@@ -992,15 +992,27 @@ void SettingsDialog::buildClaudeHost() {
 // Everything here applies at once: the shell persists the file and asks the
 // accounts controller to (re)start the server.
 void SettingsDialog::buildMcp() {
-    plat::App &pa      = _ctx.app.platform();
+    plat::App &pa          = _ctx.app.platform();
+    // Inside the command's double quotes, these four would end the string,
+    // expand a variable, run a command or escape the next character.
+    const auto shellQuoted = [](const std::string &in) {
+        std::string out;
+        out.reserve(in.size());
+        for (const char c : in) {
+            if (c == '"' || c == '\\' || c == '$' || c == '`')
+                out += '\\';
+            out += c;
+        }
+        return out;
+    };
     // The command a client pastes; the token is filled in when copied, the
     // on-screen form keeps a placeholder so it is not read off the screen.
-    const auto command = [this] {
+    const auto command = [this, shellQuoted] {
         return str::concat(
             {"claude mcp add --transport http msga http://127.0.0.1:",
              str::number(_s.mcpPort),
              "/mcp --header \"Authorization: Bearer ",
-             _s.mcpToken(_ctx.app.platform()),
+             shellQuoted(_s.mcpToken(_ctx.app.platform())),
              "\""}
         );
     };
@@ -1019,8 +1031,18 @@ void SettingsDialog::buildMcp() {
            "endpoint. It is reachable only from this computer.")
     );
     {
-        auto *g = group(_content);
-        check(g, tr("Enable the MCP server"), &_s.mcpEnabled, false);
+        auto *g      = group(_content);
+        auto *enable = check(g, tr("Enable the MCP server"), &_s.mcpEnabled, false);
+        // Enabling generates a token when there is none (applyMcpSettings,
+        // reached through changed()), and the field shows it at once rather
+        // than staying blank until Settings is reopened.
+        andThen(enable, [this](bool) {
+            if (!_p->mcpToken)
+                return;
+            const std::string token = _s.mcpToken(_ctx.app.platform());
+            if (token != _p->mcpToken->text())
+                _p->mcpToken->setText(token);
+        });
         auto *pr = row(g, 16);
         body(pr, tr("Port"));
         _p->mcpPort = pr->add<SpinBox>(_s.mcpPort, 1, 65535, std::string());
@@ -1044,10 +1066,14 @@ void SettingsDialog::buildMcp() {
         _p->mcpToken->setMasked(true, true);
         _p->mcpToken->setText(_s.mcpToken(pa));
         // Typing a token of their own applies on Enter (the file, then the
-        // server, follow at once).
+        // server, follow at once). A cleared field while the server is on is
+        // refilled by the fresh token applyMcpSettings generates.
         _p->mcpToken->onReturn = [this] {
             _s.setMcpToken(_ctx.app.platform(), std::string(str::trim(_p->mcpToken->text())));
             changed();
+            const std::string token = _s.mcpToken(_ctx.app.platform());
+            if (token != _p->mcpToken->text())
+                _p->mcpToken->setText(token);
         };
         auto *btns = row(g);
         auto *copy =
@@ -1104,8 +1130,12 @@ void SettingsDialog::buildMcp() {
             tr("A comma-separated allowlist that pins the whole tool surface; empty "
                "exposes every tool the gates allow.")
         );
-        auto *save    = button(g, tr("Save gates"), Button::Kind::Primary);
-        save->onClick = [this] {
+        auto *save       = button(g, tr("Save gates"), Button::Kind::Primary);
+        // Its own caption, right under the button: the shared status by the
+        // token would be scrolled off-screen here.
+        auto *saveStatus = caption(g, {});
+        saveStatus->setVisible(false);
+        save->onClick = [this, saveStatus] {
             const auto tidy = [](const ui::TextField *f) {
                 return std::string(str::trim(f->text()));
             };
@@ -1117,20 +1147,22 @@ void SettingsDialog::buildMcp() {
             _s.mcpUsergroupsWrite   = tidy(_p->mcpUsergroupsWrite);
             _s.mcpSavedWrite        = tidy(_p->mcpSavedWrite);
             _s.mcpEnabledTools      = tidy(_p->mcpEnabledTools);
-            _p->mcpStatus->setText(tr("Permissions saved."));
-            _p->mcpStatus->setVisible(true);
+            saveStatus->setText(tr("Permissions saved."));
+            saveStatus->setVisible(true);
             changed();
         };
     }
     {
         auto *g = group(_content);
         body(g, tr("Add to Claude Code"));
-        _p->mcpCommand = g->add<Label>(shown(), Font::Control, C::FormTextMuted);
-        auto *copy     = button(g, tr("Copy command"), Button::Kind::Secondary);
-        copy->onClick  = [this, command] {
+        _p->mcpCommand   = g->add<Label>(shown(), Font::Control, C::FormTextMuted);
+        auto *copy       = button(g, tr("Copy command"), Button::Kind::Secondary);
+        auto *copyStatus = caption(g, {});
+        copyStatus->setVisible(false);
+        copy->onClick = [this, command, copyStatus] {
             _ctx.app.platform().setClipboardText(command());
-            _p->mcpStatus->setText(tr("Command copied."));
-            _p->mcpStatus->setVisible(true);
+            copyStatus->setText(tr("Command copied."));
+            copyStatus->setVisible(true);
         };
     }
 }

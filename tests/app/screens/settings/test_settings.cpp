@@ -21,6 +21,10 @@
 #include "screens/shell/shell.h"
 #include "screens/shell/shortcuts.h"
 
+#ifdef MSGA_MCP
+#include "app/mcp/token.h"
+#endif
+
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/emoji_picker.h"
 #include "app/screens/messages/image_cache.h"
@@ -1549,7 +1553,8 @@ TEST("settings: MCP fields round-trip; the bearer token stays out of the file") 
 TEST("settings: the MCP server group round-trips and copies its command") {
     const std::string path = testPath();
     file::remove(path);
-    Harness         h(path);
+    Harness h(path);
+    h.settings.setMcpToken(app().platform(), ""); // clean: enabling generates one
     SettingsDialog &d = h.open();
     d.showPage(SettingsDialog::Page::System);
     pump();
@@ -1557,8 +1562,23 @@ TEST("settings: the MCP server group round-trips and copies its command") {
     // The enable toggle applies at once (the System page persists as you go).
     ui::View *enable = d.find("Enable the MCP server");
     REQUIRE(enable != nullptr);
+    // The real shell wires changed() to Accounts::applyMcpSettings, which
+    // generates the token when enabling; mirror just that here.
+    h.sh->onMcpSettingsChanged = [&h] {
+        auto &pa = app().platform();
+        if (h.settings.mcpEnabled && h.settings.mcpToken(pa).empty()) {
+            const std::string fresh = mcp::token::generate();
+            if (!fresh.empty())
+                h.settings.setMcpToken(pa, fresh);
+        }
+    };
     h.click(enable);
     CHECK(h.settings.mcpEnabled);
+    // The field shows the token enabling generated, without reopening.
+    auto *token = static_cast<ui::TextField *>(d.find("Paste a token, or regenerate"));
+    REQUIRE(token != nullptr);
+    CHECK(token->text().size() == 64);
+    CHECK_STR(token->text(), h.settings.mcpToken(app().platform()));
 
     // Port: a SpinBox on the conventional default, stepped with the arrows.
     auto *port = static_cast<ui::SpinBox *>(d.find("8765"));
@@ -1569,8 +1589,6 @@ TEST("settings: the MCP server group round-trips and copies its command") {
     CHECK(h.settings.mcpPort == 8766);
 
     // Token: masked, with a reveal eye; Regenerate fills a fresh one.
-    auto *token = static_cast<ui::TextField *>(d.find("Paste a token, or regenerate"));
-    REQUIRE(token != nullptr);
     CHECK(token->masked());
     ui::View *regen = d.find("Regenerate");
     REQUIRE(regen != nullptr);
@@ -1609,6 +1627,29 @@ TEST("settings: the MCP server group round-trips and copies its command") {
             tok + "\""
     );
 
+    // A custom token is shell-quoted: a quote, backslash, `$` or backtick in
+    // it cannot break out of the header value or start a second command.
+    const std::string custom = "a\"b\\c$d`e";
+    token->setText(custom);
+    token->onReturn();
+    CHECK_STR(h.settings.mcpToken(app().platform()), custom);
+    h.click(copy);
+    edit.setText("");
+    edit.paste();
+    REQUIRE(until([&] { return !edit.text().empty(); }));
+    CHECK_STR(
+        edit.text(),
+        "claude mcp add --transport http msga http://127.0.0.1:8766/mcp --header "
+        "\"Authorization: Bearer a\\\"b\\\\c\\$d\\`e\""
+    );
+
+    // Clearing the field while the server is on refills it: the fresh token
+    // applyMcpSettings generates lands back in the field, not just on disk.
+    token->setText("");
+    token->onReturn();
+    CHECK(token->text().size() == 64);
+    CHECK_STR(token->text(), h.settings.mcpToken(app().platform()));
+
     // Persisted: the plain fields are in the file, the token never is.
     const shell::Settings r = h.saved();
     CHECK(r.mcpEnabled && r.mcpPort == 8766);
@@ -1617,6 +1658,7 @@ TEST("settings: the MCP server group round-trips and copies its command") {
     std::string text;
     REQUIRE(file::readAll(path, &text));
     CHECK(text.find(tok) == std::string::npos);
+    h.settings.setMcpToken(app().platform(), ""); // leave no token for later cases
     file::remove(path);
 }
 #endif

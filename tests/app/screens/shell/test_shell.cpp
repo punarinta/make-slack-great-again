@@ -5764,7 +5764,8 @@ TEST("title bar: controls take their presses, empty space drags the window") {
 
 #ifdef MSGA_MCP
 // The accounts controller owns the MCP server: it starts one only when the
-// settings enable it, stops it when they don't, and restarts it on a change.
+// settings enable it, stops it when they don't, and applies a gate change in
+// place (same listener, same port).
 TEST("shell: the MCP server starts only when enabled") {
     Harness     h;
     net::Client client(app().platform());
@@ -5782,10 +5783,16 @@ TEST("shell: the MCP server starts only when enabled") {
     // Nothing changed: the same server keeps listening.
     accounts.applyMcpSettings();
     CHECK(accounts.mcpPort() == port);
-    // A gate change restarts it; it comes back up.
+    // A gate change is read live: the listener is not torn down or rebound.
     h.settings.mcpAddMessage = "true";
     accounts.applyMcpSettings();
-    CHECK(accounts.mcpPort() > 0);
+    CHECK(accounts.mcpPort() == port);
+    // The list carries each workspace's liveness guard (null only in tests
+    // with a synthetic host); a real running workspace's guard is alive.
+    for (const mcp::Workspace &w : accounts.list()) {
+        REQUIRE(w.alive != nullptr);
+        CHECK(w.isAlive());
+    }
     // Disabling stops it.
     h.settings.mcpEnabled = false;
     accounts.applyMcpSettings();

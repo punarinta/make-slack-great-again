@@ -22,9 +22,10 @@ struct Policy {
 Policy parsePolicy(std::string_view raw) {
     Policy                 p;
     const std::string_view t = str::trim(raw);
-    if (t.empty() || str::iequals(t, "false") || t == "0" || str::iequals(t, "no"))
+    if (t.empty() || str::iequals(t, "false") || t == "0" || str::iequals(t, "no") ||
+        str::iequals(t, "off"))
         return p; // Off
-    if (str::iequals(t, "true") || t == "1" || str::iequals(t, "yes")) {
+    if (str::iequals(t, "true") || t == "1" || str::iequals(t, "yes") || str::iequals(t, "on")) {
         p.kind = Policy::All;
         return p;
     }

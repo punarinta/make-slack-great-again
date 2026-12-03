@@ -51,6 +51,7 @@ TEST("mcp_server: a request without the token is rejected") {
     opt.token = "secret";
     mcp::Server        s(nullptr, nullptr, ws, opt);
     mcp::http::Request req;
+    req.method                  = "POST";
     req.path                    = "/mcp";
     req.body                    = R"({"jsonrpc":"2.0","id":1,"method":"ping"})";
     const mcp::http::Response r = s.handleHttp(req);
@@ -63,7 +64,8 @@ TEST("mcp_server: a valid token reaches handle") {
     opt.token = "secret";
     mcp::Server        s(nullptr, nullptr, ws, opt);
     mcp::http::Request req;
-    req.path = "/mcp";
+    req.method = "POST";
+    req.path   = "/mcp";
     req.headers.push_back({"Authorization", "Bearer secret"});
     req.body                    = R"({"jsonrpc":"2.0","id":1,"method":"ping"})";
     const mcp::http::Response r = s.handleHttp(req);
@@ -176,9 +178,9 @@ TEST("mcp_server: resources/read serves the user directory") {
     ws.all.push_back(w);
     mcp::Server        s(nullptr, nullptr, ws, mcp::ServerOptions{});
     mcp::http::Request req;
-    req.method = "POST";
-    req.path   = "/mcp";
-    req.body   = rpcBody("resources/read", R"({"uri":"slack://acme/users"})");
+    req.method                  = "POST";
+    req.path                    = "/mcp";
+    req.body                    = rpcBody("resources/read", R"({"uri":"slack://acme/users"})");
     const mcp::http::Response r = s.handleHttp(req);
     CHECK(r.status == 200);
     CHECK(r.body.find("text/csv") != std::string::npos);
@@ -197,6 +199,131 @@ TEST("mcp_server: an unknown resource URI or slug is -32002") {
         CHECK(r.status == 200);
         CHECK(r.body.find("-32002") != std::string::npos);
     }
+}
+
+TEST("mcp_server: only POST is allowed on /mcp") {
+    NoWorkspaces ws;
+    mcp::Server  s(nullptr, nullptr, ws, mcp::ServerOptions{});
+    for (const char *method : {"PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}) {
+        mcp::http::Request req;
+        req.method                  = method;
+        req.path                    = "/mcp";
+        const mcp::http::Response r = s.handleHttp(req);
+        CHECK(r.status == 405);
+        bool allow = false;
+        for (const auto &[k, v] : r.headers)
+            if (k == "Allow" && v == "POST")
+                allow = true;
+        CHECK(allow);
+    }
+}
+
+TEST("mcp_server: a trailing slash on /mcp is 404") {
+    NoWorkspaces       ws;
+    mcp::Server        s(nullptr, nullptr, ws, mcp::ServerOptions{});
+    mcp::http::Request req;
+    req.method = "POST";
+    req.path   = "/mcp/";
+    req.body   = R"({"jsonrpc":"2.0","id":1,"method":"ping"})";
+    CHECK(s.handleHttp(req).status == 404);
+}
+
+// A workspace display name may carry a space, so the route segment is
+// percent-decoded before it is matched.
+TEST("mcp_server: a percent-decoded workspace segment routes") {
+    mcp::Workspace w;
+    w.key    = "slack:T1";
+    w.teamId = "T1";
+    w.slug   = "acme";
+    w.name   = "Acme Corp";
+    w.active = true;
+    OneWorkspace ws;
+    ws.all.push_back(w);
+    mcp::Server        s(nullptr, nullptr, ws, mcp::ServerOptions{});
+    mcp::http::Request req;
+    req.method = "POST";
+    req.path   = "/mcp/Acme%20Corp";
+    req.body =
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_workspaces"}})";
+    const mcp::http::Response r = s.handleHttp(req);
+    CHECK(r.status == 200);
+    CHECK(r.body.find("slack:T1,T1,acme,Acme Corp,true") != std::string::npos);
+}
+
+TEST("mcp_server: a bound route lists only its own workspace") {
+    mcp::Workspace a;
+    a.key    = "slack:T1";
+    a.teamId = "T1";
+    a.slug   = "acme";
+    a.name   = "Acme";
+    mcp::Workspace b;
+    b.key    = "slack:T2";
+    b.teamId = "T2";
+    b.slug   = "lumen";
+    b.name   = "Lumen";
+    OneWorkspace ws;
+    ws.all.push_back(a);
+    ws.all.push_back(b);
+    mcp::Server        s(nullptr, nullptr, ws, mcp::ServerOptions{});
+    mcp::http::Request req;
+    req.method = "POST";
+    req.path   = "/mcp/acme";
+    req.body =
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_workspaces"}})";
+    const mcp::http::Response r = s.handleHttp(req);
+    CHECK(r.status == 200);
+    CHECK(r.body.find("acme") != std::string::npos);
+    CHECK(r.body.find("lumen") == std::string::npos);
+}
+
+TEST("mcp_server: a bound route reads only its own resources") {
+    model::Store acmeStore;
+    model::User  alice;
+    alice.id          = "U1";
+    alice.name        = "alice";
+    alice.realName    = "Alice A";
+    alice.profileName = "alice";
+    acmeStore.addUser(alice);
+
+    model::Store otherStore;
+    model::User  bob;
+    bob.id          = "U2";
+    bob.name        = "bob";
+    bob.realName    = "Bob B";
+    bob.profileName = "bob";
+    otherStore.addUser(bob);
+
+    mcp::Workspace a;
+    a.key   = "slack:T1";
+    a.slug  = "acme";
+    a.store = &acmeStore;
+    mcp::Workspace b;
+    b.key   = "slack:T2";
+    b.slug  = "other";
+    b.store = &otherStore;
+    OneWorkspace ws;
+    ws.all.push_back(a);
+    ws.all.push_back(b);
+
+    mcp::Server s(nullptr, nullptr, ws, mcp::ServerOptions{});
+
+    mcp::http::Request denied;
+    denied.method               = "POST";
+    denied.path                 = "/mcp/acme";
+    denied.body                 = rpcBody("resources/read", R"({"uri":"slack://other/users"})");
+    const mcp::http::Response d = s.handleHttp(denied);
+    CHECK(d.status == 200);
+    CHECK(d.body.find("-32002") != std::string::npos);
+    CHECK(d.body.find("U2") == std::string::npos);
+
+    mcp::http::Request allowed;
+    allowed.method               = "POST";
+    allowed.path                 = "/mcp/acme";
+    allowed.body                 = rpcBody("resources/read", R"({"uri":"slack://acme/users"})");
+    const mcp::http::Response ok = s.handleHttp(allowed);
+    CHECK(ok.status == 200);
+    CHECK(ok.body.find("U1,alice,Alice A,alice") != std::string::npos);
+    CHECK(ok.body.find("U2") == std::string::npos);
 }
 
 // ── The real listener over HTTP (Task 14) ───────────────────────────────────
@@ -364,8 +491,8 @@ TEST("mcp_server: start/stop/restart cycles free their ports") {
     int first = 0;
     for (int i = 0; i < 8; ++i) {
         mcp::ServerOptions opt;
-        opt.port  = 0; // ephemeral
-        opt.token = "t";
+        opt.port      = 0; // ephemeral
+        opt.token     = "t";
         auto        s = std::make_unique<mcp::Server>(&app, &client, ws, opt);
         std::string err;
         REQUIRE(s->start(&err));
@@ -381,8 +508,8 @@ TEST("mcp_server: start/stop/restart cycles free their ports") {
     mcp::ServerOptions opt;
     opt.port  = first;
     opt.token = "t";
-    mcp::Server  s(&app, &client, ws, opt);
-    std::string  err;
+    mcp::Server s(&app, &client, ws, opt);
+    std::string err;
     REQUIRE(s.start(&err));
     CHECK(s.port() == first);
     s.stop();
