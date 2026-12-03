@@ -497,6 +497,10 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     _shell.attachWorkspace(key, raw->store, *raw->backend);
     if (raw->slack)
         raw->slack->openCache(cache::WorkspaceCache::dirFor(pa, key));
+#ifdef MSGA_MULTIBACKEND
+    if (raw->mattermost)
+        raw->mattermost->openCache(cache::WorkspaceCache::dirFor(pa, key));
+#endif
     connect(serial);
     return raw;
 }
@@ -537,6 +541,10 @@ void Accounts::shutdown(Running &r, bool keepCache) {
         _client.cancel(r.iconReq);
     if (r.slack)
         r.slack->closeCache(keepCache);
+#ifdef MSGA_MULTIBACKEND
+    if (r.mattermost)
+        r.mattermost->closeCache(keepCache);
+#endif
     if (r.claude)
         r.claude->close(); // nothing more goes into the Store it is about to lose
     if (r.claude)

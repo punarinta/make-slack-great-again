@@ -283,8 +283,13 @@ void TextEdit::layoutFor(float w) {
     if (_paras.empty())
         splitParas();
     if (w != _layoutW) {
-        dropLayouts();
-        _layoutW = w;
+        // Only the line breaks depend on the width: break the shaped
+        // paragraphs again (a window or splitter drag), no reshaping.
+        for (Para &p : _paras)
+            if (p.layout)
+                p.layout->rewrap(w);
+        _parasDirty = true;
+        _layoutW    = w;
     }
     if (!_parasDirty)
         return;

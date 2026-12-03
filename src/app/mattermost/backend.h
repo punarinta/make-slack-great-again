@@ -112,6 +112,17 @@ public:
     // <cacheDir>/mattermost/<team>.last.
     model::ConvRef lastConversation() const;
 
+    // Opens this team's disk cache (app/cache/workspace_cache.h: the
+    // accounts controller does at activation) and fills the empty Store
+    // from it at once: channels, users, emoji. Messages are not kept.
+    // Before connect(), whose answers then merge in; a user or emoji list
+    // under a day old stands in (no /users, no /emoji at that boot). True
+    // if a snapshot was there.
+    bool openCache(std::string dir);
+    // Writes what is pending (keep) or drops it, and stops writing: before
+    // the Store is cleared (switch, sign-out) or the cache wiped.
+    void closeCache(bool keep);
+
     struct Impl; // backend.cpp
 
 private:

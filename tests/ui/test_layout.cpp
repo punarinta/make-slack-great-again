@@ -140,6 +140,53 @@ TEST("layout: text wraps narrower, gets taller") {
     CHECK(l->frame().h > wide * 1.9f);
 }
 
+// A wrapped label narrowed and widened again lays out as a label made at
+// that width would: lines, height, and where a click lands.
+TEST("layout: a resized wrapped label wraps as a fresh one at that width") {
+    const std::string text = "The quick brown fox jumps over the lazy dog, again and again, "
+                             "until it is tired; then it sleeps under the old oak tree.";
+    Win               w(700, 600);
+    auto             *col = w.root().add<ui::View>();
+    col->style().column().items(Align::Start);
+    auto *l = col->add<ui::Label>(text);
+    for (float width : {500.f, 120.f, 333.f, 61.f, 640.f, 200.f}) {
+        l->style().width(width);
+        auto *fresh = col->add<ui::Label>(text);
+        fresh->style().width(width);
+        w.frame();
+        const text::Layout *a = l->textLayout(), *b = fresh->textLayout();
+        CHECK(a && b);
+        if (!a || !b)
+            return;
+        CHECK(l->frame().h == fresh->frame().h);
+        CHECK(a->lineCount() == b->lineCount());
+        CHECK(std::fabs(a->width() - b->width()) < 0.001f);
+        for (int i = 0; i < a->lineCount() && i < b->lineCount(); ++i)
+            CHECK(std::fabs(a->baseline(i) - b->baseline(i)) < 0.001f);
+        CHECK(a->hitTest({30, a->height() - 3}).offset == b->hitTest({30, b->height() - 3}).offset);
+        col->remove(fresh);
+    }
+}
+
+// A width change rewraps the label's shaped text: no shaping again.
+TEST("layout: resizing a wrapped label doesn't reshape it") {
+    Win   w(700, 400);
+    auto *col = w.root().add<ui::View>();
+    col->style().column().items(Align::Start);
+    auto *l = col->add<ui::Label>(
+        "The quick brown fox jumps over the lazy dog, again and again, until it is tired."
+    );
+    l->style().width(500);
+    w.frame();
+    const size_t n0 = text::layoutBuilds();
+    for (float width : {120.f, 640.f, 61.f, 333.f, 90.f}) {
+        l->style().width(width);
+        w.frame();
+    }
+    CHECK(text::layoutBuilds() == n0);
+    CHECK(l->textLayout() && l->textLayout()->lineCount() > 1);
+}
+
 TEST("layout: only the dirty subtree re-lays out") {
     Win   w(400, 300);
     auto *row = w.root().add<ui::View>();
@@ -163,6 +210,59 @@ TEST("layout: only the dirty subtree re-lays out") {
     CHECK(right->layouts == r0);
     CHECK(rightChild->layouts == rc0);
     CHECK(leftChild->frame().h == 20);
+}
+
+// A view with fixed width and height is a boundary by itself: its size
+// can't follow its content, so a change inside it re-lays out only it.
+TEST("layout: a fixed-size view stops a change inside it from going up") {
+    Win   w(400, 300);
+    auto *row = w.root().add<Box>();
+    row->style().row();
+    auto *left = row->add<Box>();
+    left->style().size(200, 300);
+    auto *right = row->add<Box>();
+    right->style().size(200, 300);
+    auto *leftChild  = left->add<Box>(10, 10);
+    auto *rightChild = right->add<Box>(10, 10);
+    w.frame();
+    const int rw0 = row->layouts, l0 = left->layouts, r0 = right->layouts,
+              rc0      = rightChild->layouts;
+    leftChild->content = {20, 20};
+    leftChild->invalidateLayout();
+    w.frame();
+    CHECK(row->layouts == rw0);
+    CHECK(left->layouts == l0 + 1);
+    CHECK(right->layouts == r0);
+    CHECK(rightChild->layouts == rc0);
+    CHECK(leftChild->frame().h == 20);
+}
+
+// Its own size change still reaches the parent: the sibling moves.
+TEST("layout: resizing a fixed-size view still moves its siblings") {
+    Win   w(400, 300);
+    auto *row = w.root().add<ui::View>();
+    row->style().row().items(ui::Align::Start);
+    auto *left = row->add<Box>();
+    left->style().size(100, 50);
+    auto *right = row->add<Box>(30, 30);
+    w.frame();
+    CHECK(right->frame().x == 100);
+    left->style().size(150, 50);
+    w.frame();
+    CHECK(right->frame().x == 150);
+    // And a view fixed on one axis only still grows with its content.
+    auto *col = w.root().add<ui::View>();
+    col->style().column().items(ui::Align::Start);
+    auto *half = col->add<ui::View>();
+    half->style().width(120);
+    auto *inner = half->add<Box>(10, 10);
+    auto *below = col->add<Box>(10, 10);
+    w.frame();
+    const float y0 = below->frame().y;
+    inner->content = {10, 40};
+    inner->invalidateLayout();
+    w.frame();
+    CHECK(below->frame().y == y0 + 30);
 }
 
 TEST("layout: measure cache — unchanged views are not re-measured") {
@@ -460,7 +560,7 @@ TEST("label: the layout borrows the text, building and re-wrapping copy none") {
     rich->setUnderlinedLink(1); // hover: paint time only, nothing reshaped
     w.frame();
     CHECK(text::layoutBuilds() == wrapped);
-    CHECK(text::layoutBuilds() >= builds + 4);
+    CHECK(text::layoutBuilds() >= builds + 2); // the first builds; 300 px re-wraps them
     CHECK(text::layoutTextOwned() == copied);
     // The layout reads the label's own bytes.
     CHECK(rich->textLayout()->wordEnd(0) == 3);

@@ -1,5 +1,6 @@
 #include "app/mattermost/backend.h"
 
+#include "app/cache/workspace_cache.h"
 #include "app/claude/render.h"
 #include "app/identity.h"
 #include "app/model/download.h"
@@ -28,19 +29,22 @@ using model::UserRef;
 
 namespace {
 
-constexpr int     kPollMs          = 30000;  // the socket down: counts and the open chat
-constexpr int     kPollHiddenMs    = 120000; // the same while the window is hidden
+constexpr int     kPollMs            = 30000;  // the socket down: counts and the open chat
+constexpr int     kPollHiddenMs      = 120000; // the same while the window is hidden
 // History no view shows is cut back (Store::trimIdleHistory) this often;
 // threads go once quiet this long.
-constexpr int     kTrimMs          = 10 * 60'000;
-constexpr int64_t kTrimQuietUs     = 60 * 60'000'000ll;
-constexpr int     kTypingMs        = 6000; // someone typing shows this long without a repeat
-constexpr int     kTypingSendMs    = 3000; // my typing goes out at most this often
-constexpr int     kReadDelayMs     = 800;  // read marks gathered this long
-constexpr int     kPageSize        = 60;
-constexpr int     kUserPage        = 200;
-constexpr int     kMaxReconnectMs  = 60000;
-constexpr int     kUploadTimeoutMs = 300000;
+constexpr int     kTrimMs            = 10 * 60'000;
+constexpr int64_t kTrimQuietUs       = 60 * 60'000'000ll;
+constexpr int     kTypingMs          = 6000; // someone typing shows this long without a repeat
+constexpr int     kTypingSendMs      = 3000; // my typing goes out at most this often
+constexpr int     kReadDelayMs       = 800;  // read marks gathered this long
+constexpr int     kPageSize          = 60;
+constexpr int     kUserPage          = 200;
+// The full user and emoji lists: one under a day old stands in (as Slack's
+// users.list does); a running app fetches them again after a day.
+constexpr int     kListsRefreshGapMs = 24 * 60 * 60'000;
+constexpr int     kMaxReconnectMs    = 60000;
+constexpr int     kUploadTimeoutMs   = 300000;
 
 std::string own(json::Value v) {
     return std::string(v.str());
@@ -131,6 +135,41 @@ struct Backend::Impl {
     Ts          activeThread = 0;
     std::string lastId; // the last conversation shown (its file's content)
 
+    // The disk cache (openCache), and when the full user and emoji lists
+    // last came (unix secs, kept in it): under a day old they stand in at
+    // a boot, and a timer brings them again a day after.
+    std::unique_ptr<cache::WorkspaceCache> cache;
+    int64_t                                usersAt = 0, emojiAt = 0;
+    bool                                   usersLoading = false, emojiLoading = false;
+    plat::TimerId                          listsTimer = 0;
+    void                                   extrasChanged() {
+        if (cache)
+            cache->extrasChanged();
+    }
+    static bool fresh(int64_t at) {
+        return at > 0 && base::nowSecs() - at < kListsRefreshGapMs / 1000;
+    }
+    // The daily refresh of both lists, due a day after the older one (a
+    // list loading now, or never loaded, counts from now: a failed load
+    // waits a day, or the next boot).
+    void armListsRefresh() {
+        if (listsTimer)
+            app.cancelTimer(listsTimer);
+        const int64_t now   = base::nowSecs();
+        const auto    since = [now](int64_t at, bool loading) { return loading || !at ? now : at; };
+        const int64_t older = std::min(since(usersAt, usersLoading), since(emojiAt, emojiLoading));
+        const int64_t gap   = kListsRefreshGapMs / 1000;
+        const int64_t left  = std::clamp<int64_t>(older + gap - now, 60, gap);
+        listsTimer          = app.addTimer(int(left * 1000), false, [this] {
+            listsTimer = 0;
+            if (!usersLoading && !fresh(usersAt))
+                loadUsers(0);
+            if (!emojiLoading && !fresh(emojiAt))
+                loadEmoji(0);
+            armListsRefresh();
+        });
+    }
+
     std::string lastFile() const {
         const std::string dir = identity::cacheDir(app);
         return dir.empty() ? std::string()
@@ -201,7 +240,7 @@ struct Backend::Impl {
         *alive = false;
         for (net::RequestId id : inflight)
             client.cancel(id);
-        for (plat::TimerId t : {wsTimer, pollTimer, readTimer, trimTimer})
+        for (plat::TimerId t : {wsTimer, pollTimer, readTimer, trimTimer, listsTimer})
             if (t)
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
@@ -697,16 +736,40 @@ struct Backend::Impl {
         applyPrefs(boot.prefs.root());
 
         addChannels(boot.channels.root(), boot.members.root(), false);
+        dropUnlisted(boot.channels.root());
         connected = true;
         if (done)
             done(true, {});
-        loadUsers(0);
-        loadEmoji(0);
+        // Lists under a day old (the cache's) stand in: only the people
+        // they lack, and everyone's status, which is never cached.
+        if (fresh(usersAt)) {
+            fetchMissingUsers();
+            loadStatuses();
+        } else if (!usersLoading) { // a reconnect while it still pages: it ends that
+            loadUsers(0);
+        }
+        if (!fresh(emojiAt) && !emojiLoading)
+            loadEmoji(0);
+        armListsRefresh();
         loadMyStatus();
         loadCommands();
         openSocket();
         if (!trimTimer)
             trimTimer = app.addTimer(kTrimMs, true, [this] { trimHistory(); });
+    }
+
+    // Channels I'm in that my list no longer has (left or removed while
+    // msga was closed or the socket down: a cached sidebar would keep them).
+    void dropUnlisted(json::Value channels) {
+        std::unordered_set<std::string_view> listed;
+        for (json::Value ch : channels)
+            if (ch["delete_at"].integer() == 0)
+                listed.insert(ch["id"].str());
+        for (ConvRef c = 0; c < store.conversationCount(); ++c) {
+            const model::Conversation &x = store.conversation(c);
+            if (x.member && !listed.count(x.id))
+                store.updateConversation(c, [](model::Conversation &y) { y.member = false; });
+        }
     }
 
     // A run of days would keep every post that arrived for every channel:
@@ -723,6 +786,7 @@ struct Backend::Impl {
     }
 
     void loadUsers(int page) {
+        usersLoading = true;
         api("GET",
             str::concat(
                 {"/users?in_team=",
@@ -734,8 +798,10 @@ struct Backend::Impl {
             ),
             {},
             [this, page](const json::Document &doc, const std::string &err) {
-                if (!err.empty())
+                if (!err.empty()) {
+                    usersLoading = false;
                     return;
+                }
                 size_t n = 0;
                 for (json::Value u : doc.root()) {
                     mergeUser(u);
@@ -744,6 +810,9 @@ struct Backend::Impl {
                 store.usersTouched();
                 if (n == size_t(kUserPage) && page < 50)
                     return loadUsers(page + 1);
+                usersLoading = false;
+                usersAt      = base::nowSecs();
+                extrasChanged();
                 fetchMissingUsers();
                 loadStatuses();
             });
@@ -845,19 +914,27 @@ struct Backend::Impl {
     }
 
     void loadEmoji(int page) {
+        emojiLoading = true;
         api("GET",
             str::concat({"/emoji?per_page=200&sort=name&page=", str::number(page)}),
             {},
             [this, page](const json::Document &doc, const std::string &err) {
-                if (!err.empty())
+                if (!err.empty()) {
+                    emojiLoading = false;
                     return;
+                }
                 size_t n = 0;
                 for (json::Value e : doc.root()) {
                     addEmoji(e);
                     ++n;
                 }
+                if (cache)
+                    cache->emojiChanged();
                 if (n == 200 && page < 20)
-                    loadEmoji(page + 1);
+                    return loadEmoji(page + 1);
+                emojiLoading = false;
+                emojiAt      = base::nowSecs();
+                extrasChanged();
             });
     }
     void addEmoji(json::Value e) {
@@ -1654,6 +1731,34 @@ model::ConvRef Backend::lastConversation() const {
 }
 
 Backend::~Backend() = default;
+
+bool Backend::openCache(std::string dir) {
+    Impl &m = *_impl;
+    if (m.cache)
+        return false;
+    m.cache             = std::make_unique<cache::WorkspaceCache>(m.app, _store, std::move(dir));
+    m.cache->saveExtras = [&m](json::Writer &w) {
+        w.key("users").value(m.usersAt);
+        w.key("emoji").value(m.emojiAt);
+    };
+    json::Document meta;
+    const bool     warm = m.cache->load(&meta);
+    if (warm) {
+        const json::Value x = meta.root()["x"];
+        m.usersAt           = x["users"].integer();
+        m.emojiAt           = x["emoji"].integer();
+        // @username → user: mergeUser keeps it for what the network brings.
+        for (model::UserRef u = 0; u < _store.userCount(); ++u)
+            if (const model::User &usr = _store.user(u); !usr.placeholder && !usr.name.empty())
+                m.byName[usr.name] = u;
+    }
+    return warm;
+}
+
+void Backend::closeCache(bool keep) {
+    if (_impl->cache)
+        _impl->cache->close(keep);
+}
 
 bool Backend::ownsUrl(std::string_view url) const {
     return !_creds.server.empty() && str::startsWith(url, _creds.server + "/api/v4/");

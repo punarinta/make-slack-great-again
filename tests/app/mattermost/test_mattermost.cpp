@@ -1,9 +1,12 @@
 // Mattermost: Markdown posts ↔ the Store's mrkdwn, server addresses, the
 // workspace record.
+#include "app/cache/workspace_cache.h"
 #include "app/mattermost/api.h"
 #include "app/mattermost/backend.h"
 #include "app/mattermost/convert.h"
 #include "app/model/store.h"
+#include "base/file.h"
+#include "base/json.h"
 #include "base/str.h"
 #include "plat/plat.h"
 #include "support/test.h"
@@ -240,5 +243,218 @@ TEST("backend: connect adds every channel with one Roster emit") {
     CHECK_STR(store.conversation(c7).name, "Chan 7");
     CHECK(store.findConversation("x1") == model::kNoConv);
     CHECK(store.findConversation("x2") == model::kNoConv);
+}
+
+// ── The disk cache ──────────────────────────────────────────────────────────
+// Roster, users and emoji are kept (app/cache/workspace_cache.h), messages
+// not; a /users list under a day old stands in at the next start, as Slack's
+// users.list does, and so does the emoji list.
+namespace {
+
+constexpr const char *kKey = "mattermost:T1";
+
+// The boot a server answers: two channels (town-square, random), a DM with
+// alice, alice and bob, one custom emoji. `channels`: the channel list.
+void scriptBoot(const std::string &channels = {}) {
+    fakellm::ctl(app(), "POST", "/_ctl/reset");
+    answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
+    answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
+    answer(
+        "/api/v4/users/me/teams/T1/channels",
+        !channels.empty()
+            ? channels
+            : R"([{"id":"c1","type":"O","team_id":"T1","name":"town-square","display_name":"Town Square","delete_at":0},
+                  {"id":"c2","type":"O","team_id":"T1","name":"random","display_name":"Random","delete_at":0},
+                  {"id":"d1","type":"D","team_id":"","name":"U1__U2","delete_at":0}])"
+    );
+    answer(
+        "/api/v4/users/me/teams/T1/channels/members",
+        R"([{"channel_id":"c1","user_id":"U1","last_viewed_at":0},
+            {"channel_id":"c2","user_id":"U1","last_viewed_at":0},
+            {"channel_id":"d1","user_id":"U1","last_viewed_at":0}])"
+    );
+    answer("/api/v4/users/me/preferences", "[]");
+    answer(
+        "/api/v4/users",
+        R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
+            {"id":"U2","username":"alice","first_name":"Alice","last_name":"Doe"},
+            {"id":"U3","username":"bob","first_name":"Bob","last_name":"Roe"}])"
+    );
+    answer("/api/v4/emoji", R"([{"id":"e1","name":"party"}])");
+    answer(
+        "/api/v4/users/status/ids",
+        R"([{"user_id":"U2","status":"online"},{"user_id":"U3","status":"offline"}])"
+    );
+}
+
+int requests(const char *method, const char *path) {
+    json::Document d;
+    d.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    int n = 0;
+    for (json::Value r : d.root())
+        n += r["method"].str() == method && r["path"].str() == path;
+    return n;
+}
+
+struct MmEnv {
+    model::Store                         store;
+    net::Client                          client{app()};
+    std::unique_ptr<mattermost::Backend> be;
+    bool                                 warm = false;
+    MmEnv() {
+        mattermost::Credentials creds;
+        creds.server = fakellm::server();
+        creds.token  = "tok";
+        creds.userId = "U1";
+        creds.teamId = "T1";
+        creds.dms    = true;
+        be           = std::make_unique<mattermost::Backend>(store, app(), client, creds);
+        warm         = be->openCache(cache::WorkspaceCache::dirFor(app(), kKey));
+    }
+    ~MmEnv() { be.reset(); } // the last write happens here
+    bool connect() {
+        bool called = false, ok = false;
+        be->connect([&](bool o, const std::string &) {
+            called = true;
+            ok     = o;
+        });
+        return pumpUntil([&] { return called; }) && ok;
+    }
+    model::UserRef user(const char *id) const { return store.findUser(id); }
+};
+
+// A cold start that connected and got the users, their statuses and the
+// emoji, then quit.
+void coldStart() {
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(!e.warm);
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] {
+        const model::UserRef a = e.user("U2");
+        return a != model::kNoUser && !e.store.user(a).placeholder && e.store.user(a).active &&
+               !e.store.emojiFor("party").image.empty();
+    }));
+}
+
+// meta.json's "x" member `key`, set to `secs`: a stamp from long ago.
+void ageStamp(const char *key, int64_t secs) {
+    const std::string path = file::join(cache::WorkspaceCache::dirFor(app(), kKey), "meta.json");
+    std::string       text;
+    REQUIRE(file::readAll(path, &text));
+    const std::string k  = str::concat({"\"", key, "\":"});
+    const size_t      at = text.find(k);
+    REQUIRE(at != std::string::npos);
+    const size_t from = at + k.size();
+    size_t       to   = from;
+    while (to < text.size() && (std::isdigit(uint8_t(text[to])) || text[to] == '-'))
+        ++to;
+    text.replace(from, to - from, str::number(secs));
+    REQUIRE(file::writeAtomic(path, text));
+}
+
+bool haveMmServer() {
+    if (!fakellm::server().empty())
+        return true;
+    std::printf("skip: no python3 for the fake server\n");
+    return false;
+}
+
+} // namespace
+
+TEST("mattermost cache: a cold start writes it, a warm start shows it before the network") {
+    if (!haveMmServer())
+        return;
+    coldStart();
+    fakellm::ctl(app(), "POST", "/_ctl/reset"); // nothing answers now
+    MmEnv e;
+    CHECK(e.warm);
+    const model::ConvRef c1 = e.store.findConversation("c1"), d1 = e.store.findConversation("d1");
+    REQUIRE(c1 != model::kNoConv);
+    REQUIRE(d1 != model::kNoConv);
+    CHECK_STR(e.store.conversation(c1).name, "Town Square");
+    const model::UserRef alice = e.store.conversation(d1).dmUser;
+    REQUIRE(alice != model::kNoUser);
+    CHECK_STR(e.store.user(alice).realName, "Alice Doe");
+    CHECK_STR(e.store.displayName(d1), "Alice Doe");
+    CHECK(!e.store.emojiFor("party").image.empty());
+    CHECK(e.store.me == e.user("U1"));
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost cache: users and emoji under a day old stand in; statuses still come") {
+    if (!haveMmServer())
+        return;
+    coldStart();
+    scriptBoot();
+    // A post naming alice: her username resolves from the cached users.
+    answer(
+        "/api/v4/channels/c1/posts",
+        R"({"order":["p1"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"U3",
+            "message":"hi @alice","create_at":1700000000000}}})"
+    );
+    MmEnv e;
+    REQUIRE(e.warm);
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.store.user(e.user("U2")).active; }));
+    CHECK(requests("GET", "/api/v4/users") == 0);
+    CHECK(requests("GET", "/api/v4/emoji") == 0);
+    CHECK(requests("POST", "/api/v4/users/status/ids") == 1);
+    const model::ConvRef c1   = e.store.findConversation("c1");
+    bool                 done = false;
+    e.be->loadHistory(c1, 0, [&](bool, const std::string &) { done = true; });
+    REQUIRE(pumpUntil([&] { return done; }));
+    REQUIRE(!e.store.conversation(c1).messages.empty());
+    CHECK_STR(e.store.conversation(c1).messages.back().text, "hi <@U2>");
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost cache: a day-old user or emoji list is fetched again") {
+    if (!haveMmServer())
+        return;
+    coldStart();
+    ageStamp("users", 1000);
+    ageStamp("emoji", 1000);
+    scriptBoot();
+    {
+        MmEnv e;
+        REQUIRE(e.warm);
+        REQUIRE(e.connect());
+        REQUIRE(pumpUntil([&] {
+            return requests("GET", "/api/v4/users") == 1 && requests("GET", "/api/v4/emoji") == 1;
+        }));
+        REQUIRE(pumpUntil([&] { return e.store.user(e.user("U2")).active; }));
+    }
+    // That load stamped them again: the next start skips both.
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.warm);
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.store.user(e.user("U2")).active; }));
+    CHECK(requests("GET", "/api/v4/users") == 0);
+    CHECK(requests("GET", "/api/v4/emoji") == 0);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost cache: a channel left while msga was closed leaves the sidebar") {
+    if (!haveMmServer())
+        return;
+    coldStart();
+    // random is gone from my list (left from the web app meanwhile).
+    scriptBoot(
+        R"([{"id":"c1","type":"O","team_id":"T1","name":"town-square","display_name":"Town Square","delete_at":0},
+            {"id":"d1","type":"D","team_id":"","name":"U1__U2","delete_at":0}])"
+    );
+    MmEnv e;
+    REQUIRE(e.warm);
+    const model::ConvRef c2 = e.store.findConversation("c2");
+    REQUIRE(c2 != model::kNoConv);
+    CHECK(e.store.conversation(c2).member);
+    REQUIRE(e.connect());
+    CHECK(!e.store.conversation(c2).member);
+    CHECK(e.store.conversation(e.store.findConversation("c1")).member);
+    CHECK(e.store.conversation(e.store.findConversation("d1")).member);
+    cache::WorkspaceCache::remove(app(), kKey);
 }
 #endif

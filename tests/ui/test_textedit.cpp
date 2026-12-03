@@ -369,6 +369,56 @@ TEST("textedit: an edit in a long text lays out only the paragraphs it touches")
     CHECK_STR(t.edit->text(), doc);
 }
 
+// A width change (window resize, splitter drag) breaks the paragraphs'
+// shaped text again: nothing is shaped anew.
+TEST("textedit: a width change rewraps the paragraphs without shaping them") {
+    EditWin     t;
+    std::string doc;
+    for (int i = 0; i < 40; ++i)
+        doc += "paragraph " + std::to_string(i) +
+               " with words enough to wrap over a few lines when the field is narrow, and again\n";
+    t.edit->setMaxLines(0);
+    t.edit->setText(doc);
+    t.frame();
+    const size_t n = text::layoutBuilds();
+    for (float width : {150.f, 320.f, 90.f, 260.f}) {
+        t.edit->style().width(width);
+        t.frame();
+    }
+    CHECK(text::layoutBuilds() == n);
+}
+
+// After a resize the field answers as one made at that width: height and
+// the caret box at every offset.
+TEST("textedit: a resized field lays out as a fresh one at that width") {
+    const std::string doc = "alpha beta\n\nA longer paragraph that wraps over a few lines of the "
+                            "field, with words enough to wrap twice at least.\ncode\n\nend\n";
+    EditWin           t;
+    t.edit->setMaxLines(0);
+    t.edit->setText(doc);
+    t.frame();
+    for (float width : {300.f, 120.f, 210.f, 75.f, 380.f}) {
+        t.edit->style().width(width);
+        auto *fresh = t.edit->parent()->add<ui::TextEdit>();
+        fresh->setMaxLines(0);
+        fresh->setText(doc);
+        fresh->style().width(width);
+        t.frame();
+        CHECK(t.edit->frame().h == fresh->frame().h);
+        int bad = 0;
+        for (uint32_t off = 0; off <= doc.size(); ++off) {
+            t.edit->setSelection(off, off);
+            fresh->setSelection(off, off);
+            const ui::RectF a = t.edit->caretRect(), b = fresh->caretRect();
+            if (std::fabs(a.x - b.x) > 0.001f || std::fabs(a.y - b.y) > 0.001f ||
+                std::fabs(a.h - b.h) > 0.001f)
+                ++bad;
+        }
+        CHECK(bad == 0);
+        t.edit->parent()->remove(fresh);
+    }
+}
+
 // The paragraphs answer what one layout of the whole text would: caret
 // boxes, Left / Right, Up / Down and clicks, around empty paragraphs (one
 // as tall as its code-formatted break), wrapped lines and a trailing break.
