@@ -861,6 +861,10 @@ TEST("composer: the @ list folds each user once and filters in the open list") {
     pump();
     shell::PickList *list = c.pickList();
     REQUIRE(list != nullptr);
+    // The first @ in a channel asks for its members once, and the open list
+    // re-ranks when they come: settled before the keys are counted.
+    const size_t first = c.pickRecomputes();
+    until([&] { return c.pickRecomputes() > first; }, 300);
     const size_t folds = c.mentionFolds();
     CHECK(folds > 0);
     // One keystroke is one look (onChange and onSelectionChange both ask),

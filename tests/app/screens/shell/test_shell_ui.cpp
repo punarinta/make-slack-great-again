@@ -13,6 +13,7 @@
 #include "base/time.h"
 #include "gfx/icons_generated.h"
 #include "plat/testing.h"
+#include "screens/common/mention_rank.h"
 #include "screens/common/user_search.h"
 #include "screens/shell/canvas_page.h"
 #include "screens/shell/files_page.h"
@@ -97,6 +98,8 @@ struct Fake : fake::FakeBackend {
     void loadMembers(ConvRef conv, MembersDone done) override {
         if (holdMembers) { // the test lets the list come with heldMembers()
             heldMembers = [this, conv, done = std::move(done)]() mutable {
+                if (!membersOnly.empty())
+                    return done(membersOnly, {});
                 fake::FakeBackend::loadMembers(conv, std::move(done));
             };
             return;
@@ -136,6 +139,7 @@ struct Fake : fake::FakeBackend {
     std::string           membersError, lastBlocks;
     bool                  holdMembers = false;
     std::function<void()> heldMembers;
+    std::vector<UserRef>  membersOnly;   // non-empty: the list loadMembers answers
     std::string           scheduleError; // scheduleMessage fails with it
     void                  refreshScheduled() override { ++scheduledRefreshes; }
     void                  cancelScheduled(const std::string &id, Done done) override {
@@ -1714,6 +1718,158 @@ TEST("composer: @ lists people and @channel & co.; a pick is a pill that sends t
     REQUIRE(c.pickList() != nullptr);
     CHECK_STR(c.pickList()->item(0).title, "@channel");
     CHECK_STR(c.pickList()->item(0).subtitle, "Notify everyone in this channel");
+}
+
+TEST("mention rank: a name's start, then a later word, then inside a word") {
+    namespace m                  = screens::mention;
+    // As FoldedUser keeps them: label, handle, real name, profile name.
+    const std::string_view tomas = "tomás ferreira\ntomas.f\n\n";
+    CHECK(m::matchTier(tomas, "") == m::Tier::Start);
+    CHECK(m::matchTier(tomas, "tom") == m::Tier::Start);
+    CHECK(m::matchTier(tomas, "ferr") == m::Tier::Word);
+    CHECK(m::matchTier(tomas, "f") == m::Tier::Word); // the handle's "f" after the dot
+    CHECK(m::matchTier(tomas, "rreir") == m::Tier::Inside);
+    CHECK(m::matchTier(tomas, "zed") == m::Tier::None);
+    // Two words: as typed, or each starting a word ("Last First" names).
+    CHECK(m::matchTier(tomas, "tomás fer") == m::Tier::Start);
+    CHECK(m::matchTier(tomas, "ferreira tom") == m::Tier::Word);
+    CHECK(m::matchTier(tomas, "tom zed") == m::Tier::None);
+    CHECK(m::matchTier(tomas, "ás fe") == m::Tier::Inside);
+    CHECK(m::wholeWord(tomas, "ferreira"));
+    CHECK(m::wholeWord(tomas, "tomas"));
+    CHECK(!m::wholeWord(tomas, "ferr"));
+}
+
+TEST("mention rank: tier first, then score, then name; the cap comes after") {
+    namespace m = screens::mention;
+    std::vector<std::string> labels;
+    for (int i = 0; i < 60; ++i)
+        labels.push_back("p" + std::to_string(100 + i));
+    std::vector<m::Candidate> c;
+    for (int i = 0; i < 60; ++i)
+        c.push_back({model::UserRef(i), m::Tier::Inside, i, labels[size_t(i)]});
+    c[59].tier  = m::Tier::Start; // the last one in roster order
+    c[58].tier  = m::Tier::Word;
+    c[58].score = 1000;
+    c[3].score  = 59; // ties p159's score: the name decides
+    m::rank(c, 50);
+    REQUIRE(c.size() == 50);
+    CHECK(c[0].user == 59);
+    CHECK(c[1].user == 58);
+    CHECK(c[2].user == 3);
+    CHECK(c[3].user == 57);
+    CHECK(c[49].user == 11); // 57 down to 11, p103 having moved up
+}
+
+TEST("composer: @ ranks people whose name starts with the query above a later word") {
+    Harness h;
+    auto   &c = h.composer();
+    c.edit().focus();
+    // Ravi Desai starts with "r", Sam Rivera's surname does; the rest only
+    // hold an "r" (Mira, Priya, Tomás Ferreira) and come after them.
+    c.edit().insertText("@r");
+    pump();
+    const shell::PickList *p = c.pickList();
+    REQUIRE(p != nullptr);
+    std::vector<std::string> people; // @everyone and @here hold an "r" too
+    for (size_t i = 0; i < p->count(); ++i)
+        if (p->item(i).kind == shell::PickList::Item::Kind::Mention)
+            people.push_back(p->item(i).title);
+    REQUIRE(people.size() >= 3);
+    CHECK_STR(people[0], "@Ravi Desai");
+    CHECK_STR(people[1], "@Sam Rivera");
+}
+
+TEST("composer: @first last keeps the list open and narrows it by the surname") {
+    Harness h;
+    auto   &c = h.composer();
+    c.edit().focus();
+    c.edit().insertText("hey @mira oka");
+    pump();
+    shell::PickList *p = c.pickList();
+    REQUIRE(p != nullptr);
+    CHECK_STR(p->item(0).title, "@Mira Okafor");
+    p->confirm();
+    pump();
+    CHECK_STR(c.edit().text(), "hey @Mira Okafor ");
+    CHECK_STR(c.mrkdwn(), "hey <@U0MIRA> ");
+    // Nobody holds both words: plain text, no list.
+    c.edit().clear();
+    c.edit().insertText("cc @mira please");
+    pump();
+    CHECK(c.pickList() == nullptr);
+    // Nor after a word that isn't a mention.
+    c.edit().clear();
+    c.edit().insertText("mira oka");
+    pump();
+    CHECK(c.pickList() == nullptr);
+}
+
+TEST("composer: people picked from the @ list before rank higher") {
+    Harness    h;
+    auto      &c     = h.composer();
+    const auto where = [&](const char *title) {
+        c.edit().clear();
+        c.edit().insertText("@");
+        pump();
+        const shell::PickList *p = c.pickList();
+        if (!p)
+            return -1;
+        for (size_t i = 0; i < p->count(); ++i)
+            if (p->item(i).title == title)
+                return int(i);
+        return -1;
+    };
+    c.edit().focus();
+    const int before = where("@Yuki Tanaka");
+    REQUIRE(before > 3);
+    // Picked a few times: up the list.
+    for (int i = 0; i < 4; ++i) {
+        c.edit().clear();
+        c.edit().insertText("@yuki");
+        pump();
+        REQUIRE(c.pickList() != nullptr);
+        CHECK_STR(c.pickList()->item(0).title, "@Yuki Tanaka");
+        c.pickList()->confirm();
+        pump();
+    }
+    CHECK(h.settings.mentionUsage["U0YUKI"] == 4);
+    CHECK(where("@Yuki Tanaka") < before);
+}
+
+TEST("composer: the @ list asks for the channel's members once, and ranks them up") {
+    Harness h;
+    h.backend.holdMembers = true;
+    h.backend.membersOnly = {h.store.findUser("U0YUKI")}; // the channel's only member
+    auto      &c          = h.composer();
+    const auto where      = [&](const char *title) {
+        const shell::PickList *p = c.pickList();
+        if (!p)
+            return -1;
+        for (size_t i = 0; i < p->count(); ++i)
+            if (p->item(i).title == title)
+                return int(i);
+        return -1;
+    };
+    c.edit().focus();
+    c.edit().insertText("@");
+    pump();
+    REQUIRE(c.pickList() != nullptr);
+    REQUIRE(h.backend.heldMembers != nullptr);
+    const int before      = where("@Yuki Tanaka");
+    auto      held        = std::move(h.backend.heldMembers);
+    h.backend.heldMembers = nullptr;
+    // More keys while they load: no second request.
+    c.edit().insertText("y");
+    pump();
+    c.edit().clear();
+    c.edit().insertText("@");
+    pump();
+    CHECK(h.backend.heldMembers == nullptr);
+    REQUIRE(before > 3);
+    // They come while the list is open: it re-ranks.
+    held();
+    REQUIRE(until([&] { return where("@Yuki Tanaka") < before; }));
 }
 
 TEST("composer: @ lists user groups, and a pick is a subteam pill") {

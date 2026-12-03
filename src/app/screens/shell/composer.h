@@ -34,6 +34,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace shell {
@@ -407,6 +408,20 @@ private:
         uint32_t    handleEnd = 0;
     };
     std::vector<FoldedGroup> _foldedGroups;
+
+    // The @ list's channel members (they rank people who are here first),
+    // by conversation id: loaded on the first @ there, again after
+    // kMembersMaxAgeSecs, never for a channel past kMembersMax.
+    struct ChannelMembers {
+        std::vector<model::UserRef> users;
+        int64_t                     at      = 0; // when asked (epoch secs)
+        bool                        pending = false;
+    };
+    std::unordered_map<std::string, ChannelMembers> _channelMembers;
+    const model::Store                             *_membersStore      = nullptr;
+    static constexpr int64_t                        kMembersMaxAgeSecs = 30 * 60;
+    static constexpr uint32_t                       kMembersMax        = 1000;
+    const std::vector<model::UserRef>              *mentionMembers();
 
     // The / list: the conversation's commands as last fetched, and the same
     // sorted by name with their names folded (redone when the list changes).

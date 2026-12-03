@@ -97,6 +97,7 @@ struct Settings {
     // ── Composer state ──────────────────────────────────────────────────────
     std::vector<std::string>                emojiRecent;       // picked emoji names, newest first
     std::map<std::string, int, std::less<>> emojiUsage;        // counts for picker searches
+    std::map<std::string, int, std::less<>> mentionUsage;      // @ list picks, by user id
     int                                     emojiSkinTone = 0; // 0 default, 2-6
     std::string                             lastAttachDir;     // the attach chooser's last folder
 

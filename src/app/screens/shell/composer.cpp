@@ -15,6 +15,7 @@
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
 #include "screens/common/file_dialogs.h"
+#include "screens/common/mention_rank.h"
 #include "screens/shell/composer_popups.h"
 #include "screens/shell/nav_chrome.h"
 #include "screens/shell/shell_text.h"
@@ -32,6 +33,7 @@
 #include <cstdio>
 
 using namespace ui;
+namespace mention = screens::mention;
 using gfx::Icon;
 using i18n::tr;
 
@@ -2571,6 +2573,15 @@ void Composer::computePickList() {
         dismiss();
         return;
     }
+    // "@first last": a second word after an @ word still asks for people
+    // (the list closes when nobody's names hold both).
+    if (t[start] != '@' && start >= 3 && t[start - 1] == ' ' && t.find('@', start) >= cur) {
+        uint32_t prev = start - 1;
+        while (prev > 0 && t[prev - 1] != ' ' && t[prev - 1] != '\n')
+            --prev;
+        if (t[prev] == '@' && start - 1 - prev >= 2)
+            start = prev;
+    }
     const char trig = t[start];
     if (trig != '@' && trig != '/' && trig != '#' && trig != ':') { // nothing asks for a list
         dismiss();
@@ -2632,7 +2643,7 @@ void Composer::computePickList() {
             }
             if (g.handle.empty())
                 continue;
-            // One search over both: the query is a word, so it never spans them.
+            // One search over both: a newline parts them, so no query spans them.
             if (!query.empty() && !utf8::containsPrefolded(f.folded, fq))
                 continue;
             PickList::Item it;
@@ -2649,18 +2660,37 @@ void Composer::computePickList() {
             (first ? items : laterGroups).push_back(std::move(it));
             ++addedGroups;
         }
-        wide      = _threadMode && !dm;
-        int added = 0;
-        for (model::UserRef u = 0; u < st.userCount() && added < 50; ++u) {
+        wide = _threadMode && !dm;
+        // Every match first, then the best 50 by how the name matches and
+        // how much the viewer works with them (screens::mention).
+        mention::Where where;
+        where.conv    = _key.conv;
+        where.thread  = _threadMode ? _key.thread : 0;
+        where.members = mentionMembers();
+        where.now     = _ctx.backend().nowSecs();
+
+        const std::vector<int>          scores = mention::scores(st, where);
+        std::vector<mention::Candidate> cands;
+        for (model::UserRef u = 0; u < st.userCount(); ++u) {
             const model::User &user = st.user(u);
             if (user.placeholder || user.deleted)
                 continue;
-            const std::string_view     label = user.label();
-            const screens::FoldedUser &f     = _ctx.people.folded(st, u);
-            if (!query.empty() && !utf8::containsPrefolded(f.folded, fq))
+            const screens::FoldedUser &f    = _ctx.people.folded(st, u);
+            const mention::Tier        tier = mention::matchTier(f.folded, fq);
+            if (tier == mention::Tier::None)
                 continue;
-            const std::string_view flabel = f.label(), fname = f.name();
-            PickList::Item         it;
+            // A whole name typed ("@mira") lifts it among its tier.
+            const int exact = mention::wholeWord(f.folded, fq) ? 10 : 0;
+            cands.push_back({u, tier, scores[u] + exact, f.label()});
+        }
+        mention::rank(cands, 50);
+        for (const mention::Candidate &cand : cands) {
+            const model::UserRef       u      = cand.user;
+            const model::User         &user   = st.user(u);
+            const std::string_view     label  = user.label();
+            const screens::FoldedUser &f      = _ctx.people.folded(st, u);
+            const std::string_view     flabel = f.label(), fname = f.name();
+            PickList::Item             it;
             it.kind    = PickList::Item::Kind::Mention;
             // The chip reads as names show elsewhere (Settings → Names).
             it.display = str::concat({"@", label});
@@ -2674,7 +2704,6 @@ void Composer::computePickList() {
             it.avatar   = user.avatar;
             it.presence = user.dnd ? 3 : (user.active || user.bot) ? 1 : 2;
             items.push_back(std::move(it));
-            ++added;
         }
         for (PickList::Item &it : laterGroups)
             items.push_back(std::move(it));
@@ -2792,6 +2821,56 @@ void Composer::computePickList() {
     };
 }
 
+// The open channel's members for the @ ranking, as last loaded; the first
+// @ in a channel (and one after kMembersMaxAgeSecs) asks the backend, and
+// the open list re-ranks when they come. Not for DMs (a group DM's are in
+// the Store) nor channels too big for one page of them.
+const std::vector<model::UserRef> *Composer::mentionMembers() {
+    const model::Store &st = _ctx.store;
+    if (_membersStore != &st) { // another workspace: its refs are its own
+        _channelMembers.clear();
+        _membersStore = &st;
+    }
+    if (_key.conv == model::kNoConv || _key.conv >= st.conversationCount())
+        return nullptr;
+    const model::Conversation &cv = st.conversation(_key.conv);
+    if (cv.isDirect() || !_ctx.backend().capabilities().memberList)
+        return nullptr;
+    ChannelMembers &m   = _channelMembers[cv.id];
+    const int64_t   now = _ctx.backend().nowSecs();
+    if (!m.pending && cv.memberCount && cv.memberCount <= kMembersMax &&
+        (m.at == 0 || now - m.at >= kMembersMaxAgeSecs)) {
+        m.pending                = true;
+        m.at                     = now;
+        std::weak_ptr<int> alive = _alive;
+        auto               sync  = std::make_shared<bool>(true); // answered in the call
+        _ctx.backend().loadMembers(
+            _key.conv,
+            [this, alive, sync, id = cv.id, store = &st](
+                std::vector<model::UserRef> users, std::string
+            ) {
+                if (alive.expired() || _membersStore != store)
+                    return;
+                auto it = _channelMembers.find(id);
+                if (it == _channelMembers.end())
+                    return;
+                it->second.pending = false;
+                if (users.empty())
+                    return; // an error: the old list, if any, stays
+                it->second.users = std::move(users);
+                // The open list re-ranks, unless a row was chosen meanwhile
+                // (rows moving under the arrow keys).
+                if (_pick && !*sync && _pick->selected() == 0) {
+                    _pickInValid = false;
+                    updatePickList();
+                }
+            }
+        );
+        *sync = false;
+    }
+    return m.users.empty() ? nullptr : &m.users;
+}
+
 // The "/" list's commands for the open conversation: fetched when the
 // backend's revision moved (a session's commands come and go; without one,
 // each time), sorted and folded only when they changed.
@@ -2825,6 +2904,9 @@ void Composer::pick(const PickList::Item &it) {
     const uint32_t from = _pickFrom, to = _edit->caret();
     if (to < from)
         return;
+    // A person picked ranks higher in the @ list from now on.
+    if (it.kind == PickList::Item::Kind::Mention && it.insert.size() > 3)
+        mention::notePick(std::string_view(it.insert).substr(2, it.insert.size() - 3));
     if (!it.insert.empty() && it.insert[0] == '<') {
         insertPill(from, to, it.display, it.insert);
     } else {

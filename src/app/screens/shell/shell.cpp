@@ -15,6 +15,7 @@
 #include "gfx/icons_generated.h"
 #include "screens/common/avatar_initial.h"
 #include "screens/common/file_dialogs.h"
+#include "screens/common/mention_rank.h"
 #include "screens/common/remote_images.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/canvas_page.h"
@@ -1127,6 +1128,12 @@ Shell::Shell(
         saveSettingsSoon();
     });
 #endif
+    // Who the @ list ranks up for having been picked before.
+    screens::mention::restoreUsage(_settings.mentionUsage);
+    screens::mention::setUsageObserver([this](const screens::mention::Usage &usage) {
+        _settings.mentionUsage = usage;
+        saveSettingsSoon();
+    });
     applySettings(); // creates the tray icon too
     // The saved size was measured on whatever monitor was attached last time.
     fitToScreen();
@@ -1402,6 +1409,7 @@ Shell::~Shell() {
 #ifdef MSGA_HAVE_MESSAGES
     screens::EmojiPicker::setStateObserver(nullptr);
 #endif
+    screens::mention::setUsageObserver(nullptr);
     _ctx.messageUser = nullptr;
     if (_ownsBackendError)
         _ctx.backend.onError = nullptr;

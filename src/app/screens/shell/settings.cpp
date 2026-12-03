@@ -284,6 +284,11 @@ void fromJson(const json::Value r, Settings &s) {
             s.emojiUsage.emplace(
                 std::string(e.key()), int(std::min<int64_t>(e.integer(), INT32_MAX))
             );
+    for (const json::Value e : r["mentionUsage"])
+        if (!e.key().empty() && e.integer() > 0)
+            s.mentionUsage.emplace(
+                std::string(e.key()), int(std::min<int64_t>(e.integer(), INT32_MAX))
+            );
     if (s.emojiSkinTone == 1)
         s.emojiSkinTone = 0; // tones are 2-6
     s.lastUpdateCheck = r["lastUpdateCheck"].integer();
@@ -382,6 +387,12 @@ std::string Settings::toFile() const {
         w.key("emojiUsage").beginObject();
         for (const auto &[name, count] : emojiUsage)
             w.key(name).value(int64_t(count));
+        w.endObject();
+    }
+    if (!mentionUsage.empty()) {
+        w.key("mentionUsage").beginObject();
+        for (const auto &[id, count] : mentionUsage)
+            w.key(id).value(int64_t(count));
         w.endObject();
     }
     w.key("customTheme");
