@@ -1,4 +1,4 @@
-// The MCP server end to end (auth, routing, tools). Fake Slack: Task 14.
+// The MCP server end to end (auth, routing, tools), against the fake Slack.
 #include "app/mcp/gates.h"
 #include "app/mcp/server.h"
 #include "app/mcp/token.h"
@@ -341,7 +341,7 @@ TEST("mcp_server: a bound route reads only its own resources") {
     CHECK(ok.body.find("U2") == std::string::npos);
 }
 
-// ── The real listener over HTTP (Task 14) ───────────────────────────────────
+// ── The real listener over HTTP ─────────────────────────────────────────────
 
 // Drives the actual mcp::Server (its Listener on an ephemeral loopback port)
 // with net::Client, against the shared fake Slack. The listener and the Slack

@@ -1,20 +1,8 @@
 #include "app/mcp/workspaces.h"
 
-#include <algorithm>
-#include <cctype>
+#include "base/str.h"
 
 namespace mcp {
-
-namespace {
-
-bool iequals(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) ==
-                      std::tolower(static_cast<unsigned char>(y));
-           });
-}
-
-} // namespace
 
 const Workspace *matchWorkspace(const std::vector<Workspace> &all, std::string_view selector) {
     if (selector.empty())
@@ -23,10 +11,10 @@ const Workspace *matchWorkspace(const std::vector<Workspace> &all, std::string_v
         if (w.key == selector || w.teamId == selector)
             return &w;
     for (const Workspace &w : all)
-        if (iequals(w.slug, selector))
+        if (str::iequals(w.slug, selector))
             return &w;
     for (const Workspace &w : all)
-        if (iequals(w.name, selector))
+        if (str::iequals(w.name, selector))
             return &w;
     return nullptr;
 }

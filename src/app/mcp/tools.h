@@ -54,12 +54,6 @@ std::vector<std::string> readToolNames();
 // dropped, so the advertised surface matches what the server will run.
 std::string schemaJson(const Gates &gates);
 
-// The canonical channel id a gated tool targets, for the server's channel
-// policy check: the `channel_id` argument resolved through the live directory
-// (#name/@user → C…/D…/G…). "" when the tool carries no channel argument or it
-// cannot be resolved (the handler then reports the unknown channel).
-std::string gatedChannelId(const model::Store *store, const json::Value &args);
-
 // The tools/call result envelopes.
 std::string successResult(std::string_view text);
 std::string errorResult(std::string_view msg);
@@ -72,10 +66,8 @@ struct Ctx {
     plat::App                               *app    = nullptr;
     net::Client                             *client = nullptr;
     Workspace                                workspace; // a copy: find()'s is scratch
-    // The gates the server was built with; null = no gating configured (tests,
-    // and the pre-settings default), so every tool runs. A handler checks this
-    // itself too: the server refuses a disabled tool before
-    // dispatch, and the handler refuses it again if called directly.
+    // The gates the server was built with; null = no gating configured (tests),
+    // so every tool runs. The server checks the tool, a handler its channel.
     const Gates                             *gates = nullptr;
     std::shared_ptr<const std::atomic<bool>> serverAlive;
     std::shared_ptr<const std::atomic<bool>> cancelled;

@@ -308,6 +308,8 @@ SettingsDialog::~SettingsDialog() {
         _ctx.app.cancelTimer(_glossaryTimer);
         saveGlossary();
     }
+    if (_mcpPortTimer) // a port edit still waiting to apply
+        changed();
     _ctx.app.cancelTimer(_ramTimer);
 #ifdef MSGA_SELF_UPDATE
     if (_hooks.updater)
@@ -323,6 +325,8 @@ void SettingsDialog::showPage(Page p) {
         _glossaryTimer = 0;
         saveGlossary();
     }
+    if (_mcpPortTimer) // leaving the System page with a port edit pending
+        changed();
     _ctx.app.cancelTimer(_ramTimer);
     _ramTimer = 0;
     _page     = p;
@@ -346,6 +350,9 @@ View *SettingsDialog::find(std::string_view name) const {
 }
 
 void SettingsDialog::changed() {
+    // Every apply carries the port too: a pending port edit is now applied.
+    _ctx.app.cancelTimer(_mcpPortTimer);
+    _mcpPortTimer = 0;
     if (_hooks.changed)
         _hooks.changed();
 }

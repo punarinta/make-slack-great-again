@@ -44,13 +44,6 @@ bool parseResourceUri(std::string_view uri, std::string *slug, std::string *kind
     return *kind == "channels" || *kind == "users";
 }
 
-// The workspace segment of a /mcp/<workspace> path, percent-decoded, so a
-// display name with a space (or any reserved character) routes:
-// /mcp/Acme%20Corp → "Acme Corp". A malformed '%' stays as it is.
-std::string percentDecode(std::string_view s) {
-    return str::percentDecode(s);
-}
-
 // The workspaces a selector could have named, for an unknown-workspace error.
 std::string knownWorkspaces(const std::vector<Workspace> &all) {
     std::string out;
@@ -84,7 +77,7 @@ const Gates &allGates() {
 // A tools/call must not pin the loop forever when Slack stops answering
 // (30 s). The tool's own `done` and a one-shot timer race;
 // whichever fires first answers, and the other is dropped. With no app (tests
-// construct Server without one) there is no timer and no bound, as before.
+// construct Server without one) there is no timer and no bound.
 constexpr int kToolTimeoutMs = 30 * 1000;
 
 struct ToolCall {
@@ -126,14 +119,6 @@ struct Server::Impl {
     ServerOptions                   opts;
     Server                         *self = nullptr;
     std::unique_ptr<http::Listener> listener; // null without an app (tests)
-
-    // The /mcp/<workspace> binding for the request in flight (empty = the
-    // aggregate endpoint), resolved once at entry. find() hands back a pointer
-    // into the registry's scratch, which the next list()/find() overwrites, so
-    // we keep a copy of the workspace. Single-threaded on the loop: one member
-    // is enough, and Task 10's tools read it.
-    std::string              bound;
-    std::optional<Workspace> boundWorkspace;
 
     // Flipped in ~Server, before the listener stops: an in-flight tool call or
     // hydration chain sees it through Ctx::serverAlive and stops touching the
@@ -218,11 +203,10 @@ void Server::handleWithWorkspaceAsync(
     // Resolve the bound workspace once and copy it. find() returns a pointer
     // into the registry's scratch, which the next list()/find() overwrites (the
     // tools/call below does), so the copy is what stays valid.
-    _impl->bound = std::string(bound);
-    _impl->boundWorkspace.reset();
-    if (!_impl->bound.empty())
-        if (const Workspace *w = _impl->workspaces.find(_impl->bound))
-            _impl->boundWorkspace = *w;
+    std::optional<Workspace> boundWorkspace;
+    if (!bound.empty())
+        if (const Workspace *w = _impl->workspaces.find(bound))
+            boundWorkspace = *w;
 
     json::Document doc;
     std::string    err;
@@ -262,7 +246,7 @@ void Server::handleWithWorkspaceAsync(
         result += R"(","capabilities":{"tools":{},"resources":{}},"serverInfo":{"name":")";
         result += kServerName;
         result += R"(","version":")";
-        result += MSGA_MCP_VERSION; // see Step 5
+        result += MSGA_MCP_VERSION; // set by src/app/mcp/CMakeLists.txt
         result += R"("}})";
         http::Response r;
         r.body = jsonrpc::success(id, result);
@@ -280,9 +264,9 @@ void Server::handleWithWorkspaceAsync(
         // A bound route advertises only its own workspace's directories; the
         // aggregate endpoint advertises every signed-in workspace's.
         std::vector<std::string> slugs;
-        if (!_impl->bound.empty()) {
-            if (_impl->boundWorkspace && !_impl->boundWorkspace->slug.empty())
-                slugs.push_back(_impl->boundWorkspace->slug);
+        if (!bound.empty()) {
+            if (boundWorkspace && !boundWorkspace->slug.empty())
+                slugs.push_back(boundWorkspace->slug);
         } else {
             for (const Workspace &w : _impl->workspaces.list())
                 if (!w.slug.empty())
@@ -298,12 +282,12 @@ void Server::handleWithWorkspaceAsync(
         std::string       slug, kind;
         const Workspace  *found = nullptr;
         if (parseResourceUri(uri, &slug, &kind)) {
-            if (!_impl->bound.empty()) {
+            if (!bound.empty()) {
                 // A client pinned to /mcp/<workspace> reads only that
                 // workspace's directories: slack://other/users must never
                 // resolve here.
-                if (_impl->boundWorkspace && matchWorkspace({*_impl->boundWorkspace}, slug))
-                    found = &*_impl->boundWorkspace;
+                if (boundWorkspace && matchWorkspace({*boundWorkspace}, slug))
+                    found = &*boundWorkspace;
             } else {
                 found = _impl->workspaces.find(slug);
             }
@@ -384,14 +368,14 @@ void Server::handleWithWorkspaceAsync(
         // A bound route whose workspace does not resolve is an error, never a
         // silent fallback to another account — and never a JSON-RPC error: the
         // calling model should see it as a failed tool call.
-        if (!_impl->bound.empty() && !_impl->boundWorkspace) {
+        if (!bound.empty() && !boundWorkspace) {
             http::Response r;
             r.body = jsonrpc::success(
                 id,
                 tools::errorResult(
                     str::concat(
                         {"unknown workspace: ",
-                         _impl->bound,
+                         bound,
                          "; known: ",
                          knownWorkspaces(_impl->workspaces.list())}
                     )
@@ -401,9 +385,9 @@ void Server::handleWithWorkspaceAsync(
             return;
         }
 
-        // An unknown tool name is a protocol error, as before (the client named
-        // a tool that does not exist); a known but disabled tool is an isError
-        // result (it is also absent from tools/list).
+        // An unknown tool name is a protocol error (the client named a tool
+        // that does not exist); a known but disabled tool is an isError result
+        // from tools::call (it is also absent from tools/list).
         const tools::Row *row = tools::find(name);
         if (!row) {
             http::Response r;
@@ -422,10 +406,9 @@ void Server::handleWithWorkspaceAsync(
         // a pinned /mcp/<workspace> route reports only its own workspace, so it
         // cannot enumerate the others.
         if (name == "list_workspaces") {
-            const std::vector<Workspace> all = !_impl->bound.empty()
-                                                   ? std::vector<Workspace>{*_impl->boundWorkspace}
-                                                   : _impl->workspaces.list();
-            http::Response               r;
+            const std::vector<Workspace> all =
+                !bound.empty() ? std::vector<Workspace>{*boundWorkspace} : _impl->workspaces.list();
+            http::Response r;
             r.body = jsonrpc::success(id, tools::successResult(tools::workspacesCsv(all)));
             reply(std::move(r));
             return;
@@ -435,10 +418,10 @@ void Server::handleWithWorkspaceAsync(
         // argument, else the active account. A miss is a tool result naming the
         // known workspaces, never a silent fallback.
         const std::string selector =
-            !_impl->bound.empty() ? _impl->bound : std::string(args["workspace"].str());
+            !bound.empty() ? std::string(bound) : std::string(args["workspace"].str());
         const Workspace *found = nullptr;
-        if (!_impl->bound.empty()) {
-            found = _impl->boundWorkspace ? &*_impl->boundWorkspace : nullptr;
+        if (!bound.empty()) {
+            found = boundWorkspace ? &*boundWorkspace : nullptr;
         } else {
             found = _impl->workspaces.find(selector); // "" = the active account
         }
@@ -471,29 +454,11 @@ void Server::handleWithWorkspaceAsync(
         ctx.app         = _impl->app;
         ctx.client      = _impl->client;
         ctx.workspace   = *found; // a copy: `found` is registry scratch
-        // The handler re-checks its gate (defense in depth); null
-        // when no gates are configured, which the handler reads as all-on.
+        // The handler checks its channel policy against these; null when no
+        // gates are configured, which the handler reads as all-on.
         ctx.gates       = _impl->opts.gates;
         ctx.serverAlive = _impl->alive;
         ctx.cancelled   = call->cancelled;
-
-        // A gated tool that names a channel must pass its group's channel
-        // policy, checked against the canonical id (#name/@user resolved).
-        // Tools with no channel argument (usergroups_*, saved_*) skip this.
-        if (_impl->opts.gates && row->gate[0] != '\0') {
-            const std::string channelId = tools::gatedChannelId(ctx.workspace.store, args);
-            if (!channelId.empty() && !_impl->opts.gates->channelAllowed(row->gate, channelId)) {
-                http::Response r;
-                r.body = jsonrpc::success(
-                    id,
-                    tools::errorResult(
-                        str::concat({"channel ", channelId, " is not allowed for ", name})
-                    )
-                );
-                reply(std::move(r));
-                return;
-            }
-        }
 
         ctx.done = [call](std::string result) { call->finish(std::move(result)); };
         if (_impl->app) {
@@ -574,7 +539,7 @@ void Server::handleHttpAsync(const http::Request &req, http::Reply reply) {
     // workspace displayed as "Acme Corp".
     std::string bound;
     if (req.path.rfind("/mcp/", 0) == 0)
-        bound = percentDecode(std::string_view(req.path).substr(5));
+        bound = str::percentDecode(std::string_view(req.path).substr(5));
     handleWithWorkspaceAsync(req, bound, std::move(reply));
 }
 

@@ -5,6 +5,7 @@
 #include "app/mcp/format.h"
 #include "app/mcp/gates.h"
 #include "app/mcp/slack_api.h"
+#include "app/mrkdwn/markdown.h"
 #include "app/model/store.h"
 #include "app/slack/web_api.h"
 #include "base/crypto.h"
@@ -29,7 +30,7 @@ namespace mcp::tools {
 
 namespace {
 
-// The table. One row per tool, in advertised order; Task 12 reads `gate`.
+// The table. One row per tool, in advertised order; Gates reads `gate`.
 // schemaJson adds the optional `workspace` selector the aggregate endpoint
 // uses to every schema but list_workspaces', so the literals leave it out.
 const Row kTools[] = {
@@ -524,9 +525,7 @@ bool isActivitySubtype(std::string_view subtype) {
 
 using Done = std::function<void(std::string)>;
 
-// Defined with the write tools; forward-declared so the gated attachment read
-// can re-check its gate and channel policy too (defense in depth).
-bool toolAllowed(const Ctx &ctx, std::string_view name);
+// Defined with the write tools; forward-declared for the gated attachment read.
 bool channelAllowedFor(const Ctx &ctx, std::string_view group, std::string_view channelId);
 
 void ok(const Done &done, std::string csv) {
@@ -2200,10 +2199,6 @@ std::string untrustedFileUrl(const std::string &url, const slack::Auth &auth) {
 }
 
 void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "attachment_get_data")) {
-        fail(done, "attachment_get_data is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -2343,16 +2338,9 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
 
 // ── Write tools ─────────────────────────────────────────────────────────────
 
-// Defense in depth: the server refuses a disabled tool before
-// dispatch, but the handler refuses it again so a direct call cannot slip
-// through. A null gates pointer means no gating is configured (tests, and the
-// pre-settings default): every tool is on.
-bool toolAllowed(const Ctx &ctx, std::string_view name) {
-    return !ctx.gates || ctx.gates->toolEnabled(name);
-}
-
-// The same for a gated tool's channel policy: a group that is off, or a
-// channel its allow/deny list excludes, is refused here too.
+// A gated tool's channel policy: a group that is off, or a channel its
+// allow/deny list excludes, is refused. A null gates pointer means no gating is
+// configured (tests): every channel is allowed.
 bool channelAllowedFor(const Ctx &ctx, std::string_view group, std::string_view channelId) {
     return !ctx.gates || ctx.gates->channelAllowed(group, channelId);
 }
@@ -2387,38 +2375,6 @@ bool isUserId(std::string_view value) {
 
 // ── Markdown → Slack mrkdwn ────────────────────────────────────────────────
 
-// [label](url) → <url|label>; an empty url keeps just the label.
-std::string convertLinks(std::string_view line) {
-    std::string out;
-    size_t      pos = 0;
-    while (true) {
-        const size_t open = line.find('[', pos);
-        if (open == std::string_view::npos)
-            break;
-        const size_t close = line.find(']', open);
-        if (close == std::string_view::npos)
-            break;
-        if (close + 1 < line.size() && line[close + 1] == '(') {
-            const size_t paren = line.find(')', close + 2);
-            if (paren != std::string_view::npos) {
-                const std::string_view label = line.substr(open + 1, close - open - 1);
-                const std::string_view url   = line.substr(close + 2, paren - close - 2);
-                out.append(line.substr(pos, open - pos));
-                if (url.empty())
-                    out.append(label);
-                else
-                    out += str::concat({"<", url, "|", label, ">"});
-                pos = paren + 1;
-                continue;
-            }
-        }
-        out.append(line.substr(pos, open - pos + 1)); // keep the literal '['
-        pos = open + 1;
-    }
-    out.append(line.substr(pos));
-    return out;
-}
-
 // A line that is an ATX heading ("# Title", 1–6 hashes then a space): the
 // heading text, or false.
 bool headingText(std::string_view line, std::string_view *out) {
@@ -2437,57 +2393,29 @@ bool headingText(std::string_view line, std::string_view *out) {
     return true;
 }
 
-std::string replaceAll(std::string s, std::string_view from, std::string_view to) {
-    size_t pos = 0;
-    while ((pos = s.find(from, pos)) != std::string::npos) {
-        s.replace(pos, from.size(), to);
-        pos += to.size();
-    }
-    return s;
-}
-
-std::string convertInlineMarkdown(std::string_view line) {
-    std::string_view trimmed = line;
-    while (!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\t'))
-        trimmed.remove_prefix(1);
-    const std::string_view indent = line.substr(0, line.size() - trimmed.size());
-    std::string_view       heading;
-    if (headingText(trimmed, &heading)) {
-        std::string body = convertLinks(heading);
-        body             = replaceAll(std::move(body), "**", "*");
-        body             = replaceAll(std::move(body), "~~", "~");
-        return str::concat({indent, "*", body, "*"});
-    }
-    std::string out = convertLinks(line);
-    out             = replaceAll(std::move(out), "**", "*");
-    return replaceAll(std::move(out), "~~", "~");
-}
-
-// Converts common Markdown to Slack mrkdwn, preserving fenced code blocks.
-std::string markdownToMrkdwn(std::string_view input) {
-    std::string out;
-    out.reserve(input.size());
-    bool   inFence = false;
-    size_t pos     = 0;
-    while (pos <= input.size()) {
-        const size_t           nl    = input.find('\n', pos);
-        const bool             last  = nl == std::string_view::npos;
-        const std::string_view line  = input.substr(pos, (last ? input.size() : nl) - pos);
-        std::string_view       ltrim = line;
-        while (!ltrim.empty() && (ltrim.front() == ' ' || ltrim.front() == '\t'))
-            ltrim.remove_prefix(1);
-        if (str::startsWith(ltrim, "```"))
+// Agent Markdown → Slack: headings (which mrkdwn has none of) become a bold
+// line, outside code fences; mrkdwn::compose, the composer's own converter,
+// does the rest. Its blocks are "" unless the text has a list.
+mrkdwn::Composed markdownToSlack(std::string_view input) {
+    std::string text;
+    text.reserve(input.size() + 16);
+    bool inFence = false;
+    bool first   = true;
+    for (std::string_view line : str::split(input, '\n')) {
+        if (!first)
+            text += '\n';
+        first                       = false;
+        const std::string_view body = prim::trim(line, " \t");
+        std::string_view       heading;
+        if (str::startsWith(body, "```"))
             inFence = !inFence;
-        if (inFence || str::startsWith(ltrim, "```"))
-            out.append(line); // a fence marker or code inside one: verbatim
-        else
-            out += convertInlineMarkdown(line);
-        if (last)
-            break;
-        out += '\n';
-        pos = nl + 1;
+        else if (!inFence && headingText(body, &heading)) {
+            text += str::concat({"*", heading, "*"});
+            continue;
+        }
+        text.append(line);
     }
-    return out;
+    return mrkdwn::compose(text);
 }
 
 // ── Usergroup rows ──────────────────────────────────────────────────────────
@@ -2589,10 +2517,6 @@ void updateUsergroupUsers(
 // ── conversations_add_message ───────────────────────────────────────────────
 
 void handleAddMessage(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "conversations_add_message")) {
-        fail(done, "conversations_add_message is disabled");
-        return;
-    }
     if (!writeReady(ctx) || !ctx.workspace.store) {
         fail(done, kNoSession);
         return;
@@ -2632,9 +2556,13 @@ void handleAddMessage(Ctx &ctx, const json::Value &args, Done done) {
     if (contentType.empty())
         contentType = "text/markdown";
     std::string sentText = rawText;
-    if (contentType == "text/markdown")
-        sentText = markdownToMrkdwn(rawText);
-    else if (contentType != "text/plain") {
+    std::string blocks   = rawBlocks;
+    if (contentType == "text/markdown") {
+        mrkdwn::Composed composed = markdownToSlack(rawText);
+        sentText                  = std::move(composed.mrkdwn);
+        if (blocks.empty())
+            blocks = std::move(composed.blocks); // a list: rich_text, as the composer sends it
+    } else if (contentType != "text/plain") {
         fail(
             done,
             str::concat(
@@ -2651,8 +2579,8 @@ void handleAddMessage(Ctx &ctx, const json::Value &args, Done done) {
         slack::addParam(form, "text", sentText);
     if (!threadTs.empty())
         slack::addParam(form, "thread_ts", threadTs);
-    if (!rawBlocks.empty())
-        slack::addParam(form, "blocks", rawBlocks);
+    if (!blocks.empty())
+        slack::addParam(form, "blocks", blocks);
     slack::addParam(form, "unfurl_links", "false");
     slack::addParam(form, "unfurl_media", "false");
 
@@ -2705,10 +2633,6 @@ void handleAddMessage(Ctx &ctx, const json::Value &args, Done done) {
 
 void handleReaction(Ctx &ctx, const json::Value &args, bool adding, Done done) {
     const char *name = adding ? "reactions_add" : "reactions_remove";
-    if (!toolAllowed(ctx, name)) {
-        fail(done, str::concat({name, " is disabled"}));
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -2812,10 +2736,6 @@ void markChannel(Ctx &ctx, const std::string &channel, const std::string &ts, Do
 }
 
 void handleMark(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "conversations_mark")) {
-        fail(done, "conversations_mark is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -2939,10 +2859,6 @@ void leaveChannel(Ctx &ctx, const std::string &channel, Done done) {
 
 void handleChannelMembership(Ctx &ctx, const json::Value &args, bool joining, Done done) {
     const char *name = joining ? "conversations_join" : "conversations_leave";
-    if (!toolAllowed(ctx, name)) {
-        fail(done, str::concat({name, " is disabled"}));
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -2997,12 +2913,6 @@ void handleChannelMembership(Ctx &ctx, const json::Value &args, bool joining, Do
 // ── usergroups_me ───────────────────────────────────────────────────────────
 
 void handleUsergroupsMe(Ctx &ctx, const json::Value &args, Done done) {
-    // Advertised always (gate ""), but an enabledTools allowlist can still
-    // exclude it; re-check here like every other handler.
-    if (!toolAllowed(ctx, "usergroups_me")) {
-        fail(done, "usergroups_me is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -3104,10 +3014,6 @@ void handleUsergroupsMe(Ctx &ctx, const json::Value &args, Done done) {
 // ── usergroups_create / usergroups_update / usergroups_users_update ─────────
 
 void handleUsergroupsCreate(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "usergroups_create")) {
-        fail(done, "usergroups_create is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -3139,10 +3045,6 @@ void handleUsergroupsCreate(Ctx &ctx, const json::Value &args, Done done) {
 }
 
 void handleUsergroupsUpdate(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "usergroups_update")) {
-        fail(done, "usergroups_update is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -3183,10 +3085,6 @@ void handleUsergroupsUpdate(Ctx &ctx, const json::Value &args, Done done) {
 }
 
 void handleUsergroupsUsersUpdate(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "usergroups_users_update")) {
-        fail(done, "usergroups_users_update is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -3227,10 +3125,6 @@ void handleUsergroupsUsersUpdate(Ctx &ctx, const json::Value &args, Done done) {
 // ── saved_update / saved_clear_completed ────────────────────────────────────
 
 void handleSavedUpdate(Ctx &ctx, const json::Value &args, Done done) {
-    if (!toolAllowed(ctx, "saved_update")) {
-        fail(done, "saved_update is disabled");
-        return;
-    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -3298,10 +3192,6 @@ void handleSavedUpdate(Ctx &ctx, const json::Value &args, Done done) {
 }
 
 void handleSavedClearCompleted(Ctx &ctx, Done done) {
-    if (!toolAllowed(ctx, "saved_clear_completed")) {
-        fail(done, "saved_clear_completed is disabled");
-        return;
-    }
     // Slack's saved.clearCompleted cannot be scoped to a channel, so a
     // saved-write allow/deny list must not let it run: it would clear every
     // completed item workspace-wide. A null gates means no gating (tests).
@@ -3411,15 +3301,6 @@ std::string schemaJson(const Gates &gates) {
     }
     out += "]}";
     return out;
-}
-
-std::string gatedChannelId(const model::Store *store, const json::Value &args) {
-    // A raw C…/D…/G… id resolves without the directory; a #name/@user needs it.
-    std::string id = resolveChannel(store, paramStr(args, "channel_id"));
-    // saved_update names its channel `item_id` instead.
-    if (id.empty())
-        id = resolveChannel(store, paramStr(args, "item_id"));
-    return id;
 }
 
 std::string successResult(std::string_view text) {

@@ -1052,7 +1052,10 @@ void SettingsDialog::buildMcp() {
             _s.mcpPort = port;
             if (_p->mcpCommand)
                 _p->mcpCommand->setText(shown());
-            changed();
+            // Applied half a second after the arrows stop: each apply rebinds
+            // the listener, and a busy port on the way would raise an error.
+            _ctx.app.cancelTimer(_mcpPortTimer);
+            _mcpPortTimer = _ctx.app.addTimer(500, false, [this] { changed(); });
         };
     }
     {

@@ -320,7 +320,7 @@ std::string resultText(const std::string &resultJson) {
     return std::string(d.root()["content"][0]["text"].str());
 }
 
-// ── Gating fixtures (Task 12) ───────────────────────────────────────────────
+// ── Gating fixtures ─────────────────────────────────────────────────────────
 
 // Every gate on: what the server uses with no configured gates.
 mcp::Gates allGates() {
@@ -1168,7 +1168,7 @@ TEST("mcp_tools: resources/read needs the live directory") {
     CHECK(csv.empty());
 }
 
-// ── Gating (Task 12) ────────────────────────────────────────────────────────
+// ── Gating ──────────────────────────────────────────────────────────────────
 
 TEST("mcp_gates: true/false and allow/deny") {
     mcp::Gates g;
@@ -1279,30 +1279,7 @@ TEST("mcp_gates: the server refuses a disabled tool") {
     CHECK(r.body.find("disabled") != std::string::npos);
 }
 
-TEST("mcp_gates: the server refuses a disallowed channel") {
-    model::Store store;
-    fillStore(store);
-    GateWorkspaces ws;
-    ws.all.push_back(acme(&store));
-    mcp::Gates g;
-    g.reaction = "C1"; // allowlist: C2 is not allowed
-    mcp::ServerOptions opt;
-    opt.gates = &g;
-    mcp::Server        s(nullptr, nullptr, ws, opt);
-    mcp::http::Request req;
-    req.method = "POST";
-    req.path   = "/mcp/acme"; // bound: resolves the store-backed workspace
-    req.body   = gateRpc(
-        "tools/call",
-        R"({"name":"reactions_add","arguments":{"channel_id":"C2","timestamp":"1.1","emoji":"x"}})"
-    );
-    const mcp::http::Response r = s.handleHttp(req);
-    CHECK(r.status == 200);
-    CHECK(r.body.find(R"("isError":true)") != std::string::npos);
-    CHECK(r.body.find("not allowed") != std::string::npos);
-}
-
-// ── Write tools (Task 13) ───────────────────────────────────────────────────
+// ── Write tools ─────────────────────────────────────────────────────────────
 
 namespace {
 
@@ -1358,6 +1335,20 @@ TEST("mcp_tools: conversations_add_message posts markdown as mrkdwn") {
     CHECK(resultText(w.out).find(",*Hi*,") != std::string::npos);
 }
 
+TEST("mcp_tools: conversations_add_message leaves code spans and fences alone") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run(
+        "conversations_add_message",
+        R"({"channel_id":"C1","text":"run `a**b**` now\n```\n# not a heading\n```\n# Done"})"
+    );
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value form = Log().get("chat.postMessage")["form"];
+    CHECK_STR(form["text"].str(), "run `a**b**` now\n```\n# not a heading\n```\n*Done*");
+}
+
 TEST("mcp_tools: conversations_add_message passes raw blocks and thread_ts") {
     if (!haveServer())
         return;
@@ -1380,14 +1371,6 @@ TEST("mcp_tools: conversations_add_message rejects an empty body") {
     CHECK(w.done);
     CHECK(w.out.find(R"("isError":true)") != std::string::npos);
     CHECK(w.out.find("text or blocks") != std::string::npos);
-}
-
-TEST("mcp_tools: a write handler refuses when its gate is off") {
-    WriteCtx w(/*allOn=*/false);
-    w.run("conversations_add_message", R"({"channel_id":"C1","text":"hi"})");
-    CHECK(w.done);
-    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
-    CHECK(w.out.find("disabled") != std::string::npos);
 }
 
 TEST("mcp_tools: a write handler refuses a disallowed channel") {
@@ -1474,15 +1457,6 @@ TEST("mcp_tools: conversations_leave falls back from the enterprise form") {
     CHECK(Log().count("conversations.leave") == 2); // webclient shape, then plain
     CHECK_STR(Log().get("conversations.leave", 0)["form"]["_x_reason"].str(), "channel-leave");
     CHECK(resultText(w.out).find(R"("action":"left")") != std::string::npos);
-}
-
-TEST("mcp_tools: attachment_get_data refuses when its gate is off") {
-    WriteCtx w;
-    w.gates.attachment = ""; // the attachment group off
-    w.run("attachment_get_data", R"({"file_id":"F1"})");
-    CHECK(w.done);
-    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
-    CHECK(w.out.find("disabled") != std::string::npos);
 }
 
 TEST("mcp_tools: saved_update and saved_clear_completed round-trip") {
@@ -1586,16 +1560,6 @@ TEST("mcp_tools: usergroups_me join is refused when the write gate is off") {
     w.run("usergroups_me", R"({"action":"join","usergroup_id":"S1"})");
     CHECK(w.done);
     CHECK(w.out.find(R"("isError":true)") != std::string::npos);
-}
-
-TEST("mcp_tools: usergroups_me list is refused when an allowlist excludes it") {
-    WriteCtx w;
-    w.gates.enabledTools = "conversations_history"; // pins the surface down
-    w.store.me           = w.store.findUser("U1");
-    w.run("usergroups_me", R"({"action":"list"})");
-    CHECK(w.done);
-    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
-    CHECK(w.out.find("disabled") != std::string::npos);
 }
 
 // ── Hardening: channel resolution, gates, liveness and attachment safety ────
