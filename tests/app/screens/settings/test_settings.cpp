@@ -1127,7 +1127,7 @@ TEST(
 #endif
 
 TEST("settings: the inquiry handler follows the build option") {
-    const std::string path = testPath();
+    const std::string path = testPath() + ".inquiry";
     file::remove(path);
     Harness h(path);
     auto   &dialog = h.open();
@@ -1143,10 +1143,13 @@ TEST("settings: the inquiry handler follows the build option") {
 #else
     CHECK(dialog.find("Agentic Inquiry Handler") == nullptr);
     CHECK(field == nullptr);
-    REQUIRE(file::writeAtomic(path, R"({"agenticInquiryHandler":"example-command"})"));
-    const auto saved = shell::Settings::load(path);
-    REQUIRE(saved.save(path));
-    CHECK_STR(shell::Settings::load(path).agenticInquiryHandler, "example-command");
+    // The live shell can save its own window state asynchronously. Use a
+    // separate file for this stock-build round trip.
+    const auto imported = path + ".imported";
+    REQUIRE(file::writeAtomic(imported, R"({"agenticInquiryHandler":"example-command"})"));
+    const auto saved = shell::Settings::load(imported);
+    REQUIRE(saved.save(imported));
+    CHECK_STR(shell::Settings::load(imported).agenticInquiryHandler, "example-command");
 #endif
 }
 
