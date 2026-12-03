@@ -255,7 +255,7 @@ public:
     bool               unfurlExpanded(Ts ts, int attachment) const;
     void               toggleUnfurl(Ts ts, int attachment);
     void               openFileViewer(Ts ts, const std::string &path);
-    void               openHtmlFile(const model::File &f);
+    void               openFile(const model::File &f);
     void               openCanvas(const model::File &f);
     // A canvas card's preview HTML (null while loading, *state -1 if it
     // failed); the cards showing it are bound again when it arrives.

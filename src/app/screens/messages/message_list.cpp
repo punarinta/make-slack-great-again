@@ -1,6 +1,5 @@
 #include "app/screens/messages/message_list.h"
 
-#include "app/identity.h"
 #include "app/model/jobs.h"
 #include "app/screens/common/downloads.h"
 #include "app/screens/common/file_dialogs.h"
@@ -2902,59 +2901,8 @@ const std::string *MessageList::canvasPreview(const std::string &id, int *state)
     return nullptr;
 }
 
-void MessageList::openHtmlFile(const model::File &f) {
-    // The page itself in the browser, not Slack's file
-    // page (which only offers a download). url_private needs credentials:
-    // fetched once to the cache, the browser gets the local copy.
-    if (!RemoteImages::isRemote(f.path)) { // a pending upload, a demo file
-        if (_ctx.openUrl)
-            _ctx.openUrl(fileUrl(f.path));
-        return;
-    }
-    std::string name(file::baseName(f.name));
-    for (char &c : name)
-        if (std::strchr("\\/:*?\"<>|", c))
-            c = '_';
-    if (mime::fromName(name) != "text/html")
-        name += ".html";
-    const std::string cache = identity::cacheDir(_ctx.app.platform());
-    if (cache.empty())
-        return;
-    const std::string path   = file::join(cache, "files/" + f.id + "-" + name);
-    Context          &ctx    = _ctx; // outlives the list; the download may outlive it
-    auto              have   = std::make_shared<bool>(false);
-    const std::string source = f.path, fallback = f.permalink, title = f.name;
-    model::runInBackground(
-        ctx.app.platform(),
-        [have, path] {
-            *have = file::size(path) > 0;
-            if (!*have)
-                file::makeDirs(file::dirName(path));
-        },
-        [&ctx, have, path, source, fallback, title] {
-            if (*have) {
-                if (ctx.openUrl)
-                    ctx.openUrl(file::toFileUrl(path));
-                return;
-            }
-            const int job = model::jobs().begin(arg(tr("Downloading %1"), title));
-            fetchFile(
-                ctx.app.platform(),
-                ctx.backend,
-                source,
-                path,
-                [&ctx, job, path, fallback](bool ok, const std::string &err) {
-                    model::jobs().end(job);
-                    if (!ok)
-                        LOG_WARN("messages", "HTML file download failed: %s", err.c_str());
-                    else if (ctx.remote) // counts toward the cache limit
-                        ctx.remote->noteWritten(path);
-                    if (ctx.openUrl && (ok || !fallback.empty()))
-                        ctx.openUrl(ok ? file::toFileUrl(path) : fallback);
-                }
-            );
-        }
-    );
+void MessageList::openFile(const model::File &f) {
+    openFileContent(_ctx, f, _alive);
 }
 
 ui::Popup *

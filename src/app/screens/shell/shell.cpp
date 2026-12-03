@@ -17,6 +17,7 @@
 #include "screens/common/avatar_initial.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/mention_rank.h"
+#include "screens/common/downloads.h"
 #include "screens/common/message_text.h"
 #include "screens/common/remote_images.h"
 #include "screens/settings/settings_dialog.h"
@@ -2709,10 +2710,7 @@ void Shell::openSlackFile(const std::string &id, bool share) {
                 return;
             }
 #endif
-            if (_ctx.openUrl && !file.webUrl().empty())
-                _ctx.openUrl(screens::fileUrl(file.webUrl()));
-            else
-                showError(tr("Couldn't open the Slack file."));
+            screens::openFileContent(_ctx, file, alive, true);
         }
     );
 }

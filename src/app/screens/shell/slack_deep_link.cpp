@@ -144,6 +144,22 @@ SlackDeepLink parseSlackDeepLink(std::string_view url) {
     if (path.ends_with('/'))
         path.remove_suffix(1);
     const auto query = q == std::string_view::npos ? std::string_view{} : target.substr(q + 1);
+    // The permalink copied from a file card names its uploader and file on the workspace host.
+    if (web.host.ends_with(".slack.com") && path.starts_with("/files/")) {
+        const auto parts = str::split(path.substr(7), '/');
+        if (parts.size() < 2 || !idWithPrefix(parts[1], "F"))
+            return {};
+        SlackDeepLink out;
+        if (web.host == "app.slack.com" && idWithPrefix(parts[0], "TE"))
+            out.team = parts[0];
+        else if (web.host != "app.slack.com" && idWithPrefix(parts[0], "UW"))
+            out.host = web.host;
+        else
+            return {};
+        out.kind = SlackDeepLink::Kind::File;
+        out.id   = parts[1];
+        return out;
+    }
     if (web.host == "slack.com" && path == "/app_redirect")
         return parseRedirect(query);
     if (web.host == "app.slack.com" && path.starts_with("/client/")) {

@@ -28,6 +28,7 @@
 #include "screens/shell/channel_dialogs.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/context_menus.h"
+#include "screens/shell/files_page.h"
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
 #include "screens/shell/message_search.h"
@@ -5683,14 +5684,14 @@ TEST("workspaces: Slack App Home links hand the requested tab to the web client"
 
 TEST("workspaces: a Slack video handoff opens local media without reopening the file page") {
     TwoWorkspaces w;
-    auto &video = w.fb.fileForLink;
-    video.id        = "F0VIDEO";
-    video.name      = "Demo clip.mp4";
-    video.mime      = "video/mp4";
-    video.path      = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
-    video.permalink = "https://second.slack.com/files/U0MIRA/F0VIDEO";
-    const std::string native = "slack://file?team=T0SECOND&id=F0VIDEO";
-    int downloads = 0;
+    auto         &video         = w.fb.fileForLink;
+    video.id                    = "F0VIDEO";
+    video.name                  = "Demo clip.mp4";
+    video.mime                  = "video/mp4";
+    video.path                  = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
+    video.permalink             = "https://second.slack.com/files/U0MIRA/F0VIDEO";
+    const std::string native    = "slack://file?team=T0SECOND&id=F0VIDEO";
+    int               downloads = 0;
     w.fb.onFileDownload = [&](const std::string &from, std::string to, model::Backend::Done done) {
         CHECK_STR(from, video.path);
         ++downloads;
@@ -5726,6 +5727,120 @@ TEST("workspaces: a Slack video handoff opens local media without reopening the 
     CHECK(urls.size() == 1);
 }
 
+#ifdef MSGA_HAVE_MESSAGES
+TEST("workspaces: Word attachments save the original from messages, Files and Slack links") {
+    TwoWorkspaces w;
+    w.show(kKeyB);
+    w.b.workspaceUrl = "https://second.slack.com/";
+    auto &doc        = w.fb.fileForLink;
+    doc.id           = "F0WORD";
+    doc.name         = "Report.docx";
+    doc.mime         = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    doc.permalink    = "https://second.slack.com/files/U0MIRA/F0WORD/report.docx";
+    doc.path         = "https://files.slack.com/files-pri/T0SECOND-F0WORD/report.docx";
+    doc.original     = "https://files.slack.com/files-pri/T0SECOND-F0WORD/download/report.docx";
+
+    Conversation chat;
+    chat.id            = "C0FILES";
+    chat.name          = "files";
+    const ConvRef conv = w.b.addConversation(std::move(chat));
+    Message       msg;
+    msg.ts   = 1786000000000000;
+    msg.user = w.b.me;
+    msg.extras().files.push_back(doc);
+    w.b.addMessage(conv, std::move(msg));
+    w.sh->open(conv);
+    pump();
+    auto *messages = w.sh->messagesView();
+    auto *card     = static_cast<ui::Clickable *>(findNamed(messages, doc.name));
+    REQUIRE(card);
+    auto *page = w.win->root().add<shell::FilesPage>(w.ctx);
+    page->open(conv);
+    REQUIRE(page->rowCount() == 1);
+    const std::string native    = "slack://file?team=T0SECOND&id=F0WORD";
+    int               downloads = 0;
+    w.fb.onFileDownload =
+        [&](const std::string &from, std::string path, model::Backend::Done done) {
+            CHECK_STR(from, doc.original);
+            ++downloads;
+            done(file::writeAtomic(path, "Word upload bytes"), {});
+        };
+    std::vector<std::string> urls;
+    w.ctx.openUrl         = [&](const std::string &url) { urls.push_back(url); };
+    const std::string dir = base::test::makeTempDir("word-attachment-");
+    for (const auto &activate : std::vector<std::function<void()>>{
+             [&] { card->activate(); },
+             [&] { page->activate(0); },
+             [&] { CHECK(w.sh->openSlackLink(native)); },
+             [&] { CHECK(w.sh->openSlackLink(doc.permalink)); }
+         }) {
+        const std::string path = file::join(dir, std::to_string(downloads) + ".docx");
+        REQUIRE(hooks().fileDialogRespond({path}));
+        activate();
+        REQUIRE(until([&] { return file::exists(path); }));
+        plat::FileDialogDesc d;
+        REQUIRE(hooks().lastFileDialog(&d));
+        CHECK(d.mode == plat::FileDialogDesc::Mode::Save);
+        CHECK_STR(d.suggestedName, doc.name);
+        std::string bytes;
+        CHECK(file::readAll(path, &bytes));
+        CHECK_STR(bytes, "Word upload bytes");
+    }
+    CHECK(downloads == 4);
+    REQUIRE(hooks().fileDialogRespond({}));
+    CHECK(w.sh->openSlackLink(native));
+    pump();
+    CHECK(downloads == 4);
+    CHECK(urls.empty());
+
+    // The Save dialog may answer after another workspace was selected.
+    REQUIRE(hooks().fileDialogRespond({file::join(dir, "other-workspace.docx")}));
+    CHECK(w.sh->openSlackLink(native));
+    w.ctx.backend.setTarget(w.fa);
+    pump();
+    CHECK(downloads == 4);
+    CHECK(!file::exists(file::join(dir, "other-workspace.docx")));
+    CHECK(urls.empty());
+    w.ctx.backend.setTarget(w.fb);
+}
+
+#endif
+
+TEST("workspaces: a file link opens its external provider or reports an unusable Slack upload") {
+    TwoWorkspaces w;
+    auto         &f                 = w.fb.fileForLink;
+    f.id                            = "F0EXTERNAL";
+    f.name                          = "Report.docx";
+    f.permalink                     = "https://second.slack.com/files/U0MIRA/F0EXTERNAL";
+    f.external                      = "https://provider.example/document";
+    const std::string        native = "slack://file?team=T0SECOND&id=F0EXTERNAL";
+    std::vector<std::string> urls;
+    std::vector<std::string> errors;
+    w.ctx.openUrl         = [&](const std::string &url) { urls.push_back(url); };
+    w.ctx.backend.onError = [&](const std::string &msg) { errors.push_back(msg); };
+    w.fb.onFileDownload   = [&](const std::string &, std::string, model::Backend::Done) {
+        CHECK(false); // No trusted upload URL in these records.
+    };
+    REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(urls.size() == 1);
+    CHECK_STR(urls.front(), f.external);
+    CHECK(errors.empty());
+    f.external.clear();
+    for (const std::string source :
+         {"",
+          "https://files.slack.com.example/files-pri/T0SECOND-F0EXTERNAL/file",
+          "http://files.slack.com/files-pri/T0SECOND-F0EXTERNAL/file",
+          "https://files.slack.com:444/files-pri/T0SECOND-F0EXTERNAL/file",
+          "https://second.slack.com/files/U0MIRA/F0EXTERNAL",
+          "file:///tmp/example"}) {
+        f.path = source;
+        errors.clear();
+        CHECK(w.sh->openSlackLink(native));
+        CHECK(errors.size() == 1);
+        CHECK(urls.size() == 1);
+    }
+}
+
 TEST("workspaces: Slack file links open the file and only share on confirmation") {
     TwoWorkspaces w;
     w.fb.fileForLink.id        = "F0TEST";
@@ -5737,7 +5852,7 @@ TEST("workspaces: Slack file links open the file and only share on confirmation"
     CHECK(w.sh->openSlackLink("slack://file?team=T0SECOND&id=F0TEST"));
     CHECK(&w.ctx.store() == &w.b);
     CHECK_STR(w.fb.requestedFile, "F0TEST");
-    CHECK_STR(opened, w.fb.fileForLink.permalink);
+    CHECK(opened.empty()); // A permalink alone cannot open the file without redirecting again.
 
     const ConvRef general = w.b.findConversation("C0GENERAL");
     const size_t  before  = w.b.conversation(general).messages.size();
@@ -5769,6 +5884,17 @@ TEST("Slack deep links reject malformed IDs, hosts and timestamps") {
         shell::parseSlackDeepLink("https://example.slack.com/archives/C0123/p999999999999123456")
             .kind == Kind::None
     );
+    CHECK(
+        shell::parseSlackDeepLink("https://second.slack.com.example/files/U1/F1/a").kind ==
+        Kind::None
+    );
+    CHECK(
+        shell::parseSlackDeepLink("https://second.slack.com/files/U1/F1%2Fother/a").kind ==
+        Kind::None
+    );
+    const auto teamFile = shell::parseSlackDeepLink("https://app.slack.com/files/T0123/F0123/name");
+    CHECK(teamFile.kind == Kind::File);
+    CHECK_STR(teamFile.team, "T0123");
     const auto web = shell::parseSlackDeepLink(
         "https://app.slack.com/client/T0123/C0123/p1786008939071009?thread_ts=1786008933.000000"
     );

@@ -219,6 +219,7 @@ public:
         if (const std::string sz = str::byteSize(f.size, str::ByteSize::File); !sz.empty())
             _sub = _sub.empty() ? sz : _sub + " \xC2\xB7 " + sz;
     }
+    std::string accessibleName() const override { return _name; }
     ~FileChip() override {
         if (_list)
             _list->fileGone(this);
@@ -1703,19 +1704,7 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
     }
     auto *chip = col->add<FileChip>(ts ? &_list : nullptr, ts, f);
     chip->style().alignSelf(Align::Start).margins(0, 6, 0, 0);
-    const model::File file = f;
-    // A chip click: an HTML file renders in the browser (fetched to a
-    // local copy), a Google Doc opens in Google Docs, anything else opens
-    // its Slack page (else the file).
-    chip->onClick          = [this, file] {
-        if (file.isHtml() && !file.path.empty())
-            _list.openHtmlFile(file);
-        else if (_list.ctx().openUrl) {
-            const std::string &url = file.webUrl();
-            if (!url.empty())
-                _list.ctx().openUrl(fileUrl(url));
-        }
-    };
+    chip->onClick = [this, file = f] { _list.openFile(file); };
 }
 
 void MessageRow::buildFilesSection(ui::View *col, const std::vector<model::File> &files, Ts ts) {
