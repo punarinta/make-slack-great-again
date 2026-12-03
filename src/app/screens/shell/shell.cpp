@@ -2560,7 +2560,7 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
     }
     const auto it = _notified.find(id);
     if (it == _notified.end()) {
-        restore(token);
+        restore(token, _settings.notifyKeepInPlace);
         return;
     }
     const Notified to = it->second;
@@ -2580,12 +2580,12 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
         onSwitchWorkspace(to.key);
     const Running *r = to.key.empty() ? nullptr : findRunning(to.key);
     if (!to.key.empty() && !(r && r->store == &_ctx.store() && _signedIn)) {
-        restore(token);
+        restore(token, _settings.notifyKeepInPlace);
         return;
     }
     model::Store &st   = to.key.empty() ? _ctx.store() : *r->store;
     const ConvRef conv = to.convId.empty() ? kNoConv : st.findConversation(to.convId);
-    restore(token);
+    restore(token, _settings.notifyKeepInPlace);
     if (conv == kNoConv) // gone/left/stale (e.g. a restart-old click): just focus
         return;
     if (to.ts)
@@ -3194,7 +3194,7 @@ void Shell::quit() {
         onQuit();
 }
 
-void Shell::restore(const std::string &token) {
+void Shell::restore(const std::string &token, bool inPlace) {
     auto &w = _win.native();
     if (_hidden) {
         _hidden = false;
@@ -3205,9 +3205,12 @@ void Shell::restore(const std::string &token) {
         fitToScreen(); // on show: monitors may have changed meanwhile
     }
     syncWindowVisible();
-    // Un-minimising is the backend's job (Wayland remaps the window).
+    // Un-minimising is the backend's job (Wayland remaps the window); `inPlace`
+    // skips that re-map (notifyKeepInPlace). A token never re-maps.
     if (!token.empty())
         w.activateWithToken(token);
+    else if (inPlace)
+        w.activateInPlace();
     else
         w.activate();
 }

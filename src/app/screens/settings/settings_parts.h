@@ -49,8 +49,9 @@ struct SettingsDialog::Parts {
     ui::RadioGroup              *notifyLevel   = nullptr;
     ui::CheckBox                *notifyHuddles = nullptr, *notifySound = nullptr;
     ui::CheckBox                *notifyPopups = nullptr, *notifyOnce = nullptr;
-    ui::View                    *soundRow = nullptr;
-    ui::Dropdown                *sound    = nullptr;
+    ui::CheckBox                *notifyInPlace = nullptr; // Wayland only
+    ui::View                    *soundRow      = nullptr;
+    ui::Dropdown                *sound         = nullptr;
     std::vector<std::string>     soundIds; // the dropdown's options' ids
     ui::Dropdown                *sample       = nullptr;
     ui::Button                  *sampleTest   = nullptr;

@@ -112,6 +112,10 @@ struct Settings {
     // On: a conversation (a thread on its own) alerts once, then stays
     // quiet until it's read (or kNotifyOnceExpirySecs passes).
     bool        notifyOnceUntilRead = false;
+    // On (Wayland): clicking a notification focuses msga where it already is
+    // instead of recreating its toplevel, which the compositor would open on
+    // the current workspace (Window::activateInPlace).
+    bool        notifyKeepInPlace   = false;
     std::string soundId             = "bundled:notify";
 
     // ── AI assistance ───────────────────────────────────────────────────────

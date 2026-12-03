@@ -53,6 +53,7 @@ const struct {
     {"notifySound", &Settings::notifySound},
     {"notifyPopups", &Settings::notifyPopups},
     {"notifyOnceUntilRead", &Settings::notifyOnceUntilRead},
+    {"notifyKeepInPlace", &Settings::notifyKeepInPlace},
     {"voiceCleanup", &Settings::voiceCleanup},
     {"autoUpdates", &Settings::autoUpdates},
     {"minimizeToTray", &Settings::minimizeToTray},

@@ -469,6 +469,12 @@ public:
     // Same, with a token from an event (Wayland needs one to raise a window
     // on user request; elsewhere it is ignored).
     virtual void   activateWithToken(std::string_view token) { activate(); }
+    // Raise + focus without the Wayland re-map activate() does to recover a
+    // minimised window: the compositor opens the recreated toplevel on the
+    // current workspace, so that path moves the window. In-place cannot
+    // un-minimise, and whether it focuses is up to the compositor's
+    // xdg-activation policy. Identical to activate() everywhere else.
+    virtual void   activateInPlace() { activate(); }
 
     // Keep the window above other windows ("Pin window on top"): the X11
     // _NET_WM_STATE_ABOVE state, HWND_TOPMOST, NSFloatingWindowLevel.

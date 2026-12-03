@@ -335,13 +335,13 @@ public:
     void                        saveSettingsSoon();
     // Shows and raises the window, un-hiding and un-minimising it (tray
     // clicks, notification clicks, second instances).
-    void                        restore(const std::string &activationToken = {});
+    void                  restore(const std::string &activationToken = {}, bool inPlace = false);
     // The main window shows: not hidden to the tray, not minimised (where
     // the OS says). Every running backend hears it (Backend::setWindowVisible).
-    bool                        windowVisible() const { return _windowVisible; }
+    bool                  windowVisible() const { return _windowVisible; }
     // Tray "Quit": saves state, then onQuit.
-    void                        quit();
-    std::function<void()>       onQuit;
+    void                  quit();
+    std::function<void()> onQuit;
 
     // Quit, then the same executable starts again with
     // restartArgs (base::relaunchOnExit) — an applied update, Slack app keys.

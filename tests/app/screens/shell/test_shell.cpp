@@ -4297,6 +4297,36 @@ TEST("workspaces: a background workspace notifies, its name first; the click goe
     CHECK(lastNotification(nullptr) == here);
 }
 
+TEST("notifications: keep-in-place focuses without the Wayland re-map") {
+    TwoWorkspaces w;
+    auto         *hooks = app().platform().testHooks();
+    auto          click = [&](uint64_t id) {
+        plat::Event e;
+        e.type = plat::EventType::NotificationActivated;
+        e.id   = id;
+        w.sh->handleAppEvent(e);
+        pump();
+    };
+    const uint64_t before = lastNotification(nullptr);
+    w.post(w.b, "C0GENERAL", "come look");
+    pump();
+    const uint64_t id = lastNotification(nullptr);
+    REQUIRE(id > before);
+    // Default: the click raises the window through activate() (the Wayland
+    // backend re-maps there).
+    click(id);
+    CHECK_FALSE(hooks->activatedInPlace(w.win->native()));
+    // Settings → Notifications "keep the window in place": activateInPlace()
+    // instead, so the compositor does not move the window to its workspace.
+    w.settings.notifyKeepInPlace = true;
+    w.post(w.b, "D0MIRA", "and again"); // general is open now: no alert from it
+    pump();
+    const uint64_t id2 = lastNotification(nullptr);
+    REQUIRE(id2 > id);
+    click(id2);
+    CHECK(hooks->activatedInPlace(w.win->native()));
+}
+
 TEST("workspaces: each tile shows its own dot; the badge sums the unmuted ones") {
     TwoWorkspaces w;
     const ConvRef bGeneral = w.b.findConversation("C0GENERAL");

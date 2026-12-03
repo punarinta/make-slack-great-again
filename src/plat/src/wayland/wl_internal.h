@@ -129,6 +129,9 @@ public:
     // xdg_activation_v1.activate with a token someone handed us (a launcher,
     // a notification click, a second instance); empty = activate().
     void                 activateWithToken(std::string_view token) override;
+    // activate() without the hide/show re-map, so the window stays on its
+    // workspace (see plat::Window::activateInPlace).
+    void                 activateInPlace() override;
     // Wayland never tells a client where its window is, nor lets it choose
     // (WindowDesc::position is ignored too): the compositor places windows.
     std::optional<Point> position() const override { return std::nullopt; }
@@ -196,6 +199,8 @@ private:
     void destroyRole();
     void pruneBuffers();
     Size clampToMin(Size s) const;
+    // The xdg-activation token dance shared by activate() and activateInPlace().
+    void requestActivationToken();
 
     wl_surface                  *_surface    = nullptr;
     xdg_surface                 *_xdgSurface = nullptr;
