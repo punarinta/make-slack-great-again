@@ -248,6 +248,19 @@ else()
     message(FATAL_ERROR "MSGA_PLATFORM must be native or port, not ${MSGA_PLATFORM}")
 endif()
 
+# The MCP server (src/app/mcp): a local, loopback MCP endpoint hosted by the
+# app. POSIX only — no Windows, no port build, no demo. Placed after the
+# MSGA_PLATFORM block above so MSGA_PORT is resolved before it is read.
+if(WIN32 OR MSGA_PORT OR MSGA_DEMO)
+    set(_mcp_default OFF)
+else()
+    set(_mcp_default ON)
+endif()
+option(MSGA_MCP "Build the MCP server (Settings → System → MCP server)" ${_mcp_default})
+if(MSGA_MCP)
+    target_compile_definitions(msga_flags INTERFACE MSGA_MCP)
+endif()
+
 # MSGA_FREEDESKTOP (a CMake variable and, on msga_flags, a define for the
 # code): Linux and the BSDs, X11/Wayland desktops with the freedesktop.org
 # conventions: XDG dirs, .desktop launchers, xdg-open/xdg-mime, D-Bus

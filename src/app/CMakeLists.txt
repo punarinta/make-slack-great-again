@@ -79,6 +79,11 @@ add_library(msga_app_slack STATIC
 )
 target_link_libraries(msga_app_slack PUBLIC msga_app_core msga_net msga_flags)
 
+# The MCP server (POSIX, non-demo builds only; see the root MSGA_MCP option).
+if(MSGA_MCP)
+    add_subdirectory(mcp)
+endif()
+
 # msga_app_update — the in-app updater (msga.app manifests, the download, the
 # binary swap).
 if(MSGA_SELF_UPDATE)
