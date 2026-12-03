@@ -2560,6 +2560,10 @@ msgid "Regenerate"
 msgstr ""
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "No token to copy."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Token copied."
 msgstr ""
 
@@ -2576,7 +2580,7 @@ msgid "Write permissions"
 msgstr ""
 
 #: src/app/screens/settings/settings_pages.cpp
-msgid "One policy per group: off, on everywhere, a channel allowlist (C1,C2), or a denylist (!C3). Read-only tools always run."
+msgid "One policy per group: off, on everywhere, a channel allowlist (C1,C2), or a denylist (!C3). User groups is on or off only; a channel list does not apply. Read-only tools always run."
 msgstr ""
 
 #: src/app/screens/settings/settings_pages.cpp
@@ -2605,6 +2609,10 @@ msgstr ""
 
 #: src/app/screens/settings/settings_pages.cpp
 msgid "User groups"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "off, on"
 msgstr ""
 
 #: src/app/screens/settings/settings_pages.cpp

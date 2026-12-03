@@ -559,7 +559,7 @@ void Server::handleHttpAsync(const http::Request &req, http::Reply reply) {
     if (!_impl->opts.token.empty()) {
         std::string                auth    = req.header("authorization");
         constexpr std::string_view kPrefix = "Bearer ";
-        if (auth.substr(0, kPrefix.size()) != kPrefix ||
+        if (!str::iequals(auth.substr(0, kPrefix.size()), kPrefix) ||
             !token::equal(auth.substr(kPrefix.size()), _impl->opts.token)) {
             http::Response r;
             r.status = 401;

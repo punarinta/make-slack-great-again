@@ -61,16 +61,47 @@ void jsonSend(const std::shared_ptr<JsonRetry> &st) {
     );
 }
 
+// A capped body sink for a file download: appends the 2xx answer's bytes on
+// the net worker and stops the exchange once `max` would be exceeded, so an
+// oversized file is refused before it is ever buffered whole.
+class CappedBody final : public net::Handler {
+public:
+    explicit CappedBody(int64_t max) : _max(max) { streamBody = true; }
+
+    // A fresh attempt: a 429 retry must not keep the throttled attempt's bytes.
+    void reset() {
+        _body.clear();
+        _tooBig = false;
+    }
+    bool body(const char *data, size_t n) override {
+        if (int64_t(_body.size()) + int64_t(n) > _max) {
+            _tooBig = true;
+            return false; // stop the exchange with error "sink"
+        }
+        _body.append(data, n);
+        return true;
+    }
+    std::string take() { return std::move(_body); }
+    bool        tooBig() const { return _tooBig; }
+
+private:
+    int64_t     _max;
+    std::string _body;
+    bool        _tooBig = false;
+};
+
 // The same for an authenticated file GET, whose 429 is an HTTP status (no
 // parsed document to read Retry-After from).
 struct FileRetry {
-    plat::App            &app;
-    net::Client          &client;
-    slack::Auth           auth;
-    std::string           url;
-    DownloadDone          done;
-    std::function<bool()> alive;
-    int                   attempt = 0;
+    plat::App                  &app;
+    net::Client                &client;
+    slack::Auth                 auth;
+    std::string                 url;
+    DownloadDone                done;
+    int64_t                     maxBytes = 0;
+    std::shared_ptr<CappedBody> sink; // set only when maxBytes > 0
+    std::function<bool()>       alive;
+    int                         attempt = 0;
 };
 
 void fileSend(const std::shared_ptr<FileRetry> &st) {
@@ -80,6 +111,10 @@ void fileSend(const std::shared_ptr<FileRetry> &st) {
     req.method = "GET";
     req.url    = st->url;
     slack::addAuthHeaders(req.headers, st->auth);
+    if (st->sink) {
+        st->sink->reset();
+        req.handler = st->sink;
+    }
     st->client.send(std::move(req), [st](net::Response r) {
         if (st->alive && !st->alive())
             return;
@@ -93,10 +128,23 @@ void fileSend(const std::shared_ptr<FileRetry> &st) {
             });
             return;
         }
+        // The handler's false ends the exchange with error "sink"; report the
+        // cap, not that transport detail.
+        if (st->sink && st->sink->tooBig()) {
+            st->done(
+                {}, str::concat({"file is over the ", str::number(st->maxBytes), " byte cap"})
+            );
+            return;
+        }
         std::string err = r.error;
         if (err.empty() && !r.ok())
             err = str::concat({"http ", str::number(r.status)});
-        st->done(err.empty() ? std::move(r.body) : std::string(), err);
+        if (!err.empty()) {
+            st->done({}, err);
+            return;
+        }
+        // Streaming does not fill Response::body; the bytes are the sink's.
+        st->done(st->sink ? st->sink->take() : std::move(r.body), {});
     });
 }
 
@@ -121,9 +169,9 @@ void savedList(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           filter,
+    std::string_view      filter,
     int                   limit,
-    std::string           cursor,
+    std::string_view      cursor,
     ApiDone               done,
     std::function<bool()> alive
 ) {
@@ -140,9 +188,9 @@ void savedUpdate(
     plat::App             &app,
     net::Client           &client,
     const slack::Auth     &auth,
-    std::string            itemId,
-    std::string            ts,
-    std::string            mark,
+    std::string_view       itemId,
+    std::string_view       ts,
+    std::string_view       mark,
     std::optional<int64_t> dateDue,
     ApiDone                done,
     std::function<bool()>  alive
@@ -173,10 +221,10 @@ void usergroupsCreate(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           name,
-    std::string           handle,
-    std::string           description,
-    std::string           channels,
+    std::string_view      name,
+    std::string_view      handle,
+    std::string_view      description,
+    std::string_view      channels,
     ApiDone               done,
     std::function<bool()> alive
 ) {
@@ -197,11 +245,11 @@ void usergroupsUpdate(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           usergroup,
-    std::string           name,
-    std::string           handle,
-    std::string           description,
-    std::string           channels,
+    std::string_view      usergroup,
+    std::string_view      name,
+    std::string_view      handle,
+    std::string_view      description,
+    std::string_view      channels,
     ApiDone               done,
     std::function<bool()> alive
 ) {
@@ -224,8 +272,8 @@ void usergroupsUsersUpdate(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           usergroup,
-    std::string           users,
+    std::string_view      usergroup,
+    std::string_view      users,
     ApiDone               done,
     std::function<bool()> alive
 ) {
@@ -267,7 +315,7 @@ void filesInfo(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           fileId,
+    std::string_view      fileId,
     ApiDone               done,
     std::function<bool()> alive
 ) {
@@ -282,11 +330,14 @@ void downloadFile(
     const slack::Auth    &auth,
     std::string           url,
     DownloadDone          done,
+    int64_t               maxBytes,
     std::function<bool()> alive
 ) {
-    auto st = std::make_shared<FileRetry>(
-        FileRetry{app, client, auth, std::move(url), std::move(done), std::move(alive)}
-    );
+    auto st = std::make_shared<FileRetry>(FileRetry{
+        app, client, auth, std::move(url), std::move(done), maxBytes, {}, std::move(alive)
+    });
+    if (maxBytes > 0)
+        st->sink = std::make_shared<CappedBody>(maxBytes);
     fileSend(st);
 }
 

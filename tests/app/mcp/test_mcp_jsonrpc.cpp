@@ -94,6 +94,34 @@ TEST("mcp_jsonrpc: on/off gate spellings are case-insensitive") {
     }
 }
 
+TEST("mcp_jsonrpc: a channel list cannot scope a workspace-wide group") {
+    // The User groups field is on/off only, so a hand-edited list fails closed.
+    for (const char *text : {"C1,C2", "!C3"}) {
+        mcp::Gates g;
+        g.usergroupsWrite = text;
+        CHECK_FALSE(g.toolEnabled("usergroups_create"));
+        CHECK_FALSE(g.groupEnabled("usergroups-write"));
+        CHECK_FALSE(g.groupUnrestricted("usergroups-write"));
+    }
+    mcp::Gates on;
+    on.usergroupsWrite = "on";
+    CHECK(on.toolEnabled("usergroups_create"));
+    CHECK(on.groupEnabled("usergroups-write"));
+    CHECK(on.groupUnrestricted("usergroups-write"));
+
+    // saved_clear_completed needs an unrestricted policy; a list is not one.
+    mcp::Gates list;
+    list.savedWrite = "C1,C2";
+    CHECK(list.toolEnabled("saved_clear_completed"));
+    CHECK_FALSE(list.groupUnrestricted("saved-write"));
+    mcp::Gates deny;
+    deny.savedWrite = "!C3";
+    CHECK_FALSE(deny.groupUnrestricted("saved-write"));
+    mcp::Gates all;
+    all.savedWrite = "true";
+    CHECK(all.groupUnrestricted("saved-write"));
+}
+
 // A JSON-RPC notification has no "id": MCP Streamable HTTP answers 202 with no
 // body. It must not fall through to the unknown-method error (-32601).
 TEST("mcp_jsonrpc: a notification is 202 with an empty body") {

@@ -83,6 +83,12 @@ std::string_view policyText(const Gates &g, std::string_view group) {
     return {};
 }
 
+// Groups whose effect is workspace-wide, so a per-channel list cannot scope
+// them; only on-everywhere enables them (a hand-edited list fails closed).
+bool workspaceWide(std::string_view group) {
+    return group == "usergroups-write";
+}
+
 // Whether `enabledTools` (a comma list) names `toolName`; empty entries are
 // ignored.
 bool inEnabledTools(std::string_view enabledTools, std::string_view toolName) {
@@ -99,8 +105,14 @@ bool Gates::toolEnabled(std::string_view toolName) const {
     if (!row)
         return false;
     // A gated tool needs its group on; a read-only tool (gate "") is exempt.
-    if (row->gate[0] != '\0' && parsePolicy(policyText(*this, row->gate)).kind == Policy::Off)
-        return false;
+    if (row->gate[0] != '\0') {
+        const Policy p = parsePolicy(policyText(*this, row->gate));
+        if (p.kind == Policy::Off)
+            return false;
+        // A workspace-wide group cannot be scoped by a channel list.
+        if (workspaceWide(row->gate) && p.kind != Policy::All)
+            return false;
+    }
     // A non-empty allowlist intersects: a tool it does not name is off. This
     // is deliberately strict: a gated tool needs both its group on and a place
     // in the list, so the allowlist can narrow the surface, never widen it.
@@ -125,7 +137,17 @@ bool Gates::channelAllowed(std::string_view group, std::string_view channelId) c
 }
 
 bool Gates::groupEnabled(std::string_view group) const {
-    return parsePolicy(policyText(*this, group)).kind != Policy::Off;
+    const Policy p = parsePolicy(policyText(*this, group));
+    if (p.kind == Policy::Off)
+        return false;
+    // A workspace-wide group is on only when it is on-everywhere.
+    if (workspaceWide(group) && p.kind != Policy::All)
+        return false;
+    return true;
+}
+
+bool Gates::groupUnrestricted(std::string_view group) const {
+    return parsePolicy(policyText(*this, group)).kind == Policy::All;
 }
 
 } // namespace mcp

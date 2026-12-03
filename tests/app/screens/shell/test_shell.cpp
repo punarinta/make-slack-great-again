@@ -49,6 +49,9 @@
 #include "app/screens/messages/message_list.h"
 #include "app/screens/messages/thread_panel.h"
 #endif
+#ifdef MSGA_MCP
+#include "app/mcp/server.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -5797,5 +5800,34 @@ TEST("shell: the MCP server starts only when enabled") {
     h.settings.mcpEnabled = false;
     accounts.applyMcpSettings();
     CHECK(accounts.mcpPort() == 0);
+}
+
+// A port already in use fails once: later settings changes (theme, tray…) that
+// leave the port and token alone don't retry the bind or re-show the error.
+TEST("shell: a failed MCP bind is not retried on every settings change") {
+    Harness         h;
+    net::Client     client(app().platform());
+    shell::Accounts accounts(
+        h.ctx, *h.sh, *h.win, h.settings, [] {}, h.backend, client, std::string()
+    );
+    // Another listener holds an ephemeral loopback port.
+    mcp::Server blocker(&app().platform(), &client, accounts, {0, "t", nullptr});
+    std::string error;
+    REQUIRE(blocker.start(&error));
+    h.settings.mcpPort    = blocker.port();
+    h.settings.mcpEnabled = true;
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpPort() == 0);
+    CHECK(h.sh->errorBanner()->visible());
+    h.sh->hideError();
+    // Same configuration: no second attempt, so no second error.
+    accounts.applyMcpSettings();
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+    // Re-enabling is a fresh attempt.
+    h.settings.mcpEnabled = false;
+    accounts.applyMcpSettings();
+    h.settings.mcpEnabled = true;
+    accounts.applyMcpSettings();
+    CHECK(h.sh->errorBanner()->visible());
 }
 #endif

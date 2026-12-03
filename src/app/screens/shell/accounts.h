@@ -181,8 +181,8 @@ private:
     // could resolve a workspace from goes.
     mcp::Gates                   _gates;
     std::unique_ptr<mcp::Server> _mcp;
-    int                          _mcpPort = 0; // the running server's port
-    std::string                  _mcpToken;    // the token it was started with
+    int                          _mcpPort = 0; // the port last tried, bound or not
+    std::string                  _mcpToken;    // the token it was tried with
 #endif
     Running                              *_active = nullptr; // the one the screens show
     std::string                           _activeKey;
@@ -194,9 +194,10 @@ private:
     std::weak_ptr<slack::SocketMode>      _socketMode; // held by the Slack backends
     std::unique_ptr<claude::Links>        _links;
 #ifdef MSGA_MCP
-    // list()'s storage: it returns a span the server reads immediately, and a
-    // const method still has to fill a buffer somewhere.
+    // list()/find() storage: find() returns a pointer into it that the server
+    // reads immediately, and a const method still has to fill a buffer somewhere.
     mutable std::vector<mcp::Workspace> _mcpScratch;
+    void fillMcpScratch() const; // the running Slack workspaces, into _mcpScratch
 #endif
 };
 

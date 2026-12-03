@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <ctime>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -29,161 +30,161 @@ namespace mcp::tools {
 namespace {
 
 // The table. One row per tool, in advertised order; Task 12 reads `gate`.
-// Every schema carries the optional `workspace` selector the aggregate
-// endpoint uses.
+// schemaJson adds the optional `workspace` selector the aggregate endpoint
+// uses to every schema but list_workspaces', so the literals leave it out.
 const Row kTools[] = {
     {
         "conversations_history",
         "Get Conversation History",
         "Get messages from a channel or DM by channel_id, #name, or @username",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @ (e.g. #general, @alice)"},"include_activity_messages":{"type":"boolean","description":"Include activity messages such as channel_join or channel_leave (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 7d, 1w, 30d, 1m, 90d) or message count (e.g. 50). Must be empty when cursor is provided."},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @ (e.g. #general, @alice)"},"include_activity_messages":{"type":"boolean","description":"Include activity messages such as channel_join or channel_leave (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 7d, 1w, 30d, 1m, 90d) or message count (e.g. 50). Must be empty when cursor is provided."}},"required":["channel_id"]})J",
         "",
     },
     {
         "conversations_replies",
         "Get Thread Replies",
         "Get the replies of a message thread by channel_id and thread_ts",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Parent message timestamp in format 1234567890.123456"},"include_activity_messages":{"type":"boolean","description":"Include activity messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 30d, 90d) or message count (e.g. 50). Must be empty when cursor is provided."},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id","thread_ts"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Parent message timestamp in format 1234567890.123456"},"include_activity_messages":{"type":"boolean","description":"Include activity messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 30d, 90d) or message count (e.g. 50). Must be empty when cursor is provided."}},"required":["channel_id","thread_ts"]})J",
         "",
     },
     {
         "conversations_search_messages",
         "Search Messages",
         "Search Slack messages by query, filters, or a full Slack message URL",
-        R"J({"type":"object","properties":{"search_query":{"type":"string","description":"Search query or full Slack message URL"},"filter_in_channel":{"type":"string","description":"Filter to a public/private channel ID or #name"},"filter_in_im_or_mpim":{"type":"string","description":"Filter to a DM/MPIM ID or @username"},"filter_users_with":{"type":"string","description":"Filter threads/DMs with a specific user ID or @username"},"filter_users_from":{"type":"string","description":"Filter messages from a specific user ID or @username"},"filter_date_before":{"type":"string","description":"Filter messages sent before date (YYYY-MM-DD, month, Today, Yesterday)"},"filter_date_after":{"type":"string","description":"Filter messages sent after date"},"filter_date_on":{"type":"string","description":"Filter messages sent on date"},"filter_date_during":{"type":"string","description":"Filter messages sent during period"},"filter_threads_only":{"type":"boolean","description":"Include only thread messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from previous search response"},"limit":{"type":"integer","description":"Max results per page (1-100, default: 20)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{"search_query":{"type":"string","description":"Search query or full Slack message URL"},"filter_in_channel":{"type":"string","description":"Filter to a public/private channel ID or #name"},"filter_in_im_or_mpim":{"type":"string","description":"Filter to a DM/MPIM ID or @username"},"filter_users_with":{"type":"string","description":"Filter threads/DMs with a specific user ID or @username"},"filter_users_from":{"type":"string","description":"Filter messages from a specific user ID or @username"},"filter_date_before":{"type":"string","description":"Filter messages sent before date (YYYY-MM-DD, month, Today, Yesterday)"},"filter_date_after":{"type":"string","description":"Filter messages sent after date"},"filter_date_on":{"type":"string","description":"Filter messages sent on date"},"filter_date_during":{"type":"string","description":"Filter messages sent during period"},"filter_threads_only":{"type":"boolean","description":"Include only thread messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from previous search response"},"limit":{"type":"integer","description":"Max results per page (1-100, default: 20)"}}})J",
         "",
     },
     {
         "conversations_unreads",
         "Get Unread Messages",
         "List channels and DMs with unread messages, sorted by priority",
-        R"J({"type":"object","properties":{"include_messages":{"type":"boolean","description":"If true (default), fetch unread messages; if false, return summary only"},"channel_types":{"type":"string","description":"Channel filter: 'all' (default), 'dm', 'group_dm', 'partner', 'internal'"},"max_channels":{"type":"integer","description":"Max channels to process (default: 50)"},"max_messages_per_channel":{"type":"integer","description":"Max messages per channel (default: 10)"},"mentions_only":{"type":"boolean","description":"If true, only return channels with @mentions (default: false)"},"include_muted":{"type":"boolean","description":"If true, include muted channels (default: false)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{"include_messages":{"type":"boolean","description":"If true (default), fetch unread messages; if false, return summary only"},"channel_types":{"type":"string","description":"Channel filter: 'all' (default), 'dm', 'group_dm', 'partner', 'internal'"},"max_channels":{"type":"integer","description":"Max channels to process (1-50, default: 50)"},"max_messages_per_channel":{"type":"integer","description":"Max messages per channel (default: 10)"},"mentions_only":{"type":"boolean","description":"If true, only return channels with @mentions (default: false)"},"include_muted":{"type":"boolean","description":"If true, include muted channels (default: false)"}}})J",
         "",
     },
     {
         "channels_list",
         "List Channels",
         "List channels the workspace exposes, with optional type and text filters",
-        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types: public_channel, private_channel, im, mpim"},"sort":{"type":"string","description":"Optional sort: 'popularity'"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"},"query":{"type":"string","description":"Optional case-insensitive substring query"},"query_targets":{"type":"string","description":"Comma-separated fields to match query against: name, topic, purpose (default: name)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_types"]})J",
+        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types: public_channel, private_channel, im, mpim"},"sort":{"type":"string","description":"Optional sort: 'popularity'"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"},"query":{"type":"string","description":"Optional case-insensitive substring query"},"query_targets":{"type":"string","description":"Comma-separated fields to match query against: name, topic, purpose (default: name)"}},"required":["channel_types"]})J",
         "",
     },
     {
         "channels_me",
         "List My Channels",
         "List channels the authenticated user is a member of",
-        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types (default: public_channel,private_channel)"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types (default: public_channel,private_channel)"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"}}})J",
         "",
     },
     {
         "users_search",
         "Search Users",
         "Search users by real name, display name, username, email, or user ID",
-        R"J({"type":"object","properties":{"query":{"type":"string","description":"Query matching real name, display name, username, email, or Slack user ID"},"limit":{"type":"integer","description":"Max results to return (1-100, default: 10)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["query"]})J",
+        R"J({"type":"object","properties":{"query":{"type":"string","description":"Query matching real name, display name, username, email, or Slack user ID"},"limit":{"type":"integer","description":"Max results to return (1-100, default: 10)"}},"required":["query"]})J",
         "",
     },
     {
         "saved_list",
         "List Saved Items",
         "List items saved for later, optionally hydrated with their messages",
-        R"J({"type":"object","properties":{"filter":{"type":"string","description":"Filter: 'saved' (default), 'completed', or 'archived'"},"limit":{"type":"integer","description":"Max items to return (default: 50)"},"include_messages":{"type":"boolean","description":"Fetch message content for each saved item (default: true)"},"max_messages_per_item":{"type":"integer","description":"Max messages per saved item for thread replies (default: 5)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{"filter":{"type":"string","description":"Filter: 'saved' (default), 'completed', or 'archived'"},"limit":{"type":"integer","description":"Max items to return (1-50, default: 50)"},"include_messages":{"type":"boolean","description":"Fetch message content for each saved item (default: true)"},"max_messages_per_item":{"type":"integer","description":"Max messages per saved item for thread replies (default: 5)"}}})J",
         "",
     },
     {
         "usergroups_list",
         "List User Groups",
         "List Slack user groups, optionally including members and counts",
-        R"J({"type":"object","properties":{"include_users":{"type":"boolean","description":"Include comma-separated user IDs in each group (default: false)"},"include_count":{"type":"boolean","description":"Include user count (default: true)"},"include_disabled":{"type":"boolean","description":"Include disabled/archived groups (default: false)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{"include_users":{"type":"boolean","description":"Include comma-separated user IDs in each group (default: false)"},"include_count":{"type":"boolean","description":"Include user count (default: true)"},"include_disabled":{"type":"boolean","description":"Include disabled/archived groups (default: false)"}}})J",
         "",
     },
     {
         "attachment_get_data",
         "Get Attachment Data",
         "Download a Slack file attachment as base64 data (max 5 MB)",
-        R"J({"type":"object","properties":{"file_id":{"type":"string","description":"Slack file ID (e.g. F0123456789)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["file_id"]})J",
+        R"J({"type":"object","properties":{"file_id":{"type":"string","description":"Slack file ID (e.g. F0123456789)"}},"required":["file_id"]})J",
         "attachment",
     },
     {
         "usergroups_me",
         "My User Groups",
         "List the authenticated user's user groups, or join/leave a user group",
-        R"J({"type":"object","properties":{"action":{"type":"string","description":"Action: 'list', 'join', or 'leave'"},"usergroup_id":{"type":"string","description":"User group ID (e.g. S0123456789), required for 'join' and 'leave'"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["action"]})J",
+        R"J({"type":"object","properties":{"action":{"type":"string","description":"Action: 'list', 'join', or 'leave'"},"usergroup_id":{"type":"string","description":"User group ID (e.g. S0123456789), required for 'join' and 'leave'"}},"required":["action"]})J",
         "",
     },
     {
         "conversations_add_message",
         "Post Message",
         "Post a message to a channel or DM, optionally as a thread reply",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Optional thread timestamp (1234567890.123456) to reply in a thread"},"text":{"type":"string","description":"Message text in the format specified by content_type"},"content_type":{"type":"string","description":"Content type: 'text/markdown' (default) or 'text/plain'"},"blocks":{"type":"string","description":"Optional raw Slack Block Kit JSON array string"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Optional thread timestamp (1234567890.123456) to reply in a thread"},"text":{"type":"string","description":"Message text in the format specified by content_type"},"content_type":{"type":"string","description":"Content type: 'text/markdown' (default) or 'text/plain'"},"blocks":{"type":"string","description":"Optional raw Slack Block Kit JSON array string"}},"required":["channel_id"]})J",
         "add-message",
     },
     {
         "reactions_add",
         "Add Reaction",
         "Add an emoji reaction to a message",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"timestamp":{"type":"string","description":"Timestamp of the target message (1234567890.123456)"},"emoji":{"type":"string","description":"Emoji name without colons (e.g. thumbsup, rocket)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id","timestamp","emoji"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"timestamp":{"type":"string","description":"Timestamp of the target message (1234567890.123456)"},"emoji":{"type":"string","description":"Emoji name without colons (e.g. thumbsup, rocket)"}},"required":["channel_id","timestamp","emoji"]})J",
         "reaction",
     },
     {
         "reactions_remove",
         "Remove Reaction",
         "Remove an emoji reaction from a message",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"timestamp":{"type":"string","description":"Timestamp of the target message (1234567890.123456)"},"emoji":{"type":"string","description":"Emoji name without colons (e.g. thumbsup, rocket)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id","timestamp","emoji"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"timestamp":{"type":"string","description":"Timestamp of the target message (1234567890.123456)"},"emoji":{"type":"string","description":"Emoji name without colons (e.g. thumbsup, rocket)"}},"required":["channel_id","timestamp","emoji"]})J",
         "reaction",
     },
     {
         "conversations_mark",
         "Mark Channel Read",
         "Mark a channel as read up to a timestamp (or the latest message)",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or #name/@username"},"ts":{"type":"string","description":"Timestamp to mark read up to; if omitted, marks latest message as read"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or #name/@username"},"ts":{"type":"string","description":"Timestamp to mark read up to; if omitted, marks latest message as read"}},"required":["channel_id"]})J",
         "mark",
     },
     {
         "conversations_join",
         "Join Channel",
         "Join a public channel as the authenticated user",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or #name/@username"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or #name/@username"}},"required":["channel_id"]})J",
         "channel-membership",
     },
     {
         "conversations_leave",
         "Leave Channel",
         "Leave a channel as the authenticated user",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or #name/@username"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or #name/@username"}},"required":["channel_id"]})J",
         "channel-membership",
     },
     {
         "saved_update",
         "Update Saved Item",
         "Update a saved item's completion state or due date",
-        R"J({"type":"object","properties":{"item_id":{"type":"string","description":"Channel/DM ID where the saved message lives"},"ts":{"type":"string","description":"Message timestamp of the saved item"},"mark":{"type":"string","description":"Set to 'completed' to mark done"},"date_due":{"type":"integer","description":"Unix timestamp for due date/reminder (0 to clear)"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["item_id","ts"]})J",
+        R"J({"type":"object","properties":{"item_id":{"type":"string","description":"Channel/DM ID where the saved message lives"},"ts":{"type":"string","description":"Message timestamp of the saved item"},"mark":{"type":"string","description":"Set to 'completed' to mark done"},"date_due":{"type":"integer","description":"Unix timestamp for due date/reminder (0 to clear)"}},"required":["item_id","ts"]})J",
         "saved-write",
     },
     {
         "saved_clear_completed",
         "Clear Completed Saved Items",
         "Remove all completed items from Saved for Later",
-        R"J({"type":"object","properties":{"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}}})J",
+        R"J({"type":"object","properties":{}})J",
         "saved-write",
     },
     {
         "usergroups_create",
         "Create User Group",
         "Create a Slack user group with an optional handle, description, and channels",
-        R"J({"type":"object","properties":{"name":{"type":"string","description":"Display name of the user group"},"handle":{"type":"string","description":"Optional @mention handle without @"},"description":{"type":"string","description":"Optional description"},"channels":{"type":"string","description":"Optional comma-separated default channel IDs"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["name"]})J",
+        R"J({"type":"object","properties":{"name":{"type":"string","description":"Display name of the user group"},"handle":{"type":"string","description":"Optional @mention handle without @"},"description":{"type":"string","description":"Optional description"},"channels":{"type":"string","description":"Optional comma-separated default channel IDs"}},"required":["name"]})J",
         "usergroups-write",
     },
     {
         "usergroups_update",
         "Update User Group",
         "Update a Slack user group's name, handle, description, or channels",
-        R"J({"type":"object","properties":{"usergroup_id":{"type":"string","description":"User group ID (S...)"},"name":{"type":"string"},"handle":{"type":"string"},"description":{"type":"string"},"channels":{"type":"string"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["usergroup_id"]})J",
+        R"J({"type":"object","properties":{"usergroup_id":{"type":"string","description":"User group ID (S...)"},"name":{"type":"string"},"handle":{"type":"string"},"description":{"type":"string"},"channels":{"type":"string"}},"required":["usergroup_id"]})J",
         "usergroups-write",
     },
     {
         "usergroups_users_update",
         "Update User Group Members",
         "Replace the member list of a Slack user group",
-        R"J({"type":"object","properties":{"usergroup_id":{"type":"string","description":"User group ID (S...)"},"users":{"type":"string","description":"Comma-separated user IDs replacing the entire member list"},"workspace":{"type":"string","description":"Slack workspace id, slug or name (default: the active workspace)"}},"required":["usergroup_id","users"]})J",
+        R"J({"type":"object","properties":{"usergroup_id":{"type":"string","description":"User group ID (S...)"},"users":{"type":"string","description":"Comma-separated user IDs replacing the entire member list"}},"required":["usergroup_id","users"]})J",
         "usergroups-write",
     },
     {
@@ -675,21 +676,26 @@ using PurposeMap = std::map<std::string, std::string>;
 std::string channelPageCsv(
     const std::vector<ConvView> &page, size_t end, bool more, const PurposeMap &purpose
 ) {
-    std::vector<std::vector<std::string>> rows;
-    rows.push_back({"id", "name", "topic", "purpose", "memberCount", "cursor"});
+    if (page.empty())
+        return {}; // csvAll's rule: a header with no data row is ""
+    std::string out = "id,name,topic,purpose,memberCount,cursor";
     for (size_t i = 0; i < page.size(); ++i) {
         const ConvView &c  = page[i];
         const auto      it = purpose.find(c.id);
-        rows.push_back({
-            c.id,
-            c.label,
-            c.topic,
-            it != purpose.end() ? it->second : std::string(),
-            std::to_string(c.memberCount),
-            (more && i + 1 == page.size()) ? cursorEncode(end) : std::string(),
-        });
+        out += '\n';
+        format::csvRow(
+            out,
+            {
+                c.id,
+                c.label,
+                c.topic,
+                it != purpose.end() ? it->second : std::string(),
+                std::to_string(c.memberCount),
+                (more && i + 1 == page.size()) ? cursorEncode(end) : std::string(),
+            }
+        );
     }
-    return csvAll(rows);
+    return out;
 }
 
 // A page can name up to 999 channels, and a purpose query examines every
@@ -743,7 +749,7 @@ void infoNext(const std::shared_ptr<ChannelInfo> &st) {
 // The channels_list/channels_me pipeline: filter, sort, page, and fill the
 // fields the Store lacks (purpose) from conversations.info. A purpose query
 // target forces hydration before the filter; otherwise only the returned page
-// is hydrated.
+// is hydrated. `done` gets the raw CSV (tools wrap it, the resource does not).
 void runChannelQuery(
     Ctx                      ctx,
     std::vector<ConvView>    convs,
@@ -755,21 +761,21 @@ void runChannelQuery(
     Done                     done
 ) {
     const bool        hasQuery = !query.empty();
-    const std::string needle   = str::asciiLower(query);
+    const std::string needle   = query; // icontains folds case on both sides
     const bool        purposeTarget =
         hasQuery && std::find(targets.begin(), targets.end(), "purpose") != targets.end();
     const bool hasClient = ctx.client && ctx.workspace.auth;
 
     auto storeMatch = [&](const ConvView &c) {
         for (const std::string &t : targets) {
-            std::string hay;
+            std::string_view hay;
             if (t == "name")
                 hay = c.label;
             else if (t == "topic")
                 hay = c.topic;
             else
                 continue; // purpose is decided after hydration
-            if (str::asciiLower(hay).find(needle) != std::string::npos)
+            if (str::icontains(hay, needle))
                 return true;
         }
         return false;
@@ -777,7 +783,9 @@ void runChannelQuery(
     auto pageOf = [&](std::vector<ConvView> &v) {
         const size_t          start = std::min(offset, v.size());
         const size_t          end   = std::min(start + size_t(limit), v.size());
-        std::vector<ConvView> page(v.begin() + start, v.begin() + end);
+        std::vector<ConvView> page(
+            std::make_move_iterator(v.begin() + start), std::make_move_iterator(v.begin() + end)
+        );
         return std::make_pair(std::move(page), end);
     };
 
@@ -793,7 +801,7 @@ void runChannelQuery(
         }
         sortConvs(convs, popularity);
         auto [page, end] = pageOf(convs);
-        ok(done, channelPageCsv(page, end, end < convs.size(), {}));
+        done(channelPageCsv(page, end, end < convs.size(), {}));
         return;
     }
 
@@ -803,14 +811,22 @@ void runChannelQuery(
         auto st     = std::make_shared<ChannelInfo>();
         st->ctx     = ctx;
         st->purpose = pm;
-        for (const ConvView &c : convs)
-            st->ids.push_back(c.id);
-        st->done = [convs, needle, targets, offset, limit, popularity, done, pm]() mutable {
+        // infoNext stops at index kMaxHydrations, so later ids would never be read.
+        for (size_t i = 0; i < std::min(convs.size(), kMaxHydrations); ++i)
+            st->ids.push_back(convs[i].id);
+        st->done = [convs = std::move(convs),
+                    needle,
+                    targets = std::move(targets),
+                    offset,
+                    limit,
+                    popularity,
+                    done = std::move(done),
+                    pm]() mutable {
             std::vector<ConvView> kept;
             for (ConvView &c : convs) {
                 bool hit = false;
                 for (const std::string &t : targets) {
-                    std::string hay;
+                    std::string_view hay;
                     if (t == "name")
                         hay = c.label;
                     else if (t == "topic")
@@ -820,7 +836,7 @@ void runChannelQuery(
                         if (it != pm->end())
                             hay = it->second;
                     }
-                    if (str::asciiLower(hay).find(needle) != std::string::npos) {
+                    if (str::icontains(hay, needle)) {
                         hit = true;
                         break;
                     }
@@ -831,8 +847,11 @@ void runChannelQuery(
             sortConvs(kept, popularity);
             const size_t          start = std::min(offset, kept.size());
             const size_t          end   = std::min(start + size_t(limit), kept.size());
-            std::vector<ConvView> page(kept.begin() + start, kept.begin() + end);
-            ok(done, channelPageCsv(page, end, end < kept.size(), *pm));
+            std::vector<ConvView> page(
+                std::make_move_iterator(kept.begin() + start),
+                std::make_move_iterator(kept.begin() + end)
+            );
+            done(channelPageCsv(page, end, end < kept.size(), *pm));
         };
         infoNext(st);
         return;
@@ -853,10 +872,10 @@ void runChannelQuery(
     auto       st    = std::make_shared<ChannelInfo>();
     st->ctx          = ctx;
     st->purpose      = pm;
-    for (const ConvView &c : page)
-        st->ids.push_back(c.id);
-    st->done = [page = std::move(page), end, more, done, pm]() mutable {
-        ok(done, channelPageCsv(page, end, more, *pm));
+    for (size_t i = 0; i < std::min(page.size(), kMaxHydrations); ++i)
+        st->ids.push_back(page[i].id);
+    st->done = [page = std::move(page), end, more, done = std::move(done), pm]() mutable {
+        done(channelPageCsv(page, end, more, *pm));
     };
     infoNext(st);
 }
@@ -925,7 +944,7 @@ void handleChannelsList(Ctx &ctx, const json::Value &args, Done done) {
         offset,
         limit,
         popularity,
-        std::move(done)
+        [done = std::move(done)](std::string csv) { ok(done, std::move(csv)); }
     );
 }
 
@@ -952,36 +971,33 @@ void handleChannelsMe(Ctx &ctx, const json::Value &args, Done done) {
         return;
     }
     runChannelQuery(
-        ctx, convViews(*store, types, true), "", {}, offset, limit, false, std::move(done)
+        ctx,
+        convViews(*store, types, true),
+        "",
+        {},
+        offset,
+        limit,
+        false,
+        [done = std::move(done)](std::string csv) { ok(done, std::move(csv)); }
     );
 }
 
 // ── users_search (from the live Store) ─────────────────────────────────────
 
 bool userMatches(const model::User &u, const std::string &needle) {
-    const std::string fields[] = {
-        str::asciiLower(u.id),
-        str::asciiLower(u.name),
-        str::asciiLower(u.realName),
-        str::asciiLower(u.profileName),
-        str::asciiLower(u.displayName),
-        str::asciiLower(u.email),
-        str::asciiLower(u.title),
-    };
-    for (const std::string &f : fields)
-        if (f.find(needle) != std::string::npos)
+    for (const std::string *f :
+         {&u.id, &u.name, &u.realName, &u.profileName, &u.displayName, &u.email, &u.title})
+        if (str::icontains(*f, needle))
             return true;
     return false;
 }
 
 int userRank(const model::User &u, const std::string &needle) {
-    if (str::asciiLower(u.id) == needle || str::asciiLower(u.name) == needle ||
-        str::asciiLower(u.email) == needle)
+    if (str::iequals(u.id, needle) || str::iequals(u.name, needle) || str::iequals(u.email, needle))
         return 0;
-    if (str::startsWith(str::asciiLower(u.realName), needle) ||
-        str::startsWith(str::asciiLower(u.profileName), needle) ||
-        str::startsWith(str::asciiLower(u.displayName), needle))
-        return 1;
+    for (const std::string *f : {&u.realName, &u.profileName, &u.displayName})
+        if (str::iequals(std::string_view(*f).substr(0, needle.size()), needle))
+            return 1;
     return 2;
 }
 
@@ -1010,10 +1026,9 @@ void handleUsersSearch(Ctx &ctx, const json::Value &args, Done done) {
     int limit = args["limit"].isNumber() ? int(args["limit"].integer()) : 10;
     limit     = std::clamp(limit, 1, 100);
 
-    std::string needle = query;
+    std::string needle = query; // userMatches/userRank fold case themselves
     if (!needle.empty() && needle.front() == '@')
         needle = needle.substr(1);
-    needle = str::asciiLower(needle);
 
     // The exact id to keep a deleted user for, with any leading '@' stripped.
     std::string exactId = query;
@@ -1047,42 +1062,50 @@ void handleUsersSearch(Ctx &ctx, const json::Value &args, Done done) {
     if (hits.size() > size_t(limit))
         hits.resize(size_t(limit));
 
-    std::vector<std::vector<std::string>> rows;
-    rows.push_back(
-        {"UserID", "UserName", "RealName", "DisplayName", "Email", "Title", "DMChannelID"}
-    );
+    std::string csv;
     for (const Hit &h : hits) {
         const model::User &u    = store->user(h.u);
         const std::string  real = u.realName.empty() ? u.profileName : u.realName;
-        rows.push_back(
-            {u.id, u.name, real, u.profileName, u.email, u.title, dmChannelFor(*store, u.id)}
+        if (csv.empty())
+            csv = "UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID";
+        csv += '\n';
+        format::csvRow(
+            csv, {u.id, u.name, real, u.profileName, u.email, u.title, dmChannelFor(*store, u.id)}
         );
     }
-    ok(done, csvAll(rows));
+    ok(done, std::move(csv));
 }
 
 // Every user as users_search's CSV (same columns), sorted by id: the
 // slack://<workspace>/users resource body.
 std::string usersDirectoryCsv(const model::Store &store) {
-    std::vector<std::string> ids;
-    for (size_t i = 0; i < store.userCount(); ++i) {
-        const model::User &u = store.user(model::UserRef(i));
-        if (!u.id.empty())
-            ids.push_back(u.id);
+    // Each user's DM channel in one pass (the first DM wins, as dmChannelFor).
+    std::vector<const std::string *> dm(store.userCount(), nullptr);
+    for (size_t i = 0; i < store.conversationCount(); ++i) {
+        const model::Conversation &c = store.conversation(model::ConvRef(i));
+        if (c.kind == model::ConvKind::Dm && c.dmUser < dm.size() && !dm[c.dmUser])
+            dm[c.dmUser] = &c.id;
     }
-    std::sort(ids.begin(), ids.end());
-    std::vector<std::vector<std::string>> rows;
-    rows.push_back(
-        {"UserID", "UserName", "RealName", "DisplayName", "Email", "Title", "DMChannelID"}
-    );
-    for (const std::string &id : ids) {
-        const model::User &u    = store.user(store.findUser(id));
+    std::vector<model::UserRef> refs;
+    for (size_t i = 0; i < store.userCount(); ++i)
+        if (!store.user(model::UserRef(i)).id.empty())
+            refs.push_back(model::UserRef(i));
+    if (refs.empty())
+        return {}; // csvAll's rule: a header with no data row is ""
+    std::sort(refs.begin(), refs.end(), [&](model::UserRef a, model::UserRef b) {
+        return store.user(a).id < store.user(b).id;
+    });
+    std::string out = "UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID";
+    for (const model::UserRef r : refs) {
+        const model::User &u    = store.user(r);
         const std::string  real = u.realName.empty() ? u.profileName : u.realName;
-        rows.push_back(
-            {u.id, u.name, real, u.profileName, u.email, u.title, dmChannelFor(store, u.id)}
+        out += '\n';
+        format::csvRow(
+            out,
+            {u.id, u.name, real, u.profileName, u.email, u.title, dm[r] ? *dm[r] : std::string()}
         );
     }
-    return csvAll(rows);
+    return out;
 }
 
 // ── conversations_history / conversations_replies (API) ────────────────────
@@ -1149,19 +1172,45 @@ void handleHistory(Ctx &ctx, const json::Value &args, bool replies, Done done) {
                 fail(done, err);
                 return;
             }
-            const model::Store &store = *ctx.workspace.store;
-            const json::Value   root  = doc.root();
-            const std::string   nextCursor(root["response_metadata"]["next_cursor"].str());
-            std::vector<std::vector<std::string>> rows;
-            rows.push_back(splitStrings(kMessageHeader, ','));
+            const model::Store      &store = *ctx.workspace.store;
+            const json::Value        root  = doc.root();
+            const std::string        nextCursor(root["response_metadata"]["next_cursor"].str());
+            // Built in place. The last row is held back until the cursor is
+            // known: the cursor is the last column, so it has to go through
+            // csvRow (quoting) rather than be appended raw.
+            std::string              csv;
+            std::vector<std::string> pending;
+            bool                     havePending = false;
+            auto                     flush       = [&] {
+                if (csv.empty())
+                    csv = kMessageHeader;
+                csv += '\n';
+                format::csvRow(csv, pending);
+                havePending = false;
+            };
             for (json::Value m : root["messages"]) {
                 if (isActivitySubtype(m["subtype"].str()) && !includeActivity)
                     continue;
-                rows.push_back(messageRow(m, store, channel, ctx.workspace.teamId, ""));
+                if (havePending)
+                    flush();
+                pending     = messageRow(m, store, channel, ctx.workspace.teamId, "");
+                havePending = true;
             }
-            if (rows.size() > 1 && !nextCursor.empty())
-                rows.back().back() = nextCursor;
-            ok(done, csvAll(rows));
+            if (!nextCursor.empty()) {
+                // The cursor must ride the last row even when no message
+                // survived (an all-activity page); a row of empty fields
+                // carries it, so the agent knows the channel is not finished.
+                if (!havePending) {
+                    pending = splitStrings(kMessageHeader, ',');
+                    for (std::string &f : pending)
+                        f.clear();
+                }
+                havePending    = true;
+                pending.back() = nextCursor;
+            }
+            if (havePending)
+                flush();
+            ok(done, std::move(csv));
         }
     );
 }
@@ -1255,10 +1304,14 @@ std::string normalizeDate(std::string_view raw) {
 }
 
 // The page number of a search cursor (base64 "page:N" or a bare integer).
-int searchPage(std::string_view raw) {
+// False when it is neither, so the caller reports a bad cursor instead of
+// silently restarting at page 1.
+bool searchPage(std::string_view raw, int *page) {
     const std::string trimmed = trimStr(raw);
-    if (trimmed.empty())
-        return 1;
+    if (trimmed.empty()) {
+        *page = 1;
+        return true;
+    }
     std::string decoded;
     if (crypto::base64Decode(trimmed, &decoded)) {
         // Own the trimmed text: trimStr returns by value, so a view bound
@@ -1270,14 +1323,18 @@ int searchPage(std::string_view raw) {
             text = text.substr(5);
         int64_t    n = 0;
         const auto r = std::from_chars(text.data(), text.data() + text.size(), n);
-        if (r.ec == std::errc() && r.ptr == text.data() + text.size() && n >= 1)
-            return int(n);
+        if (r.ec == std::errc() && r.ptr == text.data() + text.size() && n >= 1) {
+            *page = int(n);
+            return true;
+        }
     }
     int64_t    n = 0;
     const auto r = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), n);
-    if (r.ec == std::errc() && r.ptr == trimmed.data() + trimmed.size() && n >= 1)
-        return int(n);
-    return 1;
+    if (r.ec == std::errc() && r.ptr == trimmed.data() + trimmed.size() && n >= 1) {
+        *page = int(n);
+        return true;
+    }
+    return false;
 }
 
 // Builds the message CSV from a search.matches array.
@@ -1288,17 +1345,32 @@ std::string searchRowsCsv(
     std::string_view    teamId,
     std::string_view    nextCursor
 ) {
-    std::vector<std::vector<std::string>> rows;
-    rows.push_back(splitStrings(kMessageHeader, ','));
+    // Built in place, the last row held back until the cursor is known (it is
+    // the last column and goes through csvRow's quoting).
+    std::string              csv;
+    std::vector<std::string> pending;
+    bool                     havePending = false;
+    auto                     flush       = [&] {
+        if (csv.empty())
+            csv = kMessageHeader;
+        csv += '\n';
+        format::csvRow(csv, pending);
+        havePending = false;
+    };
     for (json::Value m : matches) {
         std::string channel(m["channel"]["id"].str());
         if (channel.empty())
             channel = std::string(fallbackChannel);
-        rows.push_back(messageRow(m, store, channel, teamId, ""));
+        if (havePending)
+            flush();
+        pending     = messageRow(m, store, channel, teamId, "");
+        havePending = true;
     }
-    if (rows.size() > 1 && !nextCursor.empty())
-        rows.back().back() = std::string(nextCursor);
-    return csvAll(rows);
+    if (havePending && !nextCursor.empty())
+        pending.back() = std::string(nextCursor);
+    if (havePending)
+        flush();
+    return csv;
 }
 
 void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
@@ -1383,9 +1455,13 @@ void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
         return;
     }
 
-    const int page  = searchPage(paramStr(args, "cursor"));
-    int       count = args["limit"].isNumber() ? int(args["limit"].integer()) : 20;
-    count           = std::clamp(count, 1, 100);
+    int page = 1;
+    if (!searchPage(paramStr(args, "cursor"), &page)) {
+        fail(done, str::concat({"invalid cursor: ", paramStr(args, "cursor")}));
+        return;
+    }
+    int count = args["limit"].isNumber() ? int(args["limit"].integer()) : 20;
+    count     = std::clamp(count, 1, 100);
 
     std::string form;
     slack::addParam(form, "query", joined);
@@ -1442,13 +1518,16 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
                     fail(done, err);
                     return;
                 }
-                std::vector<std::vector<std::string>> rows;
-                rows.push_back(splitStrings(kMessageHeader, ','));
-                for (json::Value m : doc.root()["messages"])
-                    rows.push_back(
-                        messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                std::string csv;
+                for (json::Value m : doc.root()["messages"]) {
+                    if (csv.empty())
+                        csv = kMessageHeader;
+                    csv += '\n';
+                    format::csvRow(
+                        csv, messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
                     );
-                ok(done, csvAll(rows));
+                }
+                ok(done, std::move(csv));
             }
         );
         return;
@@ -1473,25 +1552,28 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
                 fail(done, err);
                 return;
             }
-            std::vector<std::vector<std::string>> rows;
-            rows.push_back(splitStrings(kMessageHeader, ','));
+            std::string csv;
+            auto        addRow = [&](const json::Value &m) {
+                if (csv.empty())
+                    csv = kMessageHeader;
+                csv += '\n';
+                format::csvRow(
+                    csv, messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                );
+            };
             bool matched = false;
             for (json::Value m : doc.root()["messages"]) {
                 if (std::string(m["ts"].str()) != ts)
                     continue;
-                rows.push_back(
-                    messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
-                );
+                addRow(m);
                 matched = true;
             }
             if (!matched) {
                 // The window missed it; fall back to the newest message.
                 for (json::Value m : doc.root()["messages"])
-                    rows.push_back(
-                        messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
-                    );
+                    addRow(m);
             }
-            ok(done, csvAll(rows));
+            ok(done, std::move(csv));
         }
     );
 }
@@ -1608,22 +1690,24 @@ std::vector<UnreadCand> unreadCandidates(
 
 // The unread hydration chain: one conversations.history per channel.
 struct HydrateState {
-    Ctx                                   ctx;
-    Done                                  done;
-    std::vector<UnreadCand>               cands;
-    std::vector<std::vector<std::string>> rows;
-    int                                   maxMessages = 10;
-    size_t                                idx         = 0;
+    Ctx                     ctx;
+    Done                    done;
+    std::vector<UnreadCand> cands;
+    std::string             csv         = kMessageHeader; // rows appended as each channel arrives
+    int                     maxMessages = 10;
+    size_t                  idx         = 0;
 };
 
 void hydrateNext(const std::shared_ptr<HydrateState> &st) {
     if (!st->ctx.alive())
         return;
     if (st->idx >= st->cands.size()) {
-        ok(st->done, csvAll(st->rows));
+        if (st->csv.size() == std::string_view(kMessageHeader).size())
+            st->csv.clear(); // csvAll's rule: a header with no data row is ""
+        ok(st->done, std::move(st->csv));
         return;
     }
-    const UnreadCand  c    = st->cands[st->idx];
+    const UnreadCand &c    = st->cands[st->idx];
     const std::string chan = c.id;
     std::string       form;
     slack::addParam(form, "channel", chan);
@@ -1640,10 +1724,13 @@ void hydrateNext(const std::shared_ptr<HydrateState> &st) {
             if (!st->ctx.alive())
                 return;
             if (err.empty())
-                for (json::Value m : doc.root()["messages"])
-                    st->rows.push_back(
+                for (json::Value m : doc.root()["messages"]) {
+                    st->csv += '\n';
+                    format::csvRow(
+                        st->csv,
                         messageRow(m, *st->ctx.workspace.store, chan, st->ctx.workspace.teamId, "")
                     );
+                }
             ++st->idx;
             hydrateNext(st);
         }
@@ -1654,18 +1741,14 @@ void finishUnreads(
     Ctx ctx, Done done, std::vector<UnreadCand> cands, bool includeMessages, int maxMessages
 ) {
     if (!includeMessages) {
-        std::vector<std::vector<std::string>> rows;
-        rows.push_back(
-            {"channel_id",
-             "channel_name",
-             "channel_type",
-             "mention_count",
-             "has_unreads",
-             "last_read",
-             "latest"}
-        );
-        for (const UnreadCand &c : cands)
-            rows.push_back(
+        std::string csv;
+        for (const UnreadCand &c : cands) {
+            if (csv.empty())
+                csv = "channel_id,channel_name,channel_type,mention_count,has_unreads,last_read,"
+                      "latest";
+            csv += '\n';
+            format::csvRow(
+                csv,
                 {c.id,
                  c.name,
                  c.kind,
@@ -1674,7 +1757,8 @@ void finishUnreads(
                  c.lastRead,
                  c.latest}
             );
-        ok(done, csvAll(rows));
+        }
+        ok(done, std::move(csv));
         return;
     }
     auto st         = std::make_shared<HydrateState>();
@@ -1682,7 +1766,6 @@ void finishUnreads(
     st->done        = std::move(done);
     st->cands       = std::move(cands);
     st->maxMessages = maxMessages;
-    st->rows.push_back(splitStrings(kMessageHeader, ','));
     hydrateNext(st);
 }
 
@@ -1696,7 +1779,7 @@ void handleUnreads(Ctx &ctx, const json::Value &args, Done done) {
     const bool mentionsOnly = args["mentions_only"].boolean();
     const bool includeMuted = args["include_muted"].boolean();
     int maxChannels = args["max_channels"].isNumber() ? int(args["max_channels"].integer()) : 50;
-    maxChannels     = std::clamp(maxChannels, 1, 200);
+    maxChannels     = std::clamp(maxChannels, 1, int(kMaxHydrations));
     int maxMessages = args["max_messages_per_channel"].isNumber()
                           ? int(args["max_messages_per_channel"].integer())
                           : 10;
@@ -1782,10 +1865,16 @@ void handleUnreads(Ctx &ctx, const json::Value &args, Done done) {
                 *ctx.app,
                 *ctx.client,
                 *ctx.workspace.auth,
-                [ctx, finish](const json::Document &pdoc, const std::string &perr) mutable {
+                [ctx, done, finish](const json::Document &pdoc, const std::string &perr) mutable {
                     if (!ctx.alive())
                         return;
-                    finish(perr.empty() ? mutedChannels(pdoc) : std::set<std::string>());
+                    // "Could not read mutes" is not "nothing muted": fail
+                    // rather than return the muted channels as unread.
+                    if (!perr.empty()) {
+                        fail(done, perr);
+                        return;
+                    }
+                    finish(mutedChannels(pdoc));
                 },
                 [ctx]() { return ctx.alive(); }
             );
@@ -1807,25 +1896,21 @@ struct SavedHydrate {
     std::vector<std::pair<std::string, std::string>> items; // (item_id, ts)
     int                                              maxMessages = 5;
     std::string                                      summary;
-    std::vector<std::vector<std::string>>            msgRows;
-    size_t                                           idx = 0;
+    std::string msgCsv; // the message rows, each after a '\n', built as they arrive
+    size_t      idx = 0;
 };
 
 void savedHydrateNext(const std::shared_ptr<SavedHydrate> &st) {
     if (!st->ctx.alive())
         return;
     if (st->idx >= st->items.size()) {
-        if (st->msgRows.empty()) {
+        if (st->msgCsv.empty()) {
             ok(st->done, st->summary);
             return;
         }
         // The hydrated messages are their own CSV document with the message
         // header, after a blank line following the saved-item summary.
-        std::vector<std::vector<std::string>> all;
-        all.push_back(splitStrings(kMessageHeader, ','));
-        for (std::vector<std::string> &row : st->msgRows)
-            all.push_back(std::move(row));
-        ok(st->done, str::concat({str::trim(st->summary), "\n\n", csvAll(all)}));
+        ok(st->done, str::concat({str::trim(st->summary), "\n\n", kMessageHeader, st->msgCsv}));
         return;
     }
     const std::string itemId = st->items[st->idx].first;
@@ -1883,23 +1968,33 @@ void savedHydrateNext(const std::shared_ptr<SavedHydrate> &st) {
                                 bool any = false;
                                 if (rerr.empty()) {
                                     for (json::Value m : rdoc.root()["messages"]) {
-                                        st->msgRows.push_back(
+                                        st->msgCsv += '\n';
+                                        format::csvRow(
+                                            st->msgCsv,
                                             messageRow(m, *st->store, itemId, st->teamId, "")
                                         );
                                         any = true;
                                     }
                                 }
-                                if (!any)
-                                    st->msgRows.push_back(messageRow(
-                                        firstDoc->root(), *st->store, itemId, st->teamId, ""
-                                    ));
+                                if (!any) {
+                                    st->msgCsv += '\n';
+                                    format::csvRow(
+                                        st->msgCsv,
+                                        messageRow(
+                                            firstDoc->root(), *st->store, itemId, st->teamId, ""
+                                        )
+                                    );
+                                }
                                 ++st->idx;
                                 savedHydrateNext(st);
                             }
                         );
                         return;
                     }
-                    st->msgRows.push_back(messageRow(first, *st->store, itemId, st->teamId, ""));
+                    st->msgCsv += '\n';
+                    format::csvRow(
+                        st->msgCsv, messageRow(first, *st->store, itemId, st->teamId, "")
+                    );
                 }
             }
             ++st->idx;
@@ -1924,7 +2019,7 @@ void handleSavedList(Ctx &ctx, const json::Value &args, Done done) {
         return;
     }
     int limit = args["limit"].isNumber() ? int(args["limit"].integer()) : 50;
-    limit     = std::clamp(limit, 1, 200);
+    limit     = std::clamp(limit, 1, int(kMaxHydrations));
     const bool includeMessages =
         !args["include_messages"].exists() || args["include_messages"].boolean();
     int maxMessages =
@@ -1991,6 +2086,10 @@ void handleSavedList(Ctx &ctx, const json::Value &args, Done done) {
 
 // ── usergroups_list (API) ───────────────────────────────────────────────────
 
+// Defined with the usergroup write tools, which share them.
+std::vector<std::string> usergroupHeader(bool includeUsers);
+std::vector<std::string> usergroupRow(const json::Value &g, bool includeUsers);
+
 void handleUsergroupsList(Ctx &ctx, const json::Value &args, Done done) {
     if (!ctx.client || !ctx.workspace.auth) {
         fail(done, "workspace is not running; this tool needs a live Slack session");
@@ -2016,34 +2115,14 @@ void handleUsergroupsList(Ctx &ctx, const json::Value &args, Done done) {
                 fail(done, err);
                 return;
             }
-            std::vector<std::string> header = {
-                "id", "name", "handle", "description", "user_count", "is_external"
-            };
-            if (includeUsers)
-                header.push_back("users");
-            std::vector<std::vector<std::string>> rows;
-            rows.push_back(header);
+            std::string csv;
             for (json::Value g : doc.root()["usergroups"]) {
-                std::vector<std::string> row = {
-                    std::string(g["id"].str()),
-                    std::string(g["name"].str()),
-                    std::string(g["handle"].str()),
-                    std::string(g["description"].str()),
-                    std::to_string(g["user_count"].integer()),
-                    g["is_external"].boolean() ? "true" : "false",
-                };
-                if (includeUsers) {
-                    std::string users;
-                    for (json::Value u : g["users"]) {
-                        if (!users.empty())
-                            users += ',';
-                        users += std::string(u.str());
-                    }
-                    row.push_back(users);
-                }
-                rows.push_back(row);
+                if (csv.empty())
+                    format::csvRow(csv, usergroupHeader(includeUsers));
+                csv += '\n';
+                format::csvRow(csv, usergroupRow(g, includeUsers));
             }
-            ok(done, csvAll(rows));
+            ok(done, std::move(csv));
         }
     );
 }
@@ -2228,6 +2307,11 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                         );
                         return;
                     }
+                    // Free each stage as soon as the next is built: a 5 MB body
+                    // otherwise lives on beside its base64, the JSON and the envelope.
+                    const int64_t bytes = int64_t(body.size());
+                    std::string   data  = crypto::base64(body);
+                    std::string().swap(body);
                     json::Writer w;
                     w.beginObject()
                         .key("file_id")
@@ -2239,12 +2323,17 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                         .key("filetype")
                         .value(fileType)
                         .key("size")
-                        .value(int64_t(body.size()))
+                        .value(bytes)
                         .key("data_base64")
-                        .value(crypto::base64(body));
+                        .value(data);
                     w.endObject();
-                    done(successResult(w.take()));
+                    std::string().swap(data);
+                    std::string text   = w.take();
+                    std::string result = successResult(text);
+                    std::string().swap(text);
+                    done(std::move(result));
                 },
+                kMaxAttachmentBytes,
                 [ctx]() { return ctx.alive(); }
             );
         },
@@ -2425,17 +2514,23 @@ std::vector<std::string> usergroupRow(const json::Value &g, bool includeUsers) {
     return row;
 }
 
-// The one-group CSV a usergroup write returns.
-std::string singleUsergroupCsv(const json::Value &group, bool includeUsers) {
+// The user-group CSV header; `users` only when asked.
+std::vector<std::string> usergroupHeader(bool includeUsers) {
     std::vector<std::string> header = {
         "id", "name", "handle", "description", "user_count", "is_external"
     };
     if (includeUsers)
         header.push_back("users");
-    std::vector<std::vector<std::string>> rows;
-    rows.push_back(std::move(header));
-    rows.push_back(usergroupRow(group, includeUsers));
-    return csvAll(rows);
+    return header;
+}
+
+// The one-group CSV a usergroup write returns.
+std::string singleUsergroupCsv(const json::Value &group, bool includeUsers) {
+    std::string csv;
+    format::csvRow(csv, usergroupHeader(includeUsers));
+    csv += '\n';
+    format::csvRow(csv, usergroupRow(group, includeUsers));
+    return csv;
 }
 
 // The one-group CSV for a members write: `sent` is the list just sent, shown
@@ -2452,10 +2547,13 @@ std::string updatedUsergroupCsv(const json::Value &group, const std::vector<std:
         row.back() = joined;
     if (row[4] == "0")
         row[4] = std::to_string(sent.size());
-    std::vector<std::vector<std::string>> rows;
-    rows.push_back({"id", "name", "handle", "description", "user_count", "is_external", "users"});
-    rows.push_back(std::move(row));
-    return csvAll(rows);
+    std::string csv;
+    format::csvRow(
+        csv, {"id", "name", "handle", "description", "user_count", "is_external", "users"}
+    );
+    csv += '\n';
+    format::csvRow(csv, row);
+    return csv;
 }
 
 // usergroups.users.update for `users`, then the one-group CSV (a join/leave or
@@ -3204,6 +3302,17 @@ void handleSavedClearCompleted(Ctx &ctx, Done done) {
         fail(done, "saved_clear_completed is disabled");
         return;
     }
+    // Slack's saved.clearCompleted cannot be scoped to a channel, so a
+    // saved-write allow/deny list must not let it run: it would clear every
+    // completed item workspace-wide. A null gates means no gating (tests).
+    if (ctx.gates && !ctx.gates->groupUnrestricted("saved-write")) {
+        fail(
+            done,
+            "saved_clear_completed needs the saved-write policy on everywhere (a channel list "
+            "cannot scope it)"
+        );
+        return;
+    }
     if (!writeReady(ctx)) {
         fail(done, kNoSession);
         return;
@@ -3275,7 +3384,27 @@ std::string schemaJson(const Gates &gates) {
         out += R"(,"description":)";
         json::escapeString(out, r.description);
         out += R"(,"inputSchema":)";
-        out += r.schema;
+        // Every literal opens its properties with this; workspace goes first.
+        // A row without it would splice into the wrong place, so emit it
+        // unchanged instead (the schema test then reports the missing selector
+        // rather than the endpoint serving broken JSON).
+        constexpr std::string_view kProps = R"("properties":{)";
+        const std::string_view     schema(r.schema);
+        const size_t               props = schema.find(kProps);
+        if (props == std::string_view::npos) {
+            out += r.schema;
+        } else {
+            const size_t at = props + kProps.size();
+            out += schema.substr(0, at);
+            if (std::string_view(r.name) != "list_workspaces") {
+                out +=
+                    R"J("workspace":{"type":"string","description":"Slack workspace id, slug or )J"
+                    R"J(name (default: the active workspace)"})J";
+                if (at >= schema.size() || schema[at] != '}')
+                    out += ',';
+            }
+            out += schema.substr(at);
+        }
         out += R"(,"annotations":)";
         out += annotationsFor(r);
         out += '}';
@@ -3369,17 +3498,7 @@ void resourceRead(
             0,
             100000,
             false,
-            [done](std::string envelope) {
-                // runChannelQuery reports a tools/call envelope; a resource
-                // carries the raw CSV, so unwrap it.
-                json::Document d;
-                d.parse(envelope, nullptr);
-                const std::string body(d.root()["content"][0]["text"].str());
-                if (d.root()["isError"].boolean())
-                    done({}, body);
-                else
-                    done(body, {});
-            }
+            [done](std::string csv) { done(std::move(csv), {}); }
         );
         return;
     }

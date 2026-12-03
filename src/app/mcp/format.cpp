@@ -75,6 +75,11 @@ std::string resolveToken(std::string_view token, const model::Store &store) {
 
 std::string csvRow(const std::vector<std::string> &fields) {
     std::string out;
+    csvRow(out, fields);
+    return out;
+}
+
+void csvRow(std::string &out, const std::vector<std::string> &fields) {
     for (size_t i = 0; i < fields.size(); ++i) {
         if (i)
             out += ',';
@@ -91,7 +96,6 @@ std::string csvRow(const std::vector<std::string> &fields) {
         }
         out += '"';
     }
-    return out;
 }
 
 bool parseLimit(std::string_view limit, int64_t nowSecs, int64_t *oldest, int *count) {
@@ -257,8 +261,12 @@ std::string formatEmailUsers(const json::Value &users) {
         if (address.empty())
             address = std::string(user["name"].str());
         std::string replaced;
-        for (char c : address)
-            replaced += (c == '@') ? std::string(" at ") : std::string(1, c);
+        for (char c : address) {
+            if (c == '@')
+                replaced += " at ";
+            else
+                replaced += c;
+        }
         if (!str::trim(replaced).empty())
             out.push_back(replaced);
     }

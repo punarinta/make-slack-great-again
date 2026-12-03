@@ -993,13 +993,14 @@ void SettingsDialog::buildClaudeHost() {
 // accounts controller to (re)start the server.
 void SettingsDialog::buildMcp() {
     plat::App &pa          = _ctx.app.platform();
-    // Inside the command's double quotes, these four would end the string,
-    // expand a variable, run a command or escape the next character.
+    // Inside the command's double quotes, these would end the string, expand
+    // a variable, run a command, escape the next character or, for '!', let an
+    // interactive bash history-expand it.
     const auto shellQuoted = [](const std::string &in) {
         std::string out;
         out.reserve(in.size());
         for (const char c : in) {
-            if (c == '"' || c == '\\' || c == '$' || c == '`')
+            if (c == '"' || c == '\\' || c == '$' || c == '`' || c == '!')
                 out += '\\';
             out += c;
         }
@@ -1083,7 +1084,13 @@ void SettingsDialog::buildMcp() {
         _p->mcpStatus = caption(g, {});
         _p->mcpStatus->setVisible(false);
         copy->onClick = [this] {
-            _ctx.app.platform().setClipboardText(_s.mcpToken(_ctx.app.platform()));
+            const std::string token = _s.mcpToken(_ctx.app.platform());
+            if (token.empty()) {
+                _p->mcpStatus->setText(tr("No token to copy."));
+                _p->mcpStatus->setVisible(true);
+                return;
+            }
+            _ctx.app.platform().setClipboardText(token);
             _p->mcpStatus->setText(tr("Token copied."));
             _p->mcpStatus->setVisible(true);
         };
@@ -1107,7 +1114,8 @@ void SettingsDialog::buildMcp() {
         caption(
             g,
             tr("One policy per group: off, on everywhere, a channel allowlist (C1,C2), "
-               "or a denylist (!C3). Read-only tools always run.")
+               "or a denylist (!C3). User groups is on or off only; a channel list "
+               "does not apply. Read-only tools always run.")
         );
         _p->mcpAddMessage = fieldRow(g, tr("Add messages"), tr("off, on, C1,C2, !C3"));
         _p->mcpAddMessage->setText(_s.mcpAddMessage);
@@ -1119,7 +1127,7 @@ void SettingsDialog::buildMcp() {
         _p->mcpAttachment->setText(_s.mcpAttachment);
         _p->mcpChannelMembership = fieldRow(g, tr("Channel membership"), tr("off, on, C1,C2, !C3"));
         _p->mcpChannelMembership->setText(_s.mcpChannelMembership);
-        _p->mcpUsergroupsWrite = fieldRow(g, tr("User groups"), tr("off, on, C1,C2, !C3"));
+        _p->mcpUsergroupsWrite = fieldRow(g, tr("User groups"), tr("off, on"));
         _p->mcpUsergroupsWrite->setText(_s.mcpUsergroupsWrite);
         _p->mcpSavedWrite = fieldRow(g, tr("Saved items"), tr("off, on, C1,C2, !C3"));
         _p->mcpSavedWrite->setText(_s.mcpSavedWrite);

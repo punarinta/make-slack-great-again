@@ -3,6 +3,9 @@
 // the calls it does (client.counts, users.prefs.get, files.info and an
 // authenticated file download). Everything goes through `call`, which retries
 // a 429 the way the backend does.
+//
+// The form-building wrappers take string_view (their arguments are only copied
+// into the form), so a call site never materialises a temporary string.
 #pragma once
 
 #include "app/slack/web_api.h"
@@ -51,9 +54,9 @@ void savedList(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           filter,
+    std::string_view      filter,
     int                   limit,
-    std::string           cursor,
+    std::string_view      cursor,
     ApiDone               done,
     std::function<bool()> alive = {}
 );
@@ -66,9 +69,9 @@ void savedUpdate(
     plat::App             &app,
     net::Client           &client,
     const slack::Auth     &auth,
-    std::string            itemId,
-    std::string            ts,
-    std::string            mark,
+    std::string_view       itemId,
+    std::string_view       ts,
+    std::string_view       mark,
     std::optional<int64_t> dateDue,
     ApiDone                done,
     std::function<bool()>  alive = {}
@@ -88,10 +91,10 @@ void usergroupsCreate(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           name,
-    std::string           handle,
-    std::string           description,
-    std::string           channels,
+    std::string_view      name,
+    std::string_view      handle,
+    std::string_view      description,
+    std::string_view      channels,
     ApiDone               done,
     std::function<bool()> alive = {}
 );
@@ -101,11 +104,11 @@ void usergroupsUpdate(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           usergroup,
-    std::string           name,
-    std::string           handle,
-    std::string           description,
-    std::string           channels,
+    std::string_view      usergroup,
+    std::string_view      name,
+    std::string_view      handle,
+    std::string_view      description,
+    std::string_view      channels,
     ApiDone               done,
     std::function<bool()> alive = {}
 );
@@ -116,8 +119,8 @@ void usergroupsUsersUpdate(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           usergroup,
-    std::string           users,
+    std::string_view      usergroup,
+    std::string_view      users,
     ApiDone               done,
     std::function<bool()> alive = {}
 );
@@ -145,7 +148,7 @@ void filesInfo(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
-    std::string           fileId,
+    std::string_view      fileId,
     ApiDone               done,
     std::function<bool()> alive = {}
 );
@@ -153,13 +156,19 @@ void filesInfo(
 // An authenticated GET of a Slack file URL (files.info's url_private); the
 // auth is the file's own workspace when the caller resolved one
 // (slack::downloadAuth). Retries a 429 like `call`.
+//
+// `maxBytes` (0 = no cap) streams the 2xx body through a net::Handler and
+// stops the exchange once it would exceed the cap, so an oversized file is
+// never buffered whole; the failure reaches `done` as "file is over the
+// <maxBytes> byte cap".
 void downloadFile(
     plat::App            &app,
     net::Client          &client,
     const slack::Auth    &auth,
     std::string           url,
     DownloadDone          done,
-    std::function<bool()> alive = {}
+    int64_t               maxBytes = 0,
+    std::function<bool()> alive    = {}
 );
 
 } // namespace mcp::slack_api

@@ -523,6 +523,41 @@ TEST("mcp_tools: conversations_history builds message CSV") {
     CHECK(out.find(",n1") != std::string::npos);
 }
 
+TEST("mcp_tools: an all-activity history page keeps the next cursor") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[{"ok":true,
+        "messages":[{"ts":"1700000000.000100","subtype":"channel_join","text":"joined"}],
+        "response_metadata":{"next_cursor":"n2"}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"channel_id":"C1","limit":"50"})");
+    mcp::tools::call(ctx, "conversations_history", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    const std::string text = resultText(out);
+    CHECK(text.find("msgID,userID") != std::string::npos); // the header is still there
+    CHECK(text.find("channel_join") == std::string::npos); // the activity was dropped
+    CHECK(text.find(",n2") != std::string::npos);          // the cursor still rides out
+}
+
 TEST("mcp_tools: saved_list renders the saved CSV") {
     if (!haveServer())
         return;
@@ -780,6 +815,44 @@ TEST("mcp_tools: conversations_unreads hydrates unread messages") {
         resultText(out).find("1700000100.000200,U1,alice,Alice A,D1,,ping @alice,") !=
         std::string::npos
     );
+}
+
+TEST("mcp_tools: conversations_unreads fails when the mute lookup fails") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"client.counts","responses":[{"ok":true,
+        "ims":[{"id":"D1","has_unreads":true,"mention_count":1,
+                "last_read":"1700000000.000000","latest":"1700000100.000000"}],
+        "mpims":[],"channels":[]}]})");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"users.prefs.get","responses":[{"ok":false,"error":"prefs_unavailable"}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"include_messages":false})");
+    mcp::tools::call(ctx, "conversations_unreads", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    // "Could not read mutes" must not read as "nothing muted".
+    CHECK(out.find(R"("isError":true)") != std::string::npos);
+    CHECK(out.find("prefs_unavailable") != std::string::npos);
 }
 
 TEST("mcp_tools: channels_list hydrates purpose via conversations.info") {
@@ -1568,6 +1641,39 @@ TEST("mcp_tools: saved_update enforces the saved-write channel policy") {
     REQUIRE(pumpUntil([&] { return blocked.done; }));
     CHECK(blocked.out.find(R"("isError":true)") == std::string::npos);
     CHECK(Log().count("saved.update") == 2);
+}
+
+TEST("mcp_tools: saved_clear_completed needs saved-write on everywhere") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    // Slack's saved.clearCompleted names no channel, so an allowlist cannot
+    // scope it: it would clear every completed item workspace-wide.
+    WriteCtx allow;
+    allow.gates.savedWrite = "C1";
+    allow.run("saved_clear_completed", "{}");
+    CHECK(allow.done);
+    CHECK(allow.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(allow.out.find("saved-write policy on everywhere") != std::string::npos);
+
+    WriteCtx deny; // a denylist is just as unscoped
+    deny.gates.savedWrite = "!C3";
+    deny.run("saved_clear_completed", "{}");
+    CHECK(deny.done);
+    CHECK(deny.out.find("saved-write policy on everywhere") != std::string::npos);
+    CHECK(Log().count("saved.clearCompleted") == 0); // nothing went out
+}
+
+TEST("mcp_tools: conversations_search_messages rejects a bad cursor") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("conversations_search_messages", R"({"search_query":"deploy","cursor":"notbase64!"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("invalid cursor: notbase64!") != std::string::npos);
+    CHECK(Log().count("search.messages") == 0); // nothing went out
 }
 
 TEST("mcp_tools: attachment_get_data enforces the attachment channel policy") {

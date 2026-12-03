@@ -3,18 +3,24 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX // SetHandleInformation pulls windows.h; keep std::min intact
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 #endif
 
 #include "app/mcp/http.h"
 
+#include "base/str.h"
 #include "base/thread.h"
+#include "base/time.h"
 #include "plat/plat.h"
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
+#include <cstdlib>
 #include <map>
 
 #ifndef _WIN32
@@ -30,24 +36,19 @@ namespace mcp::http {
 
 namespace {
 
-bool iequals(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) ==
-                      std::tolower(static_cast<unsigned char>(y));
-           });
-}
+using str::iequals;
 
+// Optional whitespace (RFC 9110 OWS) is space and tab only; str::trim also
+// takes CR/LF, which would accept a bare-LF chunk-size line.
 std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
-        s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
-        s.remove_suffix(1);
-    return s;
+    return prim::trim(s, " \t");
 }
 
 // Decodes an HTTP/1.1 chunked body (RFC 9112 §7.1): <hex-size>[;ext]\r\n then
 // the chunk's bytes and \r\n, repeated, ended by a zero-size chunk and the
 // trailer section. `body` is the request buffer from just past the headers.
+// A null `out` only frames the message, so a partial body is not copied on
+// every read; the caller decodes once it is Complete.
 struct ChunkedBody {
     ParseResult result = ParseResult::Incomplete;
     size_t      used   = 0; // Complete: bytes of the whole chunked message
@@ -55,8 +56,8 @@ struct ChunkedBody {
 };
 
 ChunkedBody decodeChunked(std::string_view body, std::string *out, size_t limit) {
-    out->clear();
-    size_t pos = 0;
+    size_t pos   = 0;
+    size_t total = 0; // body bytes so far, for the limit
     for (;;) {
         const size_t eol = body.find("\r\n", pos);
         if (eol == std::string_view::npos)
@@ -95,9 +96,11 @@ ChunkedBody decodeChunked(std::string_view body, std::string *out, size_t limit)
         }
         if (body.size() < pos + size + 2)
             return {ParseResult::Incomplete, 0, 0};
-        if (out->size() + size > limit)
+        if (total + size > limit)
             return {ParseResult::Bad, 0, 413};
-        out->append(body.substr(pos, size));
+        total += size;
+        if (out)
+            out->append(body.substr(pos, size));
         if (body.substr(pos + size, 2) != "\r\n")
             return {ParseResult::Bad, 0, 400};
         pos += size + 2;
@@ -184,13 +187,14 @@ ParseResult parseRequest(
             *badStatus = 501;
             return ParseResult::Bad;
         }
-        const ChunkedBody chunked = decodeChunked(buf.substr(bodyStart), &req->body, maxBody);
+        const ChunkedBody chunked = decodeChunked(buf.substr(bodyStart), nullptr, maxBody);
         if (chunked.result == ParseResult::Bad) {
             *badStatus = chunked.bad;
             return ParseResult::Bad;
         }
         if (chunked.result == ParseResult::Incomplete)
             return ParseResult::Incomplete;
+        decodeChunked(buf.substr(bodyStart), &req->body, maxBody); // framed: now copy once
         *consumed = bodyStart + chunked.used;
         return ParseResult::Complete;
     }
@@ -254,7 +258,9 @@ const char *statusText(int status) {
 }
 
 std::string serialize(const Response &r) {
-    std::string out = "HTTP/1.1 ";
+    std::string out;
+    out.reserve(256 + r.contentType.size() + r.body.size()); // status line and headers fit 256
+    out += "HTTP/1.1 ";
     out += std::to_string(r.status);
     out += ' ';
     out += statusText(r.status);
@@ -320,12 +326,43 @@ void closeSocket(NativeSocket s) {
 #endif
 }
 
-// Non-blocking, and (on POSIX) close-on-exec. Windows sockets are not
-// inherited unless made so, which is the same protection.
+// Closes an accepted connection. On Windows the default graceful close puts
+// the socket into TIME_WAIT, and SO_EXCLUSIVEADDRUSE (the exclusive bind this
+// server uses) then refuses to rebind the port until it drains, so MCP off and
+// straight back on after a request would fail. An abortive close (linger 0)
+// resets out of TIME_WAIT. Only used once the reply has been flushed, or when
+// the connection is already dead.
+void closeAccepted(NativeSocket s) {
+    if (!validSocket(s))
+        return;
+#ifdef _WIN32
+    const linger l{1, 0};
+    ::setsockopt(s, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char *>(&l), sizeof l);
+#endif
+    closeSocket(s);
+}
+
+#ifdef _WIN32
+// Sends FIN but keeps reading. Used on Windows once a reply is flushed: an
+// abortive close (the only way out of TIME_WAIT under SO_EXCLUSIVEADDRUSE)
+// resets, and a reset can discard data the peer has not read yet. Half-closing
+// first lets it read the whole reply; the caller resets once it closes.
+void halfCloseSend(NativeSocket s) {
+    if (validSocket(s))
+        ::shutdown(s, SD_SEND);
+}
+#endif
+
+// Non-blocking, and close-on-exec: POSIX via FD_CLOEXEC; on Windows by
+// clearing the inheritable flag, since socket() handles are inheritable by
+// default and a child the app spawns (the Claude relay uses CreateProcessW
+// with inheritance on) would otherwise hold the listen socket and its port.
 bool setNonBlockingCloexec(NativeSocket s) {
 #ifdef _WIN32
     u_long one = 1;
-    return ::ioctlsocket(s, FIONBIO, &one) == 0;
+    if (::ioctlsocket(s, FIONBIO, &one) != 0)
+        return false;
+    return ::SetHandleInformation(reinterpret_cast<HANDLE>(s), HANDLE_FLAG_INHERIT, 0) != 0;
 #else
     if (::fcntl(s, F_SETFD, FD_CLOEXEC) != 0)
         return false;
@@ -340,6 +377,22 @@ bool setNonBlockingCloexec(NativeSocket s) {
 #endif
 }
 
+#ifdef _WIN32
+// A stale ICMP "port unreachable" is reported as WSAECONNRESET on the next
+// send on a connected UDP socket. The wake channel is a pair of connected UDP
+// sockets, and a lost wake byte means select() never returns, so stop() would
+// join forever. Disable that reporting. SIO_UDP_CONNRESET lives in mstcpip.h,
+// which this file does not otherwise pull in.
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+#endif
+void disableUdpConnReset(NativeSocket s) {
+    BOOL  off = FALSE;
+    DWORD got = 0;
+    ::WSAIoctl(s, SIO_UDP_CONNRESET, &off, sizeof off, nullptr, 0, &got, nullptr, nullptr);
+}
+#endif
+
 // True when the last read/write failed only because a non-blocking socket
 // had nothing to do (or a signal interrupted the call).
 bool retryable() {
@@ -348,6 +401,45 @@ bool retryable() {
 #else
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 #endif
+}
+
+// True when the last accept() failed for a resource reason (out of
+// descriptors, buffers or memory). The pending connection stays in the
+// backlog, so the listener remains readable and the loop must not re-poll it
+// at once or it would spin at full CPU.
+bool acceptOverloaded() {
+#ifdef _WIN32
+    const int e = ::WSAGetLastError();
+    return e == WSAEMFILE || e == WSAENOBUFS;
+#else
+    return errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM;
+#endif
+}
+
+// A connection that has neither read, queued nor flushed anything for this
+// long is dropped, so an idle local process cannot hold all 16 slots forever.
+constexpr int kIdleTimeoutMs   = 5 * 60 * 1000;
+// After a resource failure (accept overloaded), poll on a short timer so the
+// loop retries accept instead of spinning on a listener that stays readable.
+constexpr int kAcceptBackoffMs = 100;
+
+// A single request's framing limits. parseRequest() is handed these, and the
+// read loop caps a connection's buffer at kMaxRequest, so the two cannot drift.
+constexpr size_t kMaxHeader  = 64 * 1024;
+constexpr size_t kMaxBody    = 1024 * 1024;
+// A whole request: the header block, the body, and the framing around a chunked
+// body (chunk-size lines, trailers) that the body limit does not count.
+constexpr size_t kMaxRequest = kMaxHeader + kMaxBody + 4096;
+
+// The idle timeout, with a test-only override (MSGA_MCP_IDLE_TIMEOUT_MS, a
+// positive millisecond count) so a suite need not wait five minutes.
+int idleTimeoutMs() {
+    if (const char *v = std::getenv("MSGA_MCP_IDLE_TIMEOUT_MS")) {
+        const int ms = std::atoi(v);
+        if (ms > 0)
+            return ms;
+    }
+    return kIdleTimeoutMs;
 }
 
 // > 0 bytes, 0 on orderly close, -2 when there was nothing to read yet (or a
@@ -388,36 +480,6 @@ int writeSocket(NativeSocket s, const char *buf, int len) {
 #endif
 }
 
-// The wake channel is a pipe on POSIX, where ::send does not work on an fd,
-// and a loopback UDP socket pair on Windows. Same return convention.
-int readWake(NativeSocket s, char *buf, int len) {
-#ifdef _WIN32
-    const int n = ::recv(s, buf, len, 0);
-    if (n == SOCKET_ERROR)
-        return retryable() ? -2 : -1;
-    return n;
-#else
-    const ssize_t n = ::read(s, buf, size_t(len));
-    if (n < 0)
-        return retryable() ? -2 : -1;
-    return int(n);
-#endif
-}
-
-int writeWake(NativeSocket s, const char *buf, int len) {
-#ifdef _WIN32
-    const int n = ::send(s, buf, len, 0);
-    if (n == SOCKET_ERROR)
-        return retryable() ? -2 : -1;
-    return n;
-#else
-    const ssize_t n = ::write(s, buf, size_t(len));
-    if (n < 0)
-        return retryable() ? -2 : -1;
-    return int(n);
-#endif
-}
-
 // One wait over the listener, the wake channel and every open connection.
 // POSIX uses poll() with a self-pipe; Windows has no selectable pipe HANDLE,
 // so its wake channel is a pair of connected loopback UDP sockets and the
@@ -433,7 +495,7 @@ public:
     }
 
     // false on timeout or a wait error; the ready flags only mean something
-    // when it returns true.
+    // when it returns true. A negative timeout waits until something is ready.
     bool wait(int timeoutMs) {
 #ifdef _WIN32
         fd_set rd;
@@ -447,7 +509,7 @@ public:
                 FD_SET(it.sock, &wr);
         }
         timeval   tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-        const int n = ::select(0, &rd, &wr, nullptr, &tv);
+        const int n = ::select(0, &rd, &wr, nullptr, timeoutMs < 0 ? nullptr : &tv);
         if (n == SOCKET_ERROR)
             return false;
         for (Item &it : _items) {
@@ -456,8 +518,8 @@ public:
         }
         return n > 0;
 #else
-        std::vector<pollfd> fds;
-        fds.reserve(_items.size());
+        std::vector<pollfd> &fds = _fds; // reused: no allocation per wait
+        fds.clear();
         for (const Item &it : _items) {
             short events = 0;
             if (it.read)
@@ -483,7 +545,7 @@ public:
     void drainWake() {
         char buf[64];
         // Stops on 0 (drained), -2 (nothing left right now) and -1 alike.
-        while (readWake(_wake, buf, int(sizeof buf)) > 0) {
+        while (readSocket(_wake, buf, int(sizeof buf)) > 0) {
         }
     }
 
@@ -506,6 +568,9 @@ private:
 
     NativeSocket      _wake;
     std::vector<Item> _items;
+#ifndef _WIN32
+    std::vector<pollfd> _fds;
+#endif
 };
 
 } // namespace
@@ -519,6 +584,10 @@ struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
         bool         closing         = false; // no more reads are served
         bool         closeAfterFlush = false; // close once `out` has drained
         bool         sentContinue    = false; // a 100 Continue went out
+        bool         halfClosed      = false; // Windows: FIN sent, awaiting the peer
+        bool         rejected        = false; // a 503: does not count toward the cap
+        int          pending         = 0;     // requests posted, awaiting a reply
+        int64_t      lastActive      = 0;     // monotonicMs of the last traffic
     };
 
     // A reply queued from the loop thread: the connection id (an fd may be
@@ -549,8 +618,20 @@ struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
     void wakeUp() {
         if (!validSocket(wakeSend))
             return;
-        const char                 c = 1;
-        [[maybe_unused]] const int n = writeWake(wakeSend, &c, 1);
+        const char c = 1;
+#ifdef _WIN32
+        // A connected UDP send can fail transiently: WSAEWOULDBLOCK when the
+        // receive queue is momentarily full, or a stale WSAECONNRESET. A lost
+        // wake byte means select() never returns, so retry; after a reset the
+        // next send succeeds. The receive queue already holds a byte when the
+        // send is blocked, so that case cannot lose the wake either.
+        for (int i = 0; i < 4; ++i)
+            if (writeSocket(wakeSend, &c, 1) >= 0)
+                break;
+#else
+        // A pipe: ::send (writeSocket) does not work on a non-socket fd.
+        [[maybe_unused]] const ssize_t n = ::write(wakeSend, &c, 1);
+#endif
     }
 
     // Called from the loop thread (the handler's reply). Queued by connection id,
@@ -584,13 +665,14 @@ bool Listener::Impl::flushConn(Conn &c) {
             writeSocket(c.fd, c.out.data() + c.outOff, int(left > (1u << 20) ? (1u << 20) : left));
         if (n > 0) {
             c.outOff += size_t(n);
+            c.lastActive = base::monotonicMs();
             continue;
         }
         if (n == -2)
             return true; // the socket is full (or a signal): retry when writable
         return false;    // a real error (EPIPE, ECONNRESET): drop the connection
     }
-    c.out.clear();
+    std::string().swap(c.out); // release a big reply's buffer; a keep-alive conn may idle long
     c.outOff = 0;
     return true;
 }
@@ -599,11 +681,31 @@ void Listener::Impl::serve(uint64_t id, Conn &c) {
     size_t used = 0;
     int    bad  = 0;
     for (;;) {
+        // One request at a time: while one is in flight the next pipelined
+        // request stays in `buf` and is parsed only after the reply lands, so
+        // two replies on one socket cannot be written out of request order.
+        if (c.pending > 0)
+            return;
         // A fresh request per attempt: parseRequest fills one in place, and a
         // pipelined or retried parse must not inherit the previous fields.
         Request           req;
-        const ParseResult pr = parseRequest(c.buf, &req, &used, &bad);
+        const ParseResult pr = parseRequest(c.buf, &req, &used, &bad, kMaxHeader, kMaxBody);
         if (pr == ParseResult::Incomplete) {
+            // A body that never completes — a chunk-size line with no CRLF, a
+            // trailer section with no blank line — keeps parseRequest Incomplete
+            // forever while the read loop appends, and every append refreshes
+            // lastActive so the idle reaper never fires. Cap the buffer at the
+            // most a whole request can need; past it, answer 413 and close.
+            if (c.buf.size() > kMaxRequest) {
+                Response r;
+                r.status = 413;
+                r.body   = R"({"error":"request too large"})";
+                r.close  = true;
+                c.buf.clear();
+                c.closing = true;
+                reply(id, r);
+                return;
+            }
             // Expect: 100-continue: the headers are complete (that is why the
             // body is what is missing), so answer once before waiting for it.
             // A client that never sends the body just leaves the connection to
@@ -629,20 +731,23 @@ void Listener::Impl::serve(uint64_t id, Conn &c) {
             return;
         }
         c.sentContinue         = false; // this request is whole; the next may ask again
-        Request    copy        = req;   // the loop owns it
-        const bool clientClose = iequals(copy.header("connection"), "close");
+        const bool clientClose = iequals(req.header("connection"), "close");
         // The handler must run on the loop thread; its reply may come later and
         // is written from the listener thread. Capture the shared Impl so both
         // survive a Listener destroyed while this is still queued.
         auto       self        = shared_from_this();
-        app.post([self, copy, id, clientClose] {
-            self->handler(copy, [self, id, clientClose](Response r) {
+        ++c.pending; // keeps the idle reaper off until the reply is queued
+        // `req` is fresh each iteration, so it moves to the loop rather than copy.
+        app.post([self, req = std::move(req), id, clientClose] {
+            self->handler(req, [self, id, clientClose](Response r) {
                 if (clientClose)
                     r.close = true;
                 self->reply(id, r);
             });
         });
         c.buf.erase(0, used);
+        if (c.buf.empty() && c.buf.capacity() > 64 * 1024)
+            std::string().swap(c.buf); // a big body's buffer would stay pinned while idle
         if (clientClose) {
             // The client asked for one request only: ignore anything pipelined
             // behind it and close once this reply is flushed.
@@ -653,24 +758,60 @@ void Listener::Impl::serve(uint64_t id, Conn &c) {
 }
 
 void Listener::Impl::loop() {
-    Poller poller(wakeRecv);
+    Poller    poller(wakeRecv);
+    // Set when accept() failed for a resource reason; the wait then runs on a
+    // short timer so the loop retries accept instead of spinning.
+    bool      acceptBackoff = false;
+    const int idleMs        = idleTimeoutMs();
     while (!stopping) {
+        // Drop connections idle past the timeout. Output still to write does
+        // not exempt one: lastActive advances on every write, so a peer that
+        // stopped reading is idle too and must not pin its slot and buffer.
+        const int64_t now    = base::monotonicMs();
+        int           waitMs = -1;
+        for (auto it = conns.begin(); it != conns.end();) {
+            Conn &c = it->second;
+            if (c.pending == 0 && now - c.lastActive >= idleMs) {
+                closeAccepted(c.fd);
+                it = conns.erase(it);
+                continue;
+            }
+            ++it;
+        }
+        // Wake at the nearest idle deadline so the reaper runs on time; a
+        // connection with a request in flight is event-driven, not on a timer.
+        for (const auto &[id, c] : conns) {
+            if (c.pending > 0)
+                continue;
+            const int left = int(idleMs - (now - c.lastActive));
+            waitMs         = waitMs < 0 ? left : std::min(waitMs, left);
+        }
+        if (acceptBackoff)
+            waitMs = waitMs < 0 ? kAcceptBackoffMs : std::min(waitMs, kAcceptBackoffMs);
+
         poller.clear();
-        poller.add(listen, true, false);
+        // Backing off: the listener stays readable while accept() fails, so
+        // leave it out for this one wait or the timeout would never be reached.
+        poller.add(listen, !acceptBackoff, false);
+        acceptBackoff = false;
         poller.add(wakeRecv, true, false);
         for (auto &[id, c] : conns) {
             // A connection waiting on an async reply after its last request
             // takes no reads and has nothing to write: keep it out of the wait
             // so a hang-up on it cannot spin the loop before the reply comes.
-            if (c.closing && c.outOff >= c.out.size())
+            // A half-closed one still reads, to see the peer's close.
+            if (c.closing && !c.halfClosed && c.outOff >= c.out.size())
                 continue;
             // Wait for writability only when a response is still partly
             // unwritten, so a large body (an attachment's base64, a big CSV)
             // is flushed as the socket drains instead of being dropped. A
             // connection closing after its flush takes no more reads.
-            poller.add(c.fd, !c.closing, c.outOff < c.out.size());
+            poller.add(c.fd, !c.closing || c.halfClosed, c.outOff < c.out.size());
         }
-        if (!poller.wait(500))
+        // No timeout while healthy: every reason to act is a socket event or a
+        // wake byte (reply() and stop() both write the wake channel). With an
+        // idle connection or an accept backoff, waitMs bounds the sleep.
+        if (!poller.wait(waitMs))
             continue;
 
         if (poller.readable(wakeRecv))
@@ -687,7 +828,14 @@ void Listener::Impl::loop() {
             auto it = conns.find(q.id);
             if (it == conns.end())
                 continue;
-            it->second.out += q.bytes; // flush below, so a partial write is kept
+            // Flush below, so a partial write is kept; an empty `out` has outOff 0.
+            if (it->second.out.empty())
+                it->second.out = std::move(q.bytes);
+            else
+                it->second.out += q.bytes;
+            it->second.lastActive = base::monotonicMs(); // the reply counts as traffic
+            if (it->second.pending > 0)
+                --it->second.pending;
             if (q.close)
                 it->second.closing = it->second.closeAfterFlush = true;
         }
@@ -696,46 +844,105 @@ void Listener::Impl::loop() {
         for (auto it = conns.begin(); it != conns.end();) {
             Conn &c = it->second;
             if (!flushConn(c)) {
-                closeSocket(c.fd);
+                closeAccepted(c.fd);
                 it = conns.erase(it);
                 continue;
             }
             // A response that ends the conversation (Connection: close, an
-            // error) closes the socket once all of its bytes are out.
+            // error) closes the socket once all of its bytes are out. On
+            // Windows, half-close first and let the peer's own close (or the
+            // idle reaper) trigger the reset: resetting right after the flush
+            // can discard a reply the peer has not read yet.
             if (c.out.empty() && c.closeAfterFlush) {
-                closeSocket(c.fd);
+#ifdef _WIN32
+                if (!c.halfClosed) {
+                    halfCloseSend(c.fd);
+                    c.halfClosed = true;
+                    c.lastActive = base::monotonicMs();
+                }
+                // else: wait for the peer's FIN (or the reaper) to reset.
+#else
+                closeAccepted(c.fd);
                 it = conns.erase(it);
                 continue;
+#endif
             }
             ++it;
+        }
+
+        // Resume held-back pipelined requests: a reply just flushed may have
+        // cleared `pending`, and the request queued behind it is parsed now, in
+        // request order. A connection with no buffered input is skipped.
+        for (auto it = conns.begin(); it != conns.end(); ++it) {
+            Conn &c = it->second;
+            if (!c.closing && c.pending == 0 && !c.buf.empty())
+                serve(it->first, c);
         }
 
         if (poller.readable(listen)) {
             for (;;) {
                 const NativeSocket c = ::accept(listen, nullptr, nullptr);
-                if (!validSocket(c))
+                if (!validSocket(c)) {
+                    // A resource failure leaves the pending connection in the
+                    // backlog, so the listener stays readable: back off rather
+                    // than re-poll it immediately and spin.
+                    acceptBackoff = acceptOverloaded();
                     break;
+                }
+                acceptBackoff = false;
                 if (!setNonBlockingCloexec(c)) {
-                    closeSocket(c);
+                    closeAccepted(c);
                     continue;
                 }
-                if (conns.size() >= 16) {
+                // The cap counts real connections, not 503 rejections, which
+                // are transient (half-closed, then reset once the peer reads).
+                size_t active = 0;
+                for (const auto &[id, other] : conns)
+                    if (!other.rejected)
+                        ++active;
+                if (active >= 16) {
                     static constexpr char kBusy[] =
                         "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
                         "Connection: close\r\n\r\n";
                     [[maybe_unused]] const int n = writeSocket(c, kBusy, int(sizeof kBusy) - 1);
+#ifdef _WIN32
+                    // Half-close now and keep it until the peer closes: the
+                    // poller reads it to see that FIN. Waiting for the next
+                    // loop pass would leave it out of the wait until some other
+                    // event, and resetting right after the write could discard
+                    // the 503. The ceiling bounds a flood and keeps select()
+                    // under FD_SETSIZE (64).
+                    if (conns.size() < 64) {
+                        halfCloseSend(c);
+                        Conn busy;
+                        busy.fd         = c;
+                        busy.rejected   = true;
+                        busy.closing    = true; // no request is served on it
+                        busy.halfClosed = true;
+                        busy.lastActive = base::monotonicMs();
+                        conns.emplace(nextId++, std::move(busy));
+                        continue;
+                    }
+                    // Past the ceiling, close gracefully (FIN after the data)
+                    // so the 503 is delivered rather than reset away.
                     closeSocket(c);
+#else
+                    // A plain close on POSIX: FIN after the data.
+                    closeAccepted(c);
+#endif
                     continue;
                 }
                 Conn conn;
-                conn.fd = c;
+                conn.fd         = c;
+                conn.lastActive = base::monotonicMs();
                 conns.emplace(nextId++, std::move(conn));
             }
         }
         // Reads.
         for (auto it = conns.begin(); it != conns.end();) {
             Conn &c = it->second;
-            if (c.closing || !poller.readable(c.fd)) {
+            // A half-closed connection is still read, to see the peer's close.
+            if ((c.closing && !c.halfClosed) || !poller.readable(c.fd)) {
                 ++it;
                 continue;
             }
@@ -746,17 +953,22 @@ void Listener::Impl::loop() {
                 continue;
             }
             if (n == 0 || n == -1) {
-                closeSocket(c.fd);
+                closeAccepted(c.fd);
                 it = conns.erase(it);
                 continue;
             }
+            if (c.halfClosed) {
+                ++it; // draining to the peer's FIN; drop anything after our FIN
+                continue;
+            }
             c.buf.append(buf, size_t(n));
+            c.lastActive = base::monotonicMs();
             serve(it->first, c);
             ++it;
         }
     }
     for (auto &[_, c] : conns)
-        closeSocket(c.fd);
+        closeAccepted(c.fd);
 }
 
 // The wake channel: a self-pipe on POSIX; a pair of connected loopback UDP
@@ -789,6 +1001,8 @@ bool Listener::Impl::openWake() {
         return false;
     if (::connect(wakeRecv, reinterpret_cast<sockaddr *>(&sendAddr), sizeof sendAddr) != 0)
         return false;
+    disableUdpConnReset(wakeRecv);
+    disableUdpConnReset(wakeSend);
     return setNonBlockingCloexec(wakeRecv) && setNonBlockingCloexec(wakeSend);
 #else
     int fds[2] = {-1, -1};
@@ -878,7 +1092,15 @@ bool Listener::start(int port, std::string *error) {
     // The thread keeps the Impl alive on its own reference: a Listener that is
     // destroyed without stop() cannot free what the listener loop is using.
     auto self = _impl;
-    self->thread.start([self] { self->loop(); });
+    if (!self->thread.start([self] { self->loop(); })) {
+        if (error)
+            *error = "thread";
+        i.closeWake();
+        closeSocket(i.listen);
+        i.listen = kNoSocket;
+        _port    = 0;
+        return false;
+    }
     return true;
 }
 

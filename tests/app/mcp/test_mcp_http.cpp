@@ -5,8 +5,11 @@
 #include "support/test.h"
 
 #include <atomic>
+#include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -61,6 +64,15 @@ void startRawSockets() {
         return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
     }();
     (void)ok;
+#else
+    // A test that keeps sending while the server has already closed (the
+    // oversize-body test) would otherwise take SIGPIPE and die instead of
+    // reading the response it was sent.
+    static const bool ignored = [] {
+        std::signal(SIGPIPE, SIG_IGN);
+        return true;
+    }();
+    (void)ignored;
 #endif
 }
 
@@ -283,6 +295,39 @@ TEST("mcp_http: listener writes a response larger than the socket buffer") {
     listener.stop();
 }
 
+TEST("mcp_http: a stalled reader is reaped instead of pinning its slot") {
+    base::test::setEnv("MSGA_MCP_IDLE_TIMEOUT_MS", "200"); // don't wait five minutes
+    std::unique_ptr<plat::App> app = plat::App::create(nullptr);
+    REQUIRE(app != nullptr);
+    // Far past any socket buffer, so the server cannot hand it all to the
+    // kernel at once and has to wait for the peer to drain it.
+    const std::string body(8 * 1024 * 1024, 'x');
+    Listener          listener(*app, [&](const Request &, Reply reply) {
+        Response r;
+        r.body = body;
+        reply(std::move(r));
+    });
+    std::string       err;
+    REQUIRE(listener.start(0, &err));
+    REQUIRE(listener.port() > 0);
+
+    std::string raw;
+    runClient(*app, [&] {
+        const RawSocket s = connectLoopback(listener.port());
+        if (!validRaw(s))
+            return;
+        sendBytes(s, "GET /big HTTP/1.1\r\nHost: h\r\n\r\n");
+        // Never read while the server fills its send buffer: lastActive then
+        // stops advancing and the idle reaper must close the connection.
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        raw = recvAll(s);
+        closeRaw(s);
+    });
+    listener.stop();
+    base::test::unsetEnv("MSGA_MCP_IDLE_TIMEOUT_MS");
+    CHECK(raw.size() < body.size()); // the whole body never made it
+}
+
 TEST("mcp_http: a reused request does not keep the old fields") {
     Request req;
     size_t  used = 0;
@@ -366,6 +411,48 @@ TEST("mcp_http: a chunked body over maxBody is a 413") {
     CHECK(bad == 413);
 }
 
+TEST("mcp_http: a body that never completes is capped and answered 413") {
+    std::unique_ptr<plat::App> app = plat::App::create(nullptr);
+    REQUIRE(app != nullptr);
+    bool        handled = false;
+    Listener    listener(*app, [&](const Request &, Reply reply) {
+        handled = true;
+        reply(Response{});
+    });
+    std::string err;
+    REQUIRE(listener.start(0, &err));
+    REQUIRE(listener.port() > 0);
+
+    std::string raw;
+    bool        closed = false;
+    runClient(*app, [&] {
+        const RawSocket s = connectLoopback(listener.port());
+        if (!validRaw(s))
+            return;
+        // A chunked request whose chunk-size line never ends (no CRLF), one
+        // byte past the request cap (header + body + framing). parseRequest
+        // stays Incomplete forever, so the read loop must bound the buffer and
+        // answer 413 rather than grow it until the connection is reaped (which
+        // never happens, since every append refreshes lastActive). Sending
+        // exactly one byte past the cap leaves nothing unread, so the close
+        // after the 413 is a clean FIN rather than a reset that could discard
+        // the reply before the client reads it.
+        constexpr size_t  kCap    = 64 * 1024 + 1024 * 1024 + 4096;
+        const std::string head    = "POST /mcp HTTP/1.1\r\nHost: h\r\n"
+                                    "Transfer-Encoding: chunked\r\n\r\n";
+        std::string       request = head;
+        request.append(kCap + 1 - head.size(), 'A');
+        sendBytes(s, request);
+        raw = recvAll(s, &closed);
+        closeRaw(s);
+    });
+    CHECK(!handled); // the malformed body was never handed to the server
+    CHECK(raw.find("HTTP/1.1 413") != std::string::npos);
+    CHECK(raw.find("\"request too large\"") != std::string::npos);
+    CHECK(closed); // the 413 ended the connection instead of hanging
+    listener.stop();
+}
+
 TEST("mcp_http: an unsupported transfer-encoding is a 501") {
     const std::string raw =
         "POST /mcp HTTP/1.1\r\nTransfer-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
@@ -421,6 +508,70 @@ TEST("mcp_http: listener answers pipelined requests from one write") {
     CHECK(first < second);
 }
 
+TEST("mcp_http: a slow first reply does not let the second overtake it") {
+    std::unique_ptr<plat::App> app = plat::App::create(nullptr);
+    REQUIRE(app != nullptr);
+    std::mutex  mu;
+    Reply       held; // the first request's reply, deferred by the handler
+    bool        heldReady = false;
+    Listener    listener(*app, [&](const Request &req, Reply reply) {
+        if (req.path == "/first") {
+            std::lock_guard<std::mutex> l(mu);
+            held      = std::move(reply);
+            heldReady = true;
+            return; // answered only when the test releases `held`
+        }
+        Response r;
+        r.contentType = "text/plain";
+        r.body        = req.path;
+        reply(std::move(r));
+    });
+    std::string err;
+    REQUIRE(listener.start(0, &err));
+    REQUIRE(listener.port() > 0);
+
+    std::string raw;
+    runClient(*app, [&] {
+        const RawSocket s = connectLoopback(listener.port());
+        if (!validRaw(s))
+            return;
+        // Both requests pipelined; the second ends the connection.
+        sendBytes(
+            s,
+            "GET /first HTTP/1.1\r\nHost: h\r\n\r\n"
+            "GET /second HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"
+        );
+        // Wait for the first handler, then release its reply. Until then the
+        // listener must not have parsed the second request, so its reply cannot
+        // be written first.
+        Reply first;
+        for (int i = 0; i < 500 && !first; ++i) {
+            {
+                std::lock_guard<std::mutex> l(mu);
+                if (heldReady)
+                    first = held;
+            }
+            if (!first)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        if (first) {
+            Response r;
+            r.contentType = "text/plain";
+            r.body        = "/first";
+            first(std::move(r));
+        }
+        raw = recvAll(s);
+        closeRaw(s);
+    });
+    CHECK(countOf(raw, "HTTP/1.1 200 OK") == 2);
+    const size_t first  = raw.find("/first");
+    const size_t second = raw.find("/second");
+    CHECK(first != std::string::npos);
+    CHECK(second != std::string::npos);
+    CHECK(first < second); // the deferred first reply still came out first
+    listener.stop();
+}
+
 TEST("mcp_http: Connection: close closes the socket after the response") {
     std::unique_ptr<plat::App> app = plat::App::create(nullptr);
     REQUIRE(app != nullptr);
@@ -447,6 +598,51 @@ TEST("mcp_http: Connection: close closes the socket after the response") {
     CHECK(raw.find("Connection: close\r\n") != std::string::npos);
     CHECK(raw.size() >= 3 && raw.compare(raw.size() - 3, 3, "bye") == 0);
     CHECK(closed); // the server closed after flushing, not just went quiet
+}
+
+TEST("mcp_http: an idle connection is closed after the timeout") {
+    base::test::setEnv("MSGA_MCP_IDLE_TIMEOUT_MS", "150"); // don't wait five minutes
+    std::unique_ptr<plat::App> app = plat::App::create(nullptr);
+    REQUIRE(app != nullptr);
+    Listener    listener(*app, [](const Request &, Reply reply) { reply(Response{}); });
+    std::string err;
+    REQUIRE(listener.start(0, &err));
+    REQUIRE(listener.port() > 0);
+
+    const RawSocket s = connectLoopback(listener.port());
+    REQUIRE(validRaw(s));
+    // Send nothing: the listener reaps the idle connection on its own.
+    bool        closed = false;
+    std::string raw    = recvAll(s, &closed);
+    closeRaw(s);
+    listener.stop();
+    base::test::unsetEnv("MSGA_MCP_IDLE_TIMEOUT_MS");
+    CHECK(closed);
+    CHECK(raw.empty());
+}
+
+TEST("mcp_http: a connection past the cap gets a 503 and is closed at once") {
+    std::unique_ptr<plat::App> app = plat::App::create(nullptr);
+    REQUIRE(app != nullptr);
+    Listener    listener(*app, [](const Request &, Reply reply) { reply(Response{}); });
+    std::string err;
+    REQUIRE(listener.start(0, &err));
+
+    std::vector<RawSocket> held;
+    for (int i = 0; i < 16; ++i) {
+        held.push_back(connectLoopback(listener.port()));
+        REQUIRE(validRaw(held.back()));
+    }
+    const RawSocket s = connectLoopback(listener.port());
+    REQUIRE(validRaw(s));
+    bool              closed = false;
+    const std::string raw    = recvAll(s, &closed);
+    closeRaw(s);
+    for (RawSocket h : held)
+        closeRaw(h);
+    listener.stop();
+    CHECK(raw.find("503") != std::string::npos);
+    CHECK(closed); // not left open until some other event wakes the listener
 }
 
 TEST("mcp_http: a malformed request answers once and closes") {

@@ -73,6 +73,21 @@ TEST("mcp_server: a valid token reaches handle") {
     CHECK(r.body.find(R"("result":{})") != std::string::npos);
 }
 
+TEST("mcp_server: a lowercase bearer scheme is accepted") {
+    NoWorkspaces       ws;
+    mcp::ServerOptions opt;
+    opt.token = "secret";
+    mcp::Server        s(nullptr, nullptr, ws, opt);
+    mcp::http::Request req;
+    req.method = "POST";
+    req.path   = "/mcp";
+    req.headers.push_back({"Authorization", "bearer secret"});
+    req.body                    = R"({"jsonrpc":"2.0","id":1,"method":"ping"})";
+    const mcp::http::Response r = s.handleHttp(req);
+    CHECK(r.status == 200);
+    CHECK(r.body.find(R"("result":{})") != std::string::npos);
+}
+
 TEST("mcp_server: health needs no token") {
     NoWorkspaces       ws;
     mcp::ServerOptions opt;

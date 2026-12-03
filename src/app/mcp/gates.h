@@ -32,13 +32,19 @@ public:
     bool toolEnabled(std::string_view toolName) const;
 
     // True when `channelId` passes `group`'s policy: on-everywhere, in the
-    // allowlist, or not in the denylist. A group with no policy allows all.
+    // allowlist, or not in the denylist. An off group (or one with no policy)
+    // allows no channel.
     bool channelAllowed(std::string_view group, std::string_view channelId) const;
 
-    // True when `group`'s policy is on at all (true/1/yes or a list), whatever
-    // channels it names. `usergroups_me`'s join/leave use this: the group is a
-    // plain on/off switch there, not a per-channel policy.
+    // True when `group`'s policy is on at all, whatever channels it names.
+    // A workspace-wide group (usergroups-write) is on only when it is
+    // on-everywhere: a channel list cannot scope it, so a list reads as off.
     bool groupEnabled(std::string_view group) const;
+
+    // True when `group`'s policy is on-everywhere (true/1/yes/on) and so
+    // unrestricted. `saved_clear_completed`, which names no channel, needs
+    // this: a list leaves it enabled but unscoped.
+    bool groupUnrestricted(std::string_view group) const;
 };
 
 } // namespace mcp

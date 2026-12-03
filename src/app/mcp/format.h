@@ -16,6 +16,8 @@ namespace mcp::format {
 // One CSV record: fields joined by ',', each quoted per RFC 4180 when it holds
 // a comma, a quote or a line break (quotes doubled). No trailing newline.
 std::string csvRow(const std::vector<std::string> &fields);
+// The same record appended to `out` (the large CSVs build in place).
+void        csvRow(std::string &out, const std::vector<std::string> &fields);
 
 // Slack mrkdwn with its `<…>` tokens resolved for reading: a known `<@U…>` as
 // `@user`, `<#C…|name>` as `#name`, `<url|label>` as `label (url)`, `<url>` as

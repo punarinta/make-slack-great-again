@@ -31,7 +31,8 @@ namespace mcp::tools {
 
 // One tool. `gate` is "" for a read-only tool; otherwise the gate group key
 // ("add-message", "reaction", "mark", "attachment", "channel-membership",
-// "usergroups-write", "saved-write"). `schema` is the inputSchema object.
+// "usergroups-write", "saved-write"). `schema` is the inputSchema object
+// without the `workspace` property, which schemaJson adds.
 struct Row {
     const char *name;
     const char *title;
