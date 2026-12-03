@@ -152,6 +152,14 @@ TEST("slack cache: a cold start writes it, a warm start shows it before the netw
          {"roster.json", "users.json", "emoji.json", "meta.json", "messages/C1.json"})
         CHECK(file::exists(file::join(dir, f)));
 
+    std::string workspace;
+    REQUIRE(file::readAll(file::join(dir, "workspace.json"), &workspace));
+    json::Document identity;
+    REQUIRE(identity.parse(workspace));
+    CHECK_STR(identity.root()["id"].str(), "T1");
+    CHECK_STR(identity.root()["name"].str(), "Lumen");
+    CHECK_STR(identity.root()["host"].str(), "lumen.slack.com");
+
     // While we were away: a new channel, a message deleted and one added.
     // And a slow Slack: auth.test takes its time.
     ctl("POST", "/_ctl/reset");

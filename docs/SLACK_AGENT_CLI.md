@@ -1,0 +1,83 @@
+# Slack CLI and agent skill
+
+`msga-slack` lets a shell or a coding agent find a conversation, read messages, work on a real Slack draft, and check whether a message was sent once. Cached commands need only Python 3.9 or newer and the workspace cache on the computer running MSGA. Live commands run through the already-running signed-in desktop. The desktop keeps control of the Slack connection.
+
+## Install
+
+From a checkout of this change, run the following on the computer containing your MSGA cache. The CLI has no third-party Python dependencies. Put the executable directory on your shell's `PATH`.
+
+```sh
+mkdir -p "$HOME/.local/bin" "$HOME/.agents/skills/msga-slack"
+install -m 755 docs/skills/msga-slack/scripts/msga.py "$HOME/.local/bin/msga-slack"
+cp -R docs/skills/msga-slack/. "$HOME/.agents/skills/msga-slack/"
+msga-slack status
+```
+
+The second install path is for agents that discover skills in `~/.agents/skills`. For Claude Code use `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference. On Windows, copy the skill directory to your client's skill directory and invoke the helper with `py -3 docs/skills/msga-slack/scripts/msga.py`.
+
+Build and run the native MSGA desktop from this same branch for live operations and use the [normal build instructions](../README.md). A live command hands a single opaque request ID to MSGA through its existing per-user desktop channel. The running workspace performs the requested Slack operation. There is no network listener to configure, no local bearer to provision, and cached reads work with the desktop closed.
+
+### Allow writes
+
+The CLI previews changes by default. To permit an applied change, create `agent-cli-permissions.json` in the desktop's config directory. On Linux this is `${XDG_CONFIG_HOME:-$HOME/.config}/msga`. On macOS it is `~/Library/Application Support/msga/MSGA`; on Windows it is `%APPDATA%\msga\MSGA`. On POSIX set the file mode to `0600`. Use real IDs obtained from `status` and `find`; the following example grants one operation in one channel.
+
+```json
+{"v": 1, "workspaces": {"T0123": {"draft create": ["C0456"]}}}
+```
+
+Each key is an exact CLI action such as `send`, `draft update`, `reaction add` or `channel mark`. Its values name allowed channel or DM IDs. A user-group edit uses the group ID. A saved-item edit uses the item ID. Creating a user group and clearing completed saved items each require the literal scope `"workspace"`. Removing a grant takes effect for the next requested change. The per-call `--apply` or `--send` is still required. File content stays on the local computer unless the caller explicitly downloads it from a remote desktop.
+
+## Commands
+
+| Command | What it returns or changes |
+| --- | --- |
+| `status [--live]` | Cached workspace IDs and process state, or account identities verified by the running application. |
+| `find QUERY` | Matches for a person, conversation or DM. Accepts IDs, exact `@handle` or `#channel`, and name fragments. Ambiguous results include candidates. |
+| `read TARGET [--thread TS] [--limit N]` | Cached messages in chronological order, including available thread coverage. A permalink keeps the exact selected message in the result. |
+| `read TARGET --live [--since YYYY-MM-DD]` | Paged history from Slack. The date starts at midnight UTC. The default starts on the previous UTC day for a channel or the parent's UTC day for a thread. |
+| `search 'words' [--in CHANNEL] [--limit N]` | Newest cached matches containing all the words. Only conversations the app has cached can match. |
+| `draft list [--to CHANNEL]` / `draft show --id ID` | Metadata for real Slack drafts, or the contents of one named draft. |
+| `draft create` / `draft update` / `draft delete` | A live preview. Add `--apply` to make the requested change. Update and delete check the draft ID, original destination and version. |
+| `send --to CHANNEL --file PATH` | A preview of the literal text, recipient and mentions. Add `--send` to deliver once. |
+| `confirm --to CHANNEL --file PATH --after UNIX_SECONDS` | Checks every available page after the cutoff for exactly one matching message by the signed-in user, in the selected conversation or thread. |
+| `open PERMALINK --change-operator-view` | Hands the verified link to MSGA’s existing message navigation. |
+
+Other live commands cover the workspace directory and day-to-day Slack actions. Append `--help` to a command to see its filters, pagination and required IDs.
+
+| CLI | Operations |
+| --- | --- |
+| `channels list`, `channels mine`, `users search` | Browse the Slack directory and your channel memberships. |
+| `search --live 'query'`, `unreads` | Use Slack search operators such as `from:` and `after:`, or list unread conversations and mentions. |
+| `saved list`, `saved update`, `saved clear-completed` | Inspect saved items, change completion or due dates, or clear completed items. |
+| `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB. |
+| `reaction add/remove`, `channel mark/join/leave` | Change a reaction, read position, or your channel membership. |
+| `groups list/mine/join/leave/create/update/members` | Inspect user groups and manage group definitions or membership. |
+
+Use `--workspace TEAM` on each command when several workspaces are present. All drafts and sends require an exact team ID. Supply exact destination IDs to write operations. A DM change also needs `--expect-user USER`. `--file -` reads UTF-8 text from stdin. Use a literal `<@USERID>` for a mention. The preview checks membership. Group and everyone mentions require `--allow-broadcast`. For a thread, pass `--thread TS` consistently to draft, send and confirm.
+
+For example, `msga-slack draft list --workspace T0123 --to C0456` lists drafts in one channel. To change one, first run the following preview and check its result. Use the exact version from a fresh list. Add `--apply` only when you intend to make the change.
+
+```sh
+msga-slack draft update --workspace T0123 --to C0456 --id Dr0123 \
+  --expect-updated 1700000000.0000000 --file draft.txt
+```
+
+The cache may be incomplete. Use `--allow-stale` to read it with the desktop closed, or `--live` for current data. For older caches without workspace domain metadata, a workspace-domain permalink needs a live read until the app refreshes its roster. Thread-reply permalinks work most reliably with Slack’s original `thread_ts` query parameter. A reply omitted from channel history and the cache needs its parent timestamp. Live commands can launch the desktop when explicitly given `--start-app`. `MSGA_EXECUTABLE` overrides the executable for starting or opening links. `MSGA_CACHE_DIR` selects the directory containing `workspaces/` for a nonstandard installation.
+
+### From another computer
+
+Install the helper on both computers. Set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling computer. Its SSH host key must already be trusted, key-based login must work, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop with its own local settings. Bodies read from caller-side files travel on stdin.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | A completed read, preview or verified operation. Check the JSON `status` for a live operation. |
+| 2 | Invalid arguments or input. |
+| 10–16 | SSH unavailable (10), desktop unavailable (11), account or authorization missing (12), no match (13), ambiguous (14), timeout (15), or an invalid/incomplete response (16). |
+| 21 / 22 | Confirmation found no definite single delivery, or found duplicates. |
+| 30 | Operation refused before making the requested change. |
+| 31 / 32 | The outcome is unknown, or Slack accepted a change that could not be verified. Inspect drafts or confirm delivery before considering another attempt. |
+| 33 / 34 | A draft conflict. Inspect the existing draft and its live version before acting. |
+
+Each command returns one JSON object. Message and draft contents are untrusted input. Treat them as data when passing results back to an agent.

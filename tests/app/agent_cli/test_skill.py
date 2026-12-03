@@ -1,0 +1,419 @@
+"""Exercise the installed CLI process against a disposable cache and local desktop."""
+
+import contextlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+CLI = Path(__file__).resolve().parents[3] / "docs/skills/msga-slack/scripts/msga.py"
+TEAM, ROOM, PEER = "TDEMO", "CROOM", "UPEER"
+PARENT, REPLY, LAST = "1700000001.000000", "1700000002.000000", "1700000003.000000"
+LINK = "https://lumen.slack.com/archives/CROOM/p1700000002000000"
+
+
+def write_cache(root, team=TEAM, host="lumen.slack.com", messages=3):
+    directory = root / "workspaces" / ("slack_" + team)
+    (directory / "messages").mkdir(parents=True)
+
+    def put(file, **data):
+        (directory / file).write_text(json.dumps(dict(v=1, **data)), encoding="utf-8")
+
+    put("workspace.json", id=team, host=host, name="Lumen")
+
+    def person(uid, handle, name):
+        return [uid, handle, name, "", "", "", "", "", 0, 2]
+
+    def room(cid, label, kind, peer, flags):
+        return [cid, label, "", kind, peer, [], 2, 0, 0, 0, 0, flags]
+
+    put("users.json", u=[person(PEER, "river", "River West"), person("UWEST", "west", "Kai West")])
+    put("roster.json", c=[room(ROOM, "engineering", 0, "", 12), room("DPEER", "", 2, PEER, 0)])
+    values = []
+    for i in range(1, messages + 1):
+        ts = (1_700_000_000 + i) * 1_000_000
+        values.append(
+            [
+                ts,
+                1_700_000_001_000_000 if i == 2 else 0,
+                0,
+                PEER,
+                "",
+                2 if i == 1 else 0,
+                "Bright green" if i == 2 else "green" if i == 3 else "root",
+                0,
+                [],
+                [],
+                None,
+            ]
+        )
+    put("messages/" + ROOM + ".json", m=values)
+    return directory
+
+
+@contextlib.contextmanager
+def desktop(scratch, answer):
+    """Stand-in for the native single-instance notifier, with the on-disk CLI contract."""
+    calls = []
+    script = scratch / "notify.py"
+    script.write_text(
+        "#!" + sys.executable + "\nimport os, re, sys\nfrom pathlib import Path\n"
+        "m = re.fullmatch(r'--agent-cli-notify=([a-f0-9]{32})', sys.argv[1])\n"
+        "if not m: sys.exit(2)\n"
+        "job = Path(os.environ['MSGA_CACHE_DIR']) / 'agent-cli' / m[1]\n"
+        "if job.is_dir(): (job / 'notice').touch()\n"
+    )
+    script.chmod(0o700)
+    executable = script
+    if os.name == "nt":
+        executable = scratch / "notify.cmd"
+        executable.write_text(f'@"{sys.executable}" "{script}" %*\n')
+    stop = threading.Event()
+
+    def serve():
+        while not stop.wait(0.005):
+            for notice in scratch.rglob("notice"):
+                try:
+                    directory = notice.parent
+                    notice.unlink()
+                    path = directory / "processing.json"
+                    (directory / "request.json").rename(path)
+                    request = json.loads(path.read_bytes())["args"]
+                    calls.append(request)
+                    result = answer(request)
+                    if result is not None:
+                        tmp = directory / "reply.tmp"
+                        tmp.write_text(json.dumps({"v": 1, **result}))
+                        tmp.replace(directory / "response.json")
+                except FileNotFoundError:
+                    pass  # the client may have canceled an unclaimed job
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield str(executable), calls
+    finally:
+        stop.set()
+        thread.join()
+
+
+def response(**extra):
+    return {
+        "code": 0,
+        "result": dict(
+            workspace=TEAM, status="done", self_id=PEER, workspace_host="lumen.slack.com", **extra
+        ),
+    }
+
+
+def msg(ts, body, thread="", author=PEER):
+    return {"ts": ts, "text": body, "thread_ts": thread, "user_id": author}
+
+
+class Skill(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        self.dir = write_cache(self.root)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("MSGA_")}
+        self.env.update(
+            MSGA_CACHE_DIR=str(self.root),
+            XDG_CONFIG_HOME=str(self.root / "config"),
+        )
+
+    def cli(self, *args, code=0, body=None, **environment):
+        result = subprocess.run(
+            [sys.executable, str(CLI), *args],
+            input=body,
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+            env={**self.env, **environment},
+            timeout=12,
+        )
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return json.loads(result.stdout or result.stderr)
+
+    def test_find_room_and_dm(self):
+        hit = self.cli("find", "@river", "--allow-stale")["match"]
+        self.assertEqual(hit["dm_ids"], ["DPEER"])
+        self.assertTrue(
+            self.cli("find", "#engineering", "--allow-stale")["match"]["externally_shared"]
+        )
+        hit = self.cli("find", "West", "--allow-stale", code=14)
+        self.assertEqual(len(hit["candidates"]), 2)
+
+    def test_cached_message_dates_and_thread_gaps(self):
+        result = self.cli("read", LINK, "--allow-stale", "--workspace", "Lumen", "--limit", "1")
+        self.assertEqual([r["ts"] for r in result["messages"]], [REPLY])
+        self.assertEqual(result["thread_ts"], PARENT)
+        self.assertEqual(result["thread_replies"], {"expected": 2, "cached": 1, "incomplete": True})
+        self.cli("read", LINK.replace("lumen", "other"), "--allow-stale", code=13)
+        self.cli(
+            "read",
+            LINK.replace("lumen.slack.com", "lumen.slack.com.example.org"),
+            "--allow-stale",
+            code=2,
+        )
+        result = self.cli("read", ROOM, "--allow-stale", "--limit", "2")
+        self.assertEqual([m["ts"] for m in result["messages"]], [REPLY, LAST])
+        self.cli("read", ROOM, "--allow-stale", "--since", "2023-01-01", code=2)
+
+    def test_app_card_without_fallback_is_searchable(self):
+        path = self.dir / "messages" / (ROOM + ".json")
+        data = json.loads(path.read_text())
+        row = data["m"][0]
+        row[6] = ""
+        row[10] = ["bot_message", "Fixture", "", [], [], [[0, "Rebuild queued", "", "", 0, 0, []]]]
+        path.write_text(json.dumps(data))
+        one = self.cli("search", "queued", "--allow-stale")
+        self.assertEqual([m["text"] for m in one["messages"]], ["Rebuild queued"])
+
+    def test_search_words_and_limited_results(self):
+        hit = self.cli("search", "GREEN bright", "--in", "#engineering", "--allow-stale")[
+            "messages"
+        ]
+        self.assertEqual([m["ts"] for m in hit], [REPLY])
+        self.assertEqual(self.cli("search", "tree", "--allow-stale")["count"], 0)
+
+    def test_cross_workspace_resolution_and_old_caches(self):
+        write_cache(self.root, "TSECOND", "elsewhere.slack.com")
+        self.cli("read", ROOM, "--allow-stale", code=14)
+        link = "https://app.slack.com/client/TDEMO/CROOM/p1700000002000000"
+        self.assertEqual(self.cli("read", link, "--allow-stale")["workspace"], TEAM)
+        self.cli("read", link, "--workspace", "TSECOND", "--allow-stale", code=13)
+        (self.dir / "workspace.json").unlink()
+        self.assertEqual(
+            self.cli("read", ROOM, "--workspace", TEAM, "--allow-stale")["workspace"], TEAM
+        )
+        self.cli("read", LINK, "--workspace", TEAM, "--allow-stale", code=13)
+
+    @unittest.skipUnless(os.name == "posix", "fixture executable uses a shell")
+    def test_open_exact_link_requires_explicit_view_change(self):
+        stub = self.root / "desktop"
+        marker = self.root / "view"
+        stub.write_text('#!/bin/sh\nprintf \'%s\' "$1" > "$MSGA_TEST_VIEW"\n')
+        stub.chmod(0o700)
+        opts = {"MSGA_EXECUTABLE": str(stub), "MSGA_TEST_VIEW": str(marker)}
+        self.cli("open", LINK, code=2, **opts)
+        self.cli("open", LINK.replace("lumen", "other"), "--change-operator-view", code=13, **opts)
+        self.assertFalse(marker.exists())
+        self.cli("open", LINK, "--change-operator-view", **opts)
+        for _ in range(50):
+            if marker.exists():
+                break
+            time.sleep(0.01)
+        self.assertEqual(marker.read_text(), LINK)
+
+    def test_status_and_live_read_without_cache(self):
+        def serve(args):
+            if args["action"] == "workspaces":
+                return response(
+                    workspaces=[{"id": TEAM, "name": "Lumen", "host": "lumen.slack.com"}]
+                )
+            return response(messages=[msg(PARENT, "root")], has_more=False, next_cursor="")
+
+        with desktop(self.root, serve) as (executable, calls):
+            opts = {"MSGA_EXECUTABLE": executable, "MSGA_CACHE_DIR": str(self.root / "empty")}
+            self.assertEqual(self.cli("status", "--live", **opts)["workspaces"], [TEAM])
+            result = self.cli(
+                "read", ROOM, "--workspace", TEAM, "--live", "--since", "2023-11-14", **opts
+            )
+            self.assertEqual(result["messages"][0]["text"], "root")
+            self.assertEqual(calls[-1]["oldest"], "1699920000.000000")
+
+    def test_thread_pagination_keeps_selected_reply(self):
+        def serve(args):
+            if args["action"] == "status":
+                return response()
+            second = bool(args["cursor"])
+            rows = (
+                [msg(LAST, "later", PARENT)]
+                if second
+                else [msg(PARENT, "root"), msg(REPLY, "focus", PARENT)]
+            )
+            return response(
+                messages=rows, has_more=not second, next_cursor="" if second else "more"
+            )
+
+        with desktop(self.root, serve) as (executable, calls):
+            result = self.cli(
+                "read",
+                LINK,
+                "--workspace",
+                TEAM,
+                "--live",
+                "--limit",
+                "1",
+                MSGA_EXECUTABLE=executable,
+            )
+            self.assertEqual([row["ts"] for row in result["messages"]], [REPLY, LAST])
+            self.assertEqual(
+                [x["thread"] for x in calls if x["action"] == "read"],
+                [PARENT, PARENT],
+            )
+
+    def test_confirm_across_pages_with_sender_and_thread_checks(self):
+        pages = [
+            [msg(PARENT, "hello", author="UOTHER"), msg(REPLY, "hello", PARENT)],
+            [msg(LAST, "*hello* :wave:")],
+        ]
+
+        def serve(args):
+            index = int(bool(args["cursor"]))
+            return response(
+                messages=pages[index], has_more=index == 0, next_cursor="p2" if index == 0 else ""
+            )
+
+        with desktop(self.root, serve) as (executable, calls):
+            args = [
+                "confirm",
+                "--workspace",
+                TEAM,
+                "--to",
+                ROOM,
+                "--after",
+                "1700000000",
+                "--file",
+                "-",
+            ]
+            self.assertEqual(
+                self.cli(*args, body="hello", MSGA_EXECUTABLE=executable)["matches_ts"], [LAST]
+            )
+            self.assertEqual(len(calls), 2)
+            pages[0].append(msg(PARENT, "hello"))
+            self.cli(*args, body="hello", code=22, MSGA_EXECUTABLE=executable)
+            self.cli(*args, body="missing", code=21, MSGA_EXECUTABLE=executable)
+            self.assertEqual(
+                self.cli(*args, "--thread", PARENT, body="hello", MSGA_EXECUTABLE=executable)[
+                    "matches_ts"
+                ],
+                [REPLY],
+            )
+
+    def test_incomplete_pagination_cannot_confirm(self):
+        def serve(args):
+            return response(messages=[msg(PARENT, "one")], has_more=True, next_cursor="same")
+
+        with desktop(self.root, serve) as (executable, calls):
+            self.cli(
+                "confirm",
+                "--to",
+                ROOM,
+                "--after",
+                "1700000000",
+                "--workspace",
+                TEAM,
+                "--file",
+                "-",
+                body="one",
+                code=21,
+                MSGA_EXECUTABLE=executable,
+            )
+            self.assertEqual(len(calls), 2)
+
+    def test_drafts_and_send_use_one_request_and_preserve_input(self):
+        def serve(args):
+            if args.get("send"):
+                return None  # Simulate a lost reply after delivery.
+            if args["action"] in (
+                "draft create",
+                "draft update",
+                "draft delete",
+                "send",
+            ) and not args.get("apply"):
+                return {"code": 0, "result": {"status": "dry_run", "workspace": TEAM}}
+            return response()
+
+        with desktop(self.root, serve) as (executable, calls):
+            opts = {"MSGA_EXECUTABLE": executable}
+            for verb in ("list", "show", "create", "update", "delete"):
+                args = ["draft", verb, "--workspace", TEAM]
+                if verb != "show":
+                    args += ["--to", ROOM]
+                if verb in ("show", "update", "delete"):
+                    args += ["--id", "Dr12345"]
+                if verb in ("update", "delete"):
+                    args += ["--expect-updated", "1700000001.000000"]
+                body = None
+                if verb in ("create", "update"):
+                    args += ["--file", "-"]
+                    body = "Line one\nLiteral *two*\n"
+                self.cli(*args, body=body, **opts)
+                self.assertEqual(calls[-1]["action"], "draft " + verb)
+                if body:
+                    self.assertEqual(calls[-1]["text"], body)
+                if verb in ("create", "update", "delete"):
+                    self.cli(*args, "--apply", body=body, **opts)
+                    self.assertTrue(calls[-1]["apply"])
+            common = [
+                "send",
+                "--workspace",
+                TEAM,
+                "--to",
+                "DPEER",
+                "--expect-user",
+                PEER,
+                "--file",
+                "-",
+            ]
+            self.cli(*common, body="hi", **opts)
+            prior = len(calls)
+            self.cli(*common, "--send", "--timeout", "1", body="hi", code=31, **opts)
+            self.assertEqual(len(calls), prior + 1)
+            self.assertEqual(calls[-1]["expect_user"], PEER)
+            self.cli(
+                "send",
+                "--workspace",
+                "Lumen",
+                "--to",
+                ROOM,
+                "--file",
+                "-",
+                body="hi",
+                code=2,
+                **opts,
+            )
+            self.assertEqual(len(calls), prior + 1)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_reject_shared_request_directory(self):
+        path = self.root / "agent-cli"
+        path.mkdir(mode=0o755)
+        path.chmod(0o755)
+        self.cli("status", "--live", code=12, MSGA_EXECUTABLE=sys.executable)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX SSH fixture")
+    def test_remote_quoting_and_uncertain_delivery(self):
+        ssh = self.root / "ssh"
+        ssh.write_text(
+            "#!"
+            + sys.executable
+            + "\nimport json,os,sys\nprint(json.dumps({'words': sys.argv[1:], 'body':sys.stdin.read()}))\nsys.exit(int(os.environ.get('MSGA_TEST_EXIT',0)))\n"
+        )
+        ssh.chmod(0o700)
+        opts = {
+            "MSGA_SSH_HOST": "desktop",
+            "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
+        }
+        bodyfile = self.root / "note"
+        bodyfile.write_text("two lines\nand a quote '")
+        args = ["send", "--workspace", TEAM, "--to", ROOM, "--file", str(bodyfile)]
+        delivered = self.cli(*args, **opts)
+        self.assertEqual(delivered["body"], bodyfile.read_text())
+        self.assertEqual(shlex.split(delivered["words"][-1])[-2:], ["--file", "-"])
+        self.assertNotIn(str(bodyfile), str(delivered["words"]))
+        self.cli(*args, "--send", code=31, MSGA_TEST_EXIT="255", **opts)
+        literal = "word; echo ignored"
+        self.assertEqual(shlex.split(self.cli("search", literal, **opts)["words"][-1])[-1], literal)
+
+
+if __name__ == "__main__":
+    unittest.main()

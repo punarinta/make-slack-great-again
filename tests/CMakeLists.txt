@@ -61,6 +61,12 @@ if(TARGET msga_app_llm)
         FAKE_LLM_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/support/fake_llm.py")
 endif()
 
+if(Python3_Interpreter_FOUND)
+    add_test(NAME slack_agent_cli COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py)
+    set_tests_properties(slack_agent_cli PROPERTIES LABELS "agent-cli")
+endif()
+
 # ── Suites, bottom-up ───────────────────────────────────────────────────────
 foreach(dir base net gfx text ui app)
     if(TARGET msga_${dir} OR (dir STREQUAL "app" AND TARGET msga_app_core))

@@ -46,6 +46,8 @@ Both are covered step by step in the **[Slack setup guide](https://github.com/pu
 
 Slack message and thread permalinks open in their signed-in workspace. Use **Settings → System → Open slack:// links in msga** on Linux or Windows to register msga as a handler. The macOS app bundle and Flatpak advertise the handler to the desktop.
 
+Use the [Slack CLI and agent skill](docs/SLACK_AGENT_CLI.md) to search cached messages, read threads, and preview drafts and other Slack actions from a terminal.
+
 ## Coming from slk?
 
 [slk](https://github.com/gammons/slk) is a great Slack client if you live in a terminal. If you want the same speed in a desktop window, msga is the closest thing:
