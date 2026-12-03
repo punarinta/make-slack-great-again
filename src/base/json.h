@@ -101,6 +101,12 @@ public:
 
     Value root() const { return _nodes.empty() ? Value() : Value(this, 0); }
 
+    // A hash of the text it came from, when whoever parsed it recorded one
+    // (0: none). Lets a caller tell an answer identical to an earlier one
+    // without comparing trees.
+    uint64_t sourceHash() const { return _sourceHash; }
+    void     setSourceHash(uint64_t h) { _sourceHash = h; }
+
     // Nesting deeper than this is rejected (bounded recursion, no stack
     // overflow on hostile input).
     static constexpr int kMaxDepth = 256;
@@ -123,6 +129,7 @@ private:
     };
     std::string       _buf;
     std::vector<Node> _nodes;
+    uint64_t          _sourceHash = 0;
 };
 
 // Appends `s` as a JSON string literal (quotes included) to out.

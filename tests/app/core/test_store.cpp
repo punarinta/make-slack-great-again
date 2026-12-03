@@ -198,6 +198,35 @@ TEST("store: user revisions tell profile changes from presence flips") {
     CHECK(s.textRevision() != t0);
 }
 
+TEST("store: messagesRevision moves with every change to a conversation's messages") {
+    Fixture        f;
+    const uint64_t r0 = f.s.messagesRevision(f.c);
+    f.s.addMessage(f.c, msg(100, f.mira, "hello"));
+    const uint64_t r1 = f.s.messagesRevision(f.c);
+    CHECK(r1 != r0);
+    f.s.setReaction(f.c, 100, "wave", f.me, true);
+    const uint64_t r2 = f.s.messagesRevision(f.c);
+    CHECK(r2 != r1);
+    f.s.addMessage(f.c, msg(200, f.mira, "a reply", 100)); // a thread's reply
+    const uint64_t r3 = f.s.messagesRevision(f.c);
+    CHECK(r3 != r2);
+    f.s.removeMessage(f.c, 100);
+    const uint64_t r4 = f.s.messagesRevision(f.c);
+    CHECK(r4 != r3);
+    // Meta alone (unread, topic) isn't a message change.
+    f.s.updateConversation(f.c, [](Conversation &x) { x.topic = "t"; });
+    CHECK(f.s.messagesRevision(f.c) == r4);
+    // After a clear no earlier value comes back for the same ConvRef.
+    f.s.clear();
+    Conversation again;
+    again.id         = "C1";
+    const ConvRef c2 = f.s.addConversation(std::move(again));
+    f.s.addMessage(c2, msg(100, f.s.internUser("U2"), "hello"));
+    const uint64_t r5 = f.s.messagesRevision(c2);
+    for (uint64_t old : {r0, r1, r2, r3, r4})
+        CHECK(r5 != old);
+}
+
 TEST("store: usersTouched re-hashes only the users addUser touched") {
     Store s;
     User  a, b, c;

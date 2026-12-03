@@ -157,6 +157,11 @@ public:
     uint64_t localRevision() const { return _localRev; }
     // Grows with every setUsergroups.
     uint64_t usergroupRevision() const { return _groupRev; }
+    // Moves with every change to conversation c's messages or threads
+    // (Append, Prepend, Insert, Update, Remove, Reset, Arrived): equal twice
+    // means nothing in them changed in between. Never repeats a value, a
+    // clear() included.
+    uint64_t messagesRevision(ConvRef c) const { return c < _msgRev.size() ? _msgRev[c] : 0; }
 
     // ── Conversations ───────────────────────────────────────────────────────
     ConvRef             addConversation(Conversation c); // merges by id like addUser
@@ -501,6 +506,8 @@ private:
     uint64_t              _profileRev = 0, _namedRev = 0, _presenceRev = 0, _textRev = 0;
     uint64_t              _metaRev  = 0;
     uint64_t              _localRev = 0, _groupRev = 0;
+    std::vector<uint64_t> _msgRev;          // messagesRevision, by ConvRef
+    uint64_t              _msgRevClock = 0; // what the last one was set to
     // Users touched since the last Users emit (addUser, usersChanged(u));
     // _allUsersDirty: changed in place without saying who (re-hash all).
     std::vector<UserRef>  _touchedUsers;

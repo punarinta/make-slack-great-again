@@ -269,6 +269,9 @@ public:
     RtmPresence                             *presenceLinkForTest() const; // null: OAuth
     // The wall clock nowSecs() reads (0: the real one).
     void setNowSecsForTest(int64_t secs) { _nowSecsForTest = secs; }
+    // How many of the open chat's polled head pages were mapped (tests: an
+    // unchanged one isn't).
+    int  headPagesMappedForTest() const;
     // readCall, for the tests of the lanes.
     void readCallForTest(std::string method, std::string form, ApiDone done, bool background) {
         readCall(std::move(method), std::move(form), std::move(done), background);

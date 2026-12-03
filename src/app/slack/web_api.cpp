@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "base/crypto.h"
 #include "base/str.h"
 #include "plat/plat.h"
 
@@ -102,7 +103,13 @@ namespace {
 // page is hundreds of KB of JSON); the UI thread gets the Document ready.
 class ApiAnswer final : public net::Handler {
 public:
-    void finished(net::Response &r) override { error = parseApiResponse(std::move(r), &doc); }
+    void finished(net::Response &r) override {
+        // The body's hash first (the parse consumes it): a poll tells an
+        // answer identical to the last one without mapping it again.
+        const uint64_t h = r.error.empty() ? crypto::fnv1a(r.body) : 0;
+        error            = parseApiResponse(std::move(r), &doc);
+        doc.setSourceHash(h);
+    }
     json::Document doc;
     std::string    error;
 };

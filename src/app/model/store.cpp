@@ -158,6 +158,7 @@ Store::Store()  = default;
 Store::~Store() = default;
 
 void Store::clear() {
+    _msgRev.clear(); // the clock runs on: no old value comes back
     _users.clear();
     _userIndex.clear();
     _convs.clear();
@@ -1621,6 +1622,23 @@ void Store::emit(const Change &ch) {
         noteUserRevisions();
     if (global || ch.kind == ChangeKind::Meta)
         ++_metaRev;
+    switch (ch.kind) {
+    case ChangeKind::Append:
+    case ChangeKind::Prepend:
+    case ChangeKind::Insert:
+    case ChangeKind::Update:
+    case ChangeKind::Remove:
+    case ChangeKind::Reset:
+    case ChangeKind::Arrived:
+        if (ch.conv != kNoConv) {
+            if (_msgRev.size() <= ch.conv)
+                _msgRev.resize(size_t(ch.conv) + 1, 0);
+            _msgRev[ch.conv] = ++_msgRevClock;
+        }
+        break;
+    default:
+        break;
+    }
     ++_dispatching;
     for (auto &s : _observers) {
         if (s.id == 0)

@@ -425,6 +425,14 @@ struct SlackBackend::Read {
     // fromCounts: a client.counts snapshot (else the roster's own numbers).
     void applyActivity(const std::vector<mapjson::Counts> &snapshot, bool fromCounts);
     void pollConversation(ConvRef c, bool foreground, Ts hint = 0);
+    int  headPagesMapped = 0; // the open chat's, mapped (headPagesMappedForTest)
+    // The open chat's last applied head page: its body's hash and the
+    // conversation's messagesRevision() right after. The same answer over the
+    // same messages would change nothing, so it isn't mapped again.
+    struct AppliedPage {
+        ConvRef  conv = model::kNoConv;
+        uint64_t hash = 0, messages = 0;
+    } lastHead;
     void pollThreadReplies();
     void pollThreadSubs();
     bool feedThread(
@@ -2985,6 +2993,10 @@ Ts &SlackBackend::Read::baselineOf(ConvRef c) {
 // newer than the baseline arrives as live messages. Foreground (the open
 // chat) also merges the whole page (edits, reactions, reply counts, a buried
 // gap), detects deletions and refreshes an open thread whose root moved.
+int SlackBackend::headPagesMappedForTest() const {
+    return _read ? _read->headPagesMapped : 0;
+}
+
 void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
     if (c >= s.conversationCount())
         return;
@@ -3018,7 +3030,17 @@ void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
                 completedPoll.resize(c + 1, 0);
             if (revision < completedPoll[c])
                 return;
-            completedPoll[c]                 = revision;
+            completedPoll[c]    = revision;
+            // Unchanged on both sides: nothing to do. Not with a thread open:
+            // its catch-up re-reads and root checks run from this answer.
+            const uint64_t hash = doc.sourceHash();
+            if (foreground && !openThread && hash && lastHead.conv == c && lastHead.hash == hash &&
+                lastHead.messages == s.messagesRevision(c))
+                return;
+            if (foreground) {
+                lastHead = {};
+                ++headPagesMapped;
+            }
             std::vector<model::Message> page = mapPage(c, doc.root()["messages"], true);
             applyHuddleRoom(c, doc.root()["messages"]);
             if (!page.empty())
@@ -3077,6 +3099,8 @@ void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
                     loadThreadPages(c, openThread, true, nullptr);
             }
             s.addPage(c, std::move(page));
+            if (!openThread)
+                lastHead = {c, hash, s.messagesRevision(c)};
         }
     );
 }

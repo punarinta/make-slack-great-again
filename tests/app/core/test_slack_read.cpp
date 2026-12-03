@@ -542,6 +542,130 @@ TEST("slack read: the open chat's poll delivers new messages and deletions") {
     REQUIRE(pumpUntil([&] { return e.store.findMessage(c, hi) == nullptr; }, 3000));
 }
 
+// The head page the open chat's poll gets, unchanged between polls.
+constexpr const char *kSteadyPage = R"({"conversations.history?channel=C1": {"ok": true,
+    "has_more": false, "messages": [
+      {"type": "message", "ts": "1700000300.000000", "user": "UMIRA", "text": "three"},
+      {"type": "message", "ts": "1700000100.000000", "user": "UJONAS", "text": "one"}]}})";
+
+// A message as the socket would add it: held, not pending.
+void addHeld(Env &e, ConvRef c, const char *ts, const char *text) {
+    model::Message m;
+    m.ts   = model::parseTs(ts);
+    m.user = e.store.internUser("UJONAS");
+    m.text = text;
+    e.store.addMessage(c, std::move(m));
+}
+
+TEST("slack read: an unchanged head page still speaks for what we hold") {
+    if (!haveServer())
+        return;
+    Env e;
+    set(kSteadyPage);
+    REQUIRE(e.connect());
+    const ConvRef c = e.conv("C1");
+    REQUIRE(e.history(c, 0));
+    e.be->setActiveConversation(c, 0);
+    fakeslack::pumpFor(300); // a few polls of the same page
+    // Something here the server's page doesn't have, inside its span: the
+    // next poll's page (byte for byte the one before) still takes it away.
+    const Ts two = model::parseTs("1700000200.000000");
+    addHeld(e, c, "1700000200.000000", "two");
+    REQUIRE(e.store.findMessage(c, two) != nullptr);
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(c, two) == nullptr; }, 3000));
+    CHECK(e.store.findMessage(c, model::parseTs("1700000300.000000")) != nullptr);
+}
+
+TEST("slack read: back in a chat, an unchanged head page still speaks for what changed meanwhile") {
+    if (!haveServer())
+        return;
+    Env e;
+    set(kSteadyPage);
+    REQUIRE(e.connect());
+    const ConvRef c = e.conv("C1"), other = e.conv("C2");
+    REQUIRE(e.history(c, 0));
+    e.be->setActiveConversation(c, 0);
+    fakeslack::pumpFor(300);
+    e.be->setActiveConversation(other, 0);
+    fakeslack::pumpFor(100);
+    const Ts two = model::parseTs("1700000200.000000");
+    addHeld(e, c, "1700000200.000000", "two"); // while another chat was open
+    e.be->setActiveConversation(c, 0);
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(c, two) == nullptr; }, 3000));
+}
+
+TEST("slack read: an open thread that hasn't caught up is re-read on each poll") {
+    if (!haveServer())
+        return;
+    Env e;
+    REQUIRE(e.connect());
+    const ConvRef c    = e.conv("C1");
+    const Ts      root = model::parseTs("1700000200.000200");
+    // The root on the head page says two replies; the replies read gives one
+    // (Slack's replies index lagging): the head page never changes.
+    set(R"({"conversations.history?channel=C1": {"ok": true, "has_more": false, "messages": [
+              {"type": "message", "ts": "1700000200.000200", "thread_ts": "1700000200.000200",
+               "user": "UMIRA", "text": "root", "reply_count": 2,
+               "latest_reply": "1700000400.000000"}]},
+            "conversations.replies": {"ok": true, "messages": [
+              {"type": "message", "ts": "1700000200.000200", "thread_ts": "1700000200.000200",
+               "user": "UMIRA", "text": "root", "reply_count": 2,
+               "latest_reply": "1700000400.000000"},
+              {"type": "message", "ts": "1700000300.000000", "thread_ts": "1700000200.000200",
+               "user": "UJONAS", "text": "one"}]}})");
+    REQUIRE(e.history(c, 0));
+    bool loaded = false;
+    e.be->loadThread(c, root, [&](bool, const std::string &) { loaded = true; });
+    REQUIRE(pumpUntil([&] { return loaded; }));
+    e.be->setActiveConversation(c, root);
+    const int reads0 = Log().count("conversations.replies", "limit", "50");
+    fakeslack::pumpFor(1000);
+    CHECK(Log().count("conversations.replies", "limit", "50") >= reads0 + 3);
+    // The index catches up: the reply comes, and the re-reading stops.
+    set(R"({"conversations.replies": {"ok": true, "messages": [
+              {"type": "message", "ts": "1700000200.000200", "thread_ts": "1700000200.000200",
+               "user": "UMIRA", "text": "root", "reply_count": 2,
+               "latest_reply": "1700000400.000000"},
+              {"type": "message", "ts": "1700000300.000000", "thread_ts": "1700000200.000200",
+               "user": "UJONAS", "text": "one"},
+              {"type": "message", "ts": "1700000400.000000", "thread_ts": "1700000200.000200",
+               "user": "UMIRA", "text": "two"}]}})");
+    REQUIRE(pumpUntil([&] { return e.store.replies(c, root)->size() == 2; }, 3000));
+    fakeslack::pumpFor(300);
+    const int reads1 = Log().count("conversations.replies", "limit", "50");
+    fakeslack::pumpFor(1000);
+    CHECK(Log().count("conversations.replies", "limit", "50") <= reads1 + 1);
+}
+
+TEST("slack read: an unchanged head page isn't mapped again") {
+    if (!haveServer())
+        return;
+    Env e;
+    set(kSteadyPage);
+    REQUIRE(e.connect());
+    const ConvRef c = e.conv("C1");
+    REQUIRE(e.history(c, 0));
+    const int first = e.be->headPagesMappedForTest();
+    e.be->setActiveConversation(c, 0);
+    // The first poll after the open maps its page (nothing applied yet).
+    REQUIRE(pumpUntil([&] { return e.be->headPagesMappedForTest() > first; }, 3000));
+    fakeslack::pumpFor(300);
+    const int polls0  = Log().count("conversations.history", "channel", "C1");
+    const int mapped0 = e.be->headPagesMappedForTest();
+    fakeslack::pumpFor(1000);
+    CHECK(Log().count("conversations.history", "channel", "C1") >= polls0 + 5); // still polled
+    CHECK(e.be->headPagesMappedForTest() == mapped0);
+    // A change on the server: mapped and applied at once.
+    set(R"({"conversations.history?channel=C1": {"ok": true, "has_more": false, "messages": [
+              {"type": "message", "ts": "1700000400.000000", "user": "UMIRA", "text": "four"},
+              {"type": "message", "ts": "1700000300.000000", "user": "UMIRA", "text": "three"},
+              {"type": "message", "ts": "1700000100.000000", "user": "UJONAS", "text": "one"}]}})");
+    REQUIRE(pumpUntil(
+        [&] { return e.store.findMessage(c, model::parseTs("1700000400.000000")) != nullptr; }, 3000
+    ));
+    CHECK(e.be->headPagesMappedForTest() > mapped0);
+}
+
 TEST("slack read: a message deleted while its chat was closed goes on the first poll") {
     if (!haveServer())
         return;
