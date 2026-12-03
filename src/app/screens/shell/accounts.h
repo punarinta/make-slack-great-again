@@ -64,7 +64,7 @@ public:
 #endif
     // OAuth with app keys ("Use app keys (OAuth) instead").
     void loginWithAppKeys();
-    // A msga:// URL from the OS (the OAuth callback). True if consumed.
+    // OAuth callback or HTTPS workspace sign-in handoff from the OS. True if consumed.
     bool handleUrl(std::string_view url);
     // plat's NetworkChanged: the shared Socket Mode socket reconnects when
     // the network comes back.
@@ -153,6 +153,7 @@ private:
     std::vector<std::string>              _pending; // not started yet (startNext)
     uint64_t                              _serial = 0, _staggerTimer = 0;
     std::unique_ptr<slack::OAuthFlow>     _oauth;
+    ui::Popup                            *_signinPrompt = nullptr;
     std::unique_ptr<slack::TokenDeriver>  _remint;
     std::weak_ptr<slack::SocketMode>      _socketMode; // held by the Slack backends
     std::unique_ptr<claude::Links>        _links;

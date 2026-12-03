@@ -1,6 +1,7 @@
 #include "screens/shell/slack_deep_link.h"
 
 #include "app/mrkdwn/mrkdwn.h"
+#include "app/slack/session.h"
 #include "base/str.h"
 #include "net/net.h"
 
@@ -115,6 +116,31 @@ SlackDeepLink parseRedirect(std::string_view query) {
 
 bool isSlackUrl(std::string_view url) {
     return str::iequals(url.substr(0, kSlackScheme.size()), kSlackScheme);
+}
+
+std::string slackSigninWorkspace(std::string_view url) {
+    // Slack may include query or fragment data in a handoff. Only the workspace
+    // host identifies an authorization target; never forward the supplied URL.
+    constexpr std::string_view scheme = "https://", suffix = ".slack.com";
+    if (!str::iequals(url.substr(0, scheme.size()), scheme))
+        return {};
+    url.remove_prefix(scheme.size());
+    const size_t slash = url.find_first_of("/?#");
+    if (slash == std::string_view::npos)
+        return {};
+    const auto path = url.substr(slash);
+    if (path.substr(0, path.find_first_of("?#")) != "/ssb/redirect")
+        return {};
+    auto host = url.substr(0, slash);
+    if (host.ends_with(":443"))
+        host.remove_suffix(4);
+    const std::string name = str::asciiLower(host);
+    if (!name.ends_with(suffix) || name.size() <= suffix.size() ||
+        name.size() > 63 + suffix.size() || name[name.size() - suffix.size() - 1] == '-')
+        return {};
+    // Apply the same workspace-label and reserved-host rules as sign-in.
+    const auto teams = slack::teamsFromHosts({name});
+    return teams.size() == 1 && teams[0].workspaceUrl == "https://" + name ? name : std::string{};
 }
 
 SlackDeepLink parseSlackDeepLink(std::string_view url) {

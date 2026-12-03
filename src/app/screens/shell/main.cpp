@@ -226,6 +226,7 @@ bool parseNotificationClick(std::string_view s, uint64_t *id, std::string *actio
 
 bool linkArg(std::string_view arg) {
     return str::startsWith(arg, "msga://") || shell::isSlackUrl(arg) ||
+           !shell::slackSigninWorkspace(arg).empty() ||
            shell::parseSlackDeepLink(arg).kind != shell::SlackDeepLink::Kind::None;
 }
 
@@ -589,7 +590,7 @@ int main(int argc, char **argv) {
 
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
-        if (sh.openSlackLink(url)) {
+        if ((accounts && accounts->handleUrl(url)) || sh.openSlackLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
             sh.restore(token);
             return true;
@@ -601,9 +602,8 @@ int main(int argc, char **argv) {
         // and Windows launch the executable with the URL (handled below).
         if (e.type == plat::EventType::OpenUrls)
             for (const std::string &url : e.strings) {
-                if (str::startsWith(url, "msga://")) {
-                    if (accounts)
-                        accounts->handleUrl(url);
+                if (accounts && accounts->handleUrl(url)) {
+                    sh.restore(e.activationToken);
 #if defined(__APPLE__) || defined(MSGA_PORT)
                 } else if (shell::isSlackUrl(url)) {
                     openSlack(url, e.activationToken);
@@ -621,10 +621,12 @@ int main(int argc, char **argv) {
                 std::string action;
                 if (parseNotificationClick(s, &id, &action))
                     sh.activateNotification(id, action, e.activationToken);
-                else if (
-                    !str::startsWith(s, "msga://") && linkArg(s) && !openSlack(s, e.activationToken)
-                )
+                else if (str::startsWith(s, "msga://")) {
+                    if (accounts)
+                        accounts->handleUrl(s);
+                } else if (linkArg(s) && !openSlack(s, e.activationToken)) {
                     pa.openUrl(s);
+                }
             }
     };
 
