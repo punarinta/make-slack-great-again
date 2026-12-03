@@ -2124,15 +2124,88 @@ void Backend::putUser(model::User u) {
 // ── Roster refresh ──────────────────────────────────────────────────────────
 
 void Backend::scheduleRefresh() {
+    _fullRefresh = true;
+    armRefresh();
+}
+
+void Backend::scheduleGrown(const std::string &transcript) {
+    _grown.insert(transcript);
+    armRefresh();
+}
+
+void Backend::armRefresh() {
     if (!_started || _debounce)
         return;
     // A write burst (a streamed reply) → one refresh.
     _debounce = _app.addTimer(150, false, [this, alive = _alive] {
         if (!*alive)
             return;
-        _debounce = 0;
-        refresh();
+        _debounce                                   = 0;
+        const std::unordered_set<std::string> grown = std::move(_grown);
+        _grown.clear();
+        if (std::exchange(_fullRefresh, false) || !refreshGrown(grown))
+            refresh();
     });
+}
+
+bool Backend::refreshGrown(const std::unordered_set<std::string> &transcripts) {
+    // Each one a session that is settled in: listed or on msga's own turn,
+    // its id known, its history announced, not being read, launched or
+    // resumed. Anything else (a session just starting, a /btw being forked,
+    // a copy taking over) needs the roster: the full pass.
+    std::vector<Tracked *> grown;
+    for (auto &[id, tp] : _sessions) {
+        Tracked &t = *tp;
+        if (t.transcriptPath.empty() || !transcripts.count(t.transcriptPath))
+            continue;
+        if (!t.announcedInit || !(t.listed || t.sending) || t.parsing || t.launching ||
+            t.resuming || t.info.sessionId.empty())
+            return false;
+        grown.push_back(&t);
+    }
+    if (grown.empty() || grown.size() < transcripts.size())
+        return false;
+    ++_batchUsers;
+    std::unordered_set<std::string> parents;
+    // A /btw thread's replies first, as in the full pass: its root's count
+    // (synced with the parent) must already include them.
+    std::stable_partition(grown.begin(), grown.end(), [this](Tracked *t) { return asThread(*t); });
+    for (Tracked *tp : grown) {
+        Tracked &t = *tp;
+        tail(t);
+        if (syncKey(t) != t.syncedKey) {
+            sync(t);
+            t.syncedKey = syncKey(t);
+            if (asThread(t))
+                parents.insert(t.forkOf);
+        }
+        if (t.parser.loginFailedAt() > _loginFailedSeen) {
+            _loginFailedSeen = t.parser.loginFailedAt();
+            _loginCheckedMs  = 0;
+        }
+        settleTurn(t);
+        if (t.watch)
+            watchTurn(t);
+        dispatch(t);
+        readApproval(t);
+        syncMeta(t);
+        if (!asThread(t))
+            t.lastBusy = busy(t);
+    }
+    for (const auto &id : parents)
+        if (Tracked *p = find(id)) {
+            sync(*p);
+            p->syncedKey = syncKey(*p);
+            syncMeta(*p);
+        }
+    for (Tracked *t : grown)
+        syncThreads(*t);
+    announceRoles();
+    scheduleSaveKnown();
+    pumpTyping(true);
+    if (--_batchUsers == 0 && std::exchange(_usersDirty, false))
+        _store.usersChanged();
+    return true;
 }
 
 void Backend::refresh() {
@@ -2901,8 +2974,18 @@ void Backend::dirChanged(const std::string &dir, const plat::DirChange &c) {
     // changed: whatever it was, a refresh finds.
     if (c.gone || c.name.empty() || dir == _paths.sessionsDir() ||
         (dir == _paths.jobsDir() && c.cameOrWent) ||
-        (dir == _approvalsDir && c.cameOrWent && str::endsWith(c.name, ".json")) ||
-        _watchFiles.count(str::concat({dir, "/", c.name})))
+        (dir == _approvalsDir && c.cameOrWent && str::endsWith(c.name, ".json"))) {
+        scheduleRefresh();
+        return;
+    }
+    std::string path = str::concat({dir, "/", c.name});
+    if (!_watchFiles.count(path))
+        return;
+    // A transcript grew: that session alone (refreshGrown); a job's
+    // state.json or anything else watched: the full pass.
+    if (!c.cameOrWent && str::endsWith(path, ".jsonl"))
+        scheduleGrown(path);
+    else
         scheduleRefresh();
 }
 

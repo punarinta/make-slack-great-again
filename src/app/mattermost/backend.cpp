@@ -27,14 +27,19 @@ using model::UserRef;
 
 namespace {
 
-constexpr int kPollMs          = 30000; // the socket down: counts and the open chat
-constexpr int kTypingMs        = 6000;  // someone typing shows this long without a repeat
-constexpr int kTypingSendMs    = 3000;  // my typing goes out at most this often
-constexpr int kReadDelayMs     = 800;   // read marks gathered this long
-constexpr int kPageSize        = 60;
-constexpr int kUserPage        = 200;
-constexpr int kMaxReconnectMs  = 60000;
-constexpr int kUploadTimeoutMs = 300000;
+constexpr int     kPollMs          = 30000;  // the socket down: counts and the open chat
+constexpr int     kPollHiddenMs    = 120000; // the same while the window is hidden
+// History no view shows is cut back (Store::trimIdleHistory) this often;
+// threads go once quiet this long.
+constexpr int     kTrimMs          = 10 * 60'000;
+constexpr int64_t kTrimQuietUs     = 60 * 60'000'000ll;
+constexpr int     kTypingMs        = 6000; // someone typing shows this long without a repeat
+constexpr int     kTypingSendMs    = 3000; // my typing goes out at most this often
+constexpr int     kReadDelayMs     = 800;  // read marks gathered this long
+constexpr int     kPageSize        = 60;
+constexpr int     kUserPage        = 200;
+constexpr int     kMaxReconnectMs  = 60000;
+constexpr int     kUploadTimeoutMs = 300000;
 
 std::string own(json::Value v) {
     return std::string(v.str());
@@ -133,7 +138,7 @@ struct Backend::Impl {
     int64_t                         wsReadyAt = 0; // µs; a connection that held resets the backoff
     int                             wsSeq     = 1;
     int                             wsBackoff = 1000;
-    plat::TimerId                   wsTimer = 0, pollTimer = 0, readTimer = 0;
+    plat::TimerId                   wsTimer = 0, pollTimer = 0, readTimer = 0, trimTimer = 0;
     bool                            connected = false;
 
     ConvRef     active       = kNoConv;
@@ -210,7 +215,7 @@ struct Backend::Impl {
         *alive = false;
         for (net::RequestId id : inflight)
             client.cancel(id);
-        for (plat::TimerId t : {wsTimer, pollTimer, readTimer})
+        for (plat::TimerId t : {wsTimer, pollTimer, readTimer, trimTimer})
             if (t)
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
@@ -236,7 +241,7 @@ struct Backend::Impl {
             path,
             std::move(json),
             [this, slot, m, path, done = std::move(done)](
-                const json::Document &doc, const std::string &err
+                json::Document &doc, const std::string &err
             ) {
                 inflight.erase(*slot);
                 if (err == "invalid_auth")
@@ -546,14 +551,16 @@ struct Backend::Impl {
         return c;
     }
 
-    ConvRef addChannel(json::Value ch, json::Value member) {
+    // A channel of the answer as a Conversation, merged with what the
+    // Store already knows of it; false for one this workspace doesn't list.
+    bool channelOf(json::Value ch, json::Value member, model::Conversation *out) {
         const std::string_view type = ch["type"].str();
         if ((type == "D" || type == "G") && !creds().dms)
-            return kNoConv;
+            return false;
         if (type != "D" && type != "G" && ch["team_id"].str() != creds().teamId)
-            return kNoConv;
+            return false;
         if (ch["delete_at"].integer() != 0)
-            return kNoConv;
+            return false;
         model::Conversation c   = toConversation(ch, member);
         const ConvRef       old = store.findConversation(c.id);
         if (old != kNoConv && c.members.empty()) // loaded on their own (loadGroupMembers)
@@ -567,11 +574,49 @@ struct Backend::Impl {
             c.mentions                   = o.mentions;
             c.members                    = o.members;
         }
-        const ConvRef ref = store.addConversation(std::move(c));
-        slug[ref]         = own(ch["name"]);
-        if (type == "G" && store.conversation(ref).members.empty())
+        *out = std::move(c);
+        return true;
+    }
+
+    // After a channel went into the Store: its URL name, a group DM's members.
+    void channelAdded(ConvRef ref, json::Value ch) {
+        slug[ref] = own(ch["name"]);
+        if (ch["type"].str() == "G" && store.conversation(ref).members.empty())
             loadGroupMembers(ref);
+    }
+
+    ConvRef addChannel(json::Value ch, json::Value member) {
+        model::Conversation c;
+        if (!channelOf(ch, member, &c))
+            return kNoConv;
+        const ConvRef ref = store.addConversation(std::move(c));
+        channelAdded(ref, ch);
         return ref;
+    }
+
+    // The channel list joined with the memberships, into the Store at once:
+    // one Roster emit, not one per channel (each one a sidebar rebuild).
+    // `membersOnly`: skip channels without a membership.
+    void addChannels(json::Value channels, json::Value members, bool membersOnly) {
+        std::unordered_map<std::string_view, json::Value> memberOf;
+        for (json::Value m : members)
+            memberOf.emplace(m["channel_id"].str(), m);
+        std::vector<model::Conversation> add;
+        std::vector<json::Value>         added;
+        for (json::Value ch : channels) {
+            const auto it = memberOf.find(ch["id"].str());
+            if (membersOnly && it == memberOf.end())
+                continue;
+            model::Conversation c;
+            if (!channelOf(ch, it == memberOf.end() ? json::Value() : it->second, &c))
+                continue;
+            add.push_back(std::move(c));
+            added.push_back(ch);
+        }
+        store.addConversations(std::move(add));
+        for (json::Value ch : added)
+            if (const ConvRef ref = store.findConversation(ch["id"].str()); ref != kNoConv)
+                channelAdded(ref, ch);
     }
 
     void loadGroupMembers(ConvRef ref) {
@@ -616,15 +661,15 @@ struct Backend::Impl {
         auto boot              = std::make_shared<Boot>();
         boot->done             = std::move(done);
         const std::string t    = creds().teamId;
-        // Each answer is kept (copied out of the call's document); the
-        // workspace is built once all four are in.
+        // Each answer is kept (moved out of the call); the workspace is
+        // built once all four are in.
         const auto        keep = [this, boot](json::Document Boot::*field) {
-            return [this, boot, field](const json::Document &doc, const std::string &err) {
+            return [this, boot, field](json::Document &doc, const std::string &err) {
                 if (!err.empty()) {
                     if (boot->error.empty())
                         boot->error = err;
                 } else {
-                    (*boot).*field = copyDoc(doc);
+                    (*boot).*field = std::move(doc);
                 }
                 if (--boot->left == 0)
                     booted(*boot);
@@ -637,12 +682,6 @@ struct Backend::Impl {
             {},
             keep(&Boot::members));
         api("GET", "/users/me/preferences", {}, keep(&Boot::prefs));
-    }
-
-    static json::Document copyDoc(const json::Document &doc) {
-        json::Document d;
-        d.parse(json::write(doc.root()), nullptr);
-        return d;
     }
 
     void applyPrefs(json::Value list) {
@@ -671,13 +710,7 @@ struct Backend::Impl {
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         applyPrefs(boot.prefs.root());
 
-        std::unordered_map<std::string_view, json::Value> memberOf;
-        for (json::Value m : boot.members.root())
-            memberOf.emplace(m["channel_id"].str(), m);
-        for (json::Value ch : boot.channels.root()) {
-            const auto it = memberOf.find(ch["id"].str());
-            addChannel(ch, it == memberOf.end() ? json::Value() : it->second);
-        }
+        addChannels(boot.channels.root(), boot.members.root(), false);
         connected = true;
         if (done)
             done(true, {});
@@ -686,8 +719,21 @@ struct Backend::Impl {
         loadMyStatus();
         loadCommands();
         openSocket();
-        if (!pollTimer)
-            pollTimer = app.addTimer(kPollMs, true, [this] { poll(); });
+        if (!trimTimer)
+            trimTimer = app.addTimer(kTrimMs, true, [this] { trimHistory(); });
+    }
+
+    // A run of days would keep every post that arrived for every channel:
+    // what no view shows goes back to the newest page, and so do the ids of
+    // the posts that went (a post seen again is mapped anew).
+    void trimHistory() {
+        std::vector<std::pair<ConvRef, Ts>> dropped;
+        store.trimIdleHistory(base::nowMicros() - kTrimQuietUs, &dropped);
+        for (const auto &d : dropped)
+            if (const auto it = idOf.find(d.second); it != idOf.end()) {
+                tsOf.erase(it->second);
+                idOf.erase(it);
+            }
     }
 
     void loadUsers(int page) {
@@ -943,13 +989,21 @@ struct Backend::Impl {
     // A page answer: roots only (CRT); replies of a server without
     // collapsed threads are left to their threads.
     std::vector<model::Message> pageOf(const json::Document &doc, bool rootsOnly) {
-        std::vector<model::Message> page;
-        const json::Value           posts = doc.root()["posts"];
+        std::vector<model::Message>                       page;
+        // Indexed once: Value's [i] and [key] walk from the first element.
+        std::unordered_map<std::string_view, json::Value> posts;
+        for (json::Value p : doc.root()["posts"])
+            posts.emplace(p.key(), p);
+        std::vector<json::Value> order;
+        for (json::Value id : doc.root()["order"])
+            order.push_back(id);
         // Oldest first, so a thread's root has its ts before its replies.
-        const json::Value           order = doc.root()["order"];
         for (size_t i = order.size(); i-- > 0;) {
-            const json::Value p = posts[order[i].str()];
-            if (!p.exists() || skipPost(p))
+            const auto it = posts.find(order[i].str());
+            if (it == posts.end())
+                continue;
+            const json::Value p = it->second;
+            if (skipPost(p))
                 continue;
             if (rootsOnly && !p["root_id"].str().empty())
                 continue;
@@ -1040,25 +1094,17 @@ struct Backend::Impl {
         api("GET",
             str::concat({"/users/me/teams/", t, "/channels"}),
             {},
-            [this, t, chans](const json::Document &doc, const std::string &err) {
+            [this, t, chans](json::Document &doc, const std::string &err) {
                 if (!err.empty())
                     return;
-                *chans = copyDoc(doc);
+                *chans = std::move(doc);
                 api("GET",
                     str::concat({"/users/me/teams/", t, "/channels/members"}),
                     {},
                     [this, chans](const json::Document &doc, const std::string &err) {
                         if (!err.empty())
                             return;
-                        std::unordered_map<std::string_view, json::Value> memberOf;
-                        for (json::Value m : doc.root())
-                            memberOf.emplace(m["channel_id"].str(), m);
-                        for (json::Value ch : chans->root()) {
-                            const auto it = memberOf.find(ch["id"].str());
-                            if (it == memberOf.end())
-                                continue;
-                            addChannel(ch, it->second);
-                        }
+                        addChannels(chans->root(), doc.root(), true);
                     });
             });
     }
@@ -1068,6 +1114,19 @@ struct Backend::Impl {
             return;
         refreshCounts();
         refreshActive();
+    }
+
+    // The poll runs only while the socket is down (armed on its close,
+    // stopped by "hello"), slower while the window is hidden.
+    void armPoll() {
+        stopPoll();
+        if (!wsReady && !authLost)
+            pollTimer =
+                app.addTimer(b._visible ? kPollMs : kPollHiddenMs, true, [this] { poll(); });
+    }
+    void stopPoll() {
+        if (pollTimer)
+            app.cancelTimer(pollTimer), pollTimer = 0;
     }
 
     // ── The socket ──────────────────────────────────────────────────────────
@@ -1095,6 +1154,8 @@ struct Backend::Impl {
                 if (a.expired() || authLost)
                     return;
                 ws.reset();
+                if (!pollTimer)
+                    armPoll();
                 wsTimer   = app.addTimer(wsBackoff, false, [this] {
                     wsTimer = 0;
                     openSocket();
@@ -1120,6 +1181,7 @@ struct Backend::Impl {
                 const bool again = wsEver;
                 wsReady = wsEver = true;
                 wsReadyAt        = base::nowMicros();
+                stopPoll();
                 if (again) { // the gap: counts, the open chat, my status
                     refreshCounts();
                     refreshActive();
@@ -1213,10 +1275,10 @@ struct Backend::Impl {
         api("GET",
             "/channels/" + id,
             {},
-            [this, id, then](const json::Document &doc, const std::string &err) {
+            [this, id, then](json::Document &doc, const std::string &err) {
                 if (!err.empty())
                     return then ? then(kNoConv) : void();
-                auto chan = std::make_shared<json::Document>(copyDoc(doc));
+                auto chan = std::make_shared<json::Document>(std::move(doc));
                 api("GET",
                     str::concat({"/channels/", id, "/members/me"}),
                     {},
@@ -2099,7 +2161,7 @@ void Backend::search(std::string query, std::function<void(std::vector<SearchHit
         "POST",
         str::concat({"/teams/", _creds.teamId, "/posts/search"}),
         w.take(),
-        [this, done](const json::Document &doc, const std::string &err) {
+        [this, done](json::Document &doc, const std::string &err) {
             if (!err.empty()) {
                 if (done)
                     done({});
@@ -2107,7 +2169,7 @@ void Backend::search(std::string query, std::function<void(std::vector<SearchHit
             }
             // Replies name their roots by id: those are looked up first, so
             // a hit opens in its thread.
-            auto                     kept = std::make_shared<json::Document>(Impl::copyDoc(doc));
+            auto                     kept = std::make_shared<json::Document>(std::move(doc));
             std::vector<std::string> roots;
             for (json::Value p : kept->root()["posts"])
                 roots.emplace_back(p["root_id"].str());
@@ -2146,20 +2208,28 @@ void Backend::loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) {
                 done(false, {});
         });
     _impl->api(
-        "GET", "/posts/" + id, {}, [this, done](const json::Document &doc, const std::string &err) {
+        "GET", "/posts/" + id, {}, [this, done](json::Document &doc, const std::string &err) {
             if (!err.empty()) {
                 if (done)
                     done(false, {});
                 return;
             }
             // A reply: its root's Ts first (threadTs), fetched when not known.
-            auto kept = std::make_shared<json::Document>(Impl::copyDoc(doc));
+            auto kept = std::make_shared<json::Document>(std::move(doc));
             _impl->ensureRoots({std::string(kept->root()["root_id"].str())}, [this, kept, done] {
                 if (done)
                     done(true, _impl->toMessage(kept->root()));
             });
         }
     );
+}
+
+void Backend::setWindowVisible(bool visible) {
+    if (visible == _visible)
+        return;
+    _visible = visible;
+    if (_impl->pollTimer) // the socket is down: the poll at the new pace
+        _impl->armPoll();
 }
 
 void Backend::resolveUser(model::UserRef u) {

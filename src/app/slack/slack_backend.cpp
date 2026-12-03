@@ -65,6 +65,10 @@ constexpr int64_t     kScheduledSentSlackMs   = 15'000;     // re-list this long
 constexpr int64_t     kUsersRefreshGapMs      = 24 * 60 * 60'000;
 // Ended statuses (status_expiration): no request, only the Store's clock.
 constexpr int64_t     kStatusSweepGapMs       = 30'000;
+// History no view shows is cut back (Store::trimIdleHistory) this often;
+// threads go once quiet this long.
+constexpr int64_t     kTrimGapMs              = 10 * 60'000;
+constexpr int64_t     kTrimQuietMs            = 60 * 60'000;
 // A VIP list edited in another client (no realtime event reaches a session
 // workspace): rarely changed, so slower than stars and sections.
 constexpr int64_t     kVipsGapMs              = 15 * 60'000;
@@ -364,9 +368,9 @@ struct SlackBackend::Read {
     Ts              openThread = 0;
     int64_t         lastRoster = 0, lastCounts = 0, lastThreads = 0, lastFg = 0, lastBg = 0;
     int64_t         lastPresence = 0, lastSelf = 0, lastStarred = 0, lastSaved = 0, lastUsers = 0;
-    int64_t         lastStatusSweep = 0;
-    bool            visible         = true; // the window shows (setWindowVisible)
-    int64_t         reprobeSlot     = -1;   // the half hour of the last partner re-probe
+    int64_t         lastStatusSweep = 0, lastTrim = 0;
+    bool            visible     = true; // the window shows (setWindowVisible)
+    int64_t         reprobeSlot = -1;   // the half hour of the last partner re-probe
     // By ConvRef (0: none yet): the newest ts a poll saw (baselineOf), and
     // the revision of the last poll that landed.
     std::vector<Ts> pollBaseline;
@@ -2771,6 +2775,14 @@ void SlackBackend::Read::tick() {
     if (t - lastStatusSweep >= kStatusSweepGapMs) {
         lastStatusSweep = t;
         s.clearEndedStatuses(b.nowSecs());
+    }
+    // (2c') A run of days would keep every message that arrived for every
+    // conversation: what no view shows goes back to the newest page.
+    if (!lastTrim)
+        lastTrim = t;
+    if (t - lastTrim >= kTrimGapMs) {
+        lastTrim = t;
+        s.trimIdleHistory(base::nowMicros() - kTrimQuietMs * 1000);
     }
     // (2d) Calendar statuses switch on the hour and half hour, and Slack
     // Connect partners' never reach us: a minute past, their profiles are

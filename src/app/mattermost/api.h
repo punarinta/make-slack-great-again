@@ -46,10 +46,12 @@ std::string normalizeServer(std::string_view typed);
 // for another failure, the transport's error with no answer; "" on success.
 std::string errorOf(const net::Response &r, const json::Document &doc);
 
-using JsonDone = std::function<void(const json::Document &doc, const std::string &error)>;
+// `doc` is the parsed answer; a callback that keeps it may move it out.
+using JsonDone = std::function<void(json::Document &doc, const std::string &error)>;
 
-// One REST call: `path` under <server>/api/v4, an optional JSON body.
-// `done` on the UI thread (never after the client is gone).
+// One REST call: `path` under <server>/api/v4, an optional JSON body. The
+// answer is parsed on the net worker; `done` on the UI thread (never after
+// the client is gone).
 net::RequestId call(
     net::Client       &client,
     const std::string &server,

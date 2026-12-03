@@ -479,6 +479,56 @@ TEST("image: animations decode at the asked size, frame by frame") {
         CHECK(a.frame.width() == 80 && a.frame.height() == 60);
 }
 
+TEST("image: animation off paints a still and holds one frame, not all of them") {
+    Env e(false);
+    e.images.setAnimate(false);
+    auto *img = e.win->root().add<CachedImage>(
+        e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    img->setAnimated(true);
+    img->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    const float  s   = img->windowScale();
+    const size_t one = size_t(std::lround(80 * s)) * size_t(std::lround(60 * s)) * 4;
+    CHECK(e.images.bytes() == one);
+    uint32_t px = 0;
+    REQUIRE(app().platform().testHooks()->readPixel(e.win->native(), 40, 30, &px));
+    CHECK(px != ui::color(ui::C::Border)); // painted, not the placeholder
+    // On again: the frames are asked for.
+    e.images.setAnimate(true);
+    img->update();
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    CHECK(e.images.bytes() > one);
+}
+
+TEST("image: an animation no longer painted gives its frames back to the cache") {
+    Env   e(false);
+    auto *img = e.win->root().add<CachedImage>(
+        e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    img->setAnimated(true);
+    img->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    REQUIRE(e.images.bytes() > 0);
+    CHECK(e.images.cachedBytes() == 0); // in use: outside the budget
+    // Hidden (a pooled row, a window in the tray): after a few frame steps
+    // without a paint the frames count against the budget again.
+    img->setVisible(false);
+    CHECK(until([&] { return e.images.cachedBytes() == e.images.bytes(); }, 3000));
+    // Shown again: taken back from the cache, no new decode.
+    const size_t entries = e.images.entryCount();
+    img->setVisible(true);
+    pump();
+    CHECK(e.images.pending() == 0 && e.images.entryCount() == entries);
+    CHECK(until([&] { return e.images.cachedBytes() == 0; }, 1000));
+}
+
 TEST("image: a GIPHY .webp picture paints and animates where WebP is compiled in") {
     // Red for 100 ms, then blue for 150 ms, looping (tests/assets/webp).
     Env               e(false);

@@ -304,6 +304,12 @@ private:
     std::string           _approvalsDir;
     Launcher              _launcher;
     std::shared_ptr<bool> _alive;
+    // In a sandbox: which session processes live, asked on a worker (see
+    // HostAlive) when the pids change and on the next scan after a while.
+    void                  probeAlive();
+    HostAlive             _hostAlive;
+    int64_t               _probedAtMs = 0;
+    bool                  _probing    = false;
 };
 
 // The host `creds` name: this computer, or the remote one its SSH

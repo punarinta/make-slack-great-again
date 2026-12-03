@@ -3,6 +3,7 @@
 #include "app/model/store_slot.h"
 #include "support/test.h"
 
+#include <algorithm>
 #include <utility>
 
 using namespace model;
@@ -889,4 +890,91 @@ TEST("store: setSaved sets the flag, the reminder and the item with one Update")
     CHECK(f.s.reminderAt(f.c, 100) == 0);
     CHECK_FALSE(f.s.findSaved(f.c, 100));
     CHECK(r.log.size() == 2);
+}
+
+TEST("store: trimHistory keeps the newest and every unread, drops quiet old threads") {
+    Fixture              f;
+    std::vector<Message> msgs;
+    for (Ts t = 1; t <= 300; ++t)
+        msgs.push_back(msg(t * 10, f.mira));
+    f.s.addPage(f.c, std::move(msgs));
+    f.s.markRead(f.c, 2900); // 10 unread: 2910..3000
+    REQUIRE(f.s.conversation(f.c).unread == 10);
+    // A quiet thread on an old root, a moving one on another old root, one
+    // on a root that stays.
+    f.s.addMessage(f.c, msg(15, f.mira, "quiet reply", 10));
+    f.s.addMessage(f.c, msg(5000, f.mira, "recent reply", 20));
+    f.s.addMessage(f.c, msg(2995, f.mira, "kept root's reply", 2990));
+    Recorder r;
+    f.s.observe(Store::kAnyConv, r.fn());
+    std::vector<Ts>     dropped;
+    // keep 5: but the 10 unread stay.
+    const size_t        gone = f.s.trimHistory(f.c, 5, 1000, &dropped);
+    const Conversation &c    = f.s.conversation(f.c);
+    CHECK(c.messages.size() == 10);
+    CHECK(c.messages.front().ts == 2910);
+    CHECK(c.unread == 10);
+    CHECK(c.hasMoreBefore);
+    CHECK(gone == 289 + 1); // 290 older ones but root 20 (kept beside its thread), reply 15
+    CHECK(f.s.replies(f.c, 10) == nullptr);     // quiet: gone
+    REQUIRE(f.s.replies(f.c, 20) != nullptr);   // still moving: stays
+    CHECK(f.s.findMessage(f.c, 20) != nullptr); // its root beside it
+    CHECK(f.s.replies(f.c, 2990) != nullptr);   // its root stays
+    CHECK(std::find(dropped.begin(), dropped.end(), 15) != dropped.end());
+    CHECK(std::find(dropped.begin(), dropped.end(), 10) != dropped.end());
+    CHECK(std::find(dropped.begin(), dropped.end(), 20) == dropped.end());
+    CHECK(dropped.size() == gone);
+    bool reset = false;
+    for (const Change &ch : r.log)
+        reset |= ch.kind == ChangeKind::Reset && ch.conv == f.c;
+    CHECK(reset);
+    // Nothing more to drop: no emit.
+    r.log.clear();
+    CHECK(f.s.trimHistory(f.c, 5, 1000) == 0);
+    CHECK(r.log.empty());
+}
+
+TEST("store: trimHistory leaves a pending send's conversation alone") {
+    Fixture              f;
+    std::vector<Message> msgs;
+    for (Ts t = 1; t <= 100; ++t)
+        msgs.push_back(msg(t * 10, f.mira));
+    f.s.addPage(f.c, std::move(msgs));
+    f.s.markRead(f.c, 1000);
+    Message mine = msg(2000, f.me, "sending");
+    mine.pending = true;
+    f.s.addMessage(f.c, std::move(mine));
+    CHECK(f.s.trimHistory(f.c, 5, 0) == 0);
+    CHECK(f.s.conversation(f.c).messages.size() == 101);
+}
+
+TEST("store: the idle sweep skips a watched conversation and a short one") {
+    Fixture      f;
+    Conversation other;
+    other.id         = "C2";
+    const ConvRef c2 = f.s.addConversation(std::move(other));
+    Conversation  small;
+    small.id         = "C3";
+    const ConvRef c3 = f.s.addConversation(std::move(small));
+    for (ConvRef ref : {f.c, c2}) {
+        std::vector<Message> msgs;
+        for (Ts t = 1; t <= Ts(Store::kTrimOver) + 10; ++t)
+            msgs.push_back(msg(t * 10, f.mira));
+        f.s.addPage(ref, std::move(msgs));
+        f.s.markRead(ref, 1'000'000);
+    }
+    f.s.addPage(c3, page({10, 20, 30}, f.mira));
+    f.s.markRead(c3, 1'000'000);
+    const Store::ObserverId shown = f.s.observe(f.c, [](const Change &) {});
+    CHECK(f.s.watched(f.c));
+    CHECK(!f.s.watched(c2));
+    std::vector<std::pair<ConvRef, Ts>> dropped;
+    f.s.trimIdleHistory(0, &dropped);
+    CHECK(f.s.conversation(f.c).messages.size() == Store::kTrimOver + 10);
+    CHECK(f.s.conversation(c2).messages.size() == Store::kTrimKeep);
+    CHECK(f.s.conversation(c3).messages.size() == 3);
+    CHECK(dropped.size() == Store::kTrimOver + 10 - Store::kTrimKeep);
+    CHECK(!dropped.empty() && dropped.front().first == c2);
+    f.s.unobserve(shown);
+    CHECK(!f.s.watched(f.c));
 }

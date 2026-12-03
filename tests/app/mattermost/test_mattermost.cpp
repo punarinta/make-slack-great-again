@@ -1,8 +1,19 @@
 // Mattermost: Markdown posts ↔ the Store's mrkdwn, server addresses, the
 // workspace record.
 #include "app/mattermost/api.h"
+#include "app/mattermost/backend.h"
 #include "app/mattermost/convert.h"
+#include "app/model/store.h"
+#include "base/str.h"
+#include "plat/plat.h"
 #include "support/test.h"
+#ifdef MSGA_MM_FAKE_SERVER
+#include "support/fake_llm_server.h"
+#endif
+
+#include <chrono>
+#include <cstdio>
+#include <memory>
 
 namespace {
 
@@ -129,3 +140,105 @@ TEST("credentials: the record round trip") {
     CHECK_STR(back.teamId, c.teamId);
     CHECK(back.dms);
 }
+
+#ifdef MSGA_MM_FAKE_SERVER
+// The backend's connect against the fake server (tests/support/fake_llm.py,
+// which answers any scripted path): the whole channel list goes into the
+// Store with one Roster emit, not one per channel (each a sidebar rebuild).
+namespace {
+
+plat::App &app() {
+    static std::unique_ptr<plat::App> a = plat::App::create();
+    return *a;
+}
+
+template <class F>
+bool pumpUntil(F done, int ms = 10000) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > end)
+            return false;
+        app().pump(10);
+    }
+    return true;
+}
+
+// One scripted answer for a path: `json` (an object or an array) as the body.
+void answer(const std::string &path, const std::string &json) {
+    json::Writer w;
+    w.beginArray();
+    w.beginObject();
+    w.key("__raw").value(json);
+    w.endObject();
+    w.endArray();
+    fakellm::script(app(), path.c_str(), w.take().c_str());
+}
+
+} // namespace
+
+TEST("backend: connect adds every channel with one Roster emit") {
+    const std::string &base = fakellm::server();
+    if (base.empty()) {
+        std::printf("skip: no python3 for the fake server\n");
+        return;
+    }
+    fakellm::ctl(app(), "POST", "/_ctl/reset");
+    constexpr int kChannels = 300;
+    std::string   chans = "[", members = "[";
+    for (int i = 0; i < kChannels; ++i) {
+        const std::string n = str::number(i);
+        chans += str::concat(
+            {R"({"id":"c)",
+             n,
+             R"(","type":"O","team_id":"T1","name":"chan-)",
+             n,
+             R"(","display_name":"Chan )",
+             n,
+             R"(","delete_at":0,"total_msg_count":5},)"}
+        );
+        members += str::concat(
+            {i ? "," : "",
+             R"({"channel_id":"c)",
+             n,
+             R"(","user_id":"U1","msg_count":3,"mention_count":0,"last_viewed_at":0})"}
+        );
+    }
+    // A channel of another team and a deleted one are left out.
+    chans += R"({"id":"x1","type":"O","team_id":"T2","name":"other","delete_at":0},)"
+             R"({"id":"x2","type":"O","team_id":"T1","name":"gone","delete_at":5}])";
+    members += ']';
+    answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
+    answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
+    answer("/api/v4/users/me/teams/T1/channels", chans);
+    answer("/api/v4/users/me/teams/T1/channels/members", members);
+    answer("/api/v4/users/me/preferences", "[]");
+
+    model::Store            store;
+    net::Client             client(app());
+    mattermost::Credentials creds;
+    creds.server = base;
+    creds.token  = "tok";
+    creds.userId = "U1";
+    creds.teamId = "T1";
+    int rosters  = 0;
+    store.observe(model::Store::kAnyConv, [&](const model::Change &c) {
+        rosters += c.kind == model::ChangeKind::Roster;
+    });
+    mattermost::Backend b(store, app(), client, creds);
+    bool                done = false, ok = false;
+    b.connect([&](bool success, const std::string &) {
+        done = true;
+        ok   = success;
+    });
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(ok);
+    CHECK(store.conversationCount() == size_t(kChannels));
+    CHECK(rosters == 1);
+    CHECK_STR(store.workspaceName, "Team");
+    const model::ConvRef c7 = store.findConversation("c7");
+    REQUIRE(c7 != model::kNoConv);
+    CHECK_STR(store.conversation(c7).name, "Chan 7");
+    CHECK(store.findConversation("x1") == model::kNoConv);
+    CHECK(store.findConversation("x2") == model::kNoConv);
+}
+#endif

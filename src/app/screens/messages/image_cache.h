@@ -211,6 +211,7 @@ private:
     ImageCache::Ref ref() const;
     void            drop(); // forget the picture held (path, shape or mode changed)
     void            scheduleFrame();
+    bool            animating() const; // animated, and animation is on
     // Whether to ask for size w×h now while another size is painted (see paint).
     bool            askNow(int w, int h);
 
@@ -231,10 +232,12 @@ private:
     float              _radius = 0;
     int                _frame  = 0;
     ImageCache::Shape  _shape;
-    ui::C              _placeholder = ui::C::Border;
-    bool               _animated    = false;
-    bool               _emoji       = false;
-    bool               _waiter      = false; // asked for one not ready yet (forget on exit)
+    ui::C              _placeholder    = ui::C::Border;
+    bool               _animated       = false;
+    bool               _emoji          = false;
+    bool               _waiter         = false; // asked for one not ready yet (forget on exit)
+    bool               _painted        = false; // a frame painted since the clock's last step
+    uint8_t            _unpaintedSteps = 0;     // steps in a row without one
 };
 
 } // namespace screens

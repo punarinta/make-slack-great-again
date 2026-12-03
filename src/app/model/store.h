@@ -200,6 +200,28 @@ public:
     // Edits a message in place (top-level or reply), then fires Update.
     bool updateMessage(ConvRef c, Ts ts, const std::function<void(Message &)> &fn);
     bool removeMessage(ConvRef c, Ts ts); // a removed reply also decrements its root
+
+    // ── Bounding history over a long run ────────────────────────────────────
+    // Drops what a conversation holds beyond the newest `keep` top-level
+    // messages (never an unread one: the counts come from them), and the
+    // loaded threads whose root is older than what stays and whose newest
+    // reply is older than `quietBefore` (a thread still moving stays, its
+    // root kept beside it as when opened from older history). Leaves alone a
+    // conversation holding a pending send. Older history is to be paged in
+    // again (hasMoreBefore). Fires Reset and Meta when anything went; the
+    // dropped messages' ts (replies included) are added to *dropped.
+    // Returns how many messages went.
+    size_t trimHistory(ConvRef c, size_t keep, Ts quietBefore, std::vector<Ts> *dropped = nullptr);
+    // A view shows the conversation: it observes it by its ref (a message
+    // list), not through kAnyConv.
+    bool   watched(ConvRef c) const;
+    // The periodic sweep (backends whose history can be fetched again call
+    // it now and then): every conversation no view watches, past
+    // kTrimOver top-level messages down to kTrimKeep, and its quiet old
+    // threads (see trimHistory). `dropped` gets (conversation, ts) pairs.
+    static constexpr size_t kTrimKeep = 50, kTrimOver = 200;
+    size_t trimIdleHistory(Ts quietBefore, std::vector<std::pair<ConvRef, Ts>> *dropped = nullptr);
+
     // Adds / removes `user`'s reaction `name` (count kept in step).
     bool setReaction(ConvRef c, Ts ts, std::string_view name, UserRef user, bool on);
     bool reactedByMe(const Reaction &r) const;

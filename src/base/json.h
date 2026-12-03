@@ -46,6 +46,8 @@ public:
     std::string_view str(std::string_view def = {}) const;
 
     // Element count of an array / member count of an object; 0 otherwise.
+    // Both lookups below walk from the first child: iterate instead of
+    // indexing in a loop, and map keys once when probing many.
     size_t           size() const;
     Value            operator[](std::string_view key) const; // first member with that key
     Value            operator[](size_t index) const;

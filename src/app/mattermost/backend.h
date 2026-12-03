@@ -6,7 +6,8 @@
 // DMs); then the team's users, statuses and custom emoji, and the WebSocket.
 // Events (posted, edited, deleted, reactions, typing, statuses, channels
 // read elsewhere…) arrive over the socket; while it is down a poll every
-// 30 s keeps the counts and the open conversation fresh, and every
+// 30 s (2 min while the window is hidden) keeps the counts and the open
+// conversation fresh, and every
 // reconnect resyncs both.
 //
 // Ids: Mattermost names a post by a random id and gives it a millisecond
@@ -93,7 +94,8 @@ public:
     void loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
     void resolveUser(model::UserRef u) override;
     void requestPresence(model::UserRef u) override;
-    void setWindowVisible(bool visible) override { _visible = visible; }
+    // Hidden: the poll that stands in for a dropped socket slows down.
+    void setWindowVisible(bool visible) override;
     // My own status (users/me/status): the footer's dot and presence toggle.
     SelfPresence         selfPresence() const override;
     void                 noteUserActivity() override;

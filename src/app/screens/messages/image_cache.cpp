@@ -89,7 +89,9 @@ struct ImageCache::Impl {
     ImageCache      *owner    = nullptr; // UI thread only; null once destroyed
     size_t           inflight = 0;       // UI thread: queued, decoding or posted
 
-    static void work(const Request &r, bool animated, Result &out) {
+    // maxPixels: what an animation's frames may take together (a share of
+    // the cache's budget); past it the first frame shows still.
+    static void work(const Request &r, bool animated, int64_t maxPixels, Result &out) {
         std::string data;
         if (!file::readAll(r.path, &data))
             return;
@@ -102,16 +104,23 @@ struct ImageCache::Impl {
         auto &frames = out.frames;
         bool  ok     = false;
         if (animated) {
-            // Each frame is shrunk as it is decoded, under the frame budget.
+            // Each frame is shrunk as it is decoded (never enlarged: the
+            // view scales up), under the frame budget.
             gfx::AnimOptions o;
-            o.width  = r.width;
-            o.height = r.height;
-            ok       = gfx::decodeAnimation(data, &frames, o) && !frames.empty();
+            o.width     = r.width;
+            o.height    = r.height;
+            o.maxPixels = maxPixels;
+            ok          = gfx::decodeAnimation(data, &frames, o) && !frames.empty();
         } else {
             gfx::AnimFrame f;
             ok = gfx::decodeImage(data, &f.frame);
-            if (ok)
+            if (ok) {
                 frames.push_back(std::move(f));
+            } else { // an animated WebP shown still: its first frame
+                gfx::AnimOptions o;
+                o.maxFrames = 1;
+                ok          = gfx::decodeAnimation(data, &frames, o) && !frames.empty();
+            }
         }
         // An SVG (the Claude Code teammates' glyph tiles): rendered to cover
         // the requested size, as the shell's avatars are.
@@ -126,21 +135,29 @@ struct ImageCache::Impl {
             return;
         }
         for (gfx::AnimFrame &f : frames) {
-            if (r.width > 0 && r.height > 0 &&
+            // An animation's frames come smaller than asked when the source
+            // is: kept so (the view scales them up), the corner scaled along.
+            const bool small = animated && frames.size() > 1 && f.frame.width() <= r.width &&
+                               f.frame.height() <= r.height;
+            if (r.width > 0 && r.height > 0 && !small &&
                 (r.width != f.frame.width() || r.height != f.frame.height()))
                 f.frame = gfx::coverResize(f.frame.view(), r.width, r.height);
             if (r.shape == Shape::Circle)
                 gfx::maskRoundedRect(f.frame, 1e9f);
             else if (r.shape == Shape::Rounded)
-                gfx::maskRoundedRect(f.frame, r.radius);
+                gfx::maskRoundedRect(
+                    f.frame, r.width > 0 ? r.radius * f.frame.width() / r.width : r.radius
+                );
         }
         out.ok = true;
     }
 
     // Worker thread.
-    static void run(const std::shared_ptr<Impl> &self, uint64_t id, Request &r, bool animated) {
+    static void run(
+        const std::shared_ptr<Impl> &self, uint64_t id, Request &r, bool animated, int64_t maxPixels
+    ) {
         auto res = std::make_shared<Result>();
-        work(r, animated, *res);
+        work(r, animated, maxPixels, *res);
         self->app->post([self, id, path = std::move(r.path), res] {
             ImageCache *owner = self->owner;
             if (!owner)
@@ -276,9 +293,12 @@ void ImageCache::load(Entry &e) {
 }
 
 void ImageCache::decode(uint64_t id, Request r, bool animated, bool urgent) {
+    // One animation's frames take half the budget at most (they don't
+    // count against it while shown); a longer one shows its first frame.
+    const int64_t maxPixels = int64_t(_budget / 2 / 4);
     _impl->worker.post(
-        [impl = _impl, id, r = std::move(r), animated]() mutable {
-            Impl::run(impl, id, r, animated);
+        [impl = _impl, id, r = std::move(r), animated, maxPixels]() mutable {
+            Impl::run(impl, id, r, animated, maxPixels);
         },
         urgent
     );
@@ -573,15 +593,36 @@ bool CachedImage::askNow(int w, int h) {
     return false;
 }
 
+bool CachedImage::animating() const {
+    return _animated && !ui::app()->reducedMotion() &&
+           (_emoji ? _cache.animateEmoji() : _cache.animate());
+}
+
+// The frame clock: armed by a paint, it re-arms itself after each step.
+// Steps that find no paint since the one before (a few, so a late paint is
+// not taken for none) mean the view isn't drawn any more: a row scrolled
+// away and pooled, the window hidden to the tray. The frames go back to the
+// cache then, which counts them against its budget again, and the clock
+// stops; the next paint asks for them anew.
 void CachedImage::scheduleFrame() {
-    if (_timer || !_frames || _frames->size() < 2 || !window() || ui::app()->reducedMotion() ||
-        !(_emoji ? _cache.animateEmoji() : _cache.animate()))
+    if (_timer || !_frames || _frames->size() < 2 || !window() || !animating())
         return;
     const int delay = std::max(20, (*_frames)[size_t(_frame) % _frames->size()].delayMs);
     _timer          = ui::app()->addTimer(delay, false, [this] {
         _timer = 0;
-        _frame = int(size_t(_frame + 1) % _frames->size());
-        update();
+        if (_painted) {
+            _painted        = false;
+            _unpaintedSteps = 0;
+            _frame          = int(size_t(_frame + 1) % _frames->size());
+            update();
+        } else if (++_unpaintedSteps >= 3) {
+            _unpaintedSteps = 0;
+            _frames.reset();
+            _heldW = _heldH = 0;
+            _askW = _askH = 0;
+            return;
+        }
+        scheduleFrame();
     });
 }
 
@@ -591,17 +632,22 @@ void CachedImage::paint(gfx::Painter &p) {
         return;
     const gfx::Bitmap    *bmp  = nullptr;
     const ImageCache::Ref q    = ref();
+    // Animation off (Settings, or the system's reduced motion): the first
+    // frame alone, as a still, not every frame held to paint one.
+    const bool            anim = animating();
+    if (anim ? bool(_still) : bool(_frames))
+        drop(); // the setting moved since
     // Once ready, the picture is kept and painted without a lookup; the
     // cache only hears that it is still in use (its LRU). A new size asks
     // again, the old picture painted scaled until it is there (no
     // placeholder flash while a window is resized).
-    const bool            have = _animated ? bool(_frames) : bool(_still);
+    const bool have = anim ? bool(_frames) : bool(_still);
     if (have && q.width == _heldW && q.height == _heldH) {
         _cache.touch(_held);
     } else if (!have || askNow(q.width, q.height)) {
         _askW = q.width;
         _askH = q.height;
-        if (_animated) {
+        if (anim) {
             if (auto f = _cache.frames(q, this, &_held))
                 _frames = std::move(f), _heldW = q.width, _heldH = q.height;
             else
@@ -612,10 +658,11 @@ void CachedImage::paint(gfx::Painter &p) {
             _waiter = true;
         }
     }
-    if (_animated && _frames) {
-        bmp = &(*_frames)[size_t(_frame) % _frames->size()].frame;
+    if (anim && _frames) {
+        bmp      = &(*_frames)[size_t(_frame) % _frames->size()].frame;
+        _painted = true;
         scheduleFrame();
-    } else if (!_animated) {
+    } else if (!anim) {
         bmp = _still.get();
     }
     const ui::RectF r      = bounds();
@@ -637,12 +684,13 @@ void CachedImage::paint(gfx::Painter &p) {
         p.restore();
         return;
     }
-    // Scaled and masked for exactly this size: a 1:1 blit (resampled only
-    // while another size is on its way).
+    // Scaled and masked for exactly this size: a 1:1 blit (resampled while
+    // another size is on its way, and for an animation smaller than shown).
     p.drawBitmap(
         bmp->view(),
         r,
-        _heldW == q.width && _heldH == q.height ? gfx::Sampling::Nearest : gfx::Sampling::Bilinear
+        bmp->width() == q.width && bmp->height() == q.height ? gfx::Sampling::Nearest
+                                                             : gfx::Sampling::Bilinear
     );
 }
 

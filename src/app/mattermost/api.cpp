@@ -74,6 +74,25 @@ std::string errorOf(const net::Response &r, const json::Document &doc) {
     return id.empty() ? "http_" + str::number(r.status) : std::string(id);
 }
 
+namespace {
+
+// The answer parsed on the net worker (a channel list or a page of users
+// is hundreds of KB of JSON); the UI thread gets the Document ready.
+class Answer final : public net::Handler {
+public:
+    void finished(net::Response &r) override {
+        if (!r.body.empty())
+            doc.parse(std::move(r.body), nullptr);
+        error  = errorOf(r, doc);
+        parsed = true;
+    }
+    json::Document doc;
+    std::string    error;
+    bool           parsed = false; // false: cancelled (finished never ran)
+};
+
+} // namespace
+
 net::RequestId call(
     net::Client       &client,
     const std::string &server,
@@ -93,13 +112,13 @@ net::RequestId call(
         req.headers.push_back({"Content-Type", "application/json"});
         req.body = std::move(body);
     }
-    return client.send(std::move(req), [done = std::move(done)](net::Response r) {
-        json::Document doc;
-        if (!r.body.empty())
-            doc.parse(std::move(r.body), nullptr);
-        const std::string err = errorOf(r, doc);
+    auto answer = std::make_shared<Answer>();
+    req.handler = answer;
+    return client.send(std::move(req), [answer, done = std::move(done)](net::Response r) {
+        if (!answer->parsed)
+            answer->error = errorOf(r, answer->doc);
         if (done)
-            done(doc, err);
+            done(answer->doc, answer->error);
     });
 }
 
