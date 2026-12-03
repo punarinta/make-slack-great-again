@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace plat {
@@ -658,6 +659,14 @@ struct FileDialogResult {
     enum class Status : uint8_t { Chosen, Cancelled, Unavailable };
     Status                   status = Status::Cancelled;
     std::vector<std::string> paths; // non-empty exactly when Chosen
+
+    // Chosen with these paths; none = Cancelled.
+    static FileDialogResult of(std::vector<std::string> paths) {
+        FileDialogResult r;
+        r.status = paths.empty() ? Status::Cancelled : Status::Chosen;
+        r.paths  = std::move(paths);
+        return r;
+    }
 };
 
 enum class StandardDir : uint8_t {

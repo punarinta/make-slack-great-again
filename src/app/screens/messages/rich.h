@@ -140,6 +140,9 @@ public:
     void        wordAt(uint32_t offset, uint32_t *from, uint32_t *to) const override;
     void        lineAt(ui::PointF local, uint32_t *from, uint32_t *to) const override;
     std::string codeAt(ui::PointF windowPos) const override;
+    // The code under the point as a byte range of the text (no copy: the
+    // pointer asks per move); false when there is none.
+    bool        codeRangeAt(ui::PointF windowPos, uint32_t *from, uint32_t *to) const;
 
     void        paint(gfx::Painter &p) override;
     // Hover on a mention or name: the profile card; right click on a link:

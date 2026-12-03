@@ -2666,6 +2666,16 @@ TEST("actions: the delete, move to thread and reminder dialogs and the CSV viewe
     CHECK_STR(rows[0][1], "b,c");
     CHECK_STR(rows[0][2], "d\"e");
     CHECK(parseCsv("x;y;z\n")[0].size() == 3);
+    // Past `keep`, rows are only counted, the same rows as a full parse.
+    {
+        const std::string big = "h1,h2\n\"q\n1\",2\n\n,\n3,4\n5,6";
+        size_t            n   = 0;
+        const auto        two = parseCsv(big, 2, &n);
+        CHECK(n == parseCsv(big).size());
+        CHECK(n == 5); // the "," line is a row of two empty cells
+        REQUIRE(two.size() == 2);
+        CHECK_STR(two[1][0], "q\n1");
+    }
     ui::Popup *v = showTableViewer(*e.win, readCsvFile(asset("files/signups-week-37.csv")));
     REQUIRE(v != nullptr);
     pump(2);

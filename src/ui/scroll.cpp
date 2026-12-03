@@ -6,7 +6,6 @@
 namespace ui {
 
 namespace {
-constexpr float kWheelStep = 50;    // px per wheel notch
 constexpr float kLineStep  = 40;    // arrow keys
 constexpr float kGlideTau  = 35;    // ms, wheel glide time constant
 constexpr float kFlingTau  = 325;   // ms, kinetic decay (the iOS-like feel)

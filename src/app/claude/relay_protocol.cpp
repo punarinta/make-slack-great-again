@@ -317,4 +317,19 @@ uint64_t tailHash(std::string_view bytes) {
     return crypto::fnv1a(bytes);
 }
 
+std::string hex(uint64_t v) {
+    static const char digits[] = "0123456789abcdef";
+    std::string       out(16, '0');
+    for (int i = 15; i >= 0; --i, v >>= 4)
+        out[size_t(i)] = digits[v & 15];
+    return out;
+}
+
+uint64_t unhex(std::string_view s) {
+    uint64_t v = 0;
+    for (char c : s)
+        v = (v << 4) | uint64_t(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0');
+    return v;
+}
+
 } // namespace claude::relay

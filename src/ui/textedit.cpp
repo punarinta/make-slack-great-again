@@ -1,4 +1,6 @@
 #include "ui/textedit.h"
+
+#include "ui/scroll.h"
 #include "ui/widgets.h"
 
 #include "base/i18n.h"
@@ -13,7 +15,6 @@ namespace {
 
 constexpr size_t   kUndoLimit  = 200;
 constexpr double   kCoalesceMs = 1500;
-constexpr float    kWheelStep  = 50;
 constexpr uint16_t kLinkMask   = 0xff00;
 
 inline bool isSpace(char c) {

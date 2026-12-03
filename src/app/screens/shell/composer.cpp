@@ -2226,12 +2226,12 @@ void Composer::placeLink(
 void Composer::linkify() {
     if (_linkifying)
         return;
-    // A copy: the loop moves the selection and the formats under it.
-    const std::string text = _edit->text();
-    if (text.find("://") == std::string::npos) {
+    if (_edit->text().find("://") == std::string::npos) {
         _unlinked.clear(); // no URL left to keep plain
         return;
     }
+    // A copy: the loop moves the selection and the formats under it.
+    const std::string                  text = _edit->text();
     const std::vector<mrkdwn::BareUrl> urls = mrkdwn::bareUrls(text);
     if (urls.empty())
         return;

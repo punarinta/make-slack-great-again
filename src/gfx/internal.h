@@ -92,9 +92,6 @@ void strokeSegs(const Flat &f, const StrokeGeom &g, std::vector<Seg> *segs);
 // False (out untouched) when the pattern is degenerate: draw solid then.
 bool dashFlat(const Flat &in, const float *dashes, int count, float offset, Flat *out);
 
-// Affine helpers: mul(l, r) applies r first, then l.
-Affine        mul(const Affine &l, const Affine &r);
-bool          invert(const Affine &m, Affine *out);
 inline PointF apply(const Affine &m, float x, float y) {
     return {m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f};
 }

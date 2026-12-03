@@ -822,6 +822,14 @@ msgstr "ファイルを添付"
 msgid "Attach a file"
 msgstr "ファイルを添付"
 
+#: src/app/screens/common/message_text.cpp
+msgid "1 reply"
+msgstr "1件の返信"
+
+#: src/app/screens/common/message_text.cpp
+msgid "%1 replies"
+msgstr "%1件の返信"
+
 #: src/app/screens/common/tag_badge.cpp src/app/screens/shell/composer_popups.cpp
 msgid "APP"
 msgstr "アプリ"
@@ -921,14 +929,6 @@ msgstr "チャンネルから移動 · 元の投稿者: %1（%2 %3）"
 #: src/app/screens/messages/message_dialogs.cpp
 msgid "(no text)"
 msgstr "（本文なし）"
-
-#: src/app/screens/messages/message_dialogs.cpp src/app/screens/messages/message_list.cpp src/app/screens/messages/rows.cpp src/app/screens/shell/standin.cpp
-msgid "1 reply"
-msgstr "1件の返信"
-
-#: src/app/screens/messages/message_dialogs.cpp src/app/screens/messages/message_list.cpp src/app/screens/messages/rows.cpp src/app/screens/shell/standin.cpp
-msgid "%1 replies"
-msgstr "%1件の返信"
 
 #: src/app/screens/messages/message_dialogs.cpp
 msgid "Move to thread"

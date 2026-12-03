@@ -1217,7 +1217,7 @@ std::string MessageList::itemLabel(size_t i) const {
         const model::Message              *root = message(_root);
         const std::vector<model::Message> *r    = _ctx.store().replies(_conv, _root);
         const size_t                       n    = r ? r->size() : root ? root->replyCount : 0;
-        return n == 1 ? std::string(tr("1 reply")) : arg(tr("%1 replies"), str::number(int64_t(n)));
+        return screens::repliesText(int64_t(n));
     }
     return {};
 }
@@ -2292,18 +2292,19 @@ void MessageList::openCsvPreview(const model::File &f) {
     plat::App          &pa    = _ctx.app.platform();
     std::weak_ptr<char> alive = _alive;
     auto                parse = [this, alive, &pa, job](std::string local, bool temp) {
-        auto rows = std::make_shared<std::vector<std::vector<std::string>>>();
+        auto rows  = std::make_shared<std::vector<std::vector<std::string>>>();
+        auto total = std::make_shared<size_t>(0);
         model::runInBackground(
             pa,
-            [rows, local, temp] {
-                *rows = readCsvFile(local);
+            [rows, total, local, temp] {
+                *rows = readCsvFile(local, total.get());
                 if (temp)
                     removeTempDownload(local);
             },
-            [this, alive, rows, job] {
+            [this, alive, rows, total, job] {
                 model::jobs().end(job);
                 if (!alive.expired() && window())
-                    showTableViewer(*window(), std::move(*rows));
+                    showTableViewer(*window(), std::move(*rows), *total);
             }
         );
     };

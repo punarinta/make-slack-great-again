@@ -42,10 +42,6 @@ using model::UserRef;
 
 // ── Shared helpers (backend_internal.h) ─────────────────────────────────────
 
-int64_t nowMs() {
-    return base::nowMicros() / 1000;
-}
-
 std::string loginName() {
     std::string n = base::env("USER");
     if (n.empty())

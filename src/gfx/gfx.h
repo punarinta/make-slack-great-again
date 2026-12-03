@@ -106,6 +106,10 @@ enum class FillRule : uint8_t { NonZero, EvenOdd };
 struct Affine {
     float a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
 };
+// mul(l, r) applies r first, then l; invert: false (out untouched) when
+// the transform is singular.
+Affine mul(const Affine &l, const Affine &r);
+bool   invert(const Affine &m, Affine *out);
 
 // Linear or radial gradient paint. Colours are interpolated premultiplied
 // (like browsers); outside [0, 1] the spread method applies.

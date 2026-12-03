@@ -294,17 +294,12 @@ public:
         } else if (_dialogAnswer) {
             auto paths = std::move(*_dialogAnswer);
             _dialogAnswer.reset();
-            post([cb = std::move(cb), paths = std::move(paths)] { cb(answer(paths)); });
+            post([cb = std::move(cb), paths = std::move(paths)] {
+                cb(FileDialogResult::of(paths));
+            });
         } else {
             _dialogPending = std::move(cb);
         }
-    }
-    static FileDialogResult answer(std::vector<std::string> paths) {
-        FileDialogResult r;
-        r.status =
-            paths.empty() ? FileDialogResult::Status::Cancelled : FileDialogResult::Status::Chosen;
-        r.paths = std::move(paths);
-        return r;
     }
     std::string standardDir(StandardDir d) const override {
         static const char *names[] = {
@@ -335,7 +330,9 @@ public:
         if (_dialogPending) {
             auto cb        = std::move(_dialogPending);
             _dialogPending = nullptr;
-            post([cb = std::move(cb), paths = std::move(paths)] { cb(answer(paths)); });
+            post([cb = std::move(cb), paths = std::move(paths)] {
+                cb(FileDialogResult::of(paths));
+            });
         } else {
             _dialogAnswer = std::move(paths);
         }

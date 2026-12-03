@@ -425,6 +425,8 @@ private:
 
     struct Running; // an attached workspace
     Running   *findRunning(const std::string &key);
+    // Every running workspace's backend, else (none attached) the slot's own.
+    void       eachBackend(const std::function<void(model::Backend &)> &fn);
     void       refreshTrayIcon(int mentions, bool unread);
     void       rebuildTrayMenu();
     void       resetWindowGeometry();

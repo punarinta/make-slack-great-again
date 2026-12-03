@@ -13,8 +13,6 @@ namespace plat::linux_services {
 
 namespace {
 
-constexpr const char *kPortal         = "org.freedesktop.portal.Desktop";
-constexpr const char *kPortalPath     = "/org/freedesktop/portal/desktop";
 constexpr const char *kChooserIface   = "org.freedesktop.portal.FileChooser";
 constexpr const char *kRequestIface   = "org.freedesktop.portal.Request";
 // How long a request waits for a bus that is still saying Hello.
@@ -115,14 +113,6 @@ std::vector<std::string> kdialogArgs(const FileDialogDesc &d, const std::string 
         break;
     }
     return a;
-}
-
-FileDialogResult chosen(std::vector<std::string> paths) {
-    FileDialogResult r;
-    r.status =
-        paths.empty() ? FileDialogResult::Status::Cancelled : FileDialogResult::Status::Chosen;
-    r.paths = std::move(paths);
-    return r;
 }
 
 } // namespace
@@ -327,7 +317,7 @@ void FileChooser::onResponse(uint64_t id, DBusMessage *m) {
             }
         }
     }
-    finish(id, chosen(std::move(paths)));
+    finish(id, FileDialogResult::of(std::move(paths)));
 }
 
 void FileChooser::fallback(uint64_t id) {
@@ -441,7 +431,7 @@ void FileChooser::reap(uint64_t id, int attempt) {
     if (!ok && !cancelled)
         finish(id, {.status = FileDialogResult::Status::Unavailable});
     else
-        finish(id, chosen(std::move(paths)));
+        finish(id, FileDialogResult::of(std::move(paths)));
 }
 
 void FileChooser::finish(uint64_t id, FileDialogResult res) {

@@ -932,12 +932,8 @@ public:
                 .size(kThreadAv, kThreadAv);
         // The avatars and the count never give way: in a narrow column only
         // "Last reply …" is cut short.
-        auto *count = add<ui::Label>(
-            m.replyCount == 1 ? std::string(tr("1 reply"))
-                              : arg(tr("%1 replies"), str::number(m.replyCount)),
-            Font::SmallBold,
-            C::ReplyLink
-        );
+        auto *count =
+            add<ui::Label>(screens::repliesText(m.replyCount), Font::SmallBold, C::ReplyLink);
         count->setMaxLines(1);
         count->style().noShrink();
         _sub = add<ui::Label>("", Font::Small, C::TextMuted);

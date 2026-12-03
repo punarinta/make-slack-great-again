@@ -23,10 +23,6 @@ using i18n::tr;
 
 namespace {
 
-int64_t nowMs() {
-    return base::nowMicros() / 1000;
-}
-
 constexpr int kWatchdogMs      = 5'000;
 constexpr int kMaxBackoffMs    = 60'000;
 // A relay that speaks another protocol is asked again this much later (it
@@ -34,14 +30,6 @@ constexpr int kMaxBackoffMs    = 60'000;
 constexpr int kMismatchRetryMs = 5 * 60'000;
 // A file's end the backend stopped asking about is dropped after this long.
 constexpr int kTailForgetMs    = 60'000;
-
-std::string hex(uint64_t v) {
-    static const char digits[] = "0123456789abcdef";
-    std::string       out(16, '0');
-    for (int i = 15; i >= 0; --i, v >>= 4)
-        out[size_t(i)] = digits[v & 15];
-    return out;
-}
 
 // Single-quoted for a POSIX shell: the relay's command line runs in the
 // server's login shell.

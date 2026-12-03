@@ -22,35 +22,10 @@ constexpr float kPi       = 3.14159265f;
 // canvas (as FT_Outline_Get_Bitmap places outlines); pixel rows are stored
 // top-down, so row r spans y = h-1-r .. h-r.
 
-// x' = a·x + c·y + e, y' = b·x + d·y + f.
-struct Xf {
-    float a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
-};
-
-Xf mul(const Xf &p, const Xf &q) { // q, then p
-    return {
-        p.a * q.a + p.c * q.b,
-        p.b * q.a + p.d * q.b,
-        p.a * q.c + p.c * q.d,
-        p.b * q.c + p.d * q.d,
-        p.a * q.e + p.c * q.f + p.e,
-        p.b * q.e + p.d * q.f + p.f
-    };
-}
-
-bool invert(const Xf &m, Xf *out) {
-    const float det = m.a * m.d - m.b * m.c;
-    if (std::fabs(det) < 1e-12f)
-        return false;
-    const float id = 1 / det;
-    out->a         = m.d * id;
-    out->b         = -m.b * id;
-    out->c         = -m.c * id;
-    out->d         = m.a * id;
-    out->e         = -(out->a * m.e + out->c * m.f);
-    out->f         = -(out->b * m.e + out->d * m.f);
-    return true;
-}
+// x' = a·x + c·y + e, y' = b·x + d·y + f; mul(p, q) applies q, then p.
+using Xf = gfx::Affine;
+using gfx::invert;
+using gfx::mul;
 
 // m applied about (cx, cy).
 Xf around(const Xf &m, float cx, float cy) {

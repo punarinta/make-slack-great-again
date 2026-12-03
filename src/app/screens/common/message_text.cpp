@@ -3,6 +3,8 @@
 #include "app/mrkdwn/emoji.h"
 #include "app/mrkdwn/link_labels.h"
 #include "base/file.h"
+#include "base/i18n.h"
+#include "base/str.h"
 
 #include <algorithm>
 #include <vector>
@@ -105,6 +107,11 @@ std::string firstLink(std::string_view text) {
 
 std::string fileUrl(const std::string &path) {
     return path.find("://") != std::string::npos ? path : file::toFileUrl(path);
+}
+
+std::string repliesText(int64_t n) {
+    return n == 1 ? std::string(i18n::tr("1 reply"))
+                  : i18n::arg(i18n::tr("%1 replies"), str::number(n));
 }
 
 } // namespace screens

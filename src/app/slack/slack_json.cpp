@@ -316,9 +316,24 @@ std::string blockMrkdwn(const Value &b, std::string_view *fallback) {
 void dropShownFallback(const Value &blocks, std::string_view *fallback) {
     if (!fallback || fallback->empty())
         return;
+    const auto isText = [](std::string_view t) {
+        return t == "rich_text" || t == "header" || t == "section" || t == "context" ||
+               t == "table";
+    };
+    // Only an unknown block reads the fallback: without one, nothing to drop
+    // (and no block rendered just to search it).
+    bool unknown = false;
     for (const Value b : blocks) {
         const std::string_view t = b["type"].str();
-        if (t != "rich_text" && t != "header" && t != "section" && t != "context" && t != "table")
+        if (!isText(t) && !shownElsewhere(t)) {
+            unknown = true;
+            break;
+        }
+    }
+    if (!unknown)
+        return;
+    for (const Value b : blocks) {
+        if (!isText(b["type"].str()))
             continue;
         if (blockMrkdwn(b, nullptr).find(*fallback) != std::string::npos) {
             *fallback = {};
@@ -1467,7 +1482,7 @@ void readElement(const Value &el, Field &f) {
     } else if (type == "datetimepicker") {
         f.kind = FKind::DateTime;
         if (const int64_t t = el["initial_date_time"].integer(); t > 0)
-            f.initial.text = std::to_string(t);
+            f.initial.text = str::number(t);
     } else {
         f.kind = FKind::Unsupported; // file_input, external selects, …
     }

@@ -212,6 +212,12 @@ public:
         setVisible(show);
         if (!show)
             return;
+        // The same badge again: no restyle (each one invalidates the layout
+        // up to the scroll view).
+        const int shape = count > 99 ? 100 : count > 0 ? count : 0;
+        if (shape == _shown)
+            return;
+        _shown = shape;
         setText(
             count <= 0   ? std::string()
             : count > 99 ? std::string("99+")
@@ -225,6 +231,9 @@ public:
             setBackground(C::BadgeActivity, 4);
         }
     }
+
+private:
+    int _shown = -1; // what set() last drew: 0 the dot, 1..99, 100 "99+"
 };
 
 // Slack's group DM tile: the number of other people in it.

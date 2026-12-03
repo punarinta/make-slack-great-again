@@ -243,9 +243,11 @@ void RichLabel::windowChanged() {
 
 uint8_t RichLabel::cursorAt(ui::PointF local) const {
     // Code copies on a click: the hand over it.
-    if (!linkAt(local) && !codeAt(mapToWindow(local)).empty())
+    const bool link = linkAt(local) != 0;
+    uint32_t   from = 0, to = 0;
+    if (!link && codeRangeAt(mapToWindow(local), &from, &to) && to > from)
         return uint8_t(plat::Cursor::Hand);
-    if (_selectable && !linkAt(local))
+    if (_selectable && !link)
         return uint8_t(plat::Cursor::IBeam);
     return ui::Label::cursorAt(local);
 }
@@ -269,12 +271,22 @@ void RichLabel::lineAt(ui::PointF local, uint32_t *from, uint32_t *to) const {
 }
 
 std::string RichLabel::codeAt(ui::PointF wp) const {
-    if (_codeBlock)
-        return windowRect().contains(wp) ? text() : std::string();
+    uint32_t from = 0, to = 0;
+    if (!codeRangeAt(wp, &from, &to))
+        return {};
+    return _codeBlock ? text() : richText()->text.substr(from, to - from);
+}
+
+bool RichLabel::codeRangeAt(ui::PointF wp, uint32_t *from, uint32_t *to) const {
+    if (_codeBlock) {
+        *from = 0;
+        *to   = uint32_t(text().size());
+        return windowRect().contains(wp);
+    }
     const text::Layout         *l = textLayout();
     const text::AttributedText *t = richText();
     if (!l || !t)
-        return {};
+        return false;
     // Inline code: each run of mono spans (a style change inside code
     // splits it), hit by its highlight boxes.
     const ui::PointF o = textOrigin();
@@ -285,15 +297,18 @@ std::string RichLabel::codeAt(ui::PointF wp) const {
             ++i;
             continue;
         }
-        const uint32_t from = t->spans[i].start;
+        const uint32_t start = t->spans[i].start;
         while (i + 1 < t->spans.size() && t->spans[i + 1].style.mono)
             ++i;
-        const uint32_t to = t->spans[i++].end;
-        for (const gfx::RectF &r : l->selectionRects(from, to))
-            if (r.contains(at))
-                return t->text.substr(from, to - from);
+        const uint32_t end = t->spans[i++].end;
+        for (const gfx::RectF &r : l->selectionRects(start, end))
+            if (r.contains(at)) {
+                *from = start;
+                *to   = end;
+                return true;
+            }
     }
-    return {};
+    return false;
 }
 
 void RichLabel::setContent(

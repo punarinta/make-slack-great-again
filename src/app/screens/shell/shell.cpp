@@ -1911,10 +1911,14 @@ void Shell::noteActivity() {
         return;
     _lastActivityNote = now;
     // Every running workspace's link: presence is per workspace, the user is the same.
+    eachBackend([](model::Backend &b) { b.noteUserActivity(); });
+}
+
+void Shell::eachBackend(const std::function<void(model::Backend &)> &fn) {
     if (_running.empty())
-        _ctx.backend().noteUserActivity();
+        fn(_ctx.backend());
     for (const auto &r : _running)
-        r->backend->noteUserActivity();
+        fn(*r->backend);
 }
 
 // Hidden to the tray or minimised, backends poll
@@ -1926,10 +1930,7 @@ void Shell::syncWindowVisible() {
         return;
     _windowVisible = visible;
     _sidebar->setWindowShown(visible);
-    if (_running.empty())
-        _ctx.backend().setWindowVisible(visible);
-    for (const auto &r : _running)
-        r->backend->setWindowVisible(visible);
+    eachBackend([visible](model::Backend &b) { b.setWindowVisible(visible); });
 }
 
 // The Settings dialog's sample notification with the workspace
@@ -3886,16 +3887,10 @@ void Shell::applySettings() {
     // Settings → System → Presence: global, applied to every running
     // workspace (Accounts hands it to every new one).
     const auto presence = model::Backend::PresenceMode(_settings.presence);
-    if (_running.empty())
-        _ctx.backend().setPresenceMode(presence);
-    for (const auto &r : _running)
-        r->backend->setPresenceMode(presence);
+    eachBackend([presence](model::Backend &b) { b.setPresenceMode(presence); });
     // Settings → Appearance → Names: the same, per workspace Store.
     const auto names = model::Backend::NamesMode(_settings.names);
-    if (_running.empty())
-        _ctx.backend().setNamesMode(names);
-    for (const auto &r : _running)
-        r->backend->setNamesMode(names);
+    eachBackend([names](model::Backend &b) { b.setNamesMode(names); });
     // Settings → Check spelling: loads (or frees) the dictionaries; the
     // composers re-check when it is ready.
     spell::Checker::instance().configure(

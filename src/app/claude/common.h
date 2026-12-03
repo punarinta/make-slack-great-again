@@ -35,6 +35,9 @@ bool showsAsPicture(std::string_view path, std::string_view mime);
 // `s` cut to at most `max` code points, the last of them "…" when it's cut.
 std::string ellipsized(std::string_view s, size_t max);
 
+// The wall clock in milliseconds.
+int64_t nowMs();
+
 // The lines of a file (a transcript runs to tens of MB) from byte `from` on,
 // read a megabyte at a time: only an unfinished line is carried from one read
 // to the next. The last line counts without its newline too. Blocking.
@@ -48,9 +51,28 @@ public:
 
 private:
     std::string _path, _buf, _chunk;
-    int64_t     _at  = 0; // the file's next byte to read
-    size_t      _pos = 0; // the next line's start in _buf
+    int64_t     _at   = 0; // the file's next byte to read
+    size_t      _pos  = 0; // the next line's start in _buf
+    size_t      _scan = 0; // _buf before this has no '\n' past _pos
     bool        _eof = false, _failed = false;
+};
+
+// Bytes from a stream in, whole lines out: what a pipe reader keeps between
+// reads. What was searched for a newline isn't searched again, so a long
+// line arriving in many reads costs one pass, not one per read.
+class LineBuffer {
+public:
+    void   append(const char *bytes, size_t n);
+    // The next whole line (without its '\n'), valid until the next append;
+    // false when no whole line is left.
+    bool   next(std::string_view *line);
+    // Bytes of the line still unfinished.
+    size_t unfinished() const { return _buf.size() - _start; }
+
+private:
+    std::string _buf;
+    size_t      _start = 0; // the next line's start
+    size_t      _scan  = 0; // where the newline search resumes
 };
 
 // A slash command a session offers (Claude Code's own, a skill's, a project

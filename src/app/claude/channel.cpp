@@ -337,20 +337,18 @@ void ProcessChannel::errLoop() {
 }
 
 void ProcessChannel::readLoop() {
-    std::string pending;
-    char        buf[64 * 1024];
-    bool        tooLong = false;
+    LineBuffer pending;
+    char       buf[64 * 1024];
+    bool       tooLong = false;
     for (;;) {
         const int n = readBytes(buf, int(sizeof buf));
         if (n <= 0)
             break;
         pending.append(buf, size_t(n));
-        size_t at = 0;
-        for (size_t nl; (nl = pending.find('\n', at)) != std::string::npos; at = nl + 1)
+        for (std::string_view line; pending.next(&line);)
             if (!_closing)
-                _onLine(std::string_view(pending).substr(at, nl - at));
-        pending.erase(0, at);
-        if (pending.size() > relay::kMaxLine) {
+                _onLine(line);
+        if (pending.unfinished() > relay::kMaxLine) {
             tooLong = true;
             break;
         }

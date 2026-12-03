@@ -6,8 +6,6 @@ namespace plat::linux_services {
 
 namespace {
 
-constexpr const char *kPortal       = "org.freedesktop.portal.Desktop";
-constexpr const char *kPortalPath   = "/org/freedesktop/portal/desktop";
 constexpr const char *kNetMonIface  = "org.freedesktop.portal.NetworkMonitor";
 constexpr const char *kNm           = "org.freedesktop.NetworkManager";
 constexpr const char *kNmPath       = "/org/freedesktop/NetworkManager";

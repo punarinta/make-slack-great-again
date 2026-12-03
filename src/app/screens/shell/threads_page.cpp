@@ -280,7 +280,9 @@ ThreadsPage::ThreadsPage(
 }
 
 void ThreadsPage::onChange(const model::Change &ch) {
-    if (!ch.thread || ch.conv == model::kNoConv)
+    // Hidden, nobody sees the cards, and showing the page again (open())
+    // loads the list anew.
+    if (!visible() || !ch.thread || ch.conv == model::kNoConv)
         return;
     for (Card *c : _cards)
         if (c->conv() == ch.conv && c->root() == ch.thread) {

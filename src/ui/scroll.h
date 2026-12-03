@@ -11,6 +11,9 @@
 
 namespace ui {
 
+// Pixels one wheel notch scrolls (a ScrollArea, a TextEdit's own scroll).
+inline constexpr float kWheelStep = 50;
+
 // ── ScrollArea ──────────────────────────────────────────────────────────────
 // Vertical scrolling input and chrome, shared by ScrollView and VirtualList:
 //   wheel notches  → a smooth ~100 ms glide per notch (instant with reduced motion)

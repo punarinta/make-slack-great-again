@@ -101,5 +101,8 @@ bool                    mirrorPathOk(std::string_view rel);
 // original's: a hash of its last (up to) 4 KB.
 uint64_t                tailHash(std::string_view bytes);
 inline constexpr size_t kTailHashBytes = 4096;
+// A hash on the wire: 16 lowercase hex digits, and back.
+std::string             hex(uint64_t v);
+uint64_t                unhex(std::string_view s);
 
 } // namespace claude::relay

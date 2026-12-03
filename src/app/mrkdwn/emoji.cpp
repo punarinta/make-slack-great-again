@@ -181,24 +181,6 @@ std::string expandShortcodes(std::string_view text) {
     return out;
 }
 
-void complete(std::string_view prefix, size_t max, std::vector<std::string> &out) {
-    if (max == 0)
-        return;
-    Cursor c;
-    c.pos = kEmojiRestarts[restartFor(prefix)];
-    for (int i = restartFor(prefix) * kEmojiRestart; i < kEmojiCount; ++i) {
-        c.next();
-        const std::string_view n = c.view();
-        if (n.substr(0, prefix.size()) == prefix) {
-            out.emplace_back(n);
-            if (out.size() >= max)
-                return;
-        } else if (n > prefix) {
-            return; // sorted: past every name with this prefix
-        }
-    }
-}
-
 void forEach(const std::function<bool(std::string_view, const std::string &)> &fn) {
     Cursor c;
     for (int i = 0; i < kEmojiCount; ++i) {

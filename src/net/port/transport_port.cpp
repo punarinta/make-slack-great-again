@@ -8,6 +8,7 @@
 #include "port/port.h"
 
 #include <cstring>
+#include <utility>
 
 namespace net::detail {
 
@@ -205,12 +206,12 @@ public:
         m.size = sizeof m;
         if (port_ws_recv(_ws, &m) != PORT_OK)
             return closed(msg, 1006, {});
-        const std::string data(m.data ? m.data : "", m.len);
+        std::string data(m.data ? m.data : "", m.len);
         port_ws_message_free(&m);
         if (m.kind == PORT_WS_CLOSED)
             return closed(msg, m.close_code, data);
         msg.kind = m.kind == PORT_WS_TEXT ? WsMessage::Text : WsMessage::Binary;
-        msg.data = data;
+        msg.data = std::move(data);
         return true;
     }
 

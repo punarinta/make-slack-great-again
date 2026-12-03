@@ -89,21 +89,6 @@ const char *desktopOf(model::NotifyLevel l) {
     }
 }
 
-// The pending copy's card for a local file (an image previews from disk).
-model::File localFile(const std::string &path) {
-    model::File f;
-    f.id                  = "pending:" + path;
-    f.name                = std::string(file::baseName(path));
-    f.path                = path;
-    f.size                = std::max<int64_t>(0, file::size(path));
-    const std::string ext = str::asciiLower(file::extension(f.name));
-    f.prettyType          = str::asciiUpper(ext);
-    f.mime                = std::string(mime::fromNameOr(f.name));
-    if (model::imageSize(path, &f.width, &f.height) && !str::startsWith(f.mime, "image/"))
-        f.mime = "image/" + ext;
-    return f;
-}
-
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1222,8 +1207,11 @@ struct Backend::Impl {
                 if (ev == "preferences_changed")
                     applyPrefs(p.root());
                 for (ConvRef c = 0; c < store.conversationCount(); ++c) {
-                    const bool star = favorites.count(store.conversation(c).id) > 0;
-                    const bool hide = hiddenDms.count(showKey(c)) > 0;
+                    const model::Conversation &now  = store.conversation(c);
+                    const bool                 star = favorites.count(now.id) > 0;
+                    const bool                 hide = hiddenDms.count(showKey(c)) > 0;
+                    if (now.starred == star && (!now.isDirect() || now.member == !hide))
+                        continue; // unchanged: no copy of its meta
                     store.updateConversation(c, [&](model::Conversation &x) {
                         x.starred = star;
                         if (x.isDirect())
@@ -1464,7 +1452,7 @@ struct Backend::Impl {
         m.text     = text;
         m.pending  = true;
         for (const std::string &f : files)
-            m.extras().files.push_back(localFile(f));
+            m.extras().files.push_back(model::fileFromPath(f));
         store.addMessage(c, std::move(m));
         sends.push_back(s);
         const std::string markdown = toMarkdown(text, names);
@@ -1474,33 +1462,41 @@ struct Backend::Impl {
     }
 
     void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
-        // Read off the UI thread, then one multipart request.
-        auto parts = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+        // Read and build the multipart body off the UI thread (each file is
+        // held once, in the body), then one request.
+        struct Form {
+            std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
+            bool        any      = false;
+        };
+        auto form = std::make_shared<Form>();
         model::runInBackground(
             app,
-            [files, parts] {
+            [files, form, channel = std::string(convId(s->conv))] {
+                net::Multipart mp(form->boundary);
+                mp.field("channel_id", channel);
                 for (const std::string &f : files) {
                     std::string data;
-                    if (file::readAll(f, &data))
-                        parts->push_back({std::string(file::baseName(f)), std::move(data)});
+                    if (!file::readAll(f, &data))
+                        continue;
+                    const std::string_view name = file::baseName(f);
+                    mp.file("files", name, mime::fromNameOr(name), data);
+                    form->any = true;
                 }
+                form->type = mp.contentType();
+                form->body = mp.body();
             },
-            [this, a = std::weak_ptr<bool>(alive), s, markdown, parts] {
+            [this, a = std::weak_ptr<bool>(alive), s, markdown, form] {
                 if (a.expired())
                     return;
-                if (parts->empty())
+                if (!form->any)
                     return fail(s, "file_unreadable");
-                net::Multipart mp("msga-" + str::number(base::nowMicros()));
-                mp.field("channel_id", convId(s->conv));
-                for (const auto &[name, data] : *parts)
-                    mp.file("files", name, mime::fromNameOr(name), data);
                 net::Request req;
                 req.method = "POST";
                 req.url    = creds().server + "/api/v4/files";
                 req.headers.push_back({"Authorization", "Bearer " + creds().token});
                 req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
-                req.headers.push_back({"Content-Type", mp.contentType()});
-                req.body      = mp.body();
+                req.headers.push_back({"Content-Type", form->type});
+                req.body      = std::move(form->body);
                 req.timeoutMs = kUploadTimeoutMs;
                 transferClient().send(std::move(req), [this, a, s, markdown](net::Response r) {
                     if (a.expired())

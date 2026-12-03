@@ -50,24 +50,6 @@ std::string unescaped(std::string_view t) {
     return std::string(str::trim(out));
 }
 
-// The pending copy's file card, from the local file (images preview
-// straight from disk).
-model::File localFile(const std::string &path) {
-    model::File f;
-    f.id                  = "pending:" + path;
-    f.name                = std::string(file::baseName(path));
-    f.path                = path;
-    f.size                = std::max<int64_t>(0, file::size(path));
-    const std::string ext = str::asciiLower(file::extension(f.name));
-    f.prettyType          = str::asciiUpper(ext);
-    if (model::imageSize(path, &f.width, &f.height)) {
-        f.mime = mime::fromName(f.name);
-        if (!str::startsWith(f.mime, "image/")) // one the table doesn't name (HEIC…)
-            f.mime = str::concat({"image/", ext});
-    }
-    return f;
-}
-
 // Slack's code in words where there are some.
 std::string friendlySendError(const std::string &e) {
     static const struct {
@@ -1255,7 +1237,7 @@ void SlackBackend::sendWithFiles(
     // The pending copy shows the files at once (local previews).
     _store.updateMessage(conv, st->local, [&files](model::Message &m) {
         for (const std::string &p : files)
-            m.extras().files.push_back(localFile(p));
+            m.extras().files.push_back(model::fileFromPath(p));
     });
     _write->upload(std::move(st), files);
 }
@@ -1380,7 +1362,7 @@ void SlackBackend::postAgentFiles(
     st->awaitShare = true;
     _store.updateMessage(conv, st->local, [&files](model::Message &m) {
         for (const std::string &p : files)
-            m.extras().files.push_back(localFile(p));
+            m.extras().files.push_back(model::fileFromPath(p));
     });
     _write->upload(std::move(st), files);
 }

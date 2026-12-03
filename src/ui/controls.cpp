@@ -211,13 +211,24 @@ void RadioGroup::setSelected(int i) {
         static_cast<Radio *>(child(k))->setChecked(int(k) == i);
 }
 
-void RadioGroup::choose(int i) {
-    const bool changed = i != _selected;
-    setSelected(i);
-    if (changed && onChange) {
+namespace {
+
+// A choice made: the callback copied first, so it may replace or drop
+// itself (a dialog closing on the pick) while it runs.
+void notifyChosen(const std::function<void(int)> &onChange, int i) {
+    if (onChange) {
         auto cb = onChange;
         cb(i);
     }
+}
+
+} // namespace
+
+void RadioGroup::choose(int i) {
+    const bool changed = i != _selected;
+    setSelected(i);
+    if (changed)
+        notifyChosen(onChange, i);
 }
 
 // ── Choice / Dropdown ───────────────────────────────────────────────────────
@@ -250,10 +261,7 @@ void Choice::choose(int i) {
     if (i < 0 || i >= int(_options.size()) || i == _selected)
         return;
     setSelected(i);
-    if (onChange) {
-        auto cb = onChange;
-        cb(i);
-    }
+    notifyChosen(onChange, i);
 }
 
 void Choice::styleChanged() {
@@ -737,10 +745,7 @@ void SectionList::choose(int i) {
     if (i < 0 || i >= int(_items.size()) || i == _selected)
         return;
     setSelected(i);
-    if (onChange) {
-        auto cb = onChange;
-        cb(i);
-    }
+    notifyChosen(onChange, i);
 }
 
 void SectionList::styleChanged() {

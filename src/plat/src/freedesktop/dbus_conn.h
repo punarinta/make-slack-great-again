@@ -20,6 +20,10 @@
 
 namespace plat::linux_services {
 
+// The desktop portal (xdg-desktop-portal): its bus name and object path.
+inline constexpr const char *kPortal     = "org.freedesktop.portal.Desktop";
+inline constexpr const char *kPortalPath = "/org/freedesktop/portal/desktop";
+
 // libdbus aborts the process on invalid UTF-8 or embedded NULs in a string
 // argument, and strings here come from the app (labels, message bodies).
 std::string sanitizeUtf8(std::string_view s);
