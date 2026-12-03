@@ -4162,6 +4162,13 @@ struct LiveFake : fake::FakeBackend {
         requestedFile = id;
         done(fileForLink, {});
     }
+    void downloadFile(const std::string &url, std::string toPath, Done done) override {
+        if (!onFileDownload) {
+            fake::FakeBackend::downloadFile(url, std::move(toPath), std::move(done));
+            return;
+        }
+        onFileDownload(url, std::move(toPath), std::move(done));
+    }
     void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override {
         if (searchHits.empty())
             fake::FakeBackend::search(std::move(query), std::move(done));
@@ -4176,6 +4183,7 @@ struct LiveFake : fake::FakeBackend {
     }
     std::vector<SearchHit> searchHits;
     std::function<void(ConvRef, Ts, MessageDone)> onLookupMessage;
+    std::function<void(const std::string &, std::string, Done)> onFileDownload;
     std::string          requestedFile;
     File                 fileForLink;
     std::vector<UserRef> presenceAsked;
@@ -5671,6 +5679,51 @@ TEST("workspaces: Slack App Home links hand the requested tab to the web client"
     }
     CHECK(w.sh->openSlackLink("https://slack.com/app_redirect?team=T0SECOND&app=A0TEST"));
     CHECK_STR(opened, "https://app.slack.com/client/T0SECOND/A0TEST");
+}
+
+TEST("workspaces: a Slack video handoff opens local media without reopening the file page") {
+    TwoWorkspaces w;
+    auto &video = w.fb.fileForLink;
+    video.id        = "F0VIDEO";
+    video.name      = "Demo clip.mp4";
+    video.mime      = "video/mp4";
+    video.path      = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
+    video.permalink = "https://second.slack.com/files/U0MIRA/F0VIDEO";
+    const std::string native = "slack://file?team=T0SECOND&id=F0VIDEO";
+    int downloads = 0;
+    w.fb.onFileDownload = [&](const std::string &from, std::string to, model::Backend::Done done) {
+        CHECK_STR(from, video.path);
+        ++downloads;
+        done(file::writeAtomic(to, "synthetic video bytes"), {});
+    };
+    std::vector<std::string> urls;
+    w.ctx.openUrl = [&](const std::string &url) {
+        urls.push_back(url);
+        // Model Slack Web handing this same file back to its desktop handler.
+        if (url == video.permalink && urls.size() == 1)
+            CHECK(w.sh->openSlackLink(native));
+    };
+    REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(until([&] { return !urls.empty(); }));
+    REQUIRE(urls.size() == 1);
+    CHECK(downloads == 1);
+    CHECK(&w.ctx.store() == &w.b);
+    const std::string local = file::fromFileUrl(urls.front());
+    REQUIRE(!local.empty());
+    CHECK(file::extension(local) == "mp4");
+    std::string bytes;
+    CHECK(file::readAll(local, &bytes));
+    CHECK_STR(bytes, "synthetic video bytes");
+    file::remove(local);
+
+    // Failed downloads don't send the user back into Slack Web either.
+    w.fb.onFileDownload = [&](const std::string &, std::string, model::Backend::Done done) {
+        ++downloads;
+        done(false, "not_authed");
+    };
+    REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(until([&] { return downloads == 2; }));
+    CHECK(urls.size() == 1);
 }
 
 TEST("workspaces: Slack file links open the file and only share on confirmation") {
