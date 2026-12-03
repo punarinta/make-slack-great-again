@@ -1,0 +1,1522 @@
+// The MCP tool handlers and the Slack API wrappers they call, against the
+// shared fake Slack (support/fake_slack_server.h). Nothing here reaches the
+// real Slack: MSGA_SLACK_API_BASE points every call at the fake.
+#include "app/mcp/gates.h"
+#include "app/mcp/server.h"
+#include "app/mcp/slack_api.h"
+#include "app/mcp/tools.h"
+#include "app/model/store.h"
+#include "app/slack/web_api.h"
+#include "base/crypto.h"
+#include "base/json.h"
+#include "net/net.h"
+#include "support/fake_slack_server.h"
+#include "support/test.h"
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using fakeslack::app;
+using fakeslack::ctl;
+using fakeslack::pumpUntil;
+using fakeslack::server;
+
+bool haveServer() {
+    return !server().empty(); // "" when python3 is missing
+}
+
+// The requests the fake has seen.
+struct Log {
+    json::Document doc;
+    Log() { doc.parse(ctl("GET", "/_ctl/log").body, nullptr); }
+    int count(std::string_view method) const {
+        int n = 0;
+        for (json::Value r : doc.root())
+            n += r["method"].str() == method;
+        return n;
+    }
+    // The n-th request of `method` (an empty Value if there are fewer).
+    json::Value get(std::string_view method, int n = 0) const {
+        for (json::Value r : doc.root())
+            if (r["method"].str() == method && n-- == 0)
+                return r;
+        return {};
+    }
+};
+
+// A session workspace pointed at the fake's /api/.
+slack::Auth sessionAuth() {
+    slack::Auth a;
+    a.token  = "xoxc-test";
+    a.cookie = "xoxd-test";
+    a.base   = server() + "/api/";
+    return a;
+}
+
+// Collects one call's outcome.
+struct Call {
+    std::string    body, error;
+    bool           done = false;
+    slack::ApiDone doneFn() {
+        return [this](const json::Document &doc, const std::string &err) {
+            body  = json::write(doc.root());
+            error = err;
+            done  = true;
+        };
+    }
+};
+
+} // namespace
+
+// The shared call path itself (the wrappers sit on top of it).
+TEST("mcp_slack_api: slack::apiCall posts to the workspace host") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"saved.list","responses":[{"ok":true,"saved_items":[]}]})");
+    net::Client client(app());
+    Call        c;
+    slack::apiCall(client, sessionAuth(), "saved.list", "limit=5", c.doneFn());
+    REQUIRE(pumpUntil([&] { return c.done; }));
+    CHECK_STR(c.error, "");
+    CHECK(c.body.find("saved_items") != std::string::npos);
+}
+
+TEST("mcp_slack_api: saved.list builds the saved form") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    net::Client client(app());
+    Call        c;
+    mcp::slack_api::savedList(app(), client, sessionAuth(), "saved", 50, "cur1", c.doneFn());
+    REQUIRE(pumpUntil([&] { return c.done; }));
+    CHECK_STR(c.error, "");
+    const json::Value form = Log().get("saved.list")["form"];
+    CHECK_STR(form["filter"].str(), "saved");
+    CHECK_STR(form["limit"].str(), "50");
+    CHECK_STR(form["cursor"].str(), "cur1");
+    CHECK_STR(form["include_tombstones"].str(), "true");
+}
+
+TEST("mcp_slack_api: saved.update and saved.clearCompleted") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    net::Client client(app());
+    Call        c;
+    mcp::slack_api::savedUpdate(
+        app(), client, sessionAuth(), "C1", "1700000000.000100", "completed", 1900000000, c.doneFn()
+    );
+    REQUIRE(pumpUntil([&] { return c.done; }));
+    CHECK_STR(c.error, "");
+    const json::Value up = Log().get("saved.update")["form"];
+    CHECK_STR(up["item_type"].str(), "message");
+    CHECK_STR(up["item_id"].str(), "C1");
+    CHECK_STR(up["ts"].str(), "1700000000.000100");
+    CHECK_STR(up["mark"].str(), "completed");
+    CHECK_STR(up["date_due"].str(), "1900000000");
+
+    Call plain; // no mark, no due date: both are left out
+    mcp::slack_api::savedUpdate(
+        app(), client, sessionAuth(), "C1", "1700000000.000100", "", std::nullopt, plain.doneFn()
+    );
+    REQUIRE(pumpUntil([&] { return plain.done; }));
+    const json::Value plainForm = Log().get("saved.update", 1)["form"];
+    CHECK_FALSE(plainForm.has("mark"));
+    CHECK_FALSE(plainForm.has("date_due"));
+
+    Call clear; // a present 0 is sent: Slack reads it as "clear the reminder"
+    mcp::slack_api::savedUpdate(
+        app(), client, sessionAuth(), "C1", "1700000000.000100", "", 0, clear.doneFn()
+    );
+    REQUIRE(pumpUntil([&] { return clear.done; }));
+    CHECK_STR(Log().get("saved.update", 2)["form"]["date_due"].str(), "0");
+
+    Call cleared;
+    mcp::slack_api::savedClearCompleted(app(), client, sessionAuth(), cleared.doneFn());
+    REQUIRE(pumpUntil([&] { return cleared.done; }));
+    CHECK_STR(cleared.error, "");
+    CHECK(Log().count("saved.clearCompleted") == 1);
+}
+
+TEST("mcp_slack_api: the usergroups writes build their forms") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    net::Client client(app());
+    Call        c;
+    mcp::slack_api::usergroupsCreate(
+        app(), client, sessionAuth(), "Design", "design", "Design team", "C1,C2", c.doneFn()
+    );
+    REQUIRE(pumpUntil([&] { return c.done; }));
+    CHECK_STR(c.error, "");
+    const json::Value create = Log().get("usergroups.create")["form"];
+    CHECK_STR(create["name"].str(), "Design");
+    CHECK_STR(create["handle"].str(), "design");
+    CHECK_STR(create["description"].str(), "Design team");
+    CHECK_STR(create["channels"].str(), "C1,C2");
+
+    Call update;
+    mcp::slack_api::usergroupsUpdate(
+        app(), client, sessionAuth(), "S1", "Design 2", "", "", "", update.doneFn()
+    );
+    REQUIRE(pumpUntil([&] { return update.done; }));
+    const json::Value up = Log().get("usergroups.update")["form"];
+    CHECK_STR(up["usergroup"].str(), "S1");
+    CHECK_STR(up["name"].str(), "Design 2");
+    CHECK_FALSE(up.has("handle")); // an empty option is omitted
+    CHECK_FALSE(up.has("description"));
+
+    Call users;
+    mcp::slack_api::usergroupsUsersUpdate(
+        app(), client, sessionAuth(), "S1", "U1,U2", users.doneFn()
+    );
+    REQUIRE(pumpUntil([&] { return users.done; }));
+    const json::Value uu = Log().get("usergroups.users.update")["form"];
+    CHECK_STR(uu["usergroup"].str(), "S1");
+    CHECK_STR(uu["users"].str(), "U1,U2");
+}
+
+TEST("mcp_slack_api: counts, prefs and files.info reuse the backend calls") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    net::Client client(app());
+    Call        counts;
+    mcp::slack_api::clientCounts(app(), client, sessionAuth(), counts.doneFn());
+    REQUIRE(pumpUntil([&] { return counts.done; }));
+    CHECK_STR(counts.error, "");
+    CHECK(Log().count("client.counts") == 1);
+
+    Call prefs;
+    mcp::slack_api::usersPrefsGet(app(), client, sessionAuth(), prefs.doneFn());
+    REQUIRE(pumpUntil([&] { return prefs.done; }));
+    CHECK_STR(prefs.error, "");
+    CHECK(Log().count("users.prefs.get") == 1);
+
+    Call info;
+    mcp::slack_api::filesInfo(app(), client, sessionAuth(), "F123", info.doneFn());
+    REQUIRE(pumpUntil([&] { return info.done; }));
+    CHECK_STR(info.error, "");
+    CHECK_STR(Log().get("files.info")["form"]["file"].str(), "F123");
+}
+
+TEST("mcp_slack_api: a private file downloads with the workspace's auth") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    net::Client client(app());
+    std::string body, error;
+    bool        done = false;
+    mcp::slack_api::downloadFile(
+        app(),
+        client,
+        sessionAuth(),
+        server() + "/files-pri/T1-F1/report.bin",
+        [&](std::string b, const std::string &e) {
+            body  = std::move(b);
+            error = e;
+            done  = true;
+        }
+    );
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK_STR(error, "");
+    CHECK(body.size() == 1024); // bytes(range(256)) * 4
+    const json::Value d = Log().get("download");
+    CHECK_STR(d["auth"].str(), "Bearer xoxc-test");
+    CHECK_STR(d["cookie"].str(), "d=xoxd-test");
+}
+
+TEST("mcp_slack_api: a 429 is retried after Retry-After") {
+    if (!haveServer())
+        return;
+    base::test::setEnv("MSGA_SLACK_TEST_SPEEDUP", "1000"); // don't sleep the real second
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"saved.list","responses":[
+            {"ok":false,"error":"ratelimited","__status":429,"__headers":{"Retry-After":"1"}},
+            {"ok":true,"saved_items":[]}]})");
+    net::Client client(app());
+    Call        c;
+    mcp::slack_api::savedList(app(), client, sessionAuth(), "saved", 50, "", c.doneFn());
+    REQUIRE(pumpUntil([&] { return c.done; }));
+    base::test::unsetEnv("MSGA_SLACK_TEST_SPEEDUP");
+    CHECK_STR(c.error, "");
+    CHECK(Log().count("saved.list") == 2); // the first was throttled
+}
+
+// ── The tool table and the read handlers ────────────────────────────────────
+
+namespace {
+
+// A Store with two users and three conversations (public, private, DM), enough
+// to exercise the directory reads without any API call.
+void fillStore(model::Store &store) {
+    store.workspaceUrl = "https://acme.slack.com/";
+    model::User alice;
+    alice.id          = "U1";
+    alice.name        = "alice";
+    alice.realName    = "Alice A";
+    alice.profileName = "alice";
+    alice.email       = "alice@example.com";
+    alice.title       = "Eng";
+    store.addUser(alice);
+    model::User bob;
+    bob.id          = "U2";
+    bob.name        = "bob";
+    bob.realName    = "Bob B";
+    bob.profileName = "bob";
+    store.addUser(bob);
+
+    model::Conversation general;
+    general.id          = "C1";
+    general.name        = "general";
+    general.topic       = "deploy";
+    general.kind        = model::ConvKind::Channel;
+    general.memberCount = 10;
+    general.member      = true;
+    store.addConversation(std::move(general));
+
+    model::Conversation priv;
+    priv.id          = "C2";
+    priv.name        = "secret";
+    priv.kind        = model::ConvKind::Private;
+    priv.memberCount = 2;
+    priv.member      = true;
+    store.addConversation(std::move(priv));
+
+    model::Conversation dm;
+    dm.id     = "D1";
+    dm.kind   = model::ConvKind::Dm;
+    dm.name   = "alice";
+    dm.dmUser = store.findUser("U1");
+    dm.member = true;
+    store.addConversation(std::move(dm));
+}
+
+// Runs a synchronous (Store-backed) handler and returns its result JSON.
+std::string runSync(mcp::tools::Ctx &ctx, std::string_view name, std::string_view argsJson) {
+    json::Document d;
+    d.parse(argsJson, nullptr);
+    std::string out;
+    ctx.done = [&](std::string s) { out = std::move(s); };
+    mcp::tools::call(ctx, name, d.root());
+    return out;
+}
+
+// The text of a tools/call result envelope, unescaped.
+std::string resultText(const std::string &resultJson) {
+    json::Document d;
+    d.parse(resultJson, nullptr);
+    return std::string(d.root()["content"][0]["text"].str());
+}
+
+// ── Gating fixtures (Task 12) ───────────────────────────────────────────────
+
+// Every gate on: what the server uses with no configured gates.
+mcp::Gates allGates() {
+    mcp::Gates g;
+    g.addMessage        = "true";
+    g.reaction          = "true";
+    g.mark              = "true";
+    g.attachment        = "true";
+    g.channelMembership = "true";
+    g.usergroupsWrite   = "true";
+    g.savedWrite        = "true";
+    return g;
+}
+
+// A registry with real rows, so /mcp/<workspace> resolves one.
+struct GateWorkspaces : mcp::Workspaces {
+    std::vector<mcp::Workspace> all;
+    std::vector<mcp::Workspace> list() const override { return all; }
+    const mcp::Workspace       *find(std::string_view s) const override {
+        return mcp::matchWorkspace(all, s);
+    }
+};
+
+// One workspace named "acme", optionally backed by a live directory.
+mcp::Workspace acme(model::Store *store) {
+    mcp::Workspace w;
+    w.key    = "slack:T1";
+    w.teamId = "T1";
+    w.slug   = "acme";
+    w.name   = "Acme";
+    w.store  = store;
+    return w;
+}
+
+// A POST body for one JSON-RPC call.
+std::string gateRpc(std::string_view method, std::string_view params = "") {
+    std::string out = R"({"jsonrpc":"2.0","id":1,"method":")";
+    out += method;
+    out += '"';
+    if (!params.empty()) {
+        out += R"(,"params":)";
+        out += params;
+    }
+    out += '}';
+    return out;
+}
+
+} // namespace
+
+TEST("mcp_tools: the read tools are all listed") {
+    const auto names = mcp::tools::readToolNames();
+    for (const char *n :
+         {"conversations_history",
+          "conversations_replies",
+          "conversations_search_messages",
+          "conversations_unreads",
+          "channels_list",
+          "channels_me",
+          "users_search",
+          "saved_list",
+          "usergroups_list"})
+        CHECK(std::find(names.begin(), names.end(), n) != names.end());
+    // attachment_get_data is gated (the `attachment` gate), not read-only.
+    CHECK(std::find(names.begin(), names.end(), "attachment_get_data") == names.end());
+}
+
+TEST("mcp_tools: every tool schema is valid JSON with a workspace property") {
+    const std::string body = mcp::tools::schemaJson(allGates());
+    json::Document    doc;
+    std::string       err;
+    REQUIRE(doc.parse(body, &err)); // a malformed schema would fail the whole parse
+    const json::Value tools = doc.root()["tools"];
+    CHECK(tools.isArray());
+    CHECK(tools.size() == 23);
+    for (json::Value t : tools) {
+        CHECK(t["name"].exists());
+        CHECK(t["inputSchema"].isObject());
+        CHECK(t["inputSchema"]["properties"]["workspace"].isObject());
+        CHECK(t["annotations"].isObject());
+    }
+    size_t                 count = 0;
+    const mcp::tools::Row *rows  = mcp::tools::table(&count);
+    CHECK(count == 23);
+    CHECK(rows != nullptr);
+    CHECK(mcp::tools::find("conversations_history") != nullptr);
+    CHECK(mcp::tools::find("nope") == nullptr);
+}
+
+TEST("mcp_tools: result envelopes") {
+    const std::string ok = mcp::tools::successResult("a,b");
+    CHECK(ok.find(R"("type":"text")") != std::string::npos);
+    CHECK(ok.find(R"("text":"a,b")") != std::string::npos);
+    CHECK(ok.find("isError") == std::string::npos);
+    const std::string bad = mcp::tools::errorResult("boom");
+    CHECK(bad.find(R"("isError":true)") != std::string::npos);
+    CHECK(bad.find("boom") != std::string::npos);
+}
+
+TEST("mcp_tools: channels_list reads the live Store") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store   = &store;
+    const std::string out = runSync(ctx, "channels_list", R"({"channel_types":"public_channel"})");
+    CHECK(out.find("id,name,topic,purpose,memberCount,cursor") != std::string::npos);
+    CHECK(out.find("C1,#general,deploy,,10,") != std::string::npos);
+    CHECK(out.find("C2") == std::string::npos); // private filtered out
+}
+
+TEST("mcp_tools: channels_list query filters by name") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store   = &store;
+    const std::string out = runSync(
+        ctx,
+        "channels_list",
+        R"({"channel_types":"public_channel,private_channel","query":"sec","query_targets":"name"})"
+    );
+    CHECK(out.find("C2,#secret") != std::string::npos);
+    CHECK(out.find("C1") == std::string::npos);
+}
+
+TEST("mcp_tools: channels_list rejects an empty channel_types") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store   = &store;
+    const std::string out = runSync(ctx, "channels_list", R"({"channel_types":""})");
+    CHECK(out.find(R"("isError":true)") != std::string::npos);
+}
+
+TEST("mcp_tools: channels_me defaults to my channels") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store   = &store;
+    const std::string out = runSync(ctx, "channels_me", "{}");
+    CHECK(out.find("C1,#general") != std::string::npos);
+    CHECK(out.find("C2,#secret") != std::string::npos);
+    CHECK(out.find("D1") == std::string::npos); // default types are channels only
+}
+
+TEST("mcp_tools: users_search ranks and finds the DM channel") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store   = &store;
+    const std::string out = runSync(ctx, "users_search", R"({"query":"alice"})");
+    CHECK(
+        out.find("UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID") !=
+        std::string::npos
+    );
+    CHECK(out.find("U1,alice,Alice A,alice,alice@example.com,Eng,D1") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_history builds message CSV") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[
+        {"ok":true,"messages":[{"ts":"1700000000.000100","user":"U1","text":"hi <@U1>",
+          "reactions":[{"name":"thumbsup","count":2}]}],
+         "response_metadata":{"next_cursor":"n1"}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"channel_id":"C1","limit":"50"})");
+    mcp::tools::call(ctx, "conversations_history", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(
+        out.find(
+            "msgID,userID,userUser,realName,channelID,ThreadTs,text,time,permalink,"
+            "reactions,botName,fileCount,attachmentIDs,hasMedia,cursor"
+        ) != std::string::npos
+    );
+    CHECK(out.find("1700000000.000100,U1,alice,Alice A,C1,,hi @alice,") != std::string::npos);
+    CHECK(out.find(",hi @alice,2023-11-14T22:13:20Z,") != std::string::npos);
+    CHECK(out.find("thumbsup:2") != std::string::npos);
+    CHECK(out.find(",n1") != std::string::npos);
+}
+
+TEST("mcp_tools: saved_list renders the saved CSV") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"saved.list","responses":[
+        {"ok":true,"saved_items":[{"item_id":"C1","ts":"1700000000.000100","state":"saved",
+          "date_created":1700000000,"date_due":0}],
+         "response_metadata":{"next_cursor":""}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse("{}");
+    mcp::tools::call(ctx, "saved_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(
+        out.find("ItemID,ChannelID,ChannelName,Ts,DateCreated,DateDue,State") != std::string::npos
+    );
+    CHECK(
+        out.find("C1,C1,#general,1700000000.000100,2023-11-14 22:13,,saved") != std::string::npos
+    );
+}
+
+TEST("mcp_tools: usergroups_list renders groups") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"usergroups.list","responses":[
+        {"ok":true,"usergroups":[{"id":"S1","name":"Design","handle":"design",
+          "description":"d","user_count":2,"is_external":false,"users":["U1","U2"]}]}]})");
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app            = &app();
+    ctx.client         = &client;
+    ctx.workspace.auth = &auth;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"include_users":true})");
+    mcp::tools::call(ctx, "usergroups_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(out.find("id,name,handle,description,user_count,is_external,users") != std::string::npos);
+    CHECK(resultText(out).find("S1,Design,design,d,2,false,\"U1,U2\"") != std::string::npos);
+}
+
+TEST("mcp_tools: attachment_get_data base64s a file") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app            = &app();
+    ctx.client         = &client;
+    ctx.workspace.auth = &auth;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"file_id":"F1"})");
+    mcp::tools::call(ctx, "attachment_get_data", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(resultText(out).find(R"("file_id":"F1")") != std::string::npos);
+    CHECK(resultText(out).find(R"("size":)") != std::string::npos);
+    CHECK(resultText(out).find(R"("data_base64":)") != std::string::npos);
+}
+
+TEST("mcp_tools: an unknown tool is a tool error") {
+    mcp::tools::Ctx ctx;
+    std::string     out;
+    ctx.done = [&](std::string s) { out = std::move(s); };
+    json::Document d;
+    d.parse("{}");
+    mcp::tools::call(ctx, "no_such_tool", d.root());
+    CHECK(out.find(R"("isError":true)") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_search_messages builds message CSV") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"search.messages","responses":[{"ok":true,"messages":{"matches":[
+        {"ts":"1700000000.000100","user":"U1","text":"deploy now","channel":{"id":"C1"}}],
+        "pagination":{"page":1,"page_count":1}}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"search_query":"deploy"})");
+    mcp::tools::call(ctx, "conversations_search_messages", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(
+        resultText(out).find("1700000000.000100,U1,alice,Alice A,C1,,deploy now,") !=
+        std::string::npos
+    );
+}
+
+TEST("mcp_tools: conversations_search_messages decodes a base64 page cursor") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"search.messages","responses":[{"ok":true,"messages":{"matches":[],
+        "pagination":{"page":2,"page_count":2}}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    // The cursor is base64("page:2"); the old dangling string_view read the
+    // decoded text after its owner had died, so this pins the fix.
+    json::Document d;
+    d.parse(
+        std::string(R"({"search_query":"deploy","cursor":")") + crypto::base64("page:2") + "\"}"
+    );
+    mcp::tools::call(ctx, "conversations_search_messages", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK_STR(Log().get("search.messages")["form"]["page"].str(), "2");
+}
+
+TEST("mcp_tools: conversations_unreads summary respects the mute list") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"client.counts","responses":[{"ok":true,
+        "ims":[{"id":"D1","has_unreads":true,"mention_count":1,
+                "last_read":"1700000000.000000","latest":"1700000100.000000"}],
+        "mpims":[],
+        "channels":[{"id":"C1","has_unreads":true,"mention_count":0,
+                     "last_read":"","latest":"1700000200.000000"}]}]})");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"users.prefs.get","responses":[{"ok":true,"prefs":
+        {"all_notifications_prefs":"{\"channels\":{\"C1\":{\"muted\":true}}}"}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"include_messages":false})");
+    mcp::tools::call(ctx, "conversations_unreads", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    const std::string text = resultText(out);
+    CHECK(
+        text.find(
+            "channel_id,channel_name,channel_type,mention_count,has_unreads,last_read,latest"
+        ) != std::string::npos
+    );
+    CHECK(
+        text.find("D1,@alice,dm,1,true,1700000000.000000,1700000100.000000") != std::string::npos
+    );
+    CHECK(text.find("C1") == std::string::npos); // muted, and include_muted is off
+}
+
+TEST("mcp_tools: conversations_unreads hydrates unread messages") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"client.counts","responses":[{"ok":true,
+        "ims":[{"id":"D1","has_unreads":true,"mention_count":1,
+                "last_read":"1700000000.000000","latest":"1700000100.000000"}],
+        "mpims":[],"channels":[]}]})");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[{"ok":true,
+        "messages":[{"ts":"1700000100.000200","user":"U1","text":"ping <@U1>"}]}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"include_muted":true})");
+    mcp::tools::call(ctx, "conversations_unreads", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(
+        resultText(out).find("1700000100.000200,U1,alice,Alice A,D1,,ping @alice,") !=
+        std::string::npos
+    );
+}
+
+TEST("mcp_tools: channels_list hydrates purpose via conversations.info") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.info","responses":[
+        {"ok":true,"channel":{"id":"C1","purpose":{"value":"deploy pipeline"}}},
+        {"ok":true,"channel":{"id":"C2","purpose":{"value":"secret budget"}}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"channel_types":"public_channel,private_channel"})");
+    mcp::tools::call(ctx, "channels_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    const std::string text = resultText(out);
+    CHECK(text.find("C1,#general,deploy,deploy pipeline,10,") != std::string::npos);
+    CHECK(text.find("C2,#secret,,secret budget,2,") != std::string::npos);
+}
+
+TEST("mcp_tools: channels_list query_targets=purpose filters on hydrated purpose") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.info","responses":[
+        {"ok":true,"channel":{"id":"C1","purpose":{"value":"deploy pipeline"}}},
+        {"ok":true,"channel":{"id":"C2","purpose":{"value":"secret budget"}}}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(
+        R"({"channel_types":"public_channel,private_channel","query":"budget","query_targets":"purpose"})"
+    );
+    mcp::tools::call(ctx, "channels_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    const std::string text = resultText(out);
+    CHECK(text.find("C2,#secret,,secret budget,2,") != std::string::npos);
+    CHECK(text.find("C1") == std::string::npos); // purpose "deploy pipeline" has no "budget"
+}
+
+TEST("mcp_tools: channels_list caps conversations.info hydration") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    model::Store store;
+    for (int i = 0; i < 60; ++i) {
+        model::Conversation c;
+        c.id          = "C" + std::to_string(i);
+        c.name        = "chan" + std::to_string(i);
+        c.kind        = model::ConvKind::Channel;
+        c.memberCount = 1;
+        c.member      = true;
+        store.addConversation(std::move(c));
+    }
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"channel_types":"public_channel","limit":60})");
+    mcp::tools::call(ctx, "channels_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    // A 60-row page must not issue 60 serial conversations.info calls.
+    CHECK(Log().count("conversations.info") == 50);
+}
+
+TEST("mcp_tools: saved_list hydrates messages when include_messages is on") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"saved.list","responses":[
+        {"ok":true,"saved_items":[{"item_id":"C1","ts":"1700000000.000100","state":"saved",
+          "date_created":1700000000,"date_due":0}],
+         "response_metadata":{"next_cursor":""}}]})");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[{"ok":true,
+        "messages":[{"ts":"1700000000.000100","user":"U1","text":"saved msg"}]}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse("{}"); // include_messages defaults to true
+    mcp::tools::call(ctx, "saved_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    const std::string text = resultText(out);
+    CHECK(
+        text.find("ItemID,ChannelID,ChannelName,Ts,DateCreated,DateDue,State") != std::string::npos
+    );
+    CHECK(text.find("C1,C1,#general,1700000000.000100,") != std::string::npos);
+    CHECK(text.find("\n\n") != std::string::npos); // summary, blank line, messages
+    CHECK(text.find("1700000000.000100,U1,alice,Alice A,C1,,saved msg,") != std::string::npos);
+}
+
+TEST("mcp_tools: saved_list falls back to the root message when replies are empty") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"saved.list","responses":[
+        {"ok":true,"saved_items":[{"item_id":"C1","ts":"1700000000.000100","state":"saved",
+          "date_created":1700000000,"date_due":0}],
+         "response_metadata":{"next_cursor":""}}]})");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[{"ok":true,
+        "messages":[{"ts":"1700000000.000100","user":"U1","text":"root msg","reply_count":2}]}]})");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.replies","responses":[{"ok":true,"messages":[]}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse("{}");
+    mcp::tools::call(ctx, "saved_list", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    const std::string text = resultText(out);
+    // The replies call returned nothing, so the root message (owned in a
+    // shared Document across the async hop) is the fallback row.
+    CHECK(text.find("1700000000.000100,U1,alice,Alice A,C1,,root msg,") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_history flattens blocks into text") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[{"ok":true,
+        "messages":[{"ts":"1700000000.000100","user":"U1","text":"",
+          "blocks":[{"type":"section","text":{"type":"mrkdwn","text":"block body"}}]}]}]})");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
+        out  = std::move(s);
+        done = true;
+    };
+    json::Document d;
+    d.parse(R"({"channel_id":"C1","limit":"50"})");
+    mcp::tools::call(ctx, "conversations_history", d.root());
+    REQUIRE(pumpUntil([&] { return done; }));
+    CHECK(resultText(out).find(",block body,") != std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_me is advertised and not read-only") {
+    json::Document doc;
+    REQUIRE(doc.parse(mcp::tools::schemaJson(allGates())));
+    bool found = false;
+    for (json::Value t : doc.root()["tools"]) {
+        if (std::string(t["name"].str()) != "usergroups_me")
+            continue;
+        found = true;
+        CHECK_FALSE(t["annotations"].has("readOnlyHint"));
+        CHECK_FALSE(t["annotations"]["destructiveHint"].boolean());
+    }
+    CHECK(found);
+    const mcp::tools::Row *row = mcp::tools::find("usergroups_me");
+    REQUIRE(row != nullptr);
+    CHECK(std::string(row->gate).empty()); // advertised always
+}
+
+TEST("mcp_tools: users_search keeps a deleted user matched by @id") {
+    model::Store store;
+    fillStore(store);
+    model::User gone;
+    gone.id      = "U3";
+    gone.name    = "gone";
+    gone.deleted = true;
+    store.addUser(gone);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store   = &store;
+    const std::string out = resultText(runSync(ctx, "users_search", R"({"query":"@U3"})"));
+    CHECK(out.find("U3,gone") != std::string::npos);
+}
+
+TEST("mcp_tools: resources/list has channels and users per workspace") {
+    const std::string body = mcp::tools::resourcesJson(/*workspaces=*/{"acme", "lumen"});
+    CHECK(body.find("slack://acme/channels") != std::string::npos);
+    CHECK(body.find("slack://lumen/users") != std::string::npos);
+    CHECK(body.find("text/csv") != std::string::npos);
+}
+
+TEST("mcp_tools: resources/read channels lists every type") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store = &store;
+    std::string csv, err;
+    bool        done = false;
+    mcp::tools::resourceRead(ctx, "channels", [&](std::string c, std::string e) {
+        csv  = std::move(c);
+        err  = std::move(e);
+        done = true;
+    });
+    REQUIRE(done);
+    CHECK_STR(err, "");
+    CHECK(csv.find("id,name,topic,purpose,memberCount,cursor") != std::string::npos);
+    CHECK(csv.find("C1,#general") != std::string::npos);
+    CHECK(csv.find("C2,#secret") != std::string::npos);
+    CHECK(csv.find("D1,@alice") != std::string::npos);
+}
+
+TEST("mcp_tools: resources/read users lists every user") {
+    model::Store store;
+    fillStore(store);
+    mcp::tools::Ctx ctx;
+    ctx.workspace.store = &store;
+    std::string csv, err;
+    bool        done = false;
+    mcp::tools::resourceRead(ctx, "users", [&](std::string c, std::string e) {
+        csv  = std::move(c);
+        err  = std::move(e);
+        done = true;
+    });
+    REQUIRE(done);
+    CHECK_STR(err, "");
+    CHECK(
+        csv.find("UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID") !=
+        std::string::npos
+    );
+    CHECK(csv.find("U1,alice,Alice A,alice,alice@example.com,Eng,D1") != std::string::npos);
+    CHECK(csv.find("U2,bob,Bob B,bob,,,") != std::string::npos);
+}
+
+TEST("mcp_tools: resources/read needs the live directory") {
+    mcp::tools::Ctx ctx; // no store
+    std::string     csv, err;
+    bool            done = false;
+    mcp::tools::resourceRead(ctx, "users", [&](std::string c, std::string e) {
+        csv  = std::move(c);
+        err  = std::move(e);
+        done = true;
+    });
+    REQUIRE(done);
+    CHECK_FALSE(err.empty());
+    CHECK(csv.empty());
+}
+
+// ── Gating (Task 12) ────────────────────────────────────────────────────────
+
+TEST("mcp_gates: true/false and allow/deny") {
+    mcp::Gates g;
+    g.addMessage = "true";
+    g.reaction   = "C1,C2";
+    g.mark       = "!C9";
+    CHECK(g.toolEnabled("conversations_add_message"));
+    CHECK(g.toolEnabled("reactions_add"));
+    CHECK_FALSE(g.toolEnabled("conversations_mark") == false); // mark IS enabled
+    CHECK(g.channelAllowed("reaction", "C1"));
+    CHECK_FALSE(g.channelAllowed("reaction", "C3"));
+    CHECK(g.channelAllowed("mark", "C1"));
+    CHECK_FALSE(g.channelAllowed("mark", "C9"));
+    CHECK_FALSE(g.toolEnabled("usergroups_create")); // empty = off
+}
+
+TEST("mcp_gates: enabled-tools allowlist pins the surface") {
+    mcp::Gates g;
+    g.addMessage   = "true";
+    g.enabledTools = "conversations_history,conversations_add_message";
+    CHECK(g.toolEnabled("conversations_history"));
+    CHECK(g.toolEnabled("conversations_add_message"));
+    CHECK_FALSE(g.toolEnabled("channels_list"));
+}
+
+TEST("mcp_gates: a group with no policy allows no channel") {
+    mcp::Gates g; // every gate off
+    CHECK_FALSE(g.channelAllowed("reaction", "C1"));
+    CHECK_FALSE(g.channelAllowed("mark", "C9"));
+    CHECK_FALSE(g.channelAllowed("", "C1"));
+    // An on-everywhere group allows every channel.
+    g.reaction = "true";
+    CHECK(g.channelAllowed("reaction", "C1"));
+    CHECK(g.channelAllowed("reaction", "C9"));
+}
+
+TEST("mcp_gates: attachment_get_data follows the attachment gate") {
+    mcp::Gates off; // attachment off by default
+    CHECK_FALSE(off.toolEnabled("attachment_get_data"));
+    CHECK(mcp::tools::schemaJson(off).find("attachment_get_data") == std::string::npos);
+
+    mcp::Gates on;
+    on.attachment = "true";
+    CHECK(on.toolEnabled("attachment_get_data"));
+    const std::string shown = mcp::tools::schemaJson(on);
+    CHECK(shown.find("attachment_get_data") != std::string::npos);
+    // Gated, but still advertised with read-only annotations.
+    json::Document doc;
+    REQUIRE(doc.parse(shown));
+    for (json::Value t : doc.root()["tools"])
+        if (std::string(t["name"].str()) == "attachment_get_data")
+            CHECK(t["annotations"]["readOnlyHint"].boolean());
+}
+
+TEST("mcp_gates: schemaJson drops disabled tools") {
+    mcp::Gates g;
+    g.addMessage           = "true";
+    const std::string body = mcp::tools::schemaJson(g);
+    CHECK(body.find("conversations_add_message") != std::string::npos);
+    CHECK(body.find("conversations_history") != std::string::npos);
+    CHECK(body.find("usergroups_me") != std::string::npos);       // always advertised
+    CHECK(body.find("reactions_add") == std::string::npos);       // reaction off
+    CHECK(body.find("attachment_get_data") == std::string::npos); // attachment off
+    CHECK(body.find("usergroups_create") == std::string::npos);
+}
+
+TEST("mcp_gates: schemaJson with every gate on lists all 23 tools") {
+    json::Document doc;
+    REQUIRE(doc.parse(mcp::tools::schemaJson(allGates())));
+    CHECK(doc.root()["tools"].size() == 23);
+}
+
+TEST("mcp_gates: tools/list through the server hides disabled tools") {
+    GateWorkspaces ws;
+    ws.all.push_back(acme(nullptr));
+    mcp::Gates g;
+    g.addMessage = "true";
+    mcp::ServerOptions opt;
+    opt.gates = &g;
+    mcp::Server        s(nullptr, nullptr, ws, opt);
+    mcp::http::Request req;
+    req.method                  = "POST";
+    req.path                    = "/mcp";
+    req.body                    = gateRpc("tools/list");
+    const mcp::http::Response r = s.handleHttp(req);
+    CHECK(r.status == 200);
+    CHECK(r.body.find("conversations_add_message") != std::string::npos);
+    CHECK(r.body.find("conversations_history") != std::string::npos);
+    CHECK(r.body.find("reactions_add") == std::string::npos);
+}
+
+TEST("mcp_gates: the server refuses a disabled tool") {
+    GateWorkspaces ws;
+    ws.all.push_back(acme(nullptr));
+    mcp::Gates         g; // every gate off
+    mcp::ServerOptions opt;
+    opt.gates = &g;
+    mcp::Server        s(nullptr, nullptr, ws, opt);
+    mcp::http::Request req;
+    req.method = "POST";
+    req.path   = "/mcp";
+    req.body   = gateRpc(
+        "tools/call", R"({"name":"conversations_add_message","arguments":{"channel_id":"C1"}})"
+    );
+    const mcp::http::Response r = s.handleHttp(req);
+    CHECK(r.status == 200);
+    CHECK(r.body.find(R"("isError":true)") != std::string::npos);
+    CHECK(r.body.find("disabled") != std::string::npos);
+}
+
+TEST("mcp_gates: the server refuses a disallowed channel") {
+    model::Store store;
+    fillStore(store);
+    GateWorkspaces ws;
+    ws.all.push_back(acme(&store));
+    mcp::Gates g;
+    g.reaction = "C1"; // allowlist: C2 is not allowed
+    mcp::ServerOptions opt;
+    opt.gates = &g;
+    mcp::Server        s(nullptr, nullptr, ws, opt);
+    mcp::http::Request req;
+    req.method = "POST";
+    req.path   = "/mcp/acme"; // bound: resolves the store-backed workspace
+    req.body   = gateRpc(
+        "tools/call",
+        R"({"name":"reactions_add","arguments":{"channel_id":"C2","timestamp":"1.1","emoji":"x"}})"
+    );
+    const mcp::http::Response r = s.handleHttp(req);
+    CHECK(r.status == 200);
+    CHECK(r.body.find(R"("isError":true)") != std::string::npos);
+    CHECK(r.body.find("not allowed") != std::string::npos);
+}
+
+// ── Write tools (Task 13) ───────────────────────────────────────────────────
+
+namespace {
+
+// A Ctx aimed at the fake with a live directory, an auth pointed at the fake
+// and gates (all on by default). The gates must outlive any pending call.
+struct WriteCtx {
+    model::Store    store;
+    net::Client     client{app()};
+    slack::Auth     auth = sessionAuth();
+    mcp::Gates      gates;
+    mcp::tools::Ctx ctx;
+    std::string     out;
+    bool            done = false;
+
+    explicit WriteCtx(bool allOn = true) : gates(allGates()) {
+        fillStore(store);
+        if (!allOn)
+            gates = mcp::Gates{};
+        ctx.app              = &app();
+        ctx.client           = &client;
+        ctx.gates            = &gates;
+        ctx.workspace.auth   = &auth;
+        ctx.workspace.store  = &store;
+        ctx.workspace.teamId = "T1";
+        ctx.done             = [this](std::string s) {
+            out  = std::move(s);
+            done = true;
+        };
+    }
+
+    void run(std::string_view name, std::string_view argsJson) {
+        json::Document d;
+        d.parse(argsJson, nullptr);
+        mcp::tools::call(ctx, name, d.root());
+    }
+};
+
+} // namespace
+
+TEST("mcp_tools: conversations_add_message posts markdown as mrkdwn") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("conversations_add_message", R"({"channel_id":"C1","text":"# Hi"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value form = Log().get("chat.postMessage")["form"];
+    CHECK_STR(form["channel"].str(), "C1");
+    CHECK_STR(form["text"].str(), "*Hi*"); // a markdown heading becomes bold mrkdwn
+    CHECK_STR(form["unfurl_links"].str(), "false");
+    CHECK_STR(form["unfurl_media"].str(), "false");
+    CHECK(resultText(w.out).find("msgID,userID") != std::string::npos);
+    CHECK(resultText(w.out).find(",*Hi*,") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_add_message passes raw blocks and thread_ts") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run(
+        "conversations_add_message",
+        R"({"channel_id":"C1","thread_ts":"1.2","blocks":"[{\"type\":\"section\"}]"})"
+    );
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value form = Log().get("chat.postMessage")["form"];
+    CHECK_STR(form["blocks"].str(), R"([{"type":"section"}])");
+    CHECK_STR(form["thread_ts"].str(), "1.2");
+    CHECK_FALSE(form.has("text")); // no text argument: omitted
+}
+
+TEST("mcp_tools: conversations_add_message rejects an empty body") {
+    WriteCtx w; // no fake call happens: the handler fails first
+    w.run("conversations_add_message", R"({"channel_id":"C1"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("text or blocks") != std::string::npos);
+}
+
+TEST("mcp_tools: a write handler refuses when its gate is off") {
+    WriteCtx w(/*allOn=*/false);
+    w.run("conversations_add_message", R"({"channel_id":"C1","text":"hi"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("disabled") != std::string::npos);
+}
+
+TEST("mcp_tools: a write handler refuses a disallowed channel") {
+    WriteCtx w;
+    w.gates.reaction = "C1"; // allowlist: C2 is not allowed
+    w.run("reactions_add", R"({"channel_id":"C2","timestamp":"1.1","emoji":"x"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("not allowed") != std::string::npos);
+    CHECK(Log().count("reactions.add") == 0); // refused before any call
+}
+
+TEST("mcp_tools: reactions_add and remove post their forms") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("reactions_add", R"({"channel_id":"C1","timestamp":"1.2","emoji":":rocket:"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value form = Log().get("reactions.add")["form"];
+    CHECK_STR(form["channel"].str(), "C1");
+    CHECK_STR(form["timestamp"].str(), "1.2");
+    CHECK_STR(form["name"].str(), "rocket"); // colons stripped
+    CHECK(resultText(w.out).find(R"("action":"added")") != std::string::npos);
+
+    WriteCtx r;
+    r.run("reactions_remove", R"({"channel_id":"C1","timestamp":"1.2","emoji":"rocket"})");
+    REQUIRE(pumpUntil([&] { return r.done; }));
+    CHECK_STR(Log().get("reactions.remove")["form"]["name"].str(), "rocket");
+    CHECK(resultText(r.out).find(R"("action":"removed")") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_mark uses the latest message when ts is omitted") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[{"ok":true,
+        "messages":[{"ts":"1700000000.000100","text":"hi"}]}]})");
+    WriteCtx w;
+    w.run("conversations_mark", R"({"channel_id":"C1"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value form = Log().get("conversations.mark")["form"];
+    CHECK_STR(form["channel"].str(), "C1");
+    CHECK_STR(form["ts"].str(), "1700000000.000100");
+    CHECK(resultText(w.out).find(R"("ts":"1700000000.000100")") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_join and leave round-trip") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.join","responses":[
+        {"ok":true,"channel":{"id":"C1","name":"general"}}]})");
+    WriteCtx j;
+    j.run("conversations_join", R"({"channel_id":"C1"})");
+    REQUIRE(pumpUntil([&] { return j.done; }));
+    CHECK(resultText(j.out).find(R"("name":"general")") != std::string::npos);
+    CHECK(resultText(j.out).find(R"("action":"joined")") != std::string::npos);
+
+    WriteCtx l;
+    l.run("conversations_leave", R"({"channel_id":"C1"})");
+    REQUIRE(pumpUntil([&] { return l.done; }));
+    CHECK(l.out.find(R"("isError":true)") == std::string::npos);
+    CHECK(resultText(l.out).find(R"("action":"left")") != std::string::npos);
+}
+
+TEST("mcp_tools: conversations_leave falls back from the enterprise form") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.leave","responses":[
+        {"ok":false,"error":"method_not_supported"},
+        {"ok":true,"not_in_channel":false}]})");
+    WriteCtx w;
+    w.auth.orgToken = "xoxp-org"; // an Enterprise Grid session
+    w.run("conversations_leave", R"({"channel_id":"C1"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK(Log().count("conversations.leave") == 2); // webclient shape, then plain
+    CHECK_STR(Log().get("conversations.leave", 0)["form"]["_x_reason"].str(), "channel-leave");
+    CHECK(resultText(w.out).find(R"("action":"left")") != std::string::npos);
+}
+
+TEST("mcp_tools: attachment_get_data refuses when its gate is off") {
+    WriteCtx w;
+    w.gates.attachment = ""; // the attachment group off
+    w.run("attachment_get_data", R"({"file_id":"F1"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("disabled") != std::string::npos);
+}
+
+TEST("mcp_tools: saved_update and saved_clear_completed round-trip") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("saved_update", R"({"item_id":"C1","ts":"1700000000.000100","mark":"completed"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value up = Log().get("saved.update")["form"];
+    CHECK_STR(up["item_id"].str(), "C1");
+    CHECK_STR(up["mark"].str(), "completed");
+    CHECK(resultText(w.out).find(R"("item_id":"C1")") != std::string::npos);
+
+    WriteCtx c;
+    c.run("saved_clear_completed", "{}");
+    REQUIRE(pumpUntil([&] { return c.done; }));
+    CHECK(Log().count("saved.clearCompleted") == 1);
+    CHECK(resultText(c.out).find(R"("action":"cleared_completed")") != std::string::npos);
+}
+
+TEST("mcp_tools: saved_update sends date_due=0 to clear a reminder") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("saved_update", R"({"item_id":"C1","ts":"1700000000.000100","date_due":0})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    const json::Value form = Log().get("saved.update")["form"];
+    CHECK_STR(form["date_due"].str(), "0"); // present 0 is sent, not dropped
+    CHECK_FALSE(form.has("mark"));
+    CHECK(resultText(w.out).find(R"("item_id":"C1")") != std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_create returns the new group row") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("usergroups_create", R"({"name":"Design","handle":"design"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK(
+        resultText(w.out).find("id,name,handle,description,user_count,is_external,users") !=
+        std::string::npos
+    );
+    CHECK(resultText(w.out).find("S1,Design,design,") != std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_update and users_update build their rows") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("usergroups_update", R"({"usergroup_id":"S1","name":"New"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK_STR(Log().get("usergroups.update")["form"]["usergroup"].str(), "S1");
+    CHECK(resultText(w.out).find("S1,New,") != std::string::npos);
+
+    WriteCtx u;
+    u.run("usergroups_users_update", R"({"usergroup_id":"S1","users":"@alice,U2"})");
+    REQUIRE(pumpUntil([&] { return u.done; }));
+    CHECK_STR(Log().get("usergroups.users.update")["form"]["users"].str(), "U1,U2");
+    CHECK(resultText(u.out).find("U1,U2") != std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_me list filters to my groups") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"usergroups.list","responses":[{"ok":true,"usergroups":[
+        {"id":"S1","name":"mine","users":["U1","U2"]},
+        {"id":"S2","name":"other","users":["U2"]}]}]})");
+    WriteCtx w;
+    w.store.me = w.store.findUser("U1");
+    w.run("usergroups_me", R"({"action":"list"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK(resultText(w.out).find("S1,mine") != std::string::npos);
+    CHECK(resultText(w.out).find("S2") == std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_me join adds me to the group") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"usergroups.users.list","responses":[{"ok":true,"users":["U2"]}]})");
+    WriteCtx w;
+    w.store.me = w.store.findUser("U1");
+    w.run("usergroups_me", R"({"action":"join","usergroup_id":"S1"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK_STR(Log().get("usergroups.users.update")["form"]["users"].str(), "U2,U1");
+    CHECK(resultText(w.out).find("U2,U1") != std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_me join is refused when the write gate is off") {
+    WriteCtx w(/*allOn=*/false);
+    w.store.me = w.store.findUser("U1");
+    w.run("usergroups_me", R"({"action":"join","usergroup_id":"S1"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+}
+
+TEST("mcp_tools: usergroups_me list is refused when an allowlist excludes it") {
+    WriteCtx w;
+    w.gates.enabledTools = "conversations_history"; // pins the surface down
+    w.store.me           = w.store.findUser("U1");
+    w.run("usergroups_me", R"({"action":"list"})");
+    CHECK(w.done);
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("disabled") != std::string::npos);
+}

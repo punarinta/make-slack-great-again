@@ -1500,3 +1500,123 @@ TEST("settings: System → Claude Code says where its sessions run, applied on A
     REQUIRE(applied.size() == 2);
     CHECK(applied[1].first.empty());
 }
+
+TEST("settings: MCP fields round-trip; the bearer token stays out of the file") {
+    const std::string path = testPath();
+    file::remove(path);
+    shell::Settings s;
+    s.mcpEnabled           = true;
+    s.mcpPort              = 9001;
+    s.mcpAddMessage        = "C1,C2";
+    s.mcpReaction          = "true";
+    s.mcpMark              = "!C3";
+    s.mcpAttachment        = "C4";
+    s.mcpChannelMembership = "yes";
+    s.mcpUsergroupsWrite   = "1";
+    s.mcpSavedWrite        = "off";
+    s.mcpEnabledTools      = "conversations_history";
+    REQUIRE(s.save(path));
+    const shell::Settings back = shell::Settings::load(path);
+    CHECK(back.mcpEnabled);
+    CHECK(back.mcpPort == 9001);
+    CHECK_STR(back.mcpAddMessage, "C1,C2");
+    CHECK_STR(back.mcpReaction, "true");
+    CHECK_STR(back.mcpMark, "!C3");
+    CHECK_STR(back.mcpAttachment, "C4");
+    CHECK_STR(back.mcpChannelMembership, "yes");
+    CHECK_STR(back.mcpUsergroupsWrite, "1");
+    CHECK_STR(back.mcpSavedWrite, "off");
+    CHECK_STR(back.mcpEnabledTools, "conversations_history");
+    // Defaults: off, the conventional port, every gate off, nothing pinned.
+    const shell::Settings def = shell::Settings();
+    CHECK_FALSE(def.mcpEnabled);
+    CHECK(def.mcpPort == 8765);
+    CHECK(def.mcpAddMessage.empty() && def.mcpEnabledTools.empty());
+    // The token is a secret: the store holds it, settings.json never does.
+    auto &pa = app().platform();
+    s.setMcpToken(pa, "tok-abc123");
+    CHECK_STR(s.mcpToken(pa), "tok-abc123");
+    std::string text;
+    REQUIRE(file::readAll(path, &text));
+    CHECK(text.find("tok-abc123") == std::string::npos);
+    CHECK(text.find("mcpAddMessage") != std::string::npos); // the plain ones are there
+    s.setMcpToken(pa, "");
+    CHECK_STR(s.mcpToken(pa), "");
+    file::remove(path);
+}
+
+#ifdef MSGA_MCP
+TEST("settings: the MCP server group round-trips and copies its command") {
+    const std::string path = testPath();
+    file::remove(path);
+    Harness         h(path);
+    SettingsDialog &d = h.open();
+    d.showPage(SettingsDialog::Page::System);
+    pump();
+
+    // The enable toggle applies at once (the System page persists as you go).
+    ui::View *enable = d.find("Enable the MCP server");
+    REQUIRE(enable != nullptr);
+    h.click(enable);
+    CHECK(h.settings.mcpEnabled);
+
+    // Port: a SpinBox on the conventional default, stepped with the arrows.
+    auto *port = static_cast<ui::SpinBox *>(d.find("8765"));
+    REQUIRE(port != nullptr);
+    port->focus();
+    h.key(plat::Key::Up);
+    CHECK(port->value() == 8766);
+    CHECK(h.settings.mcpPort == 8766);
+
+    // Token: masked, with a reveal eye; Regenerate fills a fresh one.
+    auto *token = static_cast<ui::TextField *>(d.find("Paste a token, or regenerate"));
+    REQUIRE(token != nullptr);
+    CHECK(token->masked());
+    ui::View *regen = d.find("Regenerate");
+    REQUIRE(regen != nullptr);
+    h.click(regen);
+    const std::string tok = token->text();
+    CHECK(tok.size() == 64);
+    CHECK_STR(h.settings.mcpToken(app().platform()), tok);
+    CHECK(d.find("New token generated.") != nullptr);
+
+    // The gates: type a policy, Save gates writes them all.
+    auto *gate = static_cast<ui::TextField *>(d.find("off, on, C1,C2, !C3"));
+    REQUIRE(gate != nullptr);
+    gate->setText("C1,C2");
+    auto *tools = static_cast<ui::TextField *>(d.find("all tools when empty"));
+    REQUIRE(tools != nullptr);
+    tools->setText("conversations_history");
+    ui::View *save = d.find("Save gates");
+    REQUIRE(save != nullptr);
+    h.click(save);
+    CHECK_STR(h.settings.mcpAddMessage, "C1,C2");
+    CHECK_STR(h.settings.mcpEnabledTools, "conversations_history");
+    CHECK(d.find("Permissions saved.") != nullptr);
+
+    // The Claude Code command copies with the port and token filled in.
+    ui::View *copy = d.find("Copy command");
+    REQUIRE(copy != nullptr);
+    h.click(copy);
+    auto &edit = h.sh->composer().edit();
+    edit.setText("");
+    edit.paste();
+    REQUIRE(until([&] { return !edit.text().empty(); }));
+    CHECK_STR(
+        edit.text(),
+        "claude mcp add --transport http msga http://127.0.0.1:8766/mcp --header "
+        "\"Authorization: Bearer " +
+            tok + "\""
+    );
+
+    // Persisted: the plain fields are in the file, the token never is.
+    const shell::Settings r = h.saved();
+    CHECK(r.mcpEnabled && r.mcpPort == 8766);
+    CHECK_STR(r.mcpAddMessage, "C1,C2");
+    CHECK_STR(r.mcpEnabledTools, "conversations_history");
+    std::string text;
+    REQUIRE(file::readAll(path, &text));
+    CHECK(text.find(tok) == std::string::npos);
+    file::remove(path);
+}
+#endif
