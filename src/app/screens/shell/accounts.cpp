@@ -16,6 +16,10 @@
 #ifdef MSGA_MULTIBACKEND
 #include "app/mattermost/backend.h"
 #endif
+#ifdef MSGA_MCP
+#include "app/mcp/server.h"
+#include "app/mcp/token.h"
+#endif
 #include "base/crypto.h"
 #include "base/file.h"
 #include "base/log.h"
@@ -80,6 +84,19 @@ void releaseLater(plat::App &app, std::unique_ptr<T> &p) {
     app.post([dying] {});
 }
 
+#ifdef MSGA_MCP
+// The gate fields as the settings hold them. Compared to decide whether a
+// running server needs a restart (its options carry a pointer to `_gates`,
+// which the change would update in place, but restarting keeps the policy the
+// server was started with and the settings in step).
+bool sameGates(const mcp::Gates &a, const mcp::Gates &b) {
+    return a.addMessage == b.addMessage && a.reaction == b.reaction && a.mark == b.mark &&
+           a.attachment == b.attachment && a.channelMembership == b.channelMembership &&
+           a.usergroupsWrite == b.usergroupsWrite && a.savedWrite == b.savedWrite &&
+           a.enabledTools == b.enabledTools;
+}
+#endif
+
 } // namespace
 
 struct Accounts::Running {
@@ -130,6 +147,11 @@ Accounts::Accounts(
 }
 
 Accounts::~Accounts() {
+#ifdef MSGA_MCP
+    // The MCP server stops first: it resolves workspaces out of _running, so
+    // it must never outlive a backend it could hand out.
+    _mcp.reset();
+#endif
     plat::App &pa = _ctx.app.platform();
     // The screens let go first (their observers move to the blank Store):
     // as on every switch, nothing may point into the old Store when the slot
@@ -164,6 +186,9 @@ void Accounts::start() {
         if (!r.hasKey(_activeKey))
             _pending.push_back(r.key());
     startNext();
+#ifdef MSGA_MCP
+    applyMcpSettings();
+#endif
 }
 
 void Accounts::startNext() {
@@ -1041,5 +1066,110 @@ void Accounts::signOut(const std::string &key) {
 void Accounts::signOut() {
     signOut(std::string());
 }
+
+#ifdef MSGA_MCP
+int Accounts::mcpPort() const {
+    return _mcp ? _mcp->port() : 0;
+}
+
+void Accounts::applyMcpSettings() {
+    plat::App &pa = _ctx.app.platform();
+    if (!_settings.mcpEnabled) {
+        // Stops the listener (Server::~Server) before the backends go.
+        _mcp.reset();
+        _mcpPort = 0;
+        _mcpToken.clear();
+        return;
+    }
+
+    mcp::Gates gates;
+    gates.addMessage        = _settings.mcpAddMessage;
+    gates.reaction          = _settings.mcpReaction;
+    gates.mark              = _settings.mcpMark;
+    gates.attachment        = _settings.mcpAttachment;
+    gates.channelMembership = _settings.mcpChannelMembership;
+    gates.usergroupsWrite   = _settings.mcpUsergroupsWrite;
+    gates.savedWrite        = _settings.mcpSavedWrite;
+    gates.enabledTools      = _settings.mcpEnabledTools;
+
+    // The token is generated once and kept in the secret store; an empty one
+    // (never generated, or the CSPRNG failed) is fatal: an endpoint with no
+    // auth is a test-only configuration, never something the UI enables.
+    std::string token = _settings.mcpToken(pa);
+    if (token.empty()) {
+        token = mcp::token::generate();
+        if (token.empty()) {
+            _shell.showError(tr("Could not generate the MCP server token."));
+            return;
+        }
+        _settings.setMcpToken(pa, token);
+    }
+
+    // Already listening on this port and token with these gates: nothing to
+    // restart. The server reads `_gates` live, so copying the new policy is
+    // enough.
+    if (_mcp && _mcpPort == _settings.mcpPort && _mcpToken == token && sameGates(_gates, gates)) {
+        _gates = std::move(gates);
+        return;
+    }
+
+    // A restart: stop and destroy the old server first, so the port is free
+    // before the new one binds it.
+    _mcp.reset();
+    _mcpPort = 0;
+    _mcpToken.clear();
+    _gates = std::move(gates);
+
+    mcp::ServerOptions opts;
+    opts.port          = _settings.mcpPort;
+    opts.token         = token;
+    opts.gates         = &_gates;
+    auto        server = std::make_unique<mcp::Server>(&pa, &_client, *this, std::move(opts));
+    std::string error;
+    if (!server->start(&error)) {
+        _shell.showError(
+            i18n::arg(
+                tr("Could not start the MCP server on port %1: %2"),
+                std::to_string(_settings.mcpPort),
+                error
+            )
+        );
+        return;
+    }
+    _mcp      = std::move(server);
+    _mcpPort  = _settings.mcpPort;
+    _mcpToken = std::move(token);
+}
+
+std::vector<mcp::Workspace> Accounts::list() const {
+    _mcpScratch.clear();
+    for (const auto &r : _running) {
+        if (!r->slack)
+            continue; // only Slack workspaces are MCP targets
+        mcp::Workspace w;
+        w.key    = r->key;
+        w.teamId = r->slack->credentials().teamId;
+        w.slug   = mcp::slugFromUrl(r->slack->credentials().workspaceUrl);
+        w.name   = r->slack->credentials().teamName;
+        w.auth   = &r->slack->auth();
+        w.store  = &r->store;
+        w.active = r.get() == _active;
+        _mcpScratch.push_back(std::move(w));
+    }
+    return _mcpScratch;
+}
+
+const mcp::Workspace *Accounts::find(std::string_view selector) const {
+    list();
+    if (selector.empty()) {
+        // Tools with no `workspace` argument default to the active workspace.
+        for (const mcp::Workspace &w : _mcpScratch)
+            if (w.active)
+                return &w;
+        return _mcpScratch.empty() ? nullptr : &_mcpScratch.front();
+    }
+    return mcp::matchWorkspace(_mcpScratch, selector);
+}
+#endif
 
 } // namespace shell

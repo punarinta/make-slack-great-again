@@ -7,6 +7,10 @@
 #pragma once
 
 #include "app/auth/workspaces.h"
+#ifdef MSGA_MCP
+#include "app/mcp/gates.h"
+#include "app/mcp/workspaces.h"
+#endif
 #include "app/model/null_backend.h"
 #include "app/slack/credentials.h"
 #include "app/slack/session.h"
@@ -30,12 +34,21 @@ class SlackBackend;
 class SocketMode;
 class TokenDeriver;
 } // namespace slack
+#ifdef MSGA_MCP
+namespace mcp {
+class Server;
+} // namespace mcp
+#endif
 namespace shell {
 
 class Shell;
 struct Settings;
 
-class Accounts {
+class Accounts
+#ifdef MSGA_MCP
+    : public mcp::Workspaces
+#endif
+{
 public:
     Accounts(
         screens::Context     &ctx,
@@ -88,6 +101,19 @@ public:
     // starts the workspace over there.
     bool claudeHost(std::string *destination, std::string *msga) const;
     void setClaudeHost(const std::string &destination, const std::string &msga);
+
+#ifdef MSGA_MCP
+    // mcp::Workspaces: the MCP server reads the running Slack workspaces.
+    std::vector<mcp::Workspace> list() const override;
+    const mcp::Workspace       *find(std::string_view selector) const override;
+
+    // Starts, restarts or stops the MCP server to match the settings. Called
+    // once at start and on every settings change (the shell's applySettings);
+    // a no-op when nothing the server cares about changed.
+    void applyMcpSettings();
+    // The port the server is listening on (0 when it isn't running); tests.
+    int  mcpPort() const;
+#endif
 
     auth::WorkspaceStore &store() { return _store; }
     // Agent thread links: every running workspace is handed to them (the
@@ -149,6 +175,15 @@ private:
     model::Backend                       &_none;  // main's: outlives the shell
     model::Store                         &_blank; // the screens' Store while signed out (main's)
     std::vector<std::unique_ptr<Running>> _running;
+#ifdef MSGA_MCP
+    // The MCP server and the gates it reads live. Declared after `_running`
+    // (and reset first in the destructor) so it stops before any backend it
+    // could resolve a workspace from goes.
+    mcp::Gates                   _gates;
+    std::unique_ptr<mcp::Server> _mcp;
+    int                          _mcpPort = 0; // the running server's port
+    std::string                  _mcpToken;    // the token it was started with
+#endif
     Running                              *_active = nullptr; // the one the screens show
     std::string                           _activeKey;
     bool                                  _networkOffline = false;
@@ -158,6 +193,11 @@ private:
     std::unique_ptr<slack::TokenDeriver>  _remint;
     std::weak_ptr<slack::SocketMode>      _socketMode; // held by the Slack backends
     std::unique_ptr<claude::Links>        _links;
+#ifdef MSGA_MCP
+    // list()'s storage: it returns a span the server reads immediately, and a
+    // const method still has to fill a buffer somewhere.
+    mutable std::vector<mcp::Workspace> _mcpScratch;
+#endif
 };
 
 } // namespace shell

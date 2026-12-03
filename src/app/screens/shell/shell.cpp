@@ -3995,6 +3995,11 @@ void Shell::applySettings() {
     }
     _lastTray = -1; // the tray picture may have changed
     updateAttention();
+    // Settings → System → MCP server: the accounts controller starts, stops or
+    // restarts the endpoint to match (a no-op when nothing it cares about
+    // changed). Unset in tests and the demo, which have no accounts controller.
+    if (onMcpSettingsChanged)
+        onMcpSettingsChanged();
 }
 
 void Shell::showQuickSwitcher() {

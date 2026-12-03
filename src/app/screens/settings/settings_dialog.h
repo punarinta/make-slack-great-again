@@ -117,6 +117,9 @@ private:
     void buildStorage();
     void buildSystem();
     void buildClaudeHost(); // System → Claude Code: where its sessions run
+#ifdef MSGA_MCP
+    void buildMcp(); // System → MCP server: the endpoint and its gates
+#endif
     void buildAbout();
 
     // Appearance.

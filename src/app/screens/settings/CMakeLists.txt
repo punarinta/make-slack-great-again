@@ -11,6 +11,10 @@ target_include_directories(msga_screens_settings PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../..
     ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 target_link_libraries(msga_screens_settings PUBLIC msga_screens_common msga_app_core msga_app_llm msga_app_spell msga_ui msga_flags)
+# The MCP group generates the bearer token (app/mcp/token.h).
+if(MSGA_MCP)
+    target_link_libraries(msga_screens_settings PUBLIC msga_app_mcp)
+endif()
 if(TARGET msga_app_update)
     target_link_libraries(msga_screens_settings PUBLIC msga_app_update)
 endif()

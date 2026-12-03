@@ -10,6 +10,9 @@
 #include "app/llm/wire.h"
 #include "app/screens/common/remote_images.h"
 #include "app/spell/spell.h"
+#ifdef MSGA_MCP
+#include "app/mcp/token.h"
+#endif
 #ifdef MSGA_SELF_UPDATE
 #include "app/update/updater.h"
 #endif
@@ -896,6 +899,10 @@ void SettingsDialog::buildSystem() {
     if (_hooks.claudeHost && _hooks.setClaudeHost)
         buildClaudeHost();
 
+#ifdef MSGA_MCP
+    buildMcp();
+#endif
+
     heading(_content, tr("GIF picker"));
     caption(
         _content,
@@ -978,6 +985,156 @@ void SettingsDialog::buildClaudeHost() {
         _p->ccStatus->setText(tr("Saved. Restarting\xE2\x80\xA6"));
     };
 }
+
+#ifdef MSGA_MCP
+// Settings → System → MCP server: the loopback endpoint an MCP client (Claude
+// Code, Cursor) drives the signed-in Slack workspaces through (app/mcp).
+// Everything here applies at once: the shell persists the file and asks the
+// accounts controller to (re)start the server.
+void SettingsDialog::buildMcp() {
+    plat::App &pa      = _ctx.app.platform();
+    // The command a client pastes; the token is filled in when copied, the
+    // on-screen form keeps a placeholder so it is not read off the screen.
+    const auto command = [this] {
+        return str::concat(
+            {"claude mcp add --transport http msga http://127.0.0.1:",
+             str::number(_s.mcpPort),
+             "/mcp --header \"Authorization: Bearer ",
+             _s.mcpToken(_ctx.app.platform()),
+             "\""}
+        );
+    };
+    const auto shown = [this] {
+        return str::concat(
+            {"claude mcp add --transport http msga http://127.0.0.1:",
+             str::number(_s.mcpPort),
+             "/mcp --header \"Authorization: Bearer <token>\""}
+        );
+    };
+
+    heading(_content, tr("MCP server"));
+    caption(
+        _content,
+        tr("Let an MCP client drive your Slack workspaces over a local HTTP "
+           "endpoint. It is reachable only from this computer.")
+    );
+    {
+        auto *g = group(_content);
+        check(g, tr("Enable the MCP server"), &_s.mcpEnabled, false);
+        auto *pr = row(g, 16);
+        body(pr, tr("Port"));
+        _p->mcpPort = pr->add<SpinBox>(_s.mcpPort, 1, 65535, std::string());
+        _p->mcpPort->style().width(110);
+        _p->mcpPort->onChange = [this, shown](int port) {
+            _s.mcpPort = port;
+            if (_p->mcpCommand)
+                _p->mcpCommand->setText(shown());
+            changed();
+        };
+    }
+    {
+        auto *g = group(_content);
+        body(g, tr("Bearer token"));
+        caption(
+            g,
+            tr("Every request carries this token. Keep it secret; regenerate it if it "
+               "may have leaked.")
+        );
+        _p->mcpToken = g->add<TextField>(tr("Paste a token, or regenerate"));
+        _p->mcpToken->setMasked(true, true);
+        _p->mcpToken->setText(_s.mcpToken(pa));
+        // Typing a token of their own applies on Enter (the file, then the
+        // server, follow at once).
+        _p->mcpToken->onReturn = [this] {
+            _s.setMcpToken(_ctx.app.platform(), std::string(str::trim(_p->mcpToken->text())));
+            changed();
+        };
+        auto *btns = row(g);
+        auto *copy =
+            btns->add<Button>(tr("Copy token"), Button::Kind::Secondary, Button::Form::Small);
+        auto *regen =
+            btns->add<Button>(tr("Regenerate"), Button::Kind::Secondary, Button::Form::Small);
+        _p->mcpStatus = caption(g, {});
+        _p->mcpStatus->setVisible(false);
+        copy->onClick = [this] {
+            _ctx.app.platform().setClipboardText(_s.mcpToken(_ctx.app.platform()));
+            _p->mcpStatus->setText(tr("Token copied."));
+            _p->mcpStatus->setVisible(true);
+        };
+        regen->onClick = [this] {
+            const std::string token = mcp::token::generate();
+            if (token.empty()) {
+                _p->mcpStatus->setText(tr("Could not generate a token."));
+                _p->mcpStatus->setVisible(true);
+                return;
+            }
+            _s.setMcpToken(_ctx.app.platform(), token);
+            _p->mcpToken->setText(token);
+            _p->mcpStatus->setText(tr("New token generated."));
+            _p->mcpStatus->setVisible(true);
+            changed();
+        };
+    }
+    {
+        auto *g = group(_content);
+        body(g, tr("Write permissions"));
+        caption(
+            g,
+            tr("One policy per group: off, on everywhere, a channel allowlist (C1,C2), "
+               "or a denylist (!C3). Read-only tools always run.")
+        );
+        _p->mcpAddMessage = fieldRow(g, tr("Add messages"), tr("off, on, C1,C2, !C3"));
+        _p->mcpAddMessage->setText(_s.mcpAddMessage);
+        _p->mcpReaction = fieldRow(g, tr("Reactions"), tr("off, on, C1,C2, !C3"));
+        _p->mcpReaction->setText(_s.mcpReaction);
+        _p->mcpMark = fieldRow(g, tr("Mark read/unread"), tr("off, on, C1,C2, !C3"));
+        _p->mcpMark->setText(_s.mcpMark);
+        _p->mcpAttachment = fieldRow(g, tr("Attachments"), tr("off, on, C1,C2, !C3"));
+        _p->mcpAttachment->setText(_s.mcpAttachment);
+        _p->mcpChannelMembership = fieldRow(g, tr("Channel membership"), tr("off, on, C1,C2, !C3"));
+        _p->mcpChannelMembership->setText(_s.mcpChannelMembership);
+        _p->mcpUsergroupsWrite = fieldRow(g, tr("User groups"), tr("off, on, C1,C2, !C3"));
+        _p->mcpUsergroupsWrite->setText(_s.mcpUsergroupsWrite);
+        _p->mcpSavedWrite = fieldRow(g, tr("Saved items"), tr("off, on, C1,C2, !C3"));
+        _p->mcpSavedWrite->setText(_s.mcpSavedWrite);
+        _p->mcpEnabledTools = fieldRow(g, tr("Enabled tools"), tr("all tools when empty"));
+        _p->mcpEnabledTools->setText(_s.mcpEnabledTools);
+        caption(
+            g,
+            tr("A comma-separated allowlist that pins the whole tool surface; empty "
+               "exposes every tool the gates allow.")
+        );
+        auto *save    = button(g, tr("Save gates"), Button::Kind::Primary);
+        save->onClick = [this] {
+            const auto tidy = [](const ui::TextField *f) {
+                return std::string(str::trim(f->text()));
+            };
+            _s.mcpAddMessage        = tidy(_p->mcpAddMessage);
+            _s.mcpReaction          = tidy(_p->mcpReaction);
+            _s.mcpMark              = tidy(_p->mcpMark);
+            _s.mcpAttachment        = tidy(_p->mcpAttachment);
+            _s.mcpChannelMembership = tidy(_p->mcpChannelMembership);
+            _s.mcpUsergroupsWrite   = tidy(_p->mcpUsergroupsWrite);
+            _s.mcpSavedWrite        = tidy(_p->mcpSavedWrite);
+            _s.mcpEnabledTools      = tidy(_p->mcpEnabledTools);
+            _p->mcpStatus->setText(tr("Permissions saved."));
+            _p->mcpStatus->setVisible(true);
+            changed();
+        };
+    }
+    {
+        auto *g = group(_content);
+        body(g, tr("Add to Claude Code"));
+        _p->mcpCommand = g->add<Label>(shown(), Font::Control, C::FormTextMuted);
+        auto *copy     = button(g, tr("Copy command"), Button::Kind::Secondary);
+        copy->onClick  = [this, command] {
+            _ctx.app.platform().setClipboardText(command());
+            _p->mcpStatus->setText(tr("Command copied."));
+            _p->mcpStatus->setVisible(true);
+        };
+    }
+}
+#endif
 
 void SettingsDialog::refreshRam() {
     if (_p->ramLabel)

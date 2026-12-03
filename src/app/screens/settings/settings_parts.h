@@ -77,6 +77,16 @@ struct SettingsDialog::Parts {
     ui::View      *ccBox  = nullptr;
     ui::TextField *ccDest = nullptr, *ccMsga = nullptr;
     ui::Label     *ccStatus = nullptr;
+#ifdef MSGA_MCP
+    // System → MCP server
+    ui::SpinBox   *mcpPort   = nullptr;
+    ui::TextField *mcpToken  = nullptr;
+    ui::Label     *mcpStatus = nullptr, *mcpCommand = nullptr;
+    ui::TextField *mcpAddMessage = nullptr, *mcpReaction = nullptr, *mcpMark = nullptr;
+    ui::TextField *mcpAttachment = nullptr, *mcpChannelMembership = nullptr;
+    ui::TextField *mcpUsergroupsWrite = nullptr, *mcpSavedWrite = nullptr;
+    ui::TextField *mcpEnabledTools = nullptr;
+#endif
 
     // AI: the editor's "Test connection" / "Fetch models" (probeAiEditor). A
     // probe's answer counts only for the edit it was started for, and only

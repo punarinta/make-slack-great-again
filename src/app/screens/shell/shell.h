@@ -100,6 +100,9 @@ public:
     // Settings → System → Slack connection (the accounts controller's).
     std::function<void()> onImportSlackSession, onConvertToSession;
     std::function<int()>  oauthSlackWorkspaces;
+    // Settings → System → MCP server: the accounts controller (re)starts or
+    // stops the server to match the settings (only when the build has it).
+    std::function<void()> onMcpSettingsChanged;
     // Settings → System → Claude Code → "Runs on" (the accounts controller's;
     // see SettingsDialog::Hooks).
     std::function<bool(std::string *destination, std::string *msga)>             claudeHost;
