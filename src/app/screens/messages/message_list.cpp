@@ -743,7 +743,8 @@ void MessageList::clear() {
     _observer = 0;
     _conv     = model::kNoConv;
     _root     = 0;
-    _jumpTs   = 0;
+    cancelJump();
+    ++_historyLoad;
     hideToolbar();
     _items.clear();
     resetRows();
@@ -762,7 +763,8 @@ void MessageList::showConversation(ConvRef conv) {
     _conv         = conv;
     _root         = 0;
     _markedTs     = 0;
-    _jumpTs       = 0;
+    cancelJump();
+    ++_historyLoad;
     _loadingOlder = false;
     // Where to land: where it was left, else its first unread
     // (switching away and back never jumps the view).
@@ -797,8 +799,11 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _conv          = conv;
     _root          = root;
     _markedTs      = 0; // shown again: it reads itself again (unless held)
-    _jumpTs        = 0;
-    _loadingThread = false;
+    cancelJump();
+    ++_historyLoad;
+    _refreshingThread = conv != model::kNoConv && root != 0;
+    _loadingThread = _refreshingThread &&
+                     (!_ctx.store().replies(conv, root) || !_ctx.store().findMessage(conv, root));
     // A thread reads from its root down; a short one sits at the top.
     _list->setHomeKeyEnabled(root != 0);
     _list->setBottomAligned(false);
@@ -806,22 +811,23 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     resetRows();
     subscribe();
     updateTyping();
-    // Its replies, and its root when that is older than the loaded history
-    // (a live reply can land in a thread whose root the Store lacks).
-    if (conv != model::kNoConv &&
-        (!_ctx.store().replies(conv, root) || !_ctx.store().findMessage(conv, root))) {
-        // The ring shows, not the root, until the thread's page is in.
-        _loadingThread = true;
-        rebuild(false);
-        resetRows();
+    // Refresh even a cached thread. A link can name a reply absent from the cache.
+    const uint64_t load = ++_threadLoad;
+    if (_refreshingThread) {
         std::weak_ptr<char> alive = _alive;
-        _ctx.backend().loadThread(conv, root, [this, alive, conv, root](bool, const std::string &) {
-            if (alive.expired() || !_loadingThread || conv != _conv || root != _root)
-                return;
-            _loadingThread = false;
-            rebuild(false);
-            resetRows();
-        });
+        _ctx.backend().loadThread(
+            conv, root, [this, alive, conv, root, load](bool, const std::string &) {
+                if (alive.expired() || conv != _conv || root != _root || load != _threadLoad)
+                    return;
+                _refreshingThread = false;
+                if (_loadingThread) {
+                    _loadingThread = false;
+                    rebuild(false);
+                    resetRows();
+                }
+                finishJumpPage();
+            }
+        );
     }
     updateState();
     if (conv != model::kNoConv)
@@ -1027,8 +1033,8 @@ void MessageList::onChange(const model::Change &ch) {
     } else {
         rebuild(true);
     }
-    applyOpenTarget();
-    applyJump();
+    if (!applyJump())
+        applyOpenTarget();
     scheduleEdgeCheck();
 }
 
@@ -1283,7 +1289,7 @@ void MessageList::checkEdges() {
         }
         return;
     }
-    // Land first: the bottom showing before then must not mark it read.
+    // Don't mark the temporary bottom as read while waiting for an explicit target.
     if (_openPending && applyOpenTarget()) {
         scheduleEdgeCheck(); // once the list is where it landed
         return;
@@ -1291,7 +1297,7 @@ void MessageList::checkEdges() {
     const model::Conversation &c = _ctx.store().conversation(_conv);
     // Marked unread here: it stays so, new messages and all, until opened
     // again.
-    if (_reading && !_openPending && !c.messages.empty() && !_ctx.unreadHeld(_conv, 0) &&
+    if (_reading && !_jumpTs && !_openPending && !c.messages.empty() && !_ctx.unreadHeld(_conv, 0) &&
         _list->lastVisible() >= int(_items.size()) - 1) {
         const Ts newest = c.messages.back().ts;
         if (newest > c.lastRead && newest != _markedTs && !c.messages.back().pending) {
@@ -1307,22 +1313,18 @@ void MessageList::checkEdges() {
     }
     const int first = _list->firstVisible();
     if (c.hasMoreBefore && !_loadingOlder &&
-        (c.messages.empty() || _jumpTs || (first >= 0 && first <= 3))) {
-        _loadingOlder              = true;
+        (c.messages.empty() || (_jumpTs && itemIndex(_jumpTs) < 0) || (first >= 0 && first <= 3))) {
+        _loadingOlder             = true;
         const Ts            before = c.messages.empty() ? 0 : c.messages.front().ts;
-        const ConvRef       conv   = _conv;
-        std::weak_ptr<char> alive  = _alive;
-        _ctx.backend().loadHistory(conv, before, [this, alive, conv](bool, const std::string &) {
-            if (alive.expired())
+        const uint64_t      load   = ++_historyLoad;
+        std::weak_ptr<char> alive = _alive;
+        _ctx.backend().loadHistory(_conv, before, [this, alive, load](bool, const std::string &) {
+            if (alive.expired() || load != _historyLoad)
                 return;
             _loadingOlder = false;
-            if (conv == _conv) {
-                // The page is in: a jump target it didn't bring won't come.
-                if (!applyJump())
-                    _jumpTs = 0;
-                updateState(); // an empty first page changes no messages
-                scheduleEdgeCheck();
-            }
+            updateState(); // an empty first page changes no messages
+            scheduleEdgeCheck();
+            finishJumpPage();
         });
     }
 }
@@ -1335,7 +1337,9 @@ void MessageList::layout() {
     _state->setFrame(_list->frame());
     _typing->setFrame({16, std::max(0.f, h - _typingH), std::max(0.f, w - 32), _typingH});
     placeToolbar();
-    applyOpenTarget(); // the first layout knows the height a third of which it needs
+    // Both placements need the viewport size. An explicit jump takes priority.
+    if (!applyJump())
+        applyOpenTarget();
 }
 
 void MessageList::placeToolbar() {
@@ -2329,33 +2333,44 @@ void MessageList::openCsvPreview(const model::File &f) {
     });
 }
 
-void MessageList::jumpTo(Ts ts) {
-    _jumpTs = ts;
-    if (applyJump() || _conv == model::kNoConv)
+void MessageList::jumpTo(Ts ts, std::function<void()> onMissing) {
+    _jumpTs      = ts;
+    _jumpMissing = std::move(onMissing);
+    if (applyJump() || _conv == model::kNoConv || itemIndex(ts) >= 0)
         return;
-    // Not loaded: wait for one older page (checkEdges asks for it while a
-    // jump is pending, wherever the list is scrolled) and give up when that
-    // page doesn't bring it either. So a target up to one page further back
-    // is reached, never a walk through the whole history for a deleted
-    // message. A thread's replies come in one load (Saved messages jumps to
-    // a reply).
     if (threadMode()) {
-        if (!_loadingThread && _ctx.store().replies(_conv, _root))
-            _jumpTs = 0;
+        if (!_refreshingThread)
+            finishJumpPage();
         return;
     }
     const model::Conversation &c = _ctx.store().conversation(_conv);
-    // Only an older page can still bring it in -- a target at or after what's
-    // already loaded (not found there, or newer: a live arrival still to
-    // come) is never going to show up by loading further back.
-    if (!c.hasMoreBefore || (!c.messages.empty() && ts >= c.messages.front().ts))
-        _jumpTs = 0;
+    // Let an adjacent page land before asking for a message by timestamp.
+    if (c.hasMoreBefore && (c.messages.empty() || ts < c.messages.front().ts))
+        scheduleEdgeCheck();
+    else
+        finishJumpPage();
+}
+
+void MessageList::cancelJump() {
+    _jumpTs = 0;
+    _jumpMissing = {};
+}
+
+void MessageList::finishJumpPage() {
+    if (!_jumpTs || applyJump() || itemIndex(_jumpTs) >= 0)
+        return;
+    _jumpTs = 0;
+    if (auto missing = std::exchange(_jumpMissing, {}))
+        missing();
 }
 
 bool MessageList::applyJump() {
-    if (!_jumpTs || itemIndex(_jumpTs) < 0)
+    if (!_jumpTs || _list->width() <= 0 || _list->height() <= 0 || itemIndex(_jumpTs) < 0)
         return false;
-    scrollToMessage(std::exchange(_jumpTs, 0));
+    _openPending = false;
+    const Ts ts = _jumpTs;
+    cancelJump();
+    scrollToMessage(ts);
     return true;
 }
 
@@ -2646,7 +2661,7 @@ void MessageList::saveAnchor() {
 }
 
 bool MessageList::applyOpenTarget() {
-    if (!_openPending || _root != 0 || _conv == model::kNoConv || _items.empty() ||
+    if (!_openPending || _jumpTs || _root != 0 || _conv == model::kNoConv || _items.empty() ||
         _list->height() <= 0)
         return false;
     _openPending = false;

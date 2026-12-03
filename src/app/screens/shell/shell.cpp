@@ -13,9 +13,11 @@
 #include "base/thread.h"
 #include "base/time.h"
 #include "gfx/icons_generated.h"
+#include "net/net.h"
 #include "screens/common/avatar_initial.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/mention_rank.h"
+#include "screens/common/message_text.h"
 #include "screens/common/remote_images.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/canvas_page.h"
@@ -40,6 +42,7 @@
 #include "screens/shell/shortcuts.h"
 #include "screens/shell/shell_text.h"
 #include "screens/shell/sidebar_footer.h"
+#include "screens/shell/slack_deep_link.h"
 #include "screens/shell/standin.h"
 #include "screens/shell/status_dialog.h"
 #include "screens/shell/typing_indicator.h"
@@ -61,6 +64,7 @@
 #endif
 
 #include <algorithm>
+#include <utility>
 #include <tuple>
 #include <cmath>
 #include <cstdlib>
@@ -884,6 +888,7 @@ Shell::Shell(
     ctx.quickReactions   = [this] { return quickReactions(); };
     ctx.openProfile      = [this](model::UserRef u) { showProfile(u); };
     ctx.openUrl          = [this](const std::string &url) { _ctx.app.platform().openUrl(url); };
+    ctx.openSlackLink    = [this](const std::string &url) { return openSlackLink(url); };
     // A channel we never joined is joined first.
     ctx.openMessage      = [this](ConvRef c, Ts ts, Ts thread) {
         const model::Conversation *cv =
@@ -892,10 +897,12 @@ Shell::Shell(
             jumpToMessage(c, ts, thread);
             return;
         }
+        cancelMessageJump();
+        const uint64_t request = _messageJump;
         std::weak_ptr<int> alive = _agentAlive;
         _ctx.backend().joinChannel(
-            c, [this, alive, ts, thread](ConvRef joined, const std::string &err) {
-                if (alive.expired())
+            c, [this, alive, request, ts, thread](ConvRef joined, const std::string &err) {
+                if (alive.expired() || request != _messageJump)
                     return;
                 if (joined == kNoConv)
                     showError(err);
@@ -1740,9 +1747,9 @@ void Shell::buildMain(View *parent, bool flushEdges) {
 #endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
     _search                    = areaHost->add<MessageSearch>(_ctx);
-    // A result: the conversation opened the usual way, then the
-    // jump (it waits for the first page if that is still loading).
-    _search->onResult          = [this](ConvRef conv, Ts ts) { jumpToMessage(conv, ts, 0); };
+    _search->onResult          = [this](ConvRef conv, Ts ts, Ts thread) {
+        jumpToMessage(conv, ts, thread);
+    };
     _search->onHidden          = [this] {
         if (_current != kNoConv)
             _composer->edit().focus();
@@ -2340,6 +2347,7 @@ bool Shell::removeIdleSession(const Event &e) {
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
+    cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
 #ifdef MSGA_HAVE_MESSAGES
@@ -2348,7 +2356,9 @@ void Shell::openThread(ConvRef conv, Ts root) {
 #endif
     _thread->setVisible(true); // ThreadBody fits the saved width to the window
     _splitter->setVisible(true);
+#ifndef MSGA_HAVE_MESSAGES
     _ctx.backend().loadThread(conv, root, nullptr);
+#endif
     _ctx.backend().setActiveConversation(conv, root);
     // Navigation works in the thread immediately. The first printable key
     // hands focus to its composer through typeIntoComposer. A reply being
@@ -2360,6 +2370,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
 void Shell::closeThread() {
     if (!threadOpen())
         return;
+    cancelMessageJump();
     _thread->composer->stashNow();
     static_cast<ThreadBody *>(_thread->parent())->setFull(false);
     _thread->setVisible(false);
@@ -2395,9 +2406,12 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    // A thread or channel: the channel (and
-    // the thread panel) the usual way.
-    _threadsPage->onOpenThread  = [this](ConvRef c, Ts root) { openThread(c, root); };
+    _threadsPage->onOpenThread  = [this](ConvRef c, Ts root, Ts message) {
+        if (message)
+            jumpToMessage(c, message, root);
+        else
+            openThread(c, root);
+    };
     _threadsPage->onOpenChannel = [this](ConvRef c) { open(c); };
     _sidebar->onThreads         = [this] { showPage(Page::Threads); };
 }
@@ -2407,9 +2421,6 @@ void Shell::buildThreadsPage(View *stack) {
 void Shell::buildActivityPage(View *stack) {
     _activityPage = stack->add<ActivityPage>(_ctx, _avatars);
     _activityPage->setVisible(false);
-    // A thread: the channel and the thread panel; a message: the jump to
-    // it (inside its thread for a reply).
-    _activityPage->onOpenThread  = [this](ConvRef c, Ts root) { openThread(c, root); };
     _activityPage->onOpenMessage = [this](ConvRef c, Ts ts, Ts thread) {
         jumpToMessage(c, ts, thread);
     };
@@ -2475,6 +2486,7 @@ void Shell::showPage(Page p) {
 }
 
 void Shell::leaveConversationChrome(bool keepComposer) {
+    cancelMessageJump();
     _search->hideNow();
     if (threadOpen())
         closeThread();
@@ -2534,6 +2546,194 @@ void Shell::buildScheduledPage(View *stack) {
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
 }
 
+bool Shell::openSlackLink(const std::string &url) {
+    using Kind                      = SlackDeepLink::Kind;
+    const SlackDeepLink link        = parseSlackDeepLink(url);
+    const bool          native      = isSlackUrl(url);
+    const auto          unavailable = [this, native] {
+        if (native)
+            showError(tr("This Slack link needs an available workspace or conversation."));
+        return native;
+    };
+    if (link.kind == Kind::None)
+        return unavailable();
+    _pendingSlackLink.clear();
+    if (link.kind == Kind::Workspace && link.team.empty()) {
+        if (_signedIn && _activeKey.starts_with("slack:"))
+            return true;
+        for (const auto &r : _running)
+            if (r->key.starts_with("slack:") && showWorkspaceOf(r->store))
+                return true;
+        return true; // slack://open can launch msga at the sign-in screen
+    }
+    if (link.kind == Kind::App) {
+        // App Home is rendered by Slack. Go directly to the web client to
+        // avoid a browser redirect back into our own slack:// handler.
+        std::string team = link.team;
+        if (team.empty() && _signedIn && _activeKey.starts_with("slack:"))
+            team = _ctx.store().workspaceId;
+        if (team.empty() || !_ctx.openUrl)
+            return unavailable();
+        std::string web = str::concat({"https://app.slack.com/client/", team, "/", link.id});
+        if (!link.tab.empty())
+            web += "?tab=" + link.tab;
+        _ctx.openUrl(web);
+        return true;
+    }
+
+    const Running *target     = nullptr;
+    ConvRef        conv       = kNoConv;
+    bool           connecting = false;
+    const bool     useCurrent = link.team.empty() && link.host.empty() &&
+                                (native || link.channelName || link.kind != Kind::Conversation);
+    for (const auto &r : _running) {
+        if (!r->key.starts_with("slack:"))
+            continue;
+        model::Store &store = *r->store;
+        if ((useCurrent && r->key != _activeKey) ||
+            (!link.team.empty() && !store.workspaceId.empty() && link.team != store.workspaceId))
+            continue;
+        if (!link.host.empty()) {
+            net::Url workspace;
+            if ((!store.workspaceUrl.empty() || r->live) &&
+                (!workspace.parse(store.workspaceUrl) || workspace.host != link.host))
+                continue;
+        }
+        if (!r->live) {
+            connecting = true;
+            continue;
+        }
+        ConvRef found = kNoConv;
+        if (link.kind == Kind::Conversation) {
+            if (link.channelName) {
+                for (ConvRef c = 0; c < store.conversationCount(); ++c)
+                    if (!store.conversation(c).isDirect() &&
+                        store.conversation(c).name == link.id) {
+                        found = c;
+                        break;
+                    }
+            } else {
+                found = store.findConversation(link.id);
+            }
+            if (found == kNoConv)
+                continue;
+            const model::Conversation &c = store.conversation(found);
+            if (!c.member && !c.isDirect())
+                continue;
+        }
+        if (target)
+            return unavailable(); // an unqualified link may match multiple workspaces
+        target = r.get();
+        conv   = found;
+    }
+    if (connecting && (!target || (link.team.empty() && link.host.empty() && !useCurrent))) {
+        _pendingSlackLink = url;
+        return true;
+    }
+    if (!target || !showWorkspaceOf(target->store))
+        return unavailable();
+
+    switch (link.kind) {
+    case Kind::Conversation:
+        if (link.message)
+            jumpToMessage(conv, link.message, link.thread);
+        else
+            open(conv);
+        break;
+    case Kind::User: {
+        const std::string    key   = _activeKey;
+        std::weak_ptr<int>   alive = _agentAlive;
+        const model::UserRef user  = _ctx.store().internUser(link.id);
+        _ctx.backend().openDm(user, [this, alive, key](ConvRef dest) {
+            if (alive.expired() || key != _activeKey)
+                return;
+            if (dest == kNoConv)
+                showError(tr("Couldn't open the chat."));
+            else
+                open(dest);
+        });
+        break;
+    }
+    case Kind::File:
+    case Kind::ShareFile:
+        openSlackFile(link.id, link.kind == Kind::ShareFile);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+void Shell::openSlackFile(const std::string &id, bool share) {
+    const std::string  key   = _activeKey;
+    std::weak_ptr<int> alive = _agentAlive;
+    _ctx.backend().loadFile(
+        id, [this, alive, key, share](model::File file, const std::string &error) {
+            if (alive.expired() || key != _activeKey)
+                return;
+            if (!error.empty() || file.id.empty()) {
+                showError(tr("Couldn't open the Slack file."));
+                return;
+            }
+            if (share) {
+                if (file.permalink.empty()) {
+                    showError(tr("This Slack file has no shareable link."));
+                    return;
+                }
+                _forward = showSlackFileShareDialog(
+                    _ctx,
+                    _win,
+                    file.name,
+                    [this, alive, key, url = std::move(file.permalink)](
+                        ConvRef conv, model::UserRef user
+                    ) {
+                        auto send = [this, alive, key, url](ConvRef dest) {
+                            if (alive.expired() || key != _activeKey)
+                                return;
+                            if (dest == kNoConv)
+                                showError(tr("Couldn't open the chat."));
+                            else
+                                _ctx.backend().send(dest, url, 0, nullptr);
+                        };
+                        if (conv != kNoConv)
+                            send(conv);
+                        else if (user != model::kNoUser)
+                            _ctx.backend().openDm(user, std::move(send));
+                    }
+                );
+                return;
+            }
+#ifdef MSGA_HAVE_MESSAGES
+            if (file.hasPreview()) {
+                screens::showFileViewer(_ctx, _win, nullptr, 0, file);
+                return;
+            }
+#endif
+            if (_ctx.openUrl && !file.webUrl().empty())
+                _ctx.openUrl(screens::fileUrl(file.webUrl()));
+            else
+                showError(tr("Couldn't open the Slack file."));
+        }
+    );
+}
+
+void Shell::cancelMessageJump() {
+    ++_messageJump;
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->cancelJump();
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
+        panel->list().cancelJump();
+#endif
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+void Shell::revealThreadMessage(ConvRef conv, Ts ts, Ts root) {
+    openThread(conv, root);
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
+        panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
+}
+#endif
+
 void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
     if (conv == kNoConv || !ts)
         return;
@@ -2542,14 +2742,42 @@ void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
     if (conv != _current)
         return;
 #ifdef MSGA_HAVE_MESSAGES
-    if (!thread) {
-        showMessageArea();
-        static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+    showTab(ConvTabs::kMessages);
+    if (thread) {
+        revealThreadMessage(conv, ts, thread);
         return;
     }
-    openThread(conv, thread);
-    if (screens::ThreadPanel *p = static_cast<screens::ThreadPanel *>(threadPanel()))
-        p->list().jumpTo(ts);
+    auto &messages = *static_cast<screens::MessageList *>(_messages);
+    const uint64_t request = _messageJump;
+    messages.jumpTo(ts, [this, conv, ts, request] {
+        if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
+            revealThreadMessage(conv, ts, m->threadTs);
+            return;
+        }
+        std::weak_ptr<int> alive = _agentAlive;
+        _ctx.backend().loadMessage(conv, ts, [this, alive, request, conv, ts](
+            bool ok, model::Message message
+        ) {
+            if (alive.expired() || request != _messageJump)
+                return;
+            if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
+                static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+                return;
+            }
+            if (!ok || message.ts != ts) {
+                showError(tr("Couldn't find the message."));
+                return;
+            }
+            if (message.isReply()) {
+                revealThreadMessage(conv, ts, message.threadTs);
+                return;
+            }
+            // An isolated old message belongs in the thread viewer.
+            // Inserting it into the channel history would skip the intervening pages.
+            _ctx.store().setThreadRoot(conv, std::move(message));
+            revealThreadMessage(conv, ts, ts);
+        });
+    });
 #else
     (void)ts;
     if (thread)
@@ -2628,6 +2856,7 @@ void Shell::showCanvas(bool on) {
 }
 
 void Shell::showTab(int tab) {
+    cancelMessageJump();
     showMessageArea(); // the tabs live where the messages are
     if (_current == kNoConv || (tab != ConvTabs::kCanvas && tab != ConvTabs::kFiles))
         tab = ConvTabs::kMessages;
@@ -3707,6 +3936,11 @@ bool Shell::storeAlive(const model::Store *st) const {
 void Shell::setWorkspaceLive(const std::string &key, bool live) {
     if (Running *r = findRunning(key))
         r->live = live;
+    if (live && !_pendingSlackLink.empty()) {
+        const std::string url = std::exchange(_pendingSlackLink, {});
+        if (!openSlackLink(url) && _ctx.openUrl)
+            _ctx.openUrl(url);
+    }
 }
 
 std::vector<Shell::LiveWorkspace> Shell::liveWorkspaces() const {
