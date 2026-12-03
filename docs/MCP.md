@@ -16,7 +16,7 @@ Open **Settings → System → MCP server** and turn on **Enable the MCP server*
 Nothing listens while it is off. The default port is **8765**; change it if
 something else on your computer already uses it.
 
-The server is **Unix-only** (Linux, macOS and the BSDs) and binds to
+The server is available on Linux, macOS, the BSDs and Windows, and binds to
 `127.0.0.1` only. It is reachable from this computer and never from the
 network.
 
@@ -24,8 +24,8 @@ network.
 
 Every request must carry a bearer token. msga generates one the first time you
 enable the server, 32 random bytes shown as 64 hex characters, and keeps it in
-the OS secret store (or a `0600` file in your config directory if the secret
-store is unavailable).
+msga's credential store — the OS keychain on macOS, the app's settings store on
+Linux and Windows — or a `0600` file in your config directory if that fails.
 
 - **Copy token** puts it on the clipboard.
 - **Regenerate** makes a new one and applies it at once. Clients using the old

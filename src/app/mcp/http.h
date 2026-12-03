@@ -59,7 +59,7 @@ using Handler = std::function<void(const Request &, Reply)>;
 // A loopback HTTP/1.1 server on a thread of its own. Each parsed request is
 // posted to the loop (app.post), so `handler` runs on the loop thread; the
 // reply may come later (an async Slack call) and is written by the listener
-// thread. POSIX only.
+// thread. POSIX and Winsock.
 class Listener {
 public:
     Listener(plat::App &app, Handler handler);

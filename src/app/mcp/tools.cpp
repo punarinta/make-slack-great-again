@@ -9,12 +9,14 @@
 #include "app/slack/web_api.h"
 #include "base/crypto.h"
 #include "base/str.h"
+#include "base/time.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <ctime>
+#include <cstdio>
 #include <cstdint>
+#include <ctime>
 #include <map>
 #include <optional>
 #include <set>
@@ -273,13 +275,19 @@ int64_t tsSeconds(std::string_view ts) {
 std::string isoUtc(int64_t secs) {
     if (secs <= 0)
         return {};
-    std::time_t t = std::time_t(secs);
-    std::tm     tm{};
-    if (!gmtime_r(&t, &tm))
-        return {};
-    char buf[32];
-    if (std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &tm) == 0)
-        return {};
+    const base::CivilTime t = base::utcTime(secs);
+    char                  buf[32];
+    std::snprintf(
+        buf,
+        sizeof buf,
+        "%04d-%02d-%02dT%02d:%02d:%02dZ",
+        t.year,
+        t.month,
+        t.day,
+        t.hour,
+        t.minute,
+        t.second
+    );
     return buf;
 }
 
@@ -287,13 +295,11 @@ std::string isoUtc(int64_t secs) {
 std::string humanUtc(int64_t secs) {
     if (secs <= 0)
         return {};
-    std::time_t t = std::time_t(secs);
-    std::tm     tm{};
-    if (!gmtime_r(&t, &tm))
-        return {};
-    char buf[32];
-    if (std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &tm) == 0)
-        return {};
+    const base::CivilTime t = base::utcTime(secs);
+    char                  buf[32];
+    std::snprintf(
+        buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", t.year, t.month, t.day, t.hour, t.minute
+    );
     return buf;
 }
 
@@ -3099,8 +3105,7 @@ std::string resourcesJson(const std::vector<std::string> &slugs) {
             );
             out += R"(,"description":)";
             json::escapeString(
-                out,
-                channels ? "CSV directory of Slack channels." : "CSV directory of Slack users."
+                out, channels ? "CSV directory of Slack channels." : "CSV directory of Slack users."
             );
             out += R"(,"mimeType":"text/csv"})";
         }

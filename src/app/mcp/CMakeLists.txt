@@ -15,6 +15,11 @@ target_include_directories(msga_app_mcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(msga_app_mcp PUBLIC
     msga_app_core msga_app_slack msga_net msga_base plat msga_flags)
 
+if(WIN32)
+    # Winsock: the MCP listener's loopback HTTP socket.
+    target_link_libraries(msga_app_mcp PRIVATE ws2_32)
+endif()
+
 # The MCP server's initialize result carries the app version (server.cpp).
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../../version.cmake)
 set_property(SOURCE server.cpp APPEND PROPERTY COMPILE_DEFINITIONS

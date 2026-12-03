@@ -1,3 +1,12 @@
+// winsock2.h must precede any windows.h, which a backend header may pull in.
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
+
 #include "app/mcp/http.h"
 
 #include "base/thread.h"
@@ -6,13 +15,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <map>
+
+#ifndef _WIN32
 #include <errno.h>
 #include <fcntl.h>
-#include <map>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 namespace mcp::http {
 
@@ -31,16 +43,6 @@ std::string_view trim(std::string_view s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
         s.remove_suffix(1);
     return s;
-}
-
-// Non-blocking and close-on-exec, set with fcntl: the socket() flags for these
-// (SOCK_NONBLOCK/SOCK_CLOEXEC) are Linux/BSD-only and macOS has neither. False
-// when fcntl fails, so a caller can refuse to serve on a blocking socket.
-bool setNonBlockingCloexec(int fd) {
-    if (::fcntl(fd, F_SETFD, FD_CLOEXEC) != 0)
-        return false;
-    const int flags = ::fcntl(fd, F_GETFL);
-    return flags >= 0 && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
 }
 
 } // namespace
@@ -189,34 +191,210 @@ std::string serialize(const Response &r) {
     return out;
 }
 
+namespace {
+
+// One socket type across POSIX and Winsock: an int fd there, a SOCKET here.
 #ifdef _WIN32
-// Windows is out of scope for the MCP server.
-Listener::Listener(plat::App &, Handler) : _impl(nullptr) {}
-Listener::~Listener() = default;
-bool Listener::start(int, std::string *error) {
-    if (error)
-        *error = "not supported";
-    return false;
-}
-void Listener::stop() {}
+using NativeSocket               = SOCKET;
+constexpr NativeSocket kNoSocket = INVALID_SOCKET;
 #else
+using NativeSocket               = int;
+constexpr NativeSocket kNoSocket = -1;
+#endif
+
+bool validSocket(NativeSocket s) {
+#ifdef _WIN32
+    return s != INVALID_SOCKET;
+#else
+    return s >= 0;
+#endif
+}
+
+// Winsock needs one process-wide WSAStartup. The app may start and stop the
+// server many times, so initialise once and let exit reclaim it.
+bool socketLayerStart() {
+#ifdef _WIN32
+    static const bool ok = [] {
+        WSADATA wsa{};
+        return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
+    }();
+    return ok;
+#else
+    return true;
+#endif
+}
+
+void closeSocket(NativeSocket s) {
+    if (!validSocket(s))
+        return;
+#ifdef _WIN32
+    ::closesocket(s);
+#else
+    ::close(s);
+#endif
+}
+
+// Non-blocking, and (on POSIX) close-on-exec. Windows sockets are not
+// inherited unless made so, which is the same protection.
+bool setNonBlockingCloexec(NativeSocket s) {
+#ifdef _WIN32
+    u_long one = 1;
+    return ::ioctlsocket(s, FIONBIO, &one) == 0;
+#else
+    if (::fcntl(s, F_SETFD, FD_CLOEXEC) != 0)
+        return false;
+    const int flags = ::fcntl(s, F_GETFL);
+    return flags >= 0 && ::fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0;
+#endif
+}
+
+// True when the last read/write failed only because a non-blocking socket
+// had nothing to do (or a signal interrupted the call).
+bool retryable() {
+#ifdef _WIN32
+    return ::WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+#endif
+}
+
+// > 0 bytes, 0 on orderly close (or a spurious readiness), -1 on an error.
+int readSocket(NativeSocket s, char *buf, int len) {
+#ifdef _WIN32
+    const int n = ::recv(s, buf, len, 0);
+    return n == SOCKET_ERROR ? (retryable() ? 0 : -1) : n;
+#else
+    const ssize_t n = ::read(s, buf, size_t(len));
+    if (n < 0)
+        return retryable() ? 0 : -1;
+    return int(n);
+#endif
+}
+
+// > 0 bytes written, -2 when the socket is full or a signal interrupted,
+// -1 on a fatal error.
+int writeSocket(NativeSocket s, const char *buf, int len) {
+#ifdef _WIN32
+    const int n = ::send(s, buf, len, 0);
+    if (n == SOCKET_ERROR)
+        return retryable() ? -2 : -1;
+    return n;
+#else
+    const ssize_t n = ::write(s, buf, size_t(len));
+    if (n < 0)
+        return retryable() ? -2 : -1;
+    return int(n);
+#endif
+}
+
+// One wait over the listener, the wake channel and every open connection.
+// POSIX uses poll() with a self-pipe; Windows has no selectable pipe HANDLE,
+// so its wake channel is a pair of connected loopback UDP sockets and the
+// wait is select().
+class Poller {
+public:
+    explicit Poller(NativeSocket wake) : _wake(wake) {}
+
+    void clear() { _items.clear(); }
+
+    void add(NativeSocket s, bool read, bool write) {
+        _items.push_back(Item{s, read, write, false, false});
+    }
+
+    // false on timeout or a wait error; the ready flags only mean something
+    // when it returns true.
+    bool wait(int timeoutMs) {
+#ifdef _WIN32
+        fd_set rd;
+        fd_set wr;
+        FD_ZERO(&rd);
+        FD_ZERO(&wr);
+        for (const Item &it : _items) {
+            if (it.read)
+                FD_SET(it.sock, &rd);
+            if (it.write)
+                FD_SET(it.sock, &wr);
+        }
+        timeval   tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
+        const int n = ::select(0, &rd, &wr, nullptr, &tv);
+        if (n == SOCKET_ERROR)
+            return false;
+        for (Item &it : _items) {
+            it.readable   = FD_ISSET(it.sock, &rd) != 0;
+            it.writeReady = FD_ISSET(it.sock, &wr) != 0;
+        }
+        return n > 0;
+#else
+        std::vector<pollfd> fds;
+        fds.reserve(_items.size());
+        for (const Item &it : _items) {
+            short events = 0;
+            if (it.read)
+                events |= POLLIN;
+            if (it.write)
+                events |= POLLOUT;
+            fds.push_back({it.sock, events, 0});
+        }
+        if (::poll(fds.data(), nfds_t(fds.size()), timeoutMs) <= 0)
+            return false;
+        for (size_t i = 0; i < _items.size(); ++i) {
+            _items[i].readable   = (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+            _items[i].writeReady = (fds[i].revents & POLLOUT) != 0;
+        }
+        return true;
+#endif
+    }
+
+    bool readable(NativeSocket s) const { return find(s).readable; }
+
+    // Drains the wake channel so the next wait() can block again. A pipe (or
+    // UDP socket) is non-blocking: read until it has nothing left.
+    void drainWake() {
+        char buf[64];
+        while (readSocket(_wake, buf, int(sizeof buf)) > 0) {
+        }
+    }
+
+private:
+    struct Item {
+        NativeSocket sock;
+        bool         read;
+        bool         write;
+        bool         readable   = false;
+        bool         writeReady = false;
+    };
+
+    const Item &find(NativeSocket s) const {
+        for (const Item &it : _items)
+            if (it.sock == s)
+                return it;
+        static const Item kNone{kNoSocket, false, false, false, false};
+        return kNone;
+    }
+
+    NativeSocket      _wake;
+    std::vector<Item> _items;
+};
+
+} // namespace
 
 struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
     struct Conn {
-        int         fd = -1;
-        std::string buf;        // input so far
-        std::string out;        // response bytes not yet written
-        size_t      outOff = 0; // bytes of `out` already written
+        NativeSocket fd = kNoSocket;
+        std::string  buf;        // input so far
+        std::string  out;        // response bytes not yet written
+        size_t       outOff = 0; // bytes of `out` already written
     };
 
     plat::App                                    &app;
     Handler                                       handler;
-    int                                           listen  = -1;
-    int                                           wake[2] = {-1, -1};
+    NativeSocket                                  listen   = kNoSocket;
+    NativeSocket                                  wakeRecv = kNoSocket;
+    NativeSocket                                  wakeSend = kNoSocket;
     base::Thread                                  thread;
     base::Mutex                                   lock;         // guards `out`
-    std::vector<std::pair<uint64_t, std::string>> out;          // conn id → response bytes
-    std::map<uint64_t, Conn>                      conns;        // id → open connection
+    std::vector<std::pair<uint64_t, std::string>> out;          // conn id → bytes
+    std::map<uint64_t, Conn>                      conns;        // id → connection
     uint64_t                                      nextId   = 1; // listener thread only
     // Written by stop() on the loop thread, read by the listener loop: atomic so
     // the listener is guaranteed to observe it (a plain bool would be a race).
@@ -225,8 +403,10 @@ struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
     Impl(plat::App &a, Handler h) : app(a), handler(std::move(h)) {}
 
     void wakeUp() {
-        const char                     c = 1;
-        [[maybe_unused]] const ssize_t n = ::write(wake[1], &c, 1);
+        if (!validSocket(wakeSend))
+            return;
+        const char                 c = 1;
+        [[maybe_unused]] const int n = writeSocket(wakeSend, &c, 1);
     }
 
     // Called from the loop thread (the handler's reply). Queued by connection id,
@@ -239,22 +419,29 @@ struct Listener::Impl : std::enable_shared_from_this<Listener::Impl> {
 
     void loop();
     void serve(uint64_t id, std::string &buf);
+    // Opens the wake channel (a self-pipe on POSIX, a loopback UDP pair on
+    // Windows) and closes it; false when the OS refuses.
+    bool openWake();
+    void closeWake();
     // Writes as much of `c.out` as the non-blocking socket accepts. Returns
     // false when the connection is dead (a fatal write error) and should be
-    // closed; a partial write (EAGAIN) leaves the rest buffered, and the loop
-    // watches POLLOUT for it.
+    // closed; a partial write leaves the rest buffered, and the loop waits for
+    // writability for it.
     bool flushConn(Conn &c);
 };
 
 bool Listener::Impl::flushConn(Conn &c) {
     while (c.outOff < c.out.size()) {
-        const ssize_t n = ::write(c.fd, c.out.data() + c.outOff, c.out.size() - c.outOff);
+        // Chunked so the length stays an int on every platform.
+        const size_t left = c.out.size() - c.outOff;
+        const int    n =
+            writeSocket(c.fd, c.out.data() + c.outOff, int(left > (1u << 20) ? (1u << 20) : left));
         if (n > 0) {
             c.outOff += size_t(n);
             continue;
         }
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
-            return true; // the socket is full (or a signal): retry on POLLOUT
+        if (n == -2)
+            return true; // the socket is full (or a signal): retry when writable
         return false;    // a real error (EPIPE, ECONNRESET): drop the connection
     }
     c.out.clear();
@@ -293,31 +480,25 @@ void Listener::Impl::serve(uint64_t id, std::string &buf) {
 }
 
 void Listener::Impl::loop() {
+    Poller poller(wakeRecv);
     while (!stopping) {
-        std::vector<pollfd>   fds;
-        std::vector<uint64_t> ids; // parallel to fds[2..]: the connection id
-        fds.push_back({listen, POLLIN, 0});
-        fds.push_back({wake[0], POLLIN, 0});
+        poller.clear();
+        poller.add(listen, true, false);
+        poller.add(wakeRecv, true, false);
         for (auto &[id, c] : conns) {
-            // Watch POLLOUT only when a response is still partly unwritten, so
-            // a large body (an attachment's base64, a big CSV) is flushed as
-            // the socket drains instead of being dropped on EAGAIN.
-            short events = POLLIN;
-            if (c.outOff < c.out.size())
-                events |= POLLOUT;
-            fds.push_back({c.fd, events, 0});
-            ids.push_back(id);
+            // Wait for writability only when a response is still partly
+            // unwritten, so a large body (an attachment's base64, a big CSV)
+            // is flushed as the socket drains instead of being dropped.
+            poller.add(c.fd, true, c.outOff < c.out.size());
         }
-        if (::poll(fds.data(), nfds_t(fds.size()), 500) <= 0)
+        if (!poller.wait(500))
             continue;
 
-        if (fds[1].revents & POLLIN) {
-            char b[64];
-            while (::read(wake[0], b, sizeof b) > 0) {
-            }
-        }
+        if (poller.readable(wakeRecv))
+            poller.drainWake();
+
         // Responses to write: look the id up and drop a reply whose connection
-        // has closed, rather than write to an fd the OS may have reused.
+        // has closed, rather than write to a socket the OS may have reused.
         std::vector<std::pair<uint64_t, std::string>> pending;
         {
             base::Lock l(lock);
@@ -330,57 +511,105 @@ void Listener::Impl::loop() {
             it->second.out += bytes; // flush below, so a partial write is kept
         }
         // Flush every connection that has output queued. A partial write stays
-        // in `out` and POLLOUT (above) wakes us when the socket can take more.
+        // in `out` and a writable wait (above) wakes us when the socket drains.
         for (auto it = conns.begin(); it != conns.end();) {
             if (!flushConn(it->second)) {
-                ::close(it->second.fd);
+                closeSocket(it->second.fd);
                 it = conns.erase(it);
             } else {
                 ++it;
             }
         }
 
-        if (fds[0].revents & POLLIN) {
+        if (poller.readable(listen)) {
             for (;;) {
-                const int c = ::accept(listen, nullptr, nullptr);
-                if (c < 0)
+                const NativeSocket c = ::accept(listen, nullptr, nullptr);
+                if (!validSocket(c))
                     break;
                 if (!setNonBlockingCloexec(c)) {
-                    ::close(c);
+                    closeSocket(c);
                     continue;
                 }
                 if (conns.size() >= 16) {
-                    const std::string busy =
+                    static constexpr char kBusy[] =
                         "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
                         "Connection: close\r\n\r\n";
-                    [[maybe_unused]] const ssize_t n = ::write(c, busy.data(), busy.size());
-                    ::close(c);
+                    [[maybe_unused]] const int n = writeSocket(c, kBusy, int(sizeof kBusy) - 1);
+                    closeSocket(c);
                     continue;
                 }
-                conns.emplace(nextId++, Conn{c, std::string()});
+                Conn conn;
+                conn.fd = c;
+                conns.emplace(nextId++, std::move(conn));
             }
         }
         // Reads.
-        for (size_t i = 2; i < fds.size(); ++i) {
-            const uint64_t id = ids[i - 2];
-            if (!(fds[i].revents & (POLLIN | POLLHUP | POLLERR)))
-                continue;
-            auto it = conns.find(id);
-            if (it == conns.end())
-                continue;
-            char          buf[16 * 1024];
-            const ssize_t n = ::read(it->second.fd, buf, sizeof buf);
-            if (n <= 0) {
-                ::close(it->second.fd);
-                conns.erase(it);
+        for (auto it = conns.begin(); it != conns.end();) {
+            Conn &c = it->second;
+            if (!poller.readable(c.fd)) {
+                ++it;
                 continue;
             }
-            it->second.buf.append(buf, size_t(n));
-            serve(id, it->second.buf);
+            char      buf[16 * 1024];
+            const int n = readSocket(c.fd, buf, int(sizeof buf));
+            if (n <= 0) {
+                closeSocket(c.fd);
+                it = conns.erase(it);
+                continue;
+            }
+            c.buf.append(buf, size_t(n));
+            serve(it->first, c.buf);
+            ++it;
         }
     }
     for (auto &[_, c] : conns)
-        ::close(c.fd);
+        closeSocket(c.fd);
+}
+
+// The wake channel: a self-pipe on POSIX; a pair of connected loopback UDP
+// sockets on Windows, where a pipe HANDLE cannot be select()ed.
+bool Listener::Impl::openWake() {
+#ifdef _WIN32
+    wakeRecv = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    wakeSend = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (!validSocket(wakeRecv) || !validSocket(wakeSend))
+        return false;
+    sockaddr_in recvAddr{};
+    recvAddr.sin_family      = AF_INET;
+    recvAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::bind(wakeRecv, reinterpret_cast<sockaddr *>(&recvAddr), sizeof recvAddr) != 0)
+        return false;
+    int len = sizeof recvAddr;
+    if (::getsockname(wakeRecv, reinterpret_cast<sockaddr *>(&recvAddr), &len) != 0)
+        return false;
+    if (::connect(wakeSend, reinterpret_cast<sockaddr *>(&recvAddr), sizeof recvAddr) != 0)
+        return false;
+    sockaddr_in sendAddr{};
+    sendAddr.sin_family      = AF_INET;
+    sendAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::bind(wakeSend, reinterpret_cast<sockaddr *>(&sendAddr), sizeof sendAddr) != 0)
+        return false;
+    len = sizeof sendAddr;
+    if (::getsockname(wakeSend, reinterpret_cast<sockaddr *>(&sendAddr), &len) != 0)
+        return false;
+    if (::connect(wakeRecv, reinterpret_cast<sockaddr *>(&sendAddr), sizeof sendAddr) != 0)
+        return false;
+    return setNonBlockingCloexec(wakeRecv) && setNonBlockingCloexec(wakeSend);
+#else
+    int fds[2] = {-1, -1};
+    if (::pipe(fds) != 0)
+        return false;
+    wakeRecv = fds[0];
+    wakeSend = fds[1];
+    return setNonBlockingCloexec(wakeRecv) && setNonBlockingCloexec(wakeSend);
+#endif
+}
+
+void Listener::Impl::closeWake() {
+    closeSocket(wakeRecv);
+    closeSocket(wakeSend);
+    wakeRecv = kNoSocket;
+    wakeSend = kNoSocket;
 }
 
 Listener::Listener(plat::App &app, Handler handler)
@@ -391,24 +620,37 @@ Listener::~Listener() {
 }
 
 bool Listener::start(int port, std::string *error) {
+    if (!socketLayerStart()) {
+        if (error)
+            *error = "winsock";
+        return false;
+    }
     Impl &i  = *_impl;
-    i.listen = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (i.listen < 0) {
+    i.listen = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (!validSocket(i.listen)) {
         if (error)
             *error = "socket";
         return false;
     }
-    // Non-blocking: the accept loop drains what is ready and returns to poll;
+    // Non-blocking: the accept loop drains what is ready and returns to wait;
     // a blocking listener would stall there waiting for the next connection.
     if (!setNonBlockingCloexec(i.listen)) {
         if (error)
-            *error = "fcntl";
-        ::close(i.listen);
-        i.listen = -1;
+            *error = "socket options";
+        closeSocket(i.listen);
+        i.listen = kNoSocket;
         return false;
     }
     int one = 1;
+#ifdef _WIN32
+    // SO_REUSEADDR on Windows lets another process take the port; the
+    // exclusive option is the safe equivalent of the POSIX default.
+    ::setsockopt(
+        i.listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&one), sizeof one
+    );
+#else
     ::setsockopt(i.listen, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
     sockaddr_in addr{};
     addr.sin_family      = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -417,25 +659,24 @@ bool Listener::start(int port, std::string *error) {
         ::listen(i.listen, 16) != 0) {
         if (error)
             *error = "bind";
-        ::close(i.listen);
-        i.listen = -1;
+        closeSocket(i.listen);
+        i.listen = kNoSocket;
         return false;
     }
     sockaddr_in got{};
-    socklen_t   gl = sizeof got;
+#ifdef _WIN32
+    int gl = sizeof got;
+#else
+    socklen_t gl = sizeof got;
+#endif
     ::getsockname(i.listen, reinterpret_cast<sockaddr *>(&got), &gl);
     _port = ntohs(got.sin_port);
-    if (::pipe(i.wake) != 0 || !setNonBlockingCloexec(i.wake[0]) ||
-        !setNonBlockingCloexec(i.wake[1])) {
+    if (!i.openWake()) {
         if (error)
-            *error = "pipe";
-        if (i.wake[0] >= 0)
-            ::close(i.wake[0]);
-        if (i.wake[1] >= 0)
-            ::close(i.wake[1]);
-        i.wake[0] = i.wake[1] = -1;
-        ::close(i.listen);
-        i.listen = -1;
+            *error = "wake";
+        i.closeWake();
+        closeSocket(i.listen);
+        i.listen = kNoSocket;
         _port    = 0;
         return false;
     }
@@ -454,16 +695,9 @@ void Listener::stop() {
         return;
     _impl->wakeUp();
     _impl->thread.join();
-    if (_impl->listen >= 0)
-        ::close(_impl->listen);
-    if (_impl->wake[0] >= 0) {
-        ::close(_impl->wake[0]);
-        ::close(_impl->wake[1]);
-    }
-    _impl->listen  = -1;
-    _impl->wake[0] = _impl->wake[1] = -1;
+    closeSocket(_impl->listen);
+    _impl->closeWake();
+    _impl->listen = kNoSocket;
 }
-
-#endif // _WIN32
 
 } // namespace mcp::http

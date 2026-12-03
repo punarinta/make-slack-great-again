@@ -249,9 +249,9 @@ else()
 endif()
 
 # The MCP server (src/app/mcp): a local, loopback MCP endpoint hosted by the
-# app. POSIX only — no Windows, no port build, no demo. Placed after the
+# app. Native builds only — not the port build or demo. Placed after the
 # MSGA_PLATFORM block above so MSGA_PORT is resolved before it is read.
-if(WIN32 OR MSGA_PORT OR MSGA_DEMO)
+if(MSGA_PORT OR MSGA_DEMO)
     set(_mcp_default OFF)
 else()
     set(_mcp_default ON)
