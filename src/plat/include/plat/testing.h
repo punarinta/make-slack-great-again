@@ -72,6 +72,9 @@ public:
     virtual bool badgeDot() { return false; }
     // Whether the window is currently flagged as wanting attention.
     virtual bool wantsAttention(Window &w, bool *out) { return false; }
+    // Whether the window's most recent activation went through
+    // activateInPlace() (the Wayland no-re-map path); headless records it.
+    virtual bool activatedInPlace(Window &w) { return false; }
 
     // ── Round 3 ─────────────────────────────────────────────────────────────
     // Make the next showFileDialog() answer with `paths` (empty = cancel), via

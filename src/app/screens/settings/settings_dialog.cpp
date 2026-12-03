@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 using namespace ui;
 using i18n::tr;
@@ -109,6 +110,7 @@ bool shell::Settings::*const kNotifyBools[] = {
     &shell::Settings::notifySound,
     &shell::Settings::notifyPopups,
     &shell::Settings::notifyOnceUntilRead,
+    &shell::Settings::notifyKeepInPlace,
 };
 
 // Language names stay in their own language, readable whatever the UI is.
@@ -1132,7 +1134,22 @@ void SettingsDialog::buildNotifications() {
         true
     );
     _p->notifyPopups = check(_content, tr("Show notification pop-ups"), &d.notifyPopups, true);
-    _p->notifySound  = check(_content, tr("Play a sound for notifications"), &d.notifySound, true);
+    // Wayland only: activate() recreates the toplevel to recover a minimised
+    // window, and the compositor opens that "new" window on the current
+    // workspace, so a click drags msga over (Window::activateInPlace).
+    if (std::strcmp(_ctx.app.platform().backendName(), "wayland") == 0) {
+        _p->notifyInPlace = check(
+            _content,
+            tr("Keep the window in place when a notification is clicked"),
+            &d.notifyKeepInPlace,
+            true
+        );
+        caption(
+            _content,
+            tr("Switch to msga on its own workspace instead of moving it to the current one.")
+        );
+    }
+    _p->notifySound = check(_content, tr("Play a sound for notifications"), &d.notifySound, true);
 
     // The sound chooser: the bundled chime, then the OS's own sounds (listed
     // off the UI thread, afresh each time the page opens), and a preview.
@@ -1221,6 +1238,8 @@ void SettingsDialog::syncNotifyEnabled() {
     _p->notifyHuddles->setEnabled(on);
     _p->notifyOnce->setEnabled(on);
     _p->notifyPopups->setEnabled(on);
+    if (_p->notifyInPlace)
+        _p->notifyInPlace->setEnabled(on && _draft.notifyPopups);
     _p->notifySound->setEnabled(on);
     _p->soundRow->setEnabled(on && _draft.notifySound);
     // The samples are pop-ups: nothing to try with those off.

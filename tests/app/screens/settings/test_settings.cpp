@@ -245,6 +245,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK(def.notifications);
     CHECK(def.notifyPopups); // pop-ups on unless turned off
     CHECK_FALSE(def.notifyOnceUntilRead);
+    CHECK_FALSE(def.notifyKeepInPlace);
     CHECK(def.fontSize == 1);
     CHECK(def.paletteLight == int(ui::Palette::Purple));
     CHECK(def.paletteDark == int(ui::Palette::Charcoal));
@@ -280,6 +281,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.notifySound                        = false;
     s.notifyPopups                       = false;
     s.notifyOnceUntilRead                = true;
+    s.notifyKeepInPlace                  = true;
     s.cacheLimitMb                       = 600;
     s.minimizeToTray                     = true;
     s.useTray                            = false;
@@ -327,6 +329,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_FALSE(r.notifySound);
     CHECK_FALSE(r.notifyPopups);
     CHECK(r.notifyOnceUntilRead);
+    CHECK(r.notifyKeepInPlace);
     CHECK(r.cacheLimitMb == 600);
     CHECK(r.minimizeToTray);
     CHECK_FALSE(r.useTray);

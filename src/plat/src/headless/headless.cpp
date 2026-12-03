@@ -46,6 +46,8 @@ public:
     bool   isAlwaysOnTop() const override { return _above; }
     bool   isActive() const override { return _active; }
     void   activate() override;
+    // Records that the no-re-map path was taken (see plat::Window::activateInPlace).
+    void   activateInPlace() override;
     void   setCursor(Cursor c) override { cursor = c; }
     void   setHitTest(std::function<HitArea(Point)> fn) override { hitTest = std::move(fn); }
     bool   hasSystemDecorations() const override { return _decorations == Decorations::System; }
@@ -79,11 +81,12 @@ public:
     std::vector<uint32_t>         pixels; // last presented frame
     std::vector<uint32_t>         back;   // being painted
     int                           pw = 0, ph = 0;
-    int                           framesPresented = 0;
-    bool                          framePending    = false;
-    HitArea                       lastHit         = HitArea::Client;
-    DropAction                    dropReply       = DropAction::Copy;
-    bool                          attention       = false;
+    int                           framesPresented  = 0;
+    bool                          framePending     = false;
+    HitArea                       lastHit          = HitArea::Client;
+    DropAction                    dropReply        = DropAction::Copy;
+    bool                          attention        = false;
+    bool                          activatedInPlace = false; // last activate() was activateInPlace()
     std::string                   lastToken;
 
 private:
@@ -523,6 +526,9 @@ public:
         *out = static_cast<HeadlessWindow &>(w).attention;
         return true;
     }
+    bool activatedInPlace(Window &w) override {
+        return static_cast<HeadlessWindow &>(w).activatedInPlace;
+    }
     bool readPixel(Window &win, int x, int y, uint32_t *argb) override {
         auto &w = static_cast<HeadlessWindow &>(win);
         if (x < 0 || y < 0 || x >= w.pw || y >= w.ph || w.pixels.empty())
@@ -722,13 +728,19 @@ void HeadlessWindow::setFullscreen(bool on) {
     emit({.type = EventType::StateChanged});
 }
 void HeadlessWindow::activate() {
-    _active   = true;
-    attention = false;
+    _active          = true;
+    attention        = false;
+    activatedInPlace = false;
     app->focus(this);
     if (_minimized) { // activating restores, as the OS window managers do
         _minimized = false;
         emit({.type = EventType::StateChanged});
     }
+}
+
+void HeadlessWindow::activateInPlace() {
+    activate();
+    activatedInPlace = true;
 }
 
 void HeadlessWindow::requestFrame() {
