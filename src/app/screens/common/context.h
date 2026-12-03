@@ -68,6 +68,10 @@ struct Context {
     // The Forward dialog for a message, or for one of its files ("Forward
     // this file", from the file bar's Share).
     std::function<void(ConvRef, Ts, const std::string &filePath)> forwardMessage;
+#ifdef MSGA_AGENT_INQUIRY
+    // Settings → AI assistance. Receives the edited prompt on stdin.
+    std::string agenticInquiryHandler;
+#endif
 
     // The main window: parent of file dialogs, host of the in-app file
     // browser (screens/common/file_dialogs.h). Set by the shell.

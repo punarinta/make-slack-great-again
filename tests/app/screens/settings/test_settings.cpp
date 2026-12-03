@@ -1126,6 +1126,30 @@ TEST(
 }
 #endif
 
+TEST("settings: the inquiry handler follows the build option") {
+    const std::string path = testPath();
+    file::remove(path);
+    Harness h(path);
+    auto   &dialog = h.open();
+    dialog.showPage(SettingsDialog::Page::Ai);
+    auto *field = static_cast<ui::TextField *>(dialog.find("Bash command"));
+#ifdef MSGA_AGENT_INQUIRY
+    REQUIRE(dialog.find("Agentic Inquiry Handler") != nullptr);
+    REQUIRE(field != nullptr);
+    CHECK(field->text().empty());
+    field->edit().insertText("cat > /dev/null");
+    CHECK_STR(h.saved().agenticInquiryHandler, "cat > /dev/null");
+    CHECK_STR(h.ctx.agenticInquiryHandler, "cat > /dev/null");
+#else
+    CHECK(dialog.find("Agentic Inquiry Handler") == nullptr);
+    CHECK(field == nullptr);
+    REQUIRE(file::writeAtomic(path, R"({"agenticInquiryHandler":"example-command"})"));
+    const auto saved = shell::Settings::load(path);
+    REQUIRE(saved.save(path));
+    CHECK_STR(shell::Settings::load(path).agenticInquiryHandler, "example-command");
+#endif
+}
+
 TEST("settings: AI providers connect through the inline editor") {
     const std::string path = testPath();
     file::remove(path);

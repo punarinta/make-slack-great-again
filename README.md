@@ -72,6 +72,8 @@ You can build msga yourself, for example to bake your own Slack app keys into th
 
 To build in your own Slack app's keys, follow the **[Slack setup guide](https://github.com/punarinta/make-slack-great-again/blob/master/docs/SETUP_SLACK.md)**: create a Slack app with its scopes, Socket Mode and events. The guide ends by writing the keys into `credentials.cmake` (copy `credentials.cmake.example`; the file is gitignored). The same file takes an optional GIPHY key for the GIF picker. Keys pasted in **Settings → System** take precedence over the built-in ones.
 
+Build with `-DMSGA_AGENT_INQUIRY=ON` to enable **Tell agent about...**. It opens an editable quote from a message or selection and sends the prompt to a Bash command you choose. The option defaults to off. [Setup and tmux example](docs/AGENT_INQUIRY.md)
+
 The app version lives in `version.cmake` (tracked in git). Increment `MSGA_VERSION` there before each public release.
 
 ### Step 2. Configure build environment
