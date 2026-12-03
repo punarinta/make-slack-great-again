@@ -54,8 +54,22 @@ void openFileContent(
     const bool remote = source.parse(f.source());
     const bool slack  = fromSlackLink || slackAddress(f.permalink) || slackAddress(f.external) ||
                         slackAddress(f.source()) ||
-                        (remote && slackAddress(ctx.store().workspaceUrl));
+                        ((remote || (f.source().empty() && !f.id.empty())) &&
+                         slackAddress(ctx.store().workspaceUrl));
     if (slack) {
+        // Slack Connect and older cached messages may carry only the file ID.
+        // Resolve it once in the originating workspace, as for a desktop link.
+        if (!fromSlackLink && f.source().empty() && !f.id.empty() && ctx.openSlackLink &&
+            !ctx.store().workspaceId.empty() &&
+            ctx.openSlackLink(
+                str::concat(
+                    {"slack://file?team=",
+                     net::percentEncode(ctx.store().workspaceId),
+                     "&id=",
+                     net::percentEncode(f.id)}
+                )
+            ))
+            return;
         // A workspace file page can hand the same file back as slack://file.
         // Only Slack's HTTPS upload endpoint receives the workspace credentials.
         if (!remote || source.scheme != "https" || source.port != 443 ||
@@ -133,7 +147,7 @@ void openFileContent(
         return;
     }
 
-    const auto hash = crypto::sha256(f.source());
+    const auto hash = crypto::sha256(str::concat({ctx.store().workspaceId, "\n", f.source()}));
     download(
         file::join(cache, str::concat({"files/", crypto::hex(crypto::bytes(hash)), ".", ext}))
     );

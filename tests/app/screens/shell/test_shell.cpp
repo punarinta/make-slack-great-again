@@ -5691,11 +5691,14 @@ TEST("workspaces: a Slack video handoff opens local media without reopening the 
     video.path                  = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
     video.permalink             = "https://second.slack.com/files/U0MIRA/F0VIDEO";
     const std::string native    = "slack://file?team=T0SECOND&id=F0VIDEO";
-    int               downloads = 0;
+    int                  downloads = 0;
+    std::string          destination;
+    model::Backend::Done complete;
     w.fb.onFileDownload = [&](const std::string &from, std::string to, model::Backend::Done done) {
         CHECK_STR(from, video.path);
         ++downloads;
-        done(file::writeAtomic(to, "synthetic video bytes"), {});
+        destination = std::move(to);
+        complete    = std::move(done);
     };
     std::vector<std::string> urls;
     w.ctx.openUrl = [&](const std::string &url) {
@@ -5705,6 +5708,12 @@ TEST("workspaces: a Slack video handoff opens local media without reopening the 
             CHECK(w.sh->openSlackLink(native));
     };
     REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(complete);
+    REQUIRE(w.sh->openSlackLink(native)); // another click while the same file is downloading
+    CHECK(downloads == 1);
+    CHECK(urls.empty());
+    REQUIRE(file::writeAtomic(destination, "synthetic video bytes"));
+    complete(true, {});
     REQUIRE(until([&] { return !urls.empty(); }));
     REQUIRE(urls.size() == 1);
     CHECK(downloads == 1);
@@ -5715,6 +5724,10 @@ TEST("workspaces: a Slack video handoff opens local media without reopening the 
     std::string bytes;
     CHECK(file::readAll(local, &bytes));
     CHECK_STR(bytes, "synthetic video bytes");
+    REQUIRE(w.sh->openSlackLink(native)); // the completed local copy is reusable
+    CHECK(downloads == 1);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[0], urls[1]);
     file::remove(local);
 
     // Failed downloads don't send the user back into Slack Web either.
@@ -5724,7 +5737,7 @@ TEST("workspaces: a Slack video handoff opens local media without reopening the 
     };
     REQUIRE(w.sh->openSlackLink(native));
     REQUIRE(until([&] { return downloads == 2; }));
-    CHECK(urls.size() == 1);
+    CHECK(urls.size() == 2);
 }
 
 #ifdef MSGA_HAVE_MESSAGES
@@ -5793,12 +5806,24 @@ TEST("workspaces: Word attachments save the original from messages, Files and Sl
     CHECK(downloads == 4);
     CHECK(urls.empty());
 
+    // A cached card with only an ID gets fresh metadata once from its own workspace.
+    File partial;
+    partial.id              = doc.id;
+    const std::string fresh = file::join(dir, "resolved.docx");
+    w.fb.requestedFile.clear();
+    REQUIRE(hooks().fileDialogRespond({fresh}));
+    static_cast<screens::MessageList *>(messages)->openFile(partial);
+    REQUIRE(until([&] { return file::exists(fresh); }));
+    CHECK_STR(w.fb.requestedFile, doc.id);
+    CHECK(downloads == 5);
+    CHECK(urls.empty());
+
     // The Save dialog may answer after another workspace was selected.
     REQUIRE(hooks().fileDialogRespond({file::join(dir, "other-workspace.docx")}));
     CHECK(w.sh->openSlackLink(native));
     w.ctx.backend.setTarget(w.fa);
     pump();
-    CHECK(downloads == 4);
+    CHECK(downloads == 5);
     CHECK(!file::exists(file::join(dir, "other-workspace.docx")));
     CHECK(urls.empty());
     w.ctx.backend.setTarget(w.fb);
