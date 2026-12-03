@@ -1967,11 +1967,11 @@ msgstr "通知のポップアップを表示する"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Keep the window in place when a notification is clicked"
-msgstr ""
+msgstr "通知をクリックしたときにウィンドウを移動しない"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Switch to msga on its own workspace instead of moving it to the current one."
-msgstr ""
+msgstr "msga を今のデスクトップのワークスペースへ移動させず、msga があるワークスペースに切り替えます。"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Play a sound for notifications"
