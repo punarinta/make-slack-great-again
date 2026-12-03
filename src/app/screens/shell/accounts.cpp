@@ -28,6 +28,8 @@
 #include "screens/shell/shell.h"
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
+#include "screens/shell/slack_deep_link.h"
+#include "ui/controls.h"
 
 #include <cstdlib>
 
@@ -129,6 +131,8 @@ Accounts::Accounts(
 }
 
 Accounts::~Accounts() {
+    if (_signinPrompt)
+        _win.closePopup(_signinPrompt);
     plat::App &pa = _ctx.app.platform();
     // The screens let go first (their observers move to the blank Store):
     // as on every switch, nothing may point into the old Store when the slot
@@ -359,7 +363,35 @@ void Accounts::networkChanged(bool online) {
 }
 
 bool Accounts::handleUrl(std::string_view url) {
-    return _oauth && _oauth->handleCallback(url);
+    if (_oauth && _oauth->handleCallback(url))
+        return true;
+    const std::string host = slackSigninWorkspace(url);
+    if (host.empty())
+        return false;
+
+    for (const auto &r : _running) {
+        net::Url workspace;
+        if (r->slack && r->live && workspace.parse(r->store.workspaceUrl) &&
+            workspace.host == host) {
+            switchTo(r->key);
+            return true;
+        }
+    }
+    // A browser sign-in can be cancelled or belong to another workspace.
+    // Keep the active workspace until Slack completes our own OAuth flow.
+    if (!_oauth && !_signinPrompt) {
+        auto d = ui::Dialog::confirm(
+            tr("Sign in to Slack"),
+            i18n::arg(tr("Choose %1 when Slack asks which workspace to authorize."), host),
+            tr("Continue to Slack"),
+            ui::Button::Kind::Primary,
+            ui::themed(ui::C::FormText)
+        );
+        d->onAccepted = [this] { loginWithAppKeys(); };
+        d->onClosed   = [this] { _signinPrompt = nullptr; };
+        _signinPrompt = _win.showPopup(std::move(d));
+    }
+    return true;
 }
 
 namespace {

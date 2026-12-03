@@ -337,7 +337,7 @@ void MessageSearch::activate(int index) {
         return;
     const model::Backend::SearchHit hit = _results[size_t(index)];
     if (onResult)
-        onResult(hit.conv, hit.ts);
+        onResult(hit.conv, hit.ts, hit.thread);
     close();
 }
 

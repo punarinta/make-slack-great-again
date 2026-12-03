@@ -56,6 +56,7 @@
 #include "screens/shell/desktop_entry.h"
 #include "screens/shell/settings.h"
 #include "screens/shell/shell.h"
+#include "screens/shell/slack_deep_link.h"
 #ifdef MSGA_LEGACY_IMPORT
 #include "app/legacy/legacy.h"
 #endif
@@ -77,6 +78,7 @@
 #include "screens/messages/debug_scroll.h"
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -222,6 +224,12 @@ bool parseNotificationClick(std::string_view s, uint64_t *id, std::string *actio
     return *id != 0;
 }
 
+bool linkArg(std::string_view arg) {
+    return str::startsWith(arg, "msga://") || shell::isSlackUrl(arg) ||
+           !shell::slackSigninWorkspace(arg).empty() ||
+           shell::parseSlackDeepLink(arg).kind != shell::SlackDeepLink::Kind::None;
+}
+
 } // namespace
 
 #ifdef MSGA_HOST_EXEC
@@ -257,7 +265,7 @@ int main(int argc, char **argv) {
     constexpr std::string_view demo; // no demo mode in this build: never set
 #endif
     std::string                  theme;
-    std::vector<std::string>     urls; // msga:// from the OS (an OAuth callback)
+    std::vector<std::string>     urls; // OAuth callbacks and Slack links
     int                          exitAfter = 0;
     int                          exitCode  = 0;
     // These diagnostics act on a workspace, which only the demo provides so
@@ -296,7 +304,7 @@ int main(int argc, char **argv) {
             browseAll = true;
         else if (a == "--soak")
             soakRounds = std::atoi(next().c_str());
-        else if (str::startsWith(a, "msga://"))
+        else if (linkArg(a))
             urls.push_back(a);
         // Anything else is ignored.
     }
@@ -345,6 +353,11 @@ int main(int argc, char **argv) {
     // launches did; then a second launch of ours hands its arguments to the
     // running one (which raises its window on InstanceActivated) and exits.
     if (demo.empty() &&
+        std::none_of(
+            urls.begin(),
+            urls.end(),
+            [](const std::string &url) { return !str::startsWith(url, "msga://"); }
+        ) &&
         identity::handOffToEarlierVersion(urls.empty() ? std::string() : urls.front()))
         return 0;
     std::vector<std::string>   args(argv + 1, argv + argc);
@@ -524,9 +537,9 @@ int main(int argc, char **argv) {
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
     // A restart (an applied update, new Slack app keys) runs with the same
-    // arguments, minus a one-off OAuth callback URL or notification click.
+    // arguments, minus a one-off deep link, OAuth callback, or notification click.
     for (const std::string &a : args)
-        if (!str::startsWith(a, "msga://") && !str::startsWith(a, kNotificationClickArg))
+        if (!linkArg(a) && !str::startsWith(a, kNotificationClickArg))
             sh.restartArgs.push_back(a);
 #ifdef MSGA_SELF_UPDATE
     // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
@@ -576,14 +589,27 @@ int main(int argc, char **argv) {
 #endif
 
     std::optional<shell::Accounts> accounts;
+    const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
+        if ((accounts && accounts->handleUrl(url)) || sh.openSlackLink(url)) {
+            LOG_DEBUG("shell", "Handled Slack deep link");
+            sh.restore(token);
+            return true;
+        }
+        return false;
+    };
     app->onEvent = [&](const plat::Event &e) {
-        // msga:// URLs (the OAuth callback): opened by the OS, or handed over
-        // by a second launch — which also comes as InstanceActivated with the
-        // same URL among its args, so only OpenUrls counts.
-        if (accounts && e.type == plat::EventType::OpenUrls)
-            for (const std::string &s : e.strings)
-                if (str::startsWith(s, "msga://"))
-                    accounts->handleUrl(s);
+        // Apple Events deliver slack:// URLs independently of argv. Linux
+        // and Windows launch the executable with the URL (handled below).
+        if (e.type == plat::EventType::OpenUrls)
+            for (const std::string &url : e.strings) {
+                if (accounts && accounts->handleUrl(url)) {
+                    sh.restore(e.activationToken);
+#if defined(__APPLE__) || defined(MSGA_PORT)
+                } else if (shell::isSlackUrl(url)) {
+                    openSlack(url, e.activationToken);
+#endif
+                }
+            }
         if (accounts && e.type == plat::EventType::NetworkChanged)
             accounts->networkChanged(e.online);
         sh.handleAppEvent(e);
@@ -595,6 +621,12 @@ int main(int argc, char **argv) {
                 std::string action;
                 if (parseNotificationClick(s, &id, &action))
                     sh.activateNotification(id, action, e.activationToken);
+                else if (str::startsWith(s, "msga://")) {
+                    if (accounts)
+                        accounts->handleUrl(s);
+                } else if (linkArg(s) && !openSlack(s, e.activationToken)) {
+                    pa.openUrl(s);
+                }
             }
     };
 
@@ -632,8 +664,12 @@ int main(int argc, char **argv) {
             acc.setClaudeHost(dest, msga);
         };
         acc.start();
-        for (const std::string &u : urls)
-            acc.handleUrl(u);
+        for (const std::string &url : urls) {
+            if (str::startsWith(url, "msga://"))
+                acc.handleUrl(url);
+            else if (!openSlack(url))
+                pa.openUrl(url);
+        }
         // Whatever the probe above wasn't ready to handle yet (see
         // missedEvents), now that the real onEvent exists.
         for (const plat::Event &e : missedEvents)

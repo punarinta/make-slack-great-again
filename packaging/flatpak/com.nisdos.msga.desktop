@@ -10,4 +10,4 @@ Categories=Network;InstantMessaging;Chat;
 Keywords=Slack;chat;messaging;Claude;
 StartupNotify=true
 StartupWMClass=com.nisdos.msga
-MimeType=x-scheme-handler/msga;
+MimeType=x-scheme-handler/msga;x-scheme-handler/slack;

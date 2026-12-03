@@ -1,7 +1,7 @@
 #include "screens/shell/files_page.h"
 
 #include "app/screens/common/file_badge.h"
-#include "app/screens/common/message_text.h"
+#include "app/screens/common/downloads.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -263,9 +263,7 @@ void FilesPage::activate(size_t i) {
         return;
     }
 #endif
-    const std::string &where = f.webUrl();
-    if (_ctx.openUrl && !where.empty())
-        _ctx.openUrl(screens::fileUrl(where));
+    screens::openFileContent(_ctx, f, _alive);
 }
 
 } // namespace shell
