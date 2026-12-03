@@ -4312,19 +4312,20 @@ TEST("notifications: keep-in-place focuses without the Wayland re-map") {
     pump();
     const uint64_t id = lastNotification(nullptr);
     REQUIRE(id > before);
+    // Settings → Notifications "keep the window in place": activateInPlace(),
+    // so the compositor does not move the window to its workspace.
+    w.settings.notifyKeepInPlace = true;
+    click(id);
+    CHECK(hooks->activatedInPlace(w.win->native()));
     // Default: the click raises the window through activate() (the Wayland
     // backend re-maps there).
-    click(id);
-    CHECK_FALSE(hooks->activatedInPlace(w.win->native()));
-    // Settings → Notifications "keep the window in place": activateInPlace()
-    // instead, so the compositor does not move the window to its workspace.
-    w.settings.notifyKeepInPlace = true;
+    w.settings.notifyKeepInPlace = false;
     w.post(w.b, "D0MIRA", "and again"); // general is open now: no alert from it
     pump();
     const uint64_t id2 = lastNotification(nullptr);
     REQUIRE(id2 > id);
     click(id2);
-    CHECK(hooks->activatedInPlace(w.win->native()));
+    CHECK_FALSE(hooks->activatedInPlace(w.win->native()));
 }
 
 TEST("workspaces: each tile shows its own dot; the badge sums the unmuted ones") {
