@@ -10,8 +10,10 @@ From a checkout of this change, run the following on the computer containing you
 mkdir -p "$HOME/.local/bin" "$HOME/.agents/skills/msga-slack"
 install -m 755 docs/skills/msga-slack/scripts/msga.py "$HOME/.local/bin/msga-slack"
 cp -R docs/skills/msga-slack/. "$HOME/.agents/skills/msga-slack/"
-msga-slack status
+msga-slack --help
 ```
+
+With MSGA open and signed in, run `msga-slack status --live` to list its workspaces. Plain `status` reports what the cache knows and whether the desktop is running.
 
 The second install path is for agents that discover skills in `~/.agents/skills`. For Claude Code use `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference. On Windows, copy the skill directory to your client's skill directory and invoke the helper with `py -3 docs/skills/msga-slack/scripts/msga.py`.
 
