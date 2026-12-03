@@ -1,5 +1,6 @@
 #include "app/agent_cli/commands.h"
 #include "app/agent_cli/catalog.h"
+#include "app/mrkdwn/markdown.h"
 #include "app/slack/slack_json.h"
 #include "app/slack/web_api.h"
 #include "base/crypto.h"
@@ -126,6 +127,7 @@ void findBroadcasts(std::string_view text, std::set<std::string> &broadcasts) {
 struct Literal {
     std::string           text, fallback, blocks;
     int                   trailingNewlines = 0;
+    bool                  structured       = false;
     std::set<std::string> people, groups, broadcasts;
 };
 
@@ -184,7 +186,7 @@ void writePlain(json::Writer &elements, std::string_view text) {
         elements.beginObject().key("type").value("text").key("text").value(text).endObject();
 }
 
-std::string literal(const Options &opts, std::string_view body, Literal &out) {
+std::string prepareText(std::string_view body, Literal &out) {
     if (body.size() > 4 * 12000 + 1024)
         return "text_too_long";
     out.text = body;
@@ -203,8 +205,12 @@ std::string literal(const Options &opts, std::string_view body, Literal &out) {
             return "text_has_control_characters";
         visible |= !utf8::isSpace(cp);
     }
-    if (!visible)
-        return "text_empty";
+    return visible ? "" : "text_empty";
+}
+
+std::string literal(const Options &opts, std::string_view body, Literal &out) {
+    if (auto why = prepareText(body, out); !why.empty())
+        return why;
     json::Writer w;
     w.beginArray()
         .beginObject()
@@ -268,6 +274,173 @@ std::string literal(const Options &opts, std::string_view body, Literal &out) {
         return "too_many_mentions";
     out.blocks = w.endArray().endObject().endArray().endObject().endArray().take();
     return {};
+}
+
+// Only Slack mentions can alert another person. Parse them in mrkdwn
+// as well as Block Kit's typed rich-text elements before checking the target.
+bool markupMentions(std::string_view text, Literal &out) {
+    findBroadcasts(text, out.broadcasts);
+    for (auto start = text.find('<'); start != text.npos; start = text.find('<', start + 1)) {
+        const auto end = text.find_first_of("<>", start + 1);
+        if (end == text.npos || text[end] != '>')
+            continue;
+        auto tag = text.substr(start + 1, end - start - 1);
+        tag      = tag.substr(0, tag.find('|'));
+        if (tag.starts_with('@')) {
+            if (!id(tag.substr(1), "UW"))
+                return false;
+            out.people.emplace(tag.substr(1));
+        } else if (tag.starts_with("!subteam^")) {
+            if (!id(tag.substr(8), "S"))
+                return false;
+            out.groups.emplace(tag.substr(8));
+        } else if (tag == "!here" || tag == "!channel" || tag == "!everyone") {
+            out.broadcasts.emplace(tag.substr(1));
+        } else if (tag.starts_with('!') && !tag.starts_with("!date^")) {
+            return false;
+        }
+        start = end;
+    }
+    return true;
+}
+
+bool blockMentions(json::Value node, Literal &out) {
+    if (node.isObject()) {
+        std::set<std::string_view> keys;
+        for (const auto field : node)
+            if (!keys.insert(field.key()).second)
+                return false;
+    }
+    const auto type = node["type"].str();
+    if (type == "user") {
+        if (!id(node["user_id"].str(), "UW"))
+            return false;
+        out.people.emplace(node["user_id"].str());
+    } else if (type == "usergroup") {
+        if (!id(node["usergroup_id"].str(), "S"))
+            return false;
+        out.groups.emplace(node["usergroup_id"].str());
+    } else if (type == "broadcast") {
+        const auto range = node["range"].str();
+        if (range != "here" && range != "channel" && range != "everyone")
+            return false;
+        out.broadcasts.emplace(range);
+    }
+    if (node["text"].isString() && !markupMentions(node["text"].str(), out))
+        return false;
+    for (const auto child : node)
+        if ((child.isObject() || child.isArray()) && !blockMentions(child, out))
+            return false;
+    return true;
+}
+
+// The Slack composer supports emphasis and lists. A Markdown heading is
+// presented as a bold line in Slack, except inside a fenced code sample.
+std::string markdownHeadings(std::string_view input) {
+    std::string text;
+    bool        fence = false, first = true;
+    for (auto line : str::split(input, '\n')) {
+        if (!first)
+            text.push_back('\n');
+        first           = false;
+        const auto body = str::trim(line);
+        if (body.starts_with("```"))
+            fence = !fence;
+        const auto hashes = body.find_first_not_of('#');
+        if (!fence && hashes >= 1 && hashes <= 6 && body[hashes] == ' ') {
+            const auto heading = str::trim(body.substr(hashes));
+            if (!heading.empty()) {
+                text += "**";
+                text.append(heading);
+                text += "**";
+                continue;
+            }
+        }
+        text.append(line);
+    }
+    return text;
+}
+
+std::string sendContent(const Options &opts, json::Value req, Literal &out) {
+    const auto format = req["content_type"].str("text/plain");
+    const auto blocks = req["blocks"];
+    const auto body   = req["text"].str();
+    if (format != "text/plain" && format != "text/markdown")
+        return "invalid_content_type";
+    if (!blocks.exists() && format == "text/plain")
+        return literal(opts, body, out);
+    out.structured = true;
+    if (blocks.exists()) {
+        if (!blocks.isArray() || !blocks.size() || blocks.size() > 50)
+            return "invalid_blocks";
+        for (const auto b : blocks)
+            if (!b.isObject() || b["type"].str().empty())
+                return "invalid_blocks";
+        out.blocks = json::write(blocks);
+        if (out.blocks.size() > 64 * 1024 || !blockMentions(blocks, out))
+            return "invalid_blocks";
+    }
+    if (!body.empty() || !blocks.exists()) {
+        if (auto why = prepareText(body, out); !why.empty())
+            return why;
+        if (!markupMentions(out.text, out))
+            return "unsupported_tag";
+        if (format == "text/markdown") {
+            auto composed = mrkdwn::compose(markdownHeadings(out.text), !blocks.exists());
+            out.fallback  = std::move(composed.mrkdwn);
+            if (!blocks.exists())
+                out.blocks = std::move(composed.blocks);
+        } else {
+            // Keep plain text and the same fallback escaping as a literal send.
+            Literal fallback;
+            if (auto why = literal(opts, body, fallback); !why.empty())
+                return why;
+            out.fallback = std::move(fallback.fallback);
+        }
+    }
+    if ((!out.broadcasts.empty() || !out.groups.empty()) && !opts.allowBroadcast)
+        return "broadcast_not_allowed";
+    if (out.people.size() + out.groups.size() > 20)
+        return "too_many_mentions";
+    return {};
+}
+
+// Slack returns object keys in a different order and assigns IDs to blocks.
+// Keep order for arrays and match content and caller-supplied IDs exactly.
+bool sameBlockValue(json::Value sent, json::Value read, int depth = 0) {
+    if (sent.type() != read.type())
+        return false;
+    if (sent.isArray()) {
+        if (sent.size() != read.size())
+            return false;
+        auto rhs = read.begin();
+        for (const auto value : sent) {
+            if (!sameBlockValue(value, *rhs, depth + 1))
+                return false;
+            ++rhs;
+        }
+        return true;
+    }
+    if (sent.isObject()) {
+        for (const auto value : sent)
+            if (!sameBlockValue(value, read[value.key()], depth + 1))
+                return false;
+        for (const auto value : read) {
+            if (sent.has(value.key()))
+                continue;
+            if (depth == 1 && value.key() == "block_id" && value.isString())
+                continue;
+            if (value.key() == "verbatim" && read["type"].str() == "mrkdwn" && value.isBool() &&
+                !value.boolean())
+                continue;
+            if (value.key() == "emoji" && read["type"].str() == "plain_text" && value.isBool() &&
+                value.boolean())
+                continue;
+            return false;
+        }
+        return true;
+    }
+    return json::write(sent) == json::write(read);
 }
 
 std::optional<std::string> plainText(json::Value blocks) {
@@ -665,8 +838,13 @@ Result send(
     out.key("client_msg_id").value(clientId);
     std::string form;
     addParam(form, "channel", opts.channel);
-    addParam(form, "text", text.fallback);
+    if (!text.fallback.empty())
+        addParam(form, "text", text.fallback);
     addParam(form, "blocks", text.blocks);
+    if (text.structured) {
+        addParam(form, "unfurl_links", "false");
+        addParam(form, "unfurl_media", "false");
+    }
     addParam(form, "client_msg_id", clientId);
     if (!opts.thread.empty())
         addParam(form, "thread_ts", opts.thread);
@@ -684,8 +862,18 @@ Result send(
     json::Value    msg;
     if (!getMessage(api, opts, ts, opts.thread, history, msg) || !msg.exists())
         return finish(out, Unverified, "post_read_back_failed");
-    const bool exact = plainText(msg["blocks"]) == text.text;
-    out.key("text_matches").value(exact);
+    bool exact;
+    if (text.structured) {
+        json::Document expected;
+        const bool     blocksMatch =
+            expected.parse(text.blocks) && sameBlockValue(expected.root(), msg["blocks"]);
+        const bool fallbackMatches = text.fallback.empty() || msg["text"].str() == text.fallback;
+        out.key("blocks_match").value(blocksMatch).key("text_matches").value(fallbackMatches);
+        exact = blocksMatch && fallbackMatches;
+    } else {
+        exact = plainText(msg["blocks"]) == text.text;
+        out.key("text_matches").value(exact);
+    }
     const auto thread        = msg["thread_ts"].str();
     const bool correctThread = thread == opts.thread || (opts.thread.empty() && thread == ts);
     if (msg["user"].str() != sender || !correctThread || !exact)
@@ -862,7 +1050,9 @@ int readError(const std::string &error) {
 
 // One bounded page. The caller follows Slack's cursor and can set inclusive
 // bounds or request exactly one timestamp, including a reply within a thread.
-Result readPage(Api &api, const Options &opts, json::Value request, json::Writer &out) {
+Result readPage(
+    Api &api, const Options &opts, json::Value request, json::Writer &out, std::string_view host
+) {
     const auto oldest = request["oldest"].str(), latest = request["latest"].str();
     const auto target = request["target_ts"].str(), cursor = request["cursor"].str();
     const auto count = request["limit"].integer(100);
@@ -940,8 +1130,9 @@ Result readPage(Api &api, const Options &opts, json::Value request, json::Writer
             .key("text_missing")
             .value(text.empty())
             .key("text")
-            .value(text)
-            .endObject();
+            .value(text);
+        writeMessageDetails(out, msg, opts.channel, host);
+        out.endObject();
     }
     const auto next = reply.root()["response_metadata"]["next_cursor"].str();
     out.endArray()
@@ -963,7 +1154,7 @@ bool validFields(json::Value request, const Options &opts) {
             ((k == "id" || k == "draft_id") && (opts.verb == "show" || opts.versioned())) ||
             (k == "expect_updated" && opts.versioned()) ||
             (k == "expect_user" && (opts.textChange() || opts.versioned())) ||
-            (k == "text" && opts.textChange()) ||
+            (k == "text" && opts.textChange()) || (k == "content_type" && opts.verb == "send") ||
             (opts.verb == "read" &&
              (k == "target_ts" || k == "oldest" || k == "latest" || k == "cursor"))) {
             if (!f.isString())
@@ -974,6 +1165,9 @@ bool validFields(json::Value request, const Options &opts) {
             (k == "allow_broadcast" && opts.textChange())
         ) {
             if (!f.isBool())
+                return false;
+        } else if (k == "blocks" && opts.verb == "send") {
+            if (!f.isArray())
                 return false;
         } else if (k != "limit" || opts.verb != "read" || !f.isInt()) {
             return false;
@@ -1031,7 +1225,8 @@ Result execute(
         return finish(out, NotSignedIn, "workspace_sign_in_mismatch");
     Literal text;
     if (opts.textChange()) {
-        const auto err = literal(opts, request["text"].str(), text);
+        const auto err = opts.verb == "send" ? sendContent(opts, request, text)
+                                             : literal(opts, request["text"].str(), text);
         if (!err.empty())
             return finish(out, Usage, err);
         out.key("text")
@@ -1042,6 +1237,12 @@ Result execute(
             .value(crypto::hex(crypto::bytes(crypto::sha256(text.text))))
             .key("trailing_newlines_trimmed")
             .value(text.trailingNewlines);
+        if (text.structured) {
+            json::Document blocks;
+            if (blocks.parse(text.blocks))
+                out.key("blocks").value(blocks.root());
+            out.key("content_type").value(request["content_type"].str("text/plain"));
+        }
         if (!text.broadcasts.empty()) {
             out.key("broadcasts").beginArray();
             for (const auto &mention : text.broadcasts)
@@ -1063,19 +1264,26 @@ Result execute(
     opts.sender       = sender;
     if (auth.root()["team_id"].str() != workspace || !id(sender, "UW"))
         return finish(out, NotSignedIn, "workspace_sign_in_mismatch");
+    net::Url   url;
+    const auto host = url.parse(auth.root()["url"].str()) && url.scheme == "https" &&
+                              url.port == 443 && slackHost(url.host)
+                          ? url.host
+                          : std::string();
     if (catalog) {
         const Call scoped =
             [&](std::string_view method, std::string form, json::Document &doc, int timeoutMs) {
                 return api.call(method, std::move(form), doc, timeoutMs);
             };
         const CatalogAccess empty{};
-        return executeCatalog(request, scoped, sender, catalogAccess ? *catalogAccess : empty);
+        return executeCatalog(
+            request,
+            scoped,
+            sender,
+            catalogAccess ? *catalogAccess : empty,
+            host,
+            id(auth.root()["enterprise_id"].str(), "E")
+        );
     }
-    net::Url   url;
-    const auto host = url.parse(auth.root()["url"].str()) && url.scheme == "https" &&
-                              url.port == 443 && slackHost(url.host)
-                          ? url.host
-                          : std::string();
     out.key("workspace")
         .value(workspace)
         .key("team_name")
@@ -1089,7 +1297,7 @@ Result execute(
     if (action == "status")
         return finish(out, Ok);
     if (action == "read")
-        return readPage(api, opts, request, out);
+        return readPage(api, opts, request, out, host);
     if (opts.textChange() ||
         (opts.versioned() && (!opts.peer.empty() || opts.channel.starts_with("D")))) {
         const auto why = checkTarget(api, opts, text, out);

@@ -24,5 +24,7 @@ std::shared_ptr<Request> takeRequest(const std::string &cacheDir, std::string_vi
 
 // Applied changes require a user-managed grant in the application config directory.
 bool permitted(const std::string &configDir, json::Value request);
+// Check verified files.info metadata for a download before releasing its bytes.
+bool permittedFile(const std::string &configDir, json::Value request, json::Value file);
 
 } // namespace agent_cli

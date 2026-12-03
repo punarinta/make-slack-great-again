@@ -13,12 +13,25 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
+#include <cstdio>
+#include <map>
 #include <tuple>
 #include <set>
 #include <mutex>
 #include <vector>
 
 namespace agent_cli {
+
+// Only this immutable projection crosses from the UI loop to a signed-in CLI request.
+struct CatalogDirectory {
+    struct Room {
+        std::string name, unreadType;
+        bool        muted;
+    };
+    std::map<std::string, Room, std::less<>>        rooms;
+    std::map<std::string, std::string, std::less<>> handles, direct;
+};
 namespace {
 
 using V = json::Value;
@@ -32,14 +45,24 @@ struct Operation {
 };
 
 constexpr Operation operations[] = {
-    {"channels list", "conversations.list", "query cursor limit type"},
-    {"channels mine", "users.conversations", "query cursor limit type"},
+    {"channels list", "conversations.list", "query cursor limit type sort query_targets"},
+    {"channels mine", "users.conversations", "query cursor limit type sort query_targets"},
     {"users search", "users.list", "query cursor limit"},
-    {"search", "search.messages", "query cursor limit"},
-    {"unreads", "", "cursor limit mentions_only include_muted include_messages"},
-    {"saved list", "saved.list", "cursor limit include_messages type"},
-    {"groups list", "usergroups.list", "query cursor limit include_users include_disabled"},
-    {"groups mine", "usergroups.list", "query cursor limit include_users include_disabled"},
+    {"directory channels", "conversations.list", "cursor limit"},
+    {"directory users", "users.list", "cursor limit"},
+    {"search",
+     "search.messages",
+     "query cursor limit filter_in_channel filter_in_im_or_mpim filter_users_with "
+     "filter_users_from filter_date_before filter_date_after filter_date_on filter_date_during "
+     "filter_threads_only"},
+    {"unreads", "", "cursor limit mentions_only include_muted include_messages types max_messages"},
+    {"saved list", "saved.list", "cursor limit include_messages type max_messages"},
+    {"groups list",
+     "usergroups.list",
+     "query cursor limit include_users include_disabled include_count"},
+    {"groups mine",
+     "usergroups.list",
+     "query cursor limit include_users include_disabled include_count"},
     {"files list", "files.list", "channel cursor limit type"},
     {"files info", "files.info", "file"},
     {"files download", "", "file"},
@@ -118,12 +141,18 @@ bool validFields(const Operation &op, V r) {
         if (!containsWord(op.fields, k))
             return false;
         if (containsWord(
-                "include_muted include_users include_messages include_disabled mentions_only", k
+                "include_muted include_users include_messages include_disabled include_count "
+                "mentions_only filter_threads_only",
+                k
             )) {
             if (!v.isBool())
                 return false;
-        } else if (k == "limit") {
-            if (!v.isInt() || v.integer() < 1 || v.integer() > 100)
+        } else if (k == "limit" || k == "max_messages") {
+            const int max = k == "limit" && (op.name.starts_with("channels ") ||
+                                             op.name.starts_with("directory "))
+                                ? 999
+                                : 100;
+            if (!v.isInt() || v.integer() < 1 || v.integer() > max)
                 return false;
         } else if (k == "date_due") {
             if (!v.isInt() || v.integer() < 0 || v.integer() > 253402300799LL)
@@ -176,7 +205,9 @@ Result failure(V r, int code, S why) {
 
 class Calls {
 public:
-    explicit Calls(const Call &call) : _call(call), _deadline(base::monotonicMs() + 60000) {}
+    Calls(const Call &call, S host)
+        : workspaceHost(host), _call(call), _deadline(base::monotonicMs() + 60000) {}
+    const S     workspaceHost;
     std::string operator()(S method, std::string form, json::Document &doc) const {
         const auto left = _deadline - base::monotonicMs();
         if (left <= 0)
@@ -224,13 +255,100 @@ std::string roomType(V room) {
     return room["is_private"].boolean() ? "private_channel" : "public_channel";
 }
 
-void message(W &out, V m) {
-    copy(out, m, {"ts", "thread_ts", "user", "username", "text", "reply_count", "permalink"});
-    const auto channel = m["channel"];
-    if (channel.isObject())
-        out.key("channel").value(channel["id"].str());
-    else if (channel.isString())
-        out.key("channel").value(channel.str());
+// Files can be shared directly, in a forwarded message, or through a Block
+// Kit image's slack_file. A later copy can fill in an ID-only reference.
+struct FileSummary {
+    S       id, name, title, mime;
+    int64_t size = -1;
+};
+
+class MessageFiles {
+public:
+    void add(FileSummary file) {
+        if (!validId(file.id, "F"))
+            file.id = {};
+        if (file.id.empty() && file.name.empty() && file.title.empty() && file.mime.empty())
+            return;
+        if (!file.id.empty()) {
+            const auto [it, inserted] = _indices.emplace(file.id, _files.size());
+            if (!inserted) {
+                auto &previous = _files[it->second];
+                if (previous.name.empty())
+                    previous.name = file.name;
+                if (previous.title.empty())
+                    previous.title = file.title;
+                if (previous.mime.empty())
+                    previous.mime = file.mime;
+                if (previous.size < 0)
+                    previous.size = file.size;
+                return;
+            }
+        }
+        _files.push_back(file);
+    }
+
+    void addSlack(V file) {
+        if (file.isObject())
+            add(
+                {file["id"].str(),
+                 file["name"].str(),
+                 file["title"].str(),
+                 file["mimetype"].str(),
+                 file["size"].integer(-1)}
+            );
+    }
+
+    void blockFiles(V node) {
+        if (node.isObject())
+            addSlack(node["slack_file"]);
+        for (V child : node)
+            if (child.isObject() || child.isArray())
+                blockFiles(child);
+    }
+
+    void write(W &out) const {
+        out.key("files").beginArray();
+        for (const auto &f : _files) {
+            out.beginObject();
+            if (!f.id.empty())
+                out.key("id").value(f.id);
+            if (!f.name.empty())
+                out.key("name").value(f.name);
+            if (!f.title.empty())
+                out.key("title").value(f.title);
+            if (!f.mime.empty())
+                out.key("mimetype").value(f.mime);
+            if (f.size >= 0)
+                out.key("size").value(f.size);
+            out.endObject();
+        }
+        out.endArray();
+    }
+
+private:
+    std::vector<FileSummary> _files;
+    std::map<S, size_t>      _indices;
+};
+
+bool exactMessage(V m, S channel, S ts, S thread = {}) {
+    const auto target = m["channel"], root = m["thread_ts"];
+    return m.isObject() && m["ts"].str() == ts &&
+           (!target.exists() ||
+            (target.isObject() ? target["id"].str() : target.str()) == channel) &&
+           (thread.empty() || root.str() == thread || (ts == thread && root.str().empty()));
+}
+
+void message(W &out, V m, S channel, S host) {
+    copy(out, m, {"ts", "thread_ts", "user", "text", "reply_count"});
+    const auto rawChannel = m["channel"];
+    if (rawChannel.isObject())
+        channel = rawChannel["id"].str(channel);
+    else if (rawChannel.isString())
+        channel = rawChannel.str();
+    if (!channel.empty())
+        out.key("channel").value(channel);
+    out.key("user_id").value(m["user"].str()).key("bot_id").value(m["bot_id"].str());
+    writeMessageDetails(out, m, channel, host);
 }
 
 void fileFields(W &out, V f) {
@@ -248,69 +366,200 @@ bool channelTypes(S types) {
     return true;
 }
 
-Result directories(V r, const Operation &op, Calls &call, S user) {
-    const bool people = op.name == "users search";
-    auto       query  = r["query"].str();
+bool listHas(S list, S value) {
+    for (S part : str::split(list, ','))
+        if (str::iequals(str::trim(part), value))
+            return true;
+    return false;
+}
+
+struct DirectoryRow {
+    std::string id, name, topic, purpose, type, peer, display, real, email, title, dm;
+    int64_t     members = 0;
+    int         rank    = 0;
+    bool        member  = false;
+};
+
+Result directories(V r, const Operation &op, Calls &call, S user, const CatalogAccess &access) {
+    const bool people   = op.name == "users search" || op.name == "directory users";
+    const bool resource = op.name.starts_with("directory ");
+    const bool mine     = op.name == "channels mine";
+    S          query    = str::trim(r["query"].str());
     if (query.starts_with(people ? "@" : "#"))
         query.remove_prefix(1);
-    if (people && query.empty())
+    if (op.name == "users search" && query.empty())
         return failure(r, 2, "query_required");
-    const auto types = r["type"].str("public_channel,private_channel,im,mpim");
+    const S types = r["type"].str(
+        mine ? "public_channel,private_channel" : "public_channel,private_channel,im,mpim"
+    );
     if (!people && !channelTypes(types))
         return failure(r, 2, "invalid_channel_type");
-    const int   limit = int(r["limit"].integer(50));
-    std::string cursor(r["cursor"].str());
-    W           out;
-    out.beginObject().key(people ? "users" : "channels").beginArray();
-    size_t                count = 0;
-    std::set<std::string> seen;
-    for (int page = 0; page < 20 && count == 0; ++page) {
+    const S targets = r["query_targets"].str("name");
+    for (S part : str::split(targets, ','))
+        if (!containsWord("name topic purpose", str::trim(part)))
+            return failure(r, 2, "invalid_query_target");
+    const S sort = r["sort"].str("id");
+    if (!containsWord("id name popularity", sort))
+        return failure(r, 2, "invalid_sort");
+    const int   limit    = int(r["limit"].integer(resource ? 999 : people ? 10 : 100));
+    // Earlier CLI versions returned a Slack cursor. Continue those pages if supplied.
+    const S     incoming = r["cursor"].str();
+    int         offset   = 0;
+    std::string cursor;
+    if (incoming.starts_with("o:")) {
+        offset = indexOf(incoming, 'o', 0);
+        if (offset < 0)
+            return failure(r, 2, "invalid_cursor");
+    } else
+        cursor = std::string(incoming);
+    std::vector<DirectoryRow> rows;
+    std::set<std::string>     cursors, ids;
+    for (int page = 0;; ++page) {
+        if (page >= 500)
+            return failure(r, 16, "directory_too_large");
         std::string form;
         if (!people) {
             addParam(form, "types", types);
             addParam(form, "exclude_archived", "true");
-            if (op.name == "channels mine")
+            if (mine)
                 addParam(form, "user", user);
         }
-        addParam(form, "limit", std::to_string(limit));
+        // Filter and globally order the entire directory; don't depend on Slack's API order.
+        addParam(form, "limit", "200");
         if (!cursor.empty())
             addParam(form, "cursor", cursor);
         json::Document doc;
-        if (auto e = call(op.method, std::move(form), doc); !e.empty())
-            return failure(r, 16, e);
-        const auto rows = doc.root()[people ? "members" : "channels"];
-        if (!rows.isArray())
+        if (auto why = call(op.method, std::move(form), doc); !why.empty())
+            return failure(r, 16, why);
+        const auto values = doc.root()[people ? "members" : "channels"];
+        if (!values.isArray())
             return failure(r, 16, "malformed_directory");
-        for (auto row : rows) {
-            const auto profile = row["profile"];
-            if (people && row["deleted"].boolean())
+        for (auto v : values) {
+            const S id = v["id"].str();
+            if (!validId(id, people ? "UW" : "CGD") || !ids.emplace(id).second)
                 continue;
-            if (!matches(row["id"].str(), query) && !matches(row["name"].str(), query) &&
-                (!people || (!matches(profile["display_name"].str(), query) &&
-                             !matches(row["real_name"].str(), query) &&
-                             !matches(profile["real_name"].str(), query) &&
-                             !matches(profile["email"].str(), query))))
-                continue;
-            out.beginObject();
-            copy(out, row, {"id", "name"});
+            DirectoryRow row;
+            row.id   = id;
+            row.name = v["name"].str();
             if (people) {
-                copy(out, profile, {"display_name", "real_name", "email"});
-                if (!profile.has("real_name"))
-                    copy(out, row, {"real_name"});
+                if (!resource && v["deleted"].boolean() && !str::iequals(id, query))
+                    continue;
+                const auto p = v["profile"];
+                row.display  = p["display_name"].str();
+                row.real     = p["real_name"].str(v["real_name"].str());
+                if (row.real.empty())
+                    row.real = row.display;
+                row.email = p["email"].str();
+                row.title = p["title"].str();
+                if (access.directory) {
+                    auto dm = access.directory->direct.find(id);
+                    if (dm != access.directory->direct.end())
+                        row.dm = dm->second;
+                }
+                const auto exact = [&](S value) {
+                    return !query.empty() && str::iequals(value, query);
+                };
+                const auto prefix = [&](S value) {
+                    return !query.empty() &&
+                           str::asciiLower(value).starts_with(str::asciiLower(query));
+                };
+                if (exact(id) || exact(row.name) || exact(row.email))
+                    row.rank = 0;
+                else if (prefix(row.real) || prefix(row.display))
+                    row.rank = 1;
+                else if (
+                    matches(row.name, query) || matches(row.display, query) ||
+                    matches(row.real, query) || matches(row.email, query) ||
+                    matches(row.title, query) || matches(row.id, query)
+                )
+                    row.rank = 2;
+                else
+                    continue;
             } else {
-                out.key("type").value(roomType(row));
-                copy(out, row, {"is_member", "num_members", "user"});
+                if (v["is_archived"].boolean())
+                    continue;
+                row.type = roomType(v);
+                if (!listHas(types, row.type))
+                    continue;
+                row.topic   = v["topic"]["value"].str();
+                row.purpose = v["purpose"]["value"].str();
+                row.members = v["num_members"].integer();
+                row.member  = v["is_member"].boolean(mine);
+                row.peer    = v["user"].str();
+                if (row.name.empty() && access.directory) {
+                    auto found = access.directory->rooms.find(id);
+                    if (found != access.directory->rooms.end())
+                        row.name = found->second.name;
+                }
+                if (resource && !row.name.empty() && row.name.front() != '#' &&
+                    row.name.front() != '@')
+                    row.name.insert(
+                        row.name.begin(), row.type == "im" || row.type == "mpim" ? '@' : '#'
+                    );
+                if (!query.empty() && !str::iequals(row.id, query) &&
+                    !(listHas(targets, "name") && matches(row.name, query)) &&
+                    !(listHas(targets, "topic") && matches(row.topic, query)) &&
+                    !(listHas(targets, "purpose") && matches(row.purpose, query)))
+                    continue;
             }
-            out.endObject();
-            ++count;
+            rows.push_back(std::move(row));
         }
-        cursor = std::string(doc.root()["response_metadata"]["next_cursor"].str());
+        cursor = doc.root()["response_metadata"]["next_cursor"].str();
         if (cursor.empty())
             break;
-        if (!seen.insert(cursor).second)
+        if (!cursors.insert(cursor).second)
             return failure(r, 16, "invalid_pagination");
     }
-    out.endArray().key("next_cursor").value(cursor);
+    std::sort(rows.begin(), rows.end(), [&](const DirectoryRow &a, const DirectoryRow &b) {
+        if (people && !resource) {
+            if (a.rank != b.rank)
+                return a.rank < b.rank;
+            if (a.name != b.name)
+                return a.name < b.name;
+        }
+        if (sort == "popularity" && a.members != b.members)
+            return a.members > b.members;
+        if (sort == "name" && !str::iequals(a.name, b.name))
+            return str::asciiLower(a.name) < str::asciiLower(b.name);
+        return a.id < b.id;
+    });
+    W out;
+    out.beginObject().key(people ? "users" : "channels").beginArray();
+    size_t end = std::min(rows.size(), size_t(offset) + size_t(limit));
+    for (size_t i = size_t(offset); i < end; ++i) {
+        const auto &v = rows[i];
+        out.beginObject().key("id").value(v.id).key("name").value(v.name);
+        if (people)
+            out.key("real_name")
+                .value(v.real)
+                .key("display_name")
+                .value(v.display)
+                .key("email")
+                .value(v.email)
+                .key("title")
+                .value(v.title)
+                .key("dm_channel_id")
+                .value(v.dm);
+        else {
+            out.key("topic")
+                .value(v.topic)
+                .key("purpose")
+                .value(v.purpose)
+                .key("member_count")
+                .value(v.members);
+            if (!resource)
+                out.key("type")
+                    .value(v.type)
+                    .key("is_member")
+                    .value(v.member)
+                    .key("num_members")
+                    .value(v.members)
+                    .key("user")
+                    .value(v.peer);
+        }
+        out.endObject();
+    }
+    out.endArray().key("next_cursor").value(end < rows.size() ? "o:" + std::to_string(end) : "");
     return finish(r, out);
 }
 
@@ -337,12 +586,10 @@ Result searchPermalink(V r, const mrkdwn::MessageRef &ref, Calls &call) {
     out.beginObject().key("messages").beginArray();
     int matched = 0;
     for (auto m : doc.root()["messages"]) {
-        if (m["ts"].str() != ref.ts)
+        if (!exactMessage(m, ref.conv, ref.ts, ref.threadTs))
             continue;
         out.beginObject();
-        if (!m.has("channel"))
-            out.key("channel").value(ref.conv);
-        message(out, m);
+        message(out, m, ref.conv, ref.host);
         out.endObject();
         ++matched;
         break;
@@ -351,13 +598,122 @@ Result searchPermalink(V r, const mrkdwn::MessageRef &ref, Calls &call) {
     return finish(r, out);
 }
 
-Result numbered(V r, const Operation &op, Calls &call) {
+std::string
+searchQuery(V r, const CatalogDirectory *d, std::string &why, std::string &fallbackChannel) {
+    std::string query(str::trim(r["query"].str()));
+    const auto  clause = [&](S name, S value) {
+        if (!query.empty())
+            query += ' ';
+        query += name;
+        query += ':';
+        query += value;
+    };
+    for (S key : {"filter_in_channel", "filter_in_im_or_mpim"}) {
+        const S value = str::trim(r[key].str());
+        if (value.empty())
+            continue;
+        if (fallbackChannel.empty()) {
+            if (validId(value, "CGD"))
+                fallbackChannel = value;
+            else if (d) {
+                auto label = value;
+                if (label.starts_with("#") || label.starts_with("@"))
+                    label.remove_prefix(1);
+                for (const auto &[id, room] : d->rooms) {
+                    S name = room.name;
+                    if (name.starts_with("#") || name.starts_with("@"))
+                        name.remove_prefix(1);
+                    const bool direct = room.unreadType == "dm" || room.unreadType == "group_dm";
+                    if (direct == (key == "filter_in_im_or_mpim") && str::iequals(name, label)) {
+                        fallbackChannel = id;
+                        break;
+                    }
+                }
+            }
+        }
+        if (d && validId(value, "CGD")) {
+            auto room = d->rooms.find(value);
+            if (room != d->rooms.end() && !room->second.name.empty() &&
+                (key == "filter_in_channel" || room->second.name.starts_with("@"))) {
+                const auto &name = room->second.name;
+                clause(
+                    "in", key == "filter_in_channel" && !name.starts_with("#") ? "#" + name : name
+                );
+                continue;
+            }
+            clause("in", "<#" + std::string(value) + ">");
+        } else
+            clause("in", value);
+    }
+    for (const auto &[field, name] :
+         {std::pair<S, S>{"filter_users_with", "with"}, {"filter_users_from", "from"}}) {
+        S value = str::trim(r[field].str());
+        if (value.empty())
+            continue;
+        if (value.starts_with("<@") && value.ends_with(">"))
+            value = value.substr(2, value.size() - 3);
+        if (value.starts_with("@"))
+            value.remove_prefix(1);
+        if (!validId(value, "UW")) {
+            if (!d) {
+                why = "unknown_user";
+                return {};
+            }
+            auto i = d->handles.find(str::asciiLower(value));
+            if (i == d->handles.end()) {
+                why = "unknown_user";
+                return {};
+            }
+            value = i->second;
+        }
+        clause(name, "<@" + std::string(value) + ">");
+    }
+    for (const auto &[field, name] :
+         {std::pair<S, S>{"filter_date_before", "before"},
+          {"filter_date_after", "after"},
+          {"filter_date_on", "on"},
+          {"filter_date_during", "during"}}) {
+        S value = str::trim(r[field].str());
+        if (value.empty())
+            continue;
+        if (str::iequals(value, "today") || str::iequals(value, "yesterday")) {
+            using namespace std::chrono;
+            auto day = floor<days>(system_clock::now());
+            if (str::iequals(value, "yesterday"))
+                day -= days{1};
+            const year_month_day date(day);
+            char                 buf[24];
+            std::snprintf(
+                buf,
+                sizeof(buf),
+                "%04d-%02u-%02u",
+                int(date.year()),
+                unsigned(date.month()),
+                unsigned(date.day())
+            );
+            clause(name, buf);
+        } else
+            clause(name, value);
+    }
+    if (r["filter_threads_only"].boolean())
+        clause("is", "thread");
+    if (query.empty())
+        why = "query_required";
+    return query;
+}
+
+Result numbered(V r, const Operation &op, Calls &call, const CatalogAccess &access) {
     const bool search = op.name == "search";
     const int  page   = indexOf(r["cursor"].str(), 'p', 1);
-    if (page < 1 || (search && r["query"].str().empty()))
+    if (page < 1)
         return failure(r, 2, "query_or_cursor_invalid");
+    std::string query, fallbackChannel;
     if (search) {
-        const auto ref = mrkdwn::parseMessageLink(r["query"].str());
+        std::string why;
+        query = searchQuery(r, access.directory.get(), why, fallbackChannel);
+        if (!why.empty())
+            return failure(r, 2, why);
+        const auto ref = mrkdwn::parseMessageLink(query);
         if (ref.valid() && (ref.host == "slack.com" || ref.host.ends_with(".slack.com")) &&
             validId(ref.conv, "CGD") && validTs(ref.ts) &&
             (ref.threadTs.empty() || validTs(ref.threadTs)))
@@ -365,10 +721,12 @@ Result numbered(V r, const Operation &op, Calls &call) {
     }
     std::string form;
     addParam(form, "page", std::to_string(page));
-    addParam(form, "count", std::to_string(r["limit"].integer(30)));
-    if (search)
-        param(form, r, "query");
-    else {
+    addParam(form, "count", std::to_string(r["limit"].integer(search ? 20 : 30)));
+    if (search) {
+        addParam(form, "query", query);
+        addParam(form, "sort", "timestamp");
+        addParam(form, "sort_dir", "desc");
+    } else {
         param(form, r, "channel");
         param(form, r, "type", "types");
     }
@@ -384,7 +742,7 @@ Result numbered(V r, const Operation &op, Calls &call) {
     for (auto row : rows) {
         out.beginObject();
         if (search)
-            message(out, row);
+            message(out, row, fallbackChannel, call.workspaceHost);
         else
             fileFields(out, row);
         out.endObject();
@@ -404,7 +762,7 @@ Result groups(V r, const Operation &op, Calls &call, S user) {
     std::string form;
     addParam(form, "include_users", mine || members ? "true" : "false");
     addParam(form, "include_disabled", r["include_disabled"].boolean() ? "true" : "false");
-    addParam(form, "include_count", "true");
+    addParam(form, "include_count", r["include_count"].boolean(true) ? "true" : "false");
     json::Document doc;
     if (auto e = call(op.method, std::move(form), doc); !e.empty())
         return failure(r, 16, e);
@@ -430,7 +788,9 @@ Result groups(V r, const Operation &op, Calls &call, S user) {
             break;
         }
         out.beginObject();
-        copy(out, group, {"id", "name", "handle", "description", "user_count", "date_delete"});
+        copy(out, group, {"id", "name", "handle", "description", "date_delete", "is_external"});
+        if (r["include_count"].boolean(true))
+            copy(out, group, {"user_count"});
         if (members)
             copy(out, group, {"users"});
         out.endObject();
@@ -440,12 +800,13 @@ Result groups(V r, const Operation &op, Calls &call, S user) {
     return finish(r, out);
 }
 
-Result saved(V r, Calls &call) {
+Result saved(V r, Calls &call, const CatalogAccess &access) {
     const auto filter = r["type"].str("saved");
     if (!containsWord("saved completed archived", filter))
         return failure(r, 2, "invalid_saved_filter");
     std::string form;
     addParam(form, "filter", filter);
+    addParam(form, "include_tombstones", "true");
     addParam(form, "limit", std::to_string(r["limit"].integer(30)));
     param(form, r, "cursor");
     json::Document doc;
@@ -458,13 +819,43 @@ Result saved(V r, Calls &call) {
     out.beginObject().key("items").beginArray();
     for (auto row : rows) {
         out.beginObject();
-        copy(out, row, {"item_id", "item_type", "ts", "state", "date_due", "date_created"});
+        copy(
+            out,
+            row,
+            {"item_id",
+             "item_type",
+             "ts",
+             "thread_ts",
+             "state",
+             "date_due",
+             "date_created",
+             "is_tombstone"}
+        );
         const auto id = row["item_id"].str(), ts = row["ts"].str();
-        if (r["include_messages"].boolean() && row["item_type"].str() == "message" &&
+        if (validId(id, "CGD")) {
+            std::string label(id);
+            if (access.directory) {
+                auto known = access.directory->rooms.find(id);
+                if (known != access.directory->rooms.end() && !known->second.name.empty()) {
+                    label = known->second.name;
+                    if (label.front() != '@' && label.front() != '#')
+                        label.insert(
+                            label.begin(),
+                            (known->second.unreadType == "dm" ||
+                             known->second.unreadType == "group_dm")
+                                ? '@'
+                                : '#'
+                        );
+                }
+            }
+            out.key("channel").value(id).key("channel_name").value(label);
+        }
+        if (r["include_messages"].boolean() && row["item_type"].str("message") == "message" &&
             validId(id, "CGD") && validTs(ts)) {
             auto           embedded = row["message"];
             json::Document history;
-            if (!embedded.isObject() || embedded["ts"].str() != ts) {
+            const auto     parent = row["thread_ts"].str();
+            if (!exactMessage(embedded, id, ts, parent)) {
                 auto query = net::formEncode(
                     {{"channel", std::string(id)},
                      {"oldest", std::string(ts)},
@@ -472,20 +863,61 @@ Result saved(V r, Calls &call) {
                      {"inclusive", "true"},
                      {"limit", "1"}}
                 );
-                auto why = call("conversations.history", std::move(query), history);
+                if (!parent.empty() && validTs(parent))
+                    addParam(query, "ts", parent);
+                auto why =
+                    parent.empty() || validTs(parent)
+                        ? call(
+                              parent.empty() ? "conversations.history" : "conversations.replies",
+                              std::move(query),
+                              history
+                          )
+                        : std::string("invalid_thread");
                 if (!why.empty())
                     out.key("message_error").value(why);
                 embedded = {};
                 for (auto m : history.root()["messages"])
-                    if (m["ts"].str() == ts) {
+                    if (exactMessage(m, id, ts, parent)) {
                         embedded = m;
                         break;
                     }
             }
             if (embedded.isObject()) {
                 out.key("message").beginObject();
-                message(out, embedded);
+                message(out, embedded, id, call.workspaceHost);
                 out.endObject();
+            }
+            const S    threadRoot = embedded["thread_ts"].str(row["thread_ts"].str());
+            const bool threaded   = validTs(threadRoot) ||
+                                    (embedded.isObject() && embedded["reply_count"].integer() > 0);
+            const int  maximum    = int(r["max_messages"].integer(5));
+            if (threaded && maximum > 1) {
+                std::string query;
+                addParam(query, "channel", id);
+                addParam(query, "ts", validTs(threadRoot) ? threadRoot : ts);
+                addParam(query, "limit", std::to_string(maximum));
+                json::Document replies;
+                auto           why = call("conversations.replies", std::move(query), replies);
+                if (!why.empty() || !replies.root()["messages"].isArray())
+                    out.key("thread_error").value(why.empty() ? "malformed_thread" : why);
+                else {
+                    out.key("messages").beginArray();
+                    int emitted = 0;
+                    for (auto msg : replies.root()["messages"]) {
+                        if (emitted == maximum)
+                            break;
+                        if (!validTs(msg["ts"].str()) ||
+                            !exactMessage(
+                                msg, id, msg["ts"].str(), validTs(threadRoot) ? threadRoot : ts
+                            ))
+                            continue;
+                        out.beginObject();
+                        message(out, msg, id, call.workspaceHost);
+                        out.endObject();
+                        ++emitted;
+                    }
+                    out.endArray();
+                }
             }
         }
         out.endObject();
@@ -494,7 +926,7 @@ Result saved(V r, Calls &call) {
     return finish(r, out);
 }
 
-Result unreads(V r, const CatalogAccess &access) {
+Result cachedUnreads(V r, const CatalogAccess &access) {
     const int offset = indexOf(r["cursor"].str(), 'o', 0);
     if (offset < 0)
         return failure(r, 2, "invalid_cursor");
@@ -522,7 +954,174 @@ Result unreads(V r, const CatalogAccess &access) {
         out.endObject();
         ++emitted;
     }
-    out.endArray().key("next_cursor").value(next);
+    out.endArray().key("next_cursor").value(next).key("source").value("memory");
+    return finish(r, out);
+}
+
+int unreadPriority(S kind) {
+    if (kind == "dm")
+        return 0;
+    if (kind == "group_dm")
+        return 1;
+    if (kind == "partner")
+        return 2;
+    return 3;
+}
+
+Result unreads(V r, Calls &call, const CatalogAccess &access) {
+    const int offset = indexOf(r["cursor"].str(), 'o', 0);
+    if (offset < 0)
+        return failure(r, 2, "invalid_cursor");
+    S types = r["types"].str("all");
+    if (!str::iequals(types, "all"))
+        for (S type : str::split(types, ','))
+            if (!containsWord("dm group_dm partner internal", str::asciiLower(str::trim(type))))
+                return failure(r, 2, "invalid_unread_type");
+    // Requests from older embedded callers can supply only a pre-built snapshot.
+    // The desktop supplies its signed-in directory and queries Slack for current counts.
+    if (!access.directory && !access.unreads.empty())
+        return cachedUnreads(r, access);
+    json::Document counts;
+    if (auto why = call("client.counts", {}, counts); !why.empty())
+        return failure(r, 16, why);
+    const auto root = counts.root();
+    if (!root["ims"].isArray() && !root["mpims"].isArray() && !root["channels"].isArray())
+        return failure(r, 16, "malformed_unreads");
+    std::set<std::string, std::less<>> muted;
+    if (!r["include_muted"].boolean()) {
+        json::Document prefs, encoded;
+        if (auto why = call("users.prefs.get", {}, prefs); !why.empty())
+            return failure(r, 16, why);
+        auto settings = prefs.root()["prefs"]["all_notifications_prefs"];
+        if (settings.isString()) {
+            if (!encoded.parse(settings.str(), nullptr))
+                return failure(r, 16, "malformed_mute_preferences");
+            settings = encoded.root();
+        }
+        if (!prefs.root()["prefs"].isObject() || (settings.exists() && !settings.isObject()))
+            return failure(r, 16, "malformed_mute_preferences");
+        for (auto kv : settings["channels"])
+            if (kv["muted"].boolean())
+                muted.emplace(kv.key());
+        for (auto id : str::split(prefs.root()["prefs"]["muted_channels"].str(), ','))
+            if (!id.empty())
+                muted.emplace(id);
+    }
+    struct Row {
+        V           entry;
+        S           id;
+        std::string name, kind;
+        bool        muted;
+    };
+    std::vector<Row> rows;
+    std::set<S>      seen;
+    for (S section : {"ims", "mpims", "channels"}) {
+        for (auto entry : root[section]) {
+            const S id = entry["id"].str();
+            if (!validId(id, "CDG") || !seen.insert(id).second)
+                continue;
+            if ((!entry["has_unreads"].boolean() || r["mentions_only"].boolean()) &&
+                entry["mention_count"].integer() <= 0)
+                continue;
+            std::string kind = section == "ims"     ? "dm"
+                               : section == "mpims" ? "group_dm"
+                                                    : "internal";
+            std::string name(id);
+            bool        isMuted = muted.contains(id);
+            if (access.directory) {
+                auto found = access.directory->rooms.find(id);
+                if (found != access.directory->rooms.end()) {
+                    if (section == "channels")
+                        kind = found->second.unreadType;
+                    if (!found->second.name.empty()) {
+                        name = found->second.name;
+                        if (!name.starts_with("#") && !name.starts_with("@"))
+                            name.insert(0, (kind == "dm" || kind == "group_dm") ? "@" : "#");
+                    }
+                    // For include-muted reads, avoid an extra preferences request just for the
+                    // label.
+                    if (r["include_muted"].boolean())
+                        isMuted = found->second.muted;
+                }
+            }
+            if ((!r["include_muted"].boolean() && isMuted) ||
+                (!str::iequals(types, "all") && !listHas(types, kind)))
+                continue;
+            rows.push_back({entry, id, std::move(name), std::move(kind), isMuted});
+        }
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+        auto pa = unreadPriority(a.kind), pb = unreadPriority(b.kind);
+        if (pa != pb)
+            return pa < pb;
+        auto ma = a.entry["mention_count"].integer(), mb = b.entry["mention_count"].integer();
+        if (ma != mb)
+            return ma > mb;
+        auto ta = model::parseTs(a.entry["latest"].str()),
+             tb = model::parseTs(b.entry["latest"].str());
+        return ta != tb ? ta > tb : a.id < b.id;
+    });
+    const auto end =
+        std::min(rows.size(), size_t(offset) + std::min<size_t>(50, r["limit"].integer(50)));
+    const int maximum = int(r["max_messages"].integer(10));
+    W         out;
+    out.beginObject().key("channels").beginArray();
+    for (size_t i = size_t(offset); i < end; ++i) {
+        const auto &v = rows[i];
+        out.beginObject()
+            .key("id")
+            .value(v.id)
+            .key("name")
+            .value(v.name)
+            .key("type")
+            .value(v.kind)
+            .key("muted")
+            .value(v.muted)
+            .key("mentions")
+            .value(v.entry["mention_count"].integer())
+            .key("has_unreads")
+            .value(v.entry["has_unreads"].boolean());
+        if (v.entry["unread_count"].isInt())
+            out.key("unread").value(v.entry["unread_count"]);
+        copy(out, v.entry, {"last_read", "latest"});
+        if (r["include_messages"].boolean()) {
+            std::string form;
+            addParam(form, "channel", v.id);
+            addParam(form, "limit", std::to_string(maximum));
+            const S oldest = v.entry["last_read"].str();
+            if (!oldest.empty()) {
+                addParam(form, "oldest", oldest);
+                addParam(form, "inclusive", "false");
+            }
+            json::Document history;
+            auto           why = call("conversations.history", std::move(form), history);
+            if (!why.empty() || !history.root()["messages"].isArray())
+                out.key("message_error").value(why.empty() ? "malformed_history" : why);
+            else {
+                out.key("messages").beginArray();
+                int emitted = 0;
+                for (auto m : history.root()["messages"]) {
+                    if (emitted == maximum)
+                        break;
+                    const S ts = m["ts"].str();
+                    if (!validTs(ts) || !exactMessage(m, v.id, ts) ||
+                        (!oldest.empty() && model::parseTs(ts) <= model::parseTs(oldest)))
+                        continue;
+                    out.beginObject();
+                    message(out, m, v.id, call.workspaceHost);
+                    out.endObject();
+                    ++emitted;
+                }
+                out.endArray();
+            }
+        }
+        out.endObject();
+    }
+    out.endArray()
+        .key("next_cursor")
+        .value(end < rows.size() ? "o:" + std::to_string(end) : "")
+        .key("source")
+        .value("slack");
     return finish(r, out);
 }
 
@@ -548,7 +1147,7 @@ struct MembershipEdit {
     }
 };
 
-Result writeAction(V r, const Operation &op, S user, Calls &call) {
+Result writeAction(V r, const Operation &op, S user, Calls &call, bool enterprise) {
     const S     action = op.name, group = r["group"].str(), channel = r["channel"].str(),
                 ts   = r["ts"].str();
     const S     item = r["item"].str(channel), emoji = r["emoji"].str();
@@ -577,8 +1176,8 @@ Result writeAction(V r, const Operation &op, S user, Calls &call) {
             (action == "channel leave" && !validId(channel, "CG")))
             return failure(r, 2, "invalid_channel");
         addParam(form, "channel", channel);
-        if (action == "channel mark")
-            addParam(form, "ts", ts.empty() ? model::formatTs(base::nowMicros()) : std::string(ts));
+        if (action == "channel mark" && !ts.empty())
+            addParam(form, "ts", ts);
     } else if (action == "saved update") {
         if (item.empty() || ts.empty() || (!channel.empty() && item != channel) ||
             (!r.has("mark") && !r.has("date_due")) ||
@@ -631,6 +1230,26 @@ Result writeAction(V r, const Operation &op, S user, Calls &call) {
         out.key("workspace").value(r["workspace"].str()).key("status").value("dry_run");
         return {0, out.endObject().take()};
     }
+    if (action == "channel mark" && ts.empty()) {
+        json::Document history;
+        std::string    query;
+        addParam(query, "channel", channel);
+        addParam(query, "limit", "1");
+        if (auto why = call("conversations.history", std::move(query), history); !why.empty())
+            return failure(r, 30, why);
+        const auto messages = history.root()["messages"];
+        if (!messages.isArray())
+            return failure(r, 30, "malformed_history");
+        if (!messages.size()) {
+            out.key("changed").value(false);
+            return finish(r, out);
+        }
+        S newest = messages[0]["ts"].str();
+        if (!validTs(newest))
+            return failure(r, 30, "invalid_mark_timestamp");
+        addParam(form, "ts", newest);
+        out.key("ts").value(newest);
+    }
     MembershipEdit        membership;
     std::set<std::string> members;
     if (op.method == "usergroups.users.update") {
@@ -668,7 +1287,26 @@ Result writeAction(V r, const Operation &op, S user, Calls &call) {
         addParam(form, "users", usersCsv);
     }
     json::Document response;
-    const auto     e = call(op.method, std::move(form), response);
+    std::string    error;
+    if (action == "channel leave" && enterprise) {
+        // Grid supports the Web client's leave form. Retry plain only after
+        // Slack definitively rejects those arguments, never after an uncertain write.
+        auto gridForm = form;
+        addParam(gridForm, "_x_reason", "channel-leave");
+        addParam(gridForm, "_x_mode", "online");
+        addParam(gridForm, "_x_sonic", "true");
+        addParam(gridForm, "_x_app_name", "client");
+        error                  = call(op.method, std::move(gridForm), response);
+        const bool unsupported = !response.root()["ok"].boolean(true) &&
+                                 (error == "invalid_arguments" || error == "invalid_arg_name" ||
+                                  error == "invalid_form_data");
+        if (unsupported) {
+            response = {};
+            error    = call(op.method, std::move(form), response);
+        }
+    } else
+        error = call(op.method, std::move(form), response);
+    const auto &e = error;
     if (!e.empty()) {
         // Slack's explicit rejection is definitive. A transport failure after
         // dispatch must not cause a retry of an operation that may have landed.
@@ -677,6 +1315,13 @@ Result writeAction(V r, const Operation &op, S user, Calls &call) {
     }
     if (!response.root()["ok"].boolean())
         return finish(r, out, 32, "missing_acknowledgement");
+    if (action == "channel join") {
+        const auto joined = response.root()["channel"];
+        if (joined.has("id") && joined["id"].str() != channel)
+            return finish(r, out, 32, "channel_identity_unverified");
+        out.key("name").value(joined["name"].str());
+    } else if (action == "channel leave")
+        out.key("not_in_channel").value(response.root()["not_in_channel"].boolean());
     if (op.method == "usergroups.users.update") {
         json::Document after;
         auto           actual = response.root()["usergroup"]["users"];
@@ -698,13 +1343,167 @@ Result writeAction(V r, const Operation &op, S user, Calls &call) {
         if ((!id.empty() && !group.empty() && id != group) ||
             (action == "groups create" && !validId(id, "S")))
             return finish(r, out, 32, "group_identity_unverified");
-        if (!id.empty())
-            out.key("group_id").value(id);
+        if (!id.empty()) {
+            out.key("group_id").value(id).key("usergroup").beginObject();
+            copy(
+                out,
+                response.root()["usergroup"],
+                {"id",
+                 "name",
+                 "handle",
+                 "description",
+                 "user_count",
+                 "users",
+                 "is_external",
+                 "date_delete"}
+            );
+            out.endObject();
+        }
     }
     return finish(r, out);
 }
 
 } // namespace
+
+void writeMessageDetails(json::Writer &out, json::Value message, S channel, S workspaceHost) {
+    const auto user = message["user_profile"], bot = message["bot_profile"];
+    const auto username = message["username"].str(user["name"].str(user["display_name"].str()));
+    if (!username.empty())
+        out.key("username").value(username);
+    if (user["real_name"].isString())
+        out.key("real_name").value(user["real_name"].str());
+    const auto botName = bot["name"].str(message["bot_id"].str().empty() ? S{} : username);
+    if (!botName.empty())
+        out.key("bot_name").value(botName);
+    if (message["subtype"].isString())
+        out.key("subtype").value(message["subtype"].str());
+    const auto ts = message["ts"].str(), thread = message["thread_ts"].str();
+    if (validId(channel, "CDG") && validTs(ts)) {
+        const auto ref = mrkdwn::parseMessageLink(message["permalink"].str());
+        if (workspaceHost.empty() && ref.conv == channel && ref.ts == ts &&
+            (ref.host == "slack.com" || ref.host.ends_with(".slack.com")))
+            workspaceHost = ref.host;
+        if (!workspaceHost.empty())
+            out.key("permalink")
+                .value(
+                    mrkdwn::messagePermalink(
+                        {std::string(workspaceHost),
+                         std::string(channel),
+                         std::string(ts),
+                         validTs(thread) && thread != ts ? std::string(thread) : std::string(),
+                         {}}
+                    )
+                );
+    }
+    out.key("reactions").beginArray();
+    for (const auto reaction : message["reactions"]) {
+        const auto name = reaction["name"].str();
+        if (!name.empty() && reaction["count"].integer(-1) >= 0)
+            out.beginObject()
+                .key("name")
+                .value(name)
+                .key("count")
+                .value(reaction["count"].integer())
+                .endObject();
+    }
+    out.endArray();
+    MessageFiles files;
+    for (V f : message["files"])
+        files.addSlack(f);
+    files.addSlack(message["file"]);
+    for (V a : message["attachments"]) {
+        for (V f : a["files"])
+            files.addSlack(f);
+        files.blockFiles(a["blocks"]);
+    }
+    files.blockFiles(message["blocks"]);
+    files.write(out);
+}
+
+namespace {
+void withAuthorNames(W &out, V node, const model::Store &store) {
+    if (node.isArray()) {
+        out.beginArray();
+        for (V row : node)
+            withAuthorNames(out, row, store);
+        out.endArray();
+        return;
+    }
+    if (!node.isObject()) {
+        out.value(node);
+        return;
+    }
+    out.beginObject();
+    for (V field : node) {
+        out.key(field.key());
+        if (field.key() == "messages" || field.key() == "message" || field.key() == "items" ||
+            field.key() == "channels")
+            withAuthorNames(out, field, store);
+        else
+            out.value(field);
+    }
+    if (node["ts"].isString() && node.has("files")) {
+        auto id = node["user_id"].str();
+        if (id.empty())
+            id = node["bot_id"].str();
+        const auto ref = store.findUser(id);
+        if (ref != model::kNoUser) {
+            const auto &user = store.user(ref);
+            const auto &real = user.realName.empty() ? user.profileName : user.realName;
+            if (!node.has("username") && !user.name.empty())
+                out.key("username").value(user.name);
+            if (!node.has("real_name") && !real.empty())
+                out.key("real_name").value(real);
+            if (!node.has("bot_name") && user.bot && !user.name.empty())
+                out.key("bot_name").value(user.name);
+        }
+    }
+    out.endObject();
+}
+} // namespace
+
+void resolveMessageAuthors(Result &result, const model::Store &store) {
+    if (result.code || !store.userCount())
+        return;
+    json::Document response;
+    if (!response.parse(result.json))
+        return;
+    W out;
+    withAuthorNames(out, response.root(), store);
+    result.json = out.take();
+}
+
+bool needsCatalogDirectory(json::Value r) {
+    const auto action = r["action"].str();
+    return action == "search" || action == "unreads" || action == "saved list" ||
+           action == "users search" || action.starts_with("directory ") ||
+           action.starts_with("channels ");
+}
+
+std::shared_ptr<const CatalogDirectory> snapshotCatalogDirectory(const model::Store &store) {
+    auto directory = std::make_shared<CatalogDirectory>();
+    for (model::UserRef i = 0; i < store.userCount(); ++i) {
+        const auto &u = store.user(i);
+        if (!u.name.empty() && !u.deleted)
+            directory->handles.emplace(str::asciiLower(u.name), u.id);
+    }
+    for (model::ConvRef i = 0; i < store.conversationCount(); ++i) {
+        const auto &c    = store.conversation(i);
+        std::string type = c.kind == model::ConvKind::Dm      ? "dm"
+                           : c.kind == model::ConvKind::Group ? "group_dm"
+                           : c.extShared                      ? "partner"
+                                                              : "internal";
+        const auto &peer = store.user(c.dmUser);
+        if (c.kind == model::ConvKind::Dm && !peer.id.empty())
+            directory->direct.emplace(peer.id, c.id);
+        const std::string label = c.kind == model::ConvKind::Dm && !peer.name.empty()
+                                      ? "@" + peer.name
+                                  : c.name.empty() ? store.displayName(i)
+                                                   : c.name;
+        directory->rooms.emplace(c.id, CatalogDirectory::Room{label, std::move(type), c.muted});
+    }
+    return directory;
+}
 
 bool isCatalogAction(std::string_view action) {
     return lookup(action) != nullptr;
@@ -765,8 +1564,39 @@ std::string snapshotUnreads(const model::Store &store, bool includeMessages) {
                     .key("user")
                     .value(store.user(it->user).id)
                     .key("text")
-                    .value(S(it->text).substr(0, utf8::truncateAt(it->text, 2048)))
-                    .endObject();
+                    .value(S(it->text).substr(0, utf8::truncateAt(it->text, 2048)));
+                const auto &author = store.user(it->user);
+                out.key("user_id").value(author.id);
+                if (!author.name.empty())
+                    out.key("username").value(author.name);
+                if (!author.realName.empty())
+                    out.key("real_name").value(author.realName);
+                if (!it->subtype().empty())
+                    out.key("subtype").value(it->subtype());
+                if (it->extra && !it->extra->botName.empty())
+                    out.key("bot_name").value(it->extra->botName);
+                out.key("permalink").value(store.permalink(i, it->ts, it->threadTs));
+                out.key("reactions").beginArray();
+                for (const auto &reaction : it->reactions)
+                    out.beginObject()
+                        .key("name")
+                        .value(reaction.name)
+                        .key("count")
+                        .value(int64_t(reaction.count))
+                        .endObject();
+                out.endArray();
+                MessageFiles files;
+                const auto   add = [&](const model::File &f) {
+                    const bool stub = f.name.empty() && f.title.empty() && f.mime.empty();
+                    files.add({f.id, f.name, f.title, f.mime, stub && !f.size ? -1 : f.size});
+                };
+                for (const auto &f : it->files())
+                    add(f);
+                for (const auto &a : it->attachments())
+                    for (const auto &f : a.files)
+                        add(f);
+                files.write(out);
+                out.endObject();
                 ++count;
             }
             out.endArray();
@@ -776,24 +1606,31 @@ std::string snapshotUnreads(const model::Store &store, bool includeMessages) {
     return out.endArray().take();
 }
 
-Result
-executeCatalog(json::Value r, const Call &api, std::string_view user, const CatalogAccess &access) {
+Result executeCatalog(
+    json::Value          r,
+    const Call          &api,
+    std::string_view     user,
+    const CatalogAccess &access,
+    S                    workspaceHost,
+    bool                 enterprise
+) {
     const auto *op = lookup(r["action"].str());
     if (!op || !validFields(*op, r) || !validId(user, "UW"))
         return failure(r, 2, "invalid_catalog_request");
-    Calls call(api);
+    Calls call(api, workspaceHost);
     if (op->writes)
-        return writeAction(r, *op, user, call);
-    if (op->name.starts_with("channels ") || op->name == "users search")
-        return directories(r, *op, call, user);
+        return writeAction(r, *op, user, call, enterprise);
+    if (op->name.starts_with("channels ") || op->name == "users search" ||
+        op->name.starts_with("directory "))
+        return directories(r, *op, call, user, access);
     if (op->name == "search" || op->name == "files list")
-        return numbered(r, *op, call);
+        return numbered(r, *op, call, access);
     if (op->name.starts_with("groups "))
         return groups(r, *op, call, user);
     if (op->name == "unreads")
-        return unreads(r, access);
+        return unreads(r, call, access);
     if (op->name == "saved list")
-        return saved(r, call);
+        return saved(r, call, access);
     if (!r.has("file"))
         return failure(r, 2, "file_id_required");
     const std::string file(r["file"].str());
@@ -879,10 +1716,13 @@ void fetchCatalogFile(
     std::string_view       id,
     int                    timeoutMs,
     const CatalogFetch    &fetch,
+    prim::Fn<bool()>       fileAllowed,
     prim::Fn<void(Result)> done
 ) {
     if (!validId(id, "F") || file["id"].str() != id)
         return done(error(16, "file_identity_mismatch"));
+    if (!fileAllowed || !fileAllowed())
+        return done(error(30, "local_file_permission_required"));
     if (!file["size"].isInt() || file["size"].integer() < 0 ||
         file["size"].integer() > int64_t(fileLimit))
         return done(error(16, "file_size_unavailable_or_too_large"));
@@ -905,7 +1745,10 @@ void fetchCatalogFile(
          mime = std::string(file["mimetype"].str()),
          size,
          sink,
-         done = std::move(done)](net::Response response) {
+         fileAllowed = std::move(fileAllowed),
+         done        = std::move(done)](net::Response response) {
+            if (!fileAllowed())
+                return done(error(30, "local_file_permission_required"));
             if (sink->exceeded)
                 return done(error(16, "file_size_mismatch"));
             if (response.status != 200 || !response.error.empty())
@@ -933,12 +1776,15 @@ void fetchCatalogFile(
 }
 
 void startCatalogDownload(
-    slack::SlackBackend   &backend,
-    std::string            fileId,
-    int                    timeoutMs,
-    prim::Fn<bool()>       active,
-    prim::Fn<void(Result)> done
+    slack::SlackBackend        &backend,
+    std::string                 fileId,
+    int                         timeoutMs,
+    prim::Fn<bool()>            active,
+    prim::Fn<bool(json::Value)> fileAllowed,
+    prim::Fn<void(Result)>      done
 ) {
+    if (!fileAllowed)
+        return done(error(30, "local_file_permission_required"));
     if (!validId(fileId, "F"))
         return done(error(2, "invalid_file_id"));
     if (!active())
@@ -956,24 +1802,28 @@ void startCatalogDownload(
         [&backend,
          alive,
          until,
-         fileId = std::move(fileId),
-         active = std::move(active),
-         done   = std::move(done)](json::Document doc, std::string why) {
+         fileId      = std::move(fileId),
+         active      = std::move(active),
+         fileAllowed = std::move(fileAllowed),
+         done        = std::move(done)](json::Document doc, std::string why) {
             if (!*alive || !active())
                 return done(error(15, "cancelled"));
             if (!why.empty())
                 return done(error(16, why));
+            auto       metadata = std::make_shared<json::Document>(std::move(doc));
+            const auto file     = metadata->root()["file"];
             // Credentials are attached only when the fixed file ID and Slack
             // download URL have matched. A 3xx never gets a second request.
-            auto fetch = [&backend](net::Request req, prim::Fn<void(net::Response)> reply) {
+            auto       fetch = [&backend](net::Request req, prim::Fn<void(net::Response)> reply) {
                 slack::addAuthHeaders(req.headers, backend.auth());
                 backend.client().send(std::move(req), std::move(reply));
             };
             fetchCatalogFile(
-                doc.root()["file"],
+                file,
                 fileId,
                 int(until - base::monotonicMs()),
                 fetch,
+                [metadata, fileAllowed] { return fileAllowed(metadata->root()["file"]); },
                 [alive, active, done = std::move(done)](Result result) {
                     if (!*alive || !active())
                         return done(error(15, "cancelled"));

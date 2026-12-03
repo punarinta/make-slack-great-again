@@ -33,8 +33,14 @@ def write_cache(root, team=TEAM, host="lumen.slack.com", messages=3):
     def room(cid, label, kind, peer, flags):
         return [cid, label, "", kind, peer, [], 2, 0, 0, 0, 0, flags]
 
-    put("users.json", u=[person(PEER, "river", "River West"), person("UWEST", "west", "Kai West")])
-    put("roster.json", c=[room(ROOM, "engineering", 0, "", 12), room("DPEER", "", 2, PEER, 0)])
+    put(
+        "users.json",
+        u=[person(PEER, "river", "River West"), person("UWEST", "west", "Kai West")],
+    )
+    put(
+        "roster.json",
+        c=[room(ROOM, "engineering", 0, "", 12), room("DPEER", "", 2, PEER, 0)],
+    )
     values = []
     for i in range(1, messages + 1):
         ts = (1_700_000_000 + i) * 1_000_000
@@ -107,7 +113,11 @@ def response(**extra):
     return {
         "code": 0,
         "result": dict(
-            workspace=TEAM, status="done", self_id=PEER, workspace_host="lumen.slack.com", **extra
+            workspace=TEAM,
+            status="done",
+            self_id=PEER,
+            workspace_host="lumen.slack.com",
+            **extra,
         ),
     }
 
@@ -145,16 +155,22 @@ class Skill(unittest.TestCase):
         hit = self.cli("find", "@river", "--allow-stale")["match"]
         self.assertEqual(hit["dm_ids"], ["DPEER"])
         self.assertTrue(
-            self.cli("find", "#engineering", "--allow-stale")["match"]["externally_shared"]
+            self.cli("find", "#engineering", "--allow-stale")["match"][
+                "externally_shared"
+            ]
         )
         hit = self.cli("find", "West", "--allow-stale", code=14)
         self.assertEqual(len(hit["candidates"]), 2)
 
     def test_cached_message_dates_and_thread_gaps(self):
-        result = self.cli("read", LINK, "--allow-stale", "--workspace", "Lumen", "--limit", "1")
+        result = self.cli(
+            "read", LINK, "--allow-stale", "--workspace", "Lumen", "--limit", "1"
+        )
         self.assertEqual([r["ts"] for r in result["messages"]], [REPLY])
         self.assertEqual(result["thread_ts"], PARENT)
-        self.assertEqual(result["thread_replies"], {"expected": 2, "cached": 1, "incomplete": True})
+        self.assertEqual(
+            result["thread_replies"], {"expected": 2, "cached": 1, "incomplete": True}
+        )
         self.cli("read", LINK.replace("lumen", "other"), "--allow-stale", code=13)
         self.cli(
             "read",
@@ -171,15 +187,193 @@ class Skill(unittest.TestCase):
         data = json.loads(path.read_text())
         row = data["m"][0]
         row[6] = ""
-        row[10] = ["bot_message", "Fixture", "", [], [], [[0, "Rebuild queued", "", "", 0, 0, []]]]
+        row[10] = [
+            "bot_message",
+            "Fixture",
+            "",
+            [],
+            [],
+            [[0, "Rebuild queued", "", "", 0, 0, []]],
+        ]
         path.write_text(json.dumps(data))
         one = self.cli("search", "queued", "--allow-stale")
         self.assertEqual([m["text"] for m in one["messages"]], ["Rebuild queued"])
 
-    def test_search_words_and_limited_results(self):
-        hit = self.cli("search", "GREEN bright", "--in", "#engineering", "--allow-stale")[
-            "messages"
+    def test_cached_permalink_exposes_stable_file_ids_from_direct_and_forwarded_shares(
+        self,
+    ):
+        path = self.dir / "messages" / (ROOM + ".json")
+        data = json.loads(path.read_text())
+        row = data["m"][1]
+        row[6] = ""
+        file = [
+            "FDOC",
+            "notes.md",
+            "text/markdown",
+            "",
+            "/private/local",
+            "",
+            "",
+            12,
+            0,
+            0,
+            0,
+            "https://private.invalid/download",
+            "",
+            "",
+            "Meeting notes",
         ]
+        forwarded = [""] * 19 + [[["FBIN"], file]]
+        row[10] = ["file_share", "", "", [file], [forwarded], []]
+        path.write_text(json.dumps(data))
+        result = self.cli("read", LINK, "--allow-stale")
+        message = next(m for m in result["messages"] if m["ts"] == result["target_ts"])
+        self.assertEqual(
+            message["files"],
+            [
+                {
+                    "id": "FDOC",
+                    "name": "notes.md",
+                    "title": "Meeting notes",
+                    "mimetype": "text/markdown",
+                    "size": 12,
+                },
+                {"id": "FBIN"},
+            ],
+        )
+        self.assertNotIn("private", json.dumps(message["files"]))
+        hits = self.cli("search", "Meeting notes", "--allow-stale")
+        self.assertEqual([m["ts"] for m in hits["messages"]], [REPLY])
+
+    def test_live_page_handles_all_activity_and_resume_and_keeps_file_handles(self):
+        def serve(args):
+            if not args["cursor"]:
+                row = dict(msg(PARENT, "joined"), subtype="channel_join")
+                return response(messages=[row], next_cursor="next")
+            return response(messages=[dict(msg(REPLY, ""), files=[{"id": "FDOC"}])])
+
+        with desktop(self.root, serve) as (exe, calls):
+            args = ["read", ROOM, "--workspace", TEAM, "--live"]
+            first = self.cli(*args, "--limit", "1w", MSGA_EXECUTABLE=exe)
+            self.assertEqual((first["messages"], first["next_cursor"]), ([], "next"))
+            self.assertEqual(
+                float(calls[-1]["latest"]) - float(calls[-1]["oldest"]), 7 * 86400
+            )
+            more = self.cli(
+                *args, "--thread", PARENT, "--cursor", "next", MSGA_EXECUTABLE=exe
+            )
+            self.assertEqual(more["messages"][0]["files"][0]["id"], "FDOC")
+            self.assertEqual(calls[-1]["thread"], PARENT)
+            including = self.cli(
+                *args, "--page", "--include-activity", MSGA_EXECUTABLE=exe
+            )
+            self.assertEqual(including["messages"][0]["subtype"], "channel_join")
+
+    def test_complete_directory_and_workspace_alias_and_search_filters(self):
+        def serve(args):
+            if args["action"] == "workspaces":
+                return response(
+                    workspaces=[
+                        {
+                            "id": TEAM,
+                            "name": "A",
+                            "host": "lumen.slack.com",
+                            "active": True,
+                        },
+                        {"id": "TSECOND", "name": "B", "host": "elsewhere.slack.com"},
+                    ]
+                )
+            if args["action"] == "directory users":
+                if args.get("cursor"):
+                    return response(users=[{"id": PEER, "name": "river"}])
+                return response(
+                    users=[{"id": "UALPHA", "name": "alpha"}], next_cursor="page2"
+                )
+            return response(messages=[])
+
+        with desktop(self.root, serve) as (exe, calls):
+            rows = self.cli(
+                "directory", "users", "--workspace", "lumen", MSGA_EXECUTABLE=exe
+            )["users"]
+            self.assertEqual([u["id"] for u in rows], ["UALPHA", PEER])
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    str(CLI),
+                    "directory",
+                    "users",
+                    "--workspace",
+                    "lumen",
+                    "--format",
+                    "csv",
+                ],
+                env={**self.env, "MSGA_EXECUTABLE": exe},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn(
+                "UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID",
+                run.stdout,
+            )
+            self.assertIn("UPEER,river,", run.stdout)
+            self.cli(
+                "search",
+                "--live",
+                "--from-user",
+                "@river",
+                "--threads-only",
+                MSGA_EXECUTABLE=exe,
+            )
+            self.assertEqual(
+                (
+                    calls[-1]["workspace"],
+                    calls[-1]["filter_users_from"],
+                    calls[-1]["filter_threads_only"],
+                ),
+                (TEAM, "@river", True),
+            )
+
+    def test_structured_send_previews_exact_recipient_and_blocks(self):
+        def serve(args):
+            if args["action"] == "users search":
+                return response(
+                    users=[{"id": PEER, "name": "river", "dm_channel_id": "DPEER"}]
+                )
+            return {"code": 0, "result": {"workspace": TEAM, "status": "dry_run"}}
+
+        blocks = [
+            {"type": "section", "text": {"type": "plain_text", "text": "Schedule"}}
+        ]
+        with desktop(self.root, serve) as (exe, calls):
+            self.cli(
+                "send",
+                "--workspace",
+                TEAM,
+                "--to",
+                "@river",
+                "--blocks-file",
+                "-",
+                "--content-type",
+                "text/markdown",
+                body=json.dumps({"blocks": blocks, "text": "Fallback"}),
+                MSGA_EXECUTABLE=exe,
+            )
+            self.assertEqual(
+                (
+                    calls[-1]["channel"],
+                    calls[-1]["expect_user"],
+                    calls[-1]["text"],
+                    calls[-1]["blocks"],
+                ),
+                ("DPEER", PEER, "Fallback", blocks),
+            )
+            self.assertFalse(calls[-1].get("send"))
+
+    def test_search_words_and_limited_results(self):
+        hit = self.cli(
+            "search", "GREEN bright", "--in", "#engineering", "--allow-stale"
+        )["messages"]
         self.assertEqual([m["ts"] for m in hit], [REPLY])
         self.assertEqual(self.cli("search", "tree", "--allow-stale")["count"], 0)
 
@@ -191,7 +385,8 @@ class Skill(unittest.TestCase):
         self.cli("read", link, "--workspace", "TSECOND", "--allow-stale", code=13)
         (self.dir / "workspace.json").unlink()
         self.assertEqual(
-            self.cli("read", ROOM, "--workspace", TEAM, "--allow-stale")["workspace"], TEAM
+            self.cli("read", ROOM, "--workspace", TEAM, "--allow-stale")["workspace"],
+            TEAM,
         )
         self.cli("read", LINK, "--workspace", TEAM, "--allow-stale", code=13)
 
@@ -203,7 +398,13 @@ class Skill(unittest.TestCase):
         stub.chmod(0o700)
         opts = {"MSGA_EXECUTABLE": str(stub), "MSGA_TEST_VIEW": str(marker)}
         self.cli("open", LINK, code=2, **opts)
-        self.cli("open", LINK.replace("lumen", "other"), "--change-operator-view", code=13, **opts)
+        self.cli(
+            "open",
+            LINK.replace("lumen", "other"),
+            "--change-operator-view",
+            code=13,
+            **opts,
+        )
         self.assertFalse(marker.exists())
         self.cli("open", LINK, "--change-operator-view", **opts)
         for _ in range(50):
@@ -216,15 +417,29 @@ class Skill(unittest.TestCase):
         def serve(args):
             if args["action"] == "workspaces":
                 return response(
-                    workspaces=[{"id": TEAM, "name": "Lumen", "host": "lumen.slack.com"}]
+                    workspaces=[
+                        {"id": TEAM, "name": "Lumen", "host": "lumen.slack.com"}
+                    ]
                 )
-            return response(messages=[msg(PARENT, "root")], has_more=False, next_cursor="")
+            return response(
+                messages=[msg(PARENT, "root")], has_more=False, next_cursor=""
+            )
 
         with desktop(self.root, serve) as (executable, calls):
-            opts = {"MSGA_EXECUTABLE": executable, "MSGA_CACHE_DIR": str(self.root / "empty")}
+            opts = {
+                "MSGA_EXECUTABLE": executable,
+                "MSGA_CACHE_DIR": str(self.root / "empty"),
+            }
             self.assertEqual(self.cli("status", "--live", **opts)["workspaces"], [TEAM])
             result = self.cli(
-                "read", ROOM, "--workspace", TEAM, "--live", "--since", "2023-11-14", **opts
+                "read",
+                ROOM,
+                "--workspace",
+                TEAM,
+                "--live",
+                "--since",
+                "2023-11-14",
+                **opts,
             )
             self.assertEqual(result["messages"][0]["text"], "root")
             self.assertEqual(calls[-1]["oldest"], "1699920000.000000")
@@ -269,7 +484,9 @@ class Skill(unittest.TestCase):
         def serve(args):
             index = int(bool(args["cursor"]))
             return response(
-                messages=pages[index], has_more=index == 0, next_cursor="p2" if index == 0 else ""
+                messages=pages[index],
+                has_more=index == 0,
+                next_cursor="p2" if index == 0 else "",
             )
 
         with desktop(self.root, serve) as (executable, calls):
@@ -285,22 +502,25 @@ class Skill(unittest.TestCase):
                 "-",
             ]
             self.assertEqual(
-                self.cli(*args, body="hello", MSGA_EXECUTABLE=executable)["matches_ts"], [LAST]
+                self.cli(*args, body="hello", MSGA_EXECUTABLE=executable)["matches_ts"],
+                [LAST],
             )
             self.assertEqual(len(calls), 2)
             pages[0].append(msg(PARENT, "hello"))
             self.cli(*args, body="hello", code=22, MSGA_EXECUTABLE=executable)
             self.cli(*args, body="missing", code=21, MSGA_EXECUTABLE=executable)
             self.assertEqual(
-                self.cli(*args, "--thread", PARENT, body="hello", MSGA_EXECUTABLE=executable)[
-                    "matches_ts"
-                ],
+                self.cli(
+                    *args, "--thread", PARENT, body="hello", MSGA_EXECUTABLE=executable
+                )["matches_ts"],
                 [REPLY],
             )
 
     def test_incomplete_pagination_cannot_confirm(self):
         def serve(args):
-            return response(messages=[msg(PARENT, "one")], has_more=True, next_cursor="same")
+            return response(
+                messages=[msg(PARENT, "one")], has_more=True, next_cursor="same"
+            )
 
         with desktop(self.root, serve) as (executable, calls):
             self.cli(
@@ -424,12 +644,20 @@ class Skill(unittest.TestCase):
                 ("groups mine", []),
                 ("files list", ["--channel", ROOM]),
                 ("files info", ["--file-id", "F01"]),
-                ("reaction add", ["--channel", ROOM, "--ts", PARENT, "--emoji", "wave"]),
+                (
+                    "reaction add",
+                    ["--channel", ROOM, "--ts", PARENT, "--emoji", "wave"],
+                ),
                 ("channel mark", ["--channel", ROOM, "--ts", PARENT]),
-                ("saved update", ["--item", ROOM, "--ts", PARENT, "--mark", "completed"]),
+                (
+                    "saved update",
+                    ["--item", ROOM, "--ts", PARENT, "--mark", "completed"],
+                ),
                 ("groups members", ["--group", "S01", "--users", PEER, "UOTHER"]),
             ]:
-                self.cli(*action.split(), "--workspace", TEAM, *flags, MSGA_EXECUTABLE=exe)
+                self.cli(
+                    *action.split(), "--workspace", TEAM, *flags, MSGA_EXECUTABLE=exe
+                )
                 self.assertEqual(calls[-1]["action"], action)
                 self.assertEqual(calls[-1]["workspace"], TEAM)
                 self.assertFalse(calls[-1].get("apply"))
@@ -452,7 +680,9 @@ class Skill(unittest.TestCase):
 
     def test_file_download_uses_file_id_and_exclusive_local_destination(self):
         def serve(args):
-            return response(name="report.txt", mime="text/plain", data_base64="cmVwb3J0")
+            return response(
+                name="report.txt", mime="text/plain", data_base64="cmVwb3J0"
+            )
 
         with desktop(self.root, serve) as (exe, calls):
             out = self.root / "report.txt"
@@ -505,7 +735,77 @@ class Skill(unittest.TestCase):
         self.assertNotIn(str(bodyfile), str(delivered["words"]))
         self.cli(*args, "--send", code=31, MSGA_TEST_EXIT="255", **opts)
         literal = "word; echo ignored"
-        self.assertEqual(shlex.split(self.cli("search", literal, **opts)["words"][-1])[-1], literal)
+        self.assertEqual(
+            shlex.split(self.cli("search", literal, **opts)["words"][-1])[-1], literal
+        )
+        block_path = self.root / "blocks.json"
+        blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": "*Review*"}}]
+        block_path.write_text(json.dumps(blocks))
+        host_dir = self.root / "config/msga-slack"
+        host_dir.mkdir(parents=True)
+        host_file = host_dir / "ssh-host"
+        host_file.write_text("desktop")
+        host_file.chmod(0o600)
+        direct = self.cli(*args, "--blocks-file", str(block_path), PATH=opts["PATH"])
+        self.assertEqual(
+            json.loads(direct["body"]), {"blocks": blocks, "text": bodyfile.read_text()}
+        )
+        command = shlex.split(direct["words"][-1])
+        self.assertIn("MSGA_SSH_HOST=", command)
+        self.assertEqual(command[-2:], ["--blocks-file", "-"])
+        self.assertNotIn(str(block_path), command)
+        self.assertNotIn(str(bodyfile), command)
+        ssh.write_text(
+            "#!" + sys.executable + "\nimport json,sys,shlex\n"
+            "args=shlex.split(sys.argv[-1]);assert '--output=-' in args\n"
+            "print(json.dumps({'data_base64':'bm90ZQ==','file':'F01'}))\n"
+        )
+        out = self.root / "caller-note"
+        got = self.cli(
+            "files",
+            "download",
+            "--workspace",
+            TEAM,
+            "--file-id",
+            "F01",
+            "--out=" + str(out),
+            PATH=opts["PATH"],
+        )
+        self.assertEqual(out.read_bytes(), b"note")
+        self.assertEqual(got["bytes"], 4)
+        self.assertNotIn("data_base64", got)
+
+    def test_capabilities_respect_workspace_override_and_default_read_grant(self):
+        root = self.root / "config/msga"
+        root.mkdir(parents=True)
+        rules = root / "agent-cli-permissions.json"
+        rules.write_text(
+            json.dumps(
+                {
+                    "v": 1,
+                    "workspaces": {
+                        "*": {"files download": True, "send": True},
+                        "TSECOND": {
+                            "files download": False,
+                            "enabled_actions": ["read", "files download"],
+                        },
+                    },
+                }
+            )
+        )
+        rules.chmod(0o600)
+        actions = {
+            a["action"]: a
+            for a in self.cli("capabilities", "--workspace", TEAM)["actions"]
+        }
+        self.assertTrue(actions["files download"]["grant"])
+        self.assertFalse(actions["send"]["grant"])
+        limited = {
+            a["action"]: a
+            for a in self.cli("capabilities", "--workspace", "TSECOND")["actions"]
+        }
+        self.assertEqual(set(limited), {"read", "files download"})
+        self.assertFalse(limited["files download"]["grant"])
 
 
 if __name__ == "__main__":

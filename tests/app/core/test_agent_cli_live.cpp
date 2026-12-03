@@ -51,7 +51,11 @@ struct Desktop {
             R"([{"ok":true,"team_id":"T01","user_id":"U01","url":"https://example.slack.com/"}])"
         );
     }
-    void start(std::string_view args, prim::Fn<bool()> active = {}) {
+    void start(
+        std::string_view            args,
+        prim::Fn<bool()>            active      = {},
+        prim::Fn<bool(json::Value)> fileAllowed = {}
+    ) {
         json::Document request;
         REQUIRE(request.parse(std::string(R"({"workspace":"T01",)") + std::string(args) + "}"));
         agent_cli::runLive(
@@ -62,7 +66,8 @@ struct Desktop {
                 result = std::move(r);
                 done   = true;
             },
-            std::move(active)
+            std::move(active),
+            std::move(fileAllowed)
         );
     }
     bool finish() {
@@ -73,7 +78,12 @@ struct Desktop {
 
 TEST("agent_cli_live: history uses the bound account and returns Slack pagination") {
     REQUIRE(!fakeslack::server().empty());
-    Desktop desktop;
+    Desktop     desktop;
+    model::User author;
+    author.id       = "U02";
+    author.name     = "fixture";
+    author.realName = "Fixture Author";
+    desktop.store.addUser(std::move(author));
     script(
         "conversations.history",
         R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"live"}],"response_metadata":{"next_cursor":"page-2"}}])"
@@ -83,6 +93,9 @@ TEST("agent_cli_live: history uses the bound account and returns Slack paginatio
     CHECK(desktop.result.code == 0);
     CHECK_STR(desktop.output.root()["self_id"].str(), "U01");
     CHECK_STR(desktop.output.root()["messages"][0]["text"].str(), "live");
+    CHECK_STR(desktop.output.root()["messages"][0]["username"].str(), "fixture");
+    CHECK_STR(desktop.output.root()["messages"][0]["real_name"].str(), "Fixture Author");
+    CHECK(calls("users.info") == 0);
     CHECK_STR(desktop.output.root()["next_cursor"].str(), "page-2");
     CHECK(calls("conversations.history") == 1);
 }
@@ -227,6 +240,11 @@ printf '%s' "$id" > "$MSGA_CLI_FIXTURE_SIGNAL.tmp" &&
                                 [req, dir] {
                                     return req->active() &&
                                            agent_cli::permitted(dir, req->document.root()["args"]);
+                                },
+                                [req, dir](json::Value file) {
+                                    return agent_cli::permittedFile(
+                                        dir, req->document.root()["args"], file
+                                    );
                                 }
                             );
                         }
@@ -261,3 +279,21 @@ printf '%s' "$id" > "$MSGA_CLI_FIXTURE_SIGNAL.tmp" &&
     CHECK_STR(channels.root()["channels"][0]["name"].str(), "fixture-channel");
 }
 #endif
+
+TEST("agent_cli_live: a file download checks real files.info before any byte request") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop desktop;
+    script(
+        "files.info",
+        R"([{"ok":true,"file":{"id":"F1","size":6,"channels":["COTHER"],"url_private_download":"https://files.slack.com/files-pri/T01-F1/download/hello.txt"}}])"
+    );
+    bool checked = false;
+    desktop.start(R"("action":"files download","file":"F1")", {}, [&](json::Value file) {
+        checked = true;
+        CHECK(file["id"].str() == "F1" && file["channels"][0].str() == "COTHER");
+        return false;
+    });
+    REQUIRE(desktop.finish());
+    CHECK(checked && calls("files.info") == 1);
+    CHECK(desktop.result.code == 30 && !desktop.output.root().has("data_base64"));
+}

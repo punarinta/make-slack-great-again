@@ -340,3 +340,149 @@ TEST("agent_cli: a user-only group draft cannot be overwritten by an ambiguous d
     CHECK(s.run(R"("action":"draft create","channel":"G01","text":"test","apply":true)") == 33);
     CHECK_STR(s.output.root()["reason"].str(), "group_draft_target_unverified");
 }
+
+TEST("agent_cli: file-only history and replies expose the same safe downloadable attachments") {
+    Scenario          s;
+    const std::string fields =
+        R"("user":"U02","subtype":"file_share","user_profile":{"real_name":"Fixture Author"},"reactions":[{"name":"eyes","count":2,"users":["never expose"]}],"files":[{"id":"FABC","file_access":"check_file_info"}],"attachments":[{"is_msg_unfurl":true,"files":[{"id":"FABC","name":"note.txt","title":"Fixture note","mimetype":"text/plain","size":4,"url_private":"never expose"}]}],"blocks":[{"type":"image","slack_file":{"id":"FOTHER","url":"never expose"}}])";
+    for (const bool reply : {false, true}) {
+        const std::string thread = reply ? R"(,"thread_ts":"1700000000.000001")" : "";
+        const std::string args   = reply ? R"(,"thread":"1700000000.000001")" : "";
+        s.steps                  = {
+            {"auth.test", auth},
+            {reply ? "conversations.replies" : "conversations.history",
+             R"({"messages":[{"ts":"1700000000.012345",)" + fields + thread + "}]}"}
+        };
+        CHECK(
+            s.run(R"("action":"read","channel":"C01","target_ts":"1700000000.012345")" + args) == 0
+        );
+        auto row = s.output.root()["messages"][0];
+        CHECK(row["text_missing"].boolean());
+        CHECK(row["subtype"].str() == "file_share");
+        CHECK(row["real_name"].str() == "Fixture Author");
+        CHECK(row["reactions"][0]["name"].str() == "eyes");
+        CHECK(row["reactions"][0]["count"].integer() == 2);
+        CHECK(
+            row["permalink"].str().starts_with(
+                "https://example.slack.com/archives/C01/p1700000000012345"
+            )
+        );
+        CHECK((row["permalink"].str().find("thread_ts=") != std::string_view::npos) == reply);
+        auto files = row["files"];
+        REQUIRE(files.size() == 2);
+        CHECK(files[0].size() == 5);
+        CHECK(files[0]["id"].str() == "FABC");
+        CHECK(files[0]["name"].str() == "note.txt");
+        CHECK(files[0]["title"].str() == "Fixture note");
+        CHECK(files[0]["mimetype"].str() == "text/plain");
+        CHECK(files[0]["size"].integer() == 4);
+        CHECK(files[1].size() == 1 && files[1]["id"].str() == "FOTHER");
+    }
+}
+
+TEST(
+    "agent_cli: formatted sends preview and compare the actual posted Block Kit and exact target"
+) {
+    Scenario          s;
+    const std::string data = R"([{"type":"section","text":{"type":"mrkdwn","text":"*safe*"}}])";
+    const std::string args = R"("action":"send","channel":"C01","blocks":)" + data;
+    s.steps                = {{"auth.test", auth}, {"conversations.info", channel}};
+    CHECK(s.run(args) == 0);
+    CHECK(s.output.root()["status"].str() == "dry_run");
+    CHECK(json::write(s.output.root()["blocks"]) == data);
+    const std::string readBack =
+        R"({"messages":[{"ts":"1700000000.012345","user":"U01","text":"Slack accessible fallback","blocks":[{"block_id":"GENERATED","text":{"text":"*safe*","type":"mrkdwn","verbatim":false},"type":"section"}]}]})";
+    s.steps.push_back(
+        {"chat.postMessage",
+         R"({"channel":"C01","ts":"1700000000.012345"})",
+         {{"channel", "C01"}, {"blocks", data}, {"unfurl_media", "false"}}}
+    );
+    s.steps.push_back(
+        {"conversations.history",
+         readBack,
+         {{"channel", "C01"}, {"latest", stamp}, {"oldest", stamp}}}
+    );
+    s.steps.push_back({"chat.getPermalink", R"({"ok":true})"});
+    CHECK(s.run(args + R"(,"send":true)") == 0);
+    CHECK(s.output.root()["blocks_match"].boolean());
+    CHECK(!s.calls[2].second.contains("text"));
+    s.steps.pop_back();
+    s.steps[3].answer.replace(s.steps[3].answer.find("*safe*"), 6, "*changed*");
+    CHECK(s.run(args + R"(,"send":true)") == 32);
+    CHECK_FALSE(s.output.root()["blocks_match"].boolean());
+    s.steps[3].answer = readBack;
+    s.steps[3].answer.replace(s.steps[3].answer.find("U01"), 3, "U99");
+    CHECK(s.run(args + R"(,"send":true)") == 32);
+
+    s.steps = {{"auth.test", auth}, {"conversations.info", channel}};
+    const std::string markdown =
+        R"("action":"send","channel":"C01","content_type":"text/markdown","text":"**bold**")";
+    CHECK(s.run(markdown) == 0);
+    auto heading = markdown;
+    heading.replace(heading.find("**bold**"), 8, "# Heading");
+    CHECK(s.run(heading) == 0);
+    CHECK(json::write(s.output.root()["blocks"]).find(R"("bold":true)") != std::string::npos);
+    CHECK(s.run(markdown) == 0);
+    const auto generated = json::write(s.output.root()["blocks"]);
+    CHECK(generated.find(R"("bold":true)") != std::string::npos);
+    s.steps.push_back(
+        {"chat.postMessage",
+         R"({"channel":"C01","ts":"1700000000.012345"})",
+         {{"blocks", generated}, {"text", "*bold*"}}}
+    );
+    s.steps.push_back(
+        {"conversations.history",
+         R"({"messages":[{"ts":"1700000000.012345","user":"U01","text":"*bold*","blocks":)" +
+             generated + "}]}"}
+    );
+    s.steps.push_back({"chat.getPermalink", "{}"});
+    CHECK(s.run(markdown + R"(,"send":true)") == 0);
+    CHECK(s.output.root()["blocks_match"].boolean() && s.output.root()["text_matches"].boolean());
+}
+
+TEST("agent_cli: Block Kit user groups, broadcasts and DM recipients keep the send guards") {
+    Scenario          s;
+    const std::string args = R"("action":"send","channel":"C01","blocks":)";
+    CHECK(
+        s.run(args + R"([{"type":"section","text":{"type":"mrkdwn","text":"<!here|here>"}}])") == 2
+    );
+    CHECK(
+        s.run(
+            args + R"([{"type":"rich_text","elements":[{"type":"usergroup","usergroup_id":"S1"}]}])"
+        ) == 2
+    );
+    CHECK(
+        s.run(
+            args + R"([{"type":"rich_text","elements":[{"type":"broadcast","range":"channel"}]}])"
+        ) == 2
+    );
+    CHECK(
+        s.run(
+            args + R"([{"type":"rich_text","elements":[{"type":"user","user_id":"invalid"}]}])"
+        ) == 2
+    );
+    CHECK(s.run(args + R"([{"type":"divider"}],"content_type":"application/json")") == 2);
+    CHECK(s.run(args + R"([])") == 2);
+    CHECK(s.run(args + R"([{"type":"divider","type":"broadcast","range":"channel"}])") == 2);
+    CHECK(s.run(R"("action":"draft create","channel":"C01","blocks":[{"type":"divider"}])") == 2);
+
+    s.steps = {
+        {"auth.test", auth},
+        {"conversations.info", channel},
+        {"conversations.members", R"({"members":["U02"]})", {{"channel", "C01"}}},
+        {"users.info", user, {{"user", "U02"}}}
+    };
+    CHECK(
+        s.run(
+            args + R"([{"type":"section","text":{"type":"mrkdwn","text":"Hello <@U02|friend>!"}}])"
+        ) == 0
+    );
+    CHECK(s.output.root()["mentions"][0]["id"].str() == "U02");
+
+    s.steps = {{"auth.test", auth}, {"conversations.info", dm}};
+    CHECK(
+        s.run(
+            R"("action":"send","channel":"D01","expect_user":"UWRONG","blocks":[{"type":"divider"}],"send":true)"
+        ) == 30
+    );
+}

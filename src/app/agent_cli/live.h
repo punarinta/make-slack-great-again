@@ -14,11 +14,12 @@ namespace agent_cli {
 // requestActive and done run only on that loop. An expired request cannot start
 // a further Slack call. The caller owns the lifetime of its response channel.
 void runLive(
-    slack::SlackBackend   &backend,
-    std::string_view       exactTeam,
-    json::Value            request,
-    prim::Fn<void(Result)> done,
-    prim::Fn<bool()>       requestActive = {}
+    slack::SlackBackend        &backend,
+    std::string_view            exactTeam,
+    json::Value                 request,
+    prim::Fn<void(Result)>      done,
+    prim::Fn<bool()>            requestActive = {},
+    prim::Fn<bool(json::Value)> fileAllowed   = {}
 );
 
 } // namespace agent_cli

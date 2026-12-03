@@ -125,11 +125,12 @@ std::string exchange(
 } // namespace
 
 void runLive(
-    slack::SlackBackend   &backend,
-    std::string_view       exactTeam,
-    json::Value            request,
-    prim::Fn<void(Result)> done,
-    prim::Fn<bool()>       requestActive
+    slack::SlackBackend        &backend,
+    std::string_view            exactTeam,
+    json::Value                 request,
+    prim::Fn<void(Result)>      done,
+    prim::Fn<bool()>            requestActive,
+    prim::Fn<bool(json::Value)> fileAllowed
 ) {
     if (request["workspace"].str() != exactTeam || exactTeam.empty() ||
         (!backend.store().workspaceId.empty() && backend.store().workspaceId != exactTeam)) {
@@ -165,21 +166,24 @@ void runLive(
         }
     }
     CatalogAccess catalog;
-    if (action == "unreads")
-        catalog.unreads = snapshotUnreads(backend.store(), request["include_messages"].boolean());
-    catalog.downloadFile = [session](const std::string &fileId, int timeoutMs) {
+    if (needsCatalogDirectory(request))
+        catalog.directory = snapshotCatalogDirectory(backend.store());
+    catalog.downloadFile = [session,
+                            fileAllowed =
+                                std::move(fileAllowed)](const std::string &fileId, int timeoutMs) {
         Result result{};
         auto   err = onAccount(
             session,
             std::clamp(timeoutMs, 1, 15000),
             result,
-            [session, fileId](int left, auto finish) {
+            [session, fileId, fileAllowed](int left, auto finish) {
                 const auto until = base::monotonicMs() + left;
                 startCatalogDownload(
                     *session->backend,
                     fileId,
                     left,
                     [session, until] { return base::monotonicMs() < until && session->current(); },
+                    fileAllowed,
                     [finish = std::move(finish)](Result response) {
                         finish(std::move(response), {});
                     }
@@ -209,12 +213,21 @@ void runLive(
                 &catalog
             );
         },
-        [session, slot, result, done = std::move(done)]() mutable {
+        [session,
+         slot,
+         result,
+         messages = action == "read" || action == "search" ||
+                    ((action == "unreads" || action == "saved list") &&
+                     request["include_messages"].boolean()),
+         done     = std::move(done)]() mutable {
             (void)slot; // holds the composer through read-back and delivery
             if (!session->current())
                 done(session->closed());
-            else
+            else {
+                if (messages)
+                    resolveMessageAuthors(*result, session->backend->store());
                 done(std::move(*result));
+            }
         }
     );
 }

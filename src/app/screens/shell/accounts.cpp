@@ -127,6 +127,8 @@ void Accounts::handleAgentRequest(std::string_view id) {
                 .value(r->store.workspaceName)
                 .key("host")
                 .value(named ? url.host : "")
+                .key("active")
+                .value(r.get() == _active)
                 .endObject();
         }
         out.endArray().endObject();
@@ -149,6 +151,9 @@ void Accounts::handleAgentRequest(std::string_view id) {
                 [req, config] {
                     return req->active() &&
                            agent_cli::permitted(config, req->document.root()["args"]);
+                },
+                [req, config](json::Value file) {
+                    return agent_cli::permittedFile(config, req->document.root()["args"], file);
                 }
             );
             return;

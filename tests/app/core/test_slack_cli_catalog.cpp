@@ -1,4 +1,5 @@
 // Fixed CLI operations use the signed-in workspace; all Slack replies here are fixtures.
+#include "app/slack/slack_json.h"
 #include "app/agent_cli/catalog.h"
 #include "app/model/store.h"
 #include "net/net.h"
@@ -9,58 +10,15 @@
 #include <tuple>
 #include <vector>
 
-namespace {
-using agent_cli::CatalogAccess;
-using agent_cli::Result;
-using S = std::string_view;
+#include "slack_cli_catalog_fixture.h"
 
-struct Step {
-    std::string                        method, response;
-    std::map<std::string, std::string> parameters;
-    std::string                        error;
-};
-
-struct Fixture {
-    std::vector<Step> expected;
-    CatalogAccess     access;
-    size_t            index = 0;
-
-    Result run(S action, S fields = {}) {
-        json::Document request;
-        std::string    wire = R"({"workspace":"T1","action":")" + std::string(action) + "\"";
-        if (!fields.empty())
-            wire += "," + std::string(fields);
-        if (!CHECK(request.parse(wire + "}")))
-            return {2, "{}"};
-        auto call = [&](S method, std::string form, json::Document &out, int ms) {
-            CHECK(ms > 0 && ms <= 15000);
-            if (!CHECK(index < expected.size()))
-                return std::string("unexpected_call");
-            const auto &step = expected[index++];
-            CHECK(method == step.method);
-            for (const auto &[name, value] : step.parameters)
-                CHECK(net::queryValue(form, name) == value);
-            if (!step.response.empty())
-                CHECK(out.parse(step.response));
-            return step.error;
-        };
-        return agent_cli::executeCatalog(request.root(), call, "UME", access);
-    }
-};
-
-json::Document resultJson(const Result &result, int code = 0) {
-    CHECK(result.code == code);
-    json::Document answer;
-    CHECK(answer.parse(result.json));
-    return answer;
-}
-} // namespace
+using namespace cli_catalog_fixture;
 
 TEST("catalog: the Slack directory follows cursors, filters names and omits unrelated fields") {
     Fixture f{
         {{"conversations.list",
           R"({"channels":[{"id":"C1","name":"old"}],"response_metadata":{"next_cursor":"more"}})",
-          {{"limit", "2"}}},
+          {{"limit", "200"}}},
          {"conversations.list",
           R"({"channels":[{"id":"C2","name":"Support","is_private":true,"irrelevant":"hidden"}]})",
           {{"cursor", "more"}}}}
@@ -312,6 +270,7 @@ TEST("catalog: file downloads validate metadata and bound the real streamed byte
                         response.error = "sink";
                     reply(std::move(response));
                 },
+                [] { return true; },
                 [&](Result r) { result = std::move(r); }
             );
             return result;
@@ -364,7 +323,7 @@ TEST("catalog: live search uses the local Slack HTTP fixture") {
 TEST("catalog: permalink search opens the matching reply instead of a different message") {
     Fixture f{
         {{"conversations.replies",
-          R"({"messages":[{"ts":"1700000000.000001","text":"root"},{"ts":"1700000000.123456","text":"reply"}]})",
+          R"({"messages":[{"ts":"1700000000.000001","text":"root"},{"ts":"1700000000.123456","thread_ts":"1700000000.000001","channel":"COTHER","text":"wrong channel"},{"ts":"1700000000.123456","thread_ts":"1700000000.000009","text":"wrong thread"},{"ts":"1700000000.123456","thread_ts":"1700000000.000001","text":"reply"}]})",
           {{"channel", "C1"}, {"ts", "1700000000.000001"}, {"latest", "1700000000.123456"}}}}
     };
     auto response = resultJson(f.run(
@@ -411,4 +370,96 @@ TEST("catalog: reads keep stable file IDs and group membership pages") {
         )
             .code == 0
     );
+}
+
+TEST("catalog: a file-only search, permalink and saved message expose only safe file handles") {
+    const std::string message =
+        R"({"channel":{"id":"C1"},"ts":"1700000000.012345","files":[{"id":"F1","name":"hello.txt","title":"Hello","size":6,"mimetype":"text/plain","url_private":"hidden.example.invalid","thumb_80":"hidden.example.invalid","permalink":"hidden.example.invalid"}]})";
+    const std::string link = "https://sample.slack.com/archives/C1/p1700000000012345";
+    Fixture           f{
+        {{"search.messages", R"({"messages":{"matches":[)" + message + "]}}"},
+         {"conversations.history", R"({"messages":[)" + message + "]}"},
+         {"saved.list",
+          R"({"saved_items":[{"item_type":"message","item_id":"C1","ts":"1700000000.012345","message":)" +
+              message + "}]}"}}
+    };
+    auto search = resultJson(f.run("search", R"("query":"in:test has:file")"));
+    auto direct = resultJson(f.run("search", R"("query":")" + link + "\""));
+    auto saved  = resultJson(f.run("saved list", R"("include_messages":true)"));
+    for (auto row :
+         {search.root()["messages"][0],
+          direct.root()["messages"][0],
+          saved.root()["items"][0]["message"]}) {
+        auto files = row["files"];
+        REQUIRE(files.size() == 1 && files[0].isObject());
+        CHECK(files[0].size() == 5 && files[0]["id"].str() == "F1");
+        CHECK(files[0]["title"].str() == "Hello");
+        CHECK(json::write(row).find("hidden.example.invalid") == std::string::npos);
+    }
+    const auto     id = search.root()["messages"][0]["files"][0]["id"].str();
+    json::Document metadata;
+    REQUIRE(metadata.parse(
+        R"({"id":"F1","name":"hello.txt","mimetype":"text/plain","size":6,"url_private_download":"https://files.slack.com/files-pri/T1-F1/download/hello.txt"})"
+    ));
+    int  gets    = 0;
+    bool granted = false, revoke = false;
+    f.access.downloadFile = [&](const std::string &file, int timeout) {
+        Result result{-1, {}};
+        agent_cli::fetchCatalogFile(
+            metadata.root(),
+            file,
+            timeout,
+            [&](net::Request req, auto reply) {
+                ++gets;
+                CHECK(req.method == "GET" && req.maxRedirects == 0);
+                CHECK(req.handler->body("Hello\n", 6));
+                if (revoke)
+                    granted = false;
+                net::Response response;
+                response.status = 200;
+                reply(std::move(response));
+            },
+            [&] { return granted; },
+            [&](Result r) { result = std::move(r); }
+        );
+        return result;
+    };
+    const std::string arg = R"("file":")" + std::string(id) + "\"";
+    CHECK(f.run("files download", arg).code == 30);
+    CHECK(gets == 0);
+    granted         = true;
+    auto downloaded = resultJson(f.run("files download", arg));
+    CHECK(downloaded.root()["id"].str() == id && downloaded.root()["size"].integer() == 6);
+    CHECK(downloaded.root()["data_base64"].str() == "SGVsbG8K");
+    CHECK(gets == 1);
+    revoke        = true;
+    auto withheld = resultJson(f.run("files download", arg), 30);
+    CHECK(gets == 2 && !withheld.root().has("data_base64"));
+}
+
+TEST("catalog: a cached file-only unread has a usable handle and no private media paths") {
+    model::Store store;
+    model::User  author;
+    author.id = "UOTHER";
+    store.addUser(std::move(author));
+    model::Conversation c;
+    c.id                = "C1";
+    c.unread            = 1;
+    c.latest            = 1700000000012345;
+    auto           conv = store.addConversation(std::move(c));
+    json::Document message;
+    REQUIRE(message.parse(
+        R"({"ts":"1700000000.012345","user":"UOTHER","subtype":"file_share","files":[{"id":"F1","name":"fixture.txt","title":"Fixture Title","mimetype":"text/plain","size":6,"url_private":"hidden.private.invalid"}],"attachments":[{"is_msg_unfurl":true,"files":[{"id":"F1"}]}]})"
+    ));
+    store.addMessage(conv, slack::mapjson::toMessage(message.root(), store));
+    auto           snippets = agent_cli::snapshotUnreads(store, true);
+    json::Document result;
+    REQUIRE(result.parse(snippets));
+    auto row = result.root()[0]["messages"][0];
+    CHECK(row["text"].str().empty() && row["subtype"].str() == "file_share");
+    CHECK(row["files"].size() == 1 && row["files"][0]["id"].str() == "F1");
+    CHECK(row["files"][0]["size"].integer() == 6);
+    CHECK(row["files"][0]["title"].str() == "Fixture Title");
+    CHECK(snippets.find("hidden.private.invalid") == std::string::npos);
+    CHECK(agent_cli::snapshotUnreads(store, false).find("fixture.txt") == std::string::npos);
 }

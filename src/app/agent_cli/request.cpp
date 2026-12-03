@@ -5,6 +5,8 @@
 #include "base/time.h"
 
 #include <cstdio>
+#include <algorithm>
+#include <vector>
 #ifdef _WIN32
 #include "base/winstr.h"
 #include <windows.h>
@@ -52,6 +54,44 @@ std::string_view writeTarget(json::Value r) {
     if (action == "groups create" || action == "saved clear-completed")
         return "workspace";
     return {};
+}
+
+bool readRules(const std::string &configDir, json::Document &doc) {
+    const auto path = file::join(configDir, "agent-cli-permissions.json");
+    if (configDir.empty() || !file::exists(path))
+        return true; // The default permits reads and previews.
+    std::string text;
+    return privatePath(path, false) && file::readRange(path, 0, 65537, &text) &&
+           text.size() <= 65536 && doc.parse(std::move(text)) && doc.root()["v"].integer() == 1 &&
+           doc.root()["workspaces"].isObject();
+}
+
+bool actionEnabled(json::Value workspace, std::string_view action) {
+    const auto actions = workspace["enabled_actions"];
+    if (!actions.exists())
+        return true;
+    if (actions.isArray())
+        for (const auto item : actions)
+            if (item.isString() && item.str() == action)
+                return true;
+    return false;
+}
+
+bool scopeAllowed(json::Value rule, const std::vector<std::string_view> &targets) {
+    if (rule.isBool())
+        return rule.boolean();
+    const bool deny    = rule.isObject() && rule.size() == 1 && rule["deny"].isArray();
+    const auto entries = deny ? rule["deny"] : rule;
+    if (!entries.isArray())
+        return false;
+    bool match = false;
+    for (const auto id : entries) {
+        if (!id.isString() || id.str().empty())
+            return false;
+        if (std::find(targets.begin(), targets.end(), id.str()) != targets.end())
+            match = true;
+    }
+    return deny ? !match : match;
 }
 } // namespace
 
@@ -106,24 +146,39 @@ void Request::finish(const Result &result) const {
 }
 
 bool permitted(const std::string &configDir, json::Value request) {
+    json::Document rules;
+    if (!readRules(configDir, rules))
+        return false;
+    const auto workspace = rules.root()["workspaces"][request["workspace"].str()];
+    const auto action    = request["action"].str();
+    if (!actionEnabled(workspace, action))
+        return false;
     if (!request["apply"].boolean() && !request["send"].boolean())
         return true;
     const auto target = writeTarget(request);
-    if (target.empty() || configDir.empty())
-        return false;
-    const auto     path = file::join(configDir, "agent-cli-permissions.json");
-    std::string    text;
+    return !target.empty() && scopeAllowed(workspace[action], {target});
+}
+
+bool permittedFile(const std::string &configDir, json::Value request, json::Value file) {
+    const auto     id = request["file"].str();
     json::Document rules;
-    if (!privatePath(path, false) || !file::readRange(path, 0, 65537, &text) ||
-        text.size() > 65536 || !rules.parse(std::move(text)) || rules.root()["v"].integer() != 1)
+    if (request["action"].str() != "files download" || id.empty() || id != file["id"].str() ||
+        !readRules(configDir, rules))
         return false;
-    const auto grants =
-        rules.root()["workspaces"][request["workspace"].str()][request["action"].str()];
-    if (!grants.isArray())
+    const auto workspace = rules.root()["workspaces"][request["workspace"].str()];
+    if (!actionEnabled(workspace, "files download"))
         return false;
-    for (const auto item : grants)
-        if (item.isString() && item.str() == target)
-            return true;
-    return false;
+    std::vector<std::string_view> targets{id};
+    for (const auto key : {"channels", "groups", "ims"})
+        for (const auto channel : file[key])
+            if (!channel.str().empty())
+                targets.push_back(channel.str());
+    for (const auto key : {"public", "private"})
+        for (const auto share : file["shares"][key])
+            targets.push_back(share.key());
+    const auto specific = workspace["files download"];
+    const auto rule =
+        specific.exists() ? specific : rules.root()["workspaces"]["*"]["files download"];
+    return scopeAllowed(rule, targets);
 }
 } // namespace agent_cli

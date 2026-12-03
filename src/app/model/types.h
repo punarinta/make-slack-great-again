@@ -110,8 +110,7 @@ struct File {
     // A non-image file's prerendered picture (a PDF's first page, Slack's
     // thumb_pdf): shown and opened like an image; width/height are its size.
     std::string thumb;
-    // A canvas's display title (Slack: the file's title, emoji and mentions
-    // kept); "" = the name.
+    // Slack's display title (canvas emoji and mentions kept); "" = the name.
     std::string title;
     // A file kept elsewhere (a Google Doc, a Dropbox file): its own page
     // there, which opening it goes to instead of the permalink. "" = none.

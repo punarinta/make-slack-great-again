@@ -97,3 +97,45 @@ TEST("agent CLI grants: mutations require an exact workspace, operation and targ
     REQUIRE(file::remove(path));
     CHECK(!allowed(send));
 }
+
+TEST("agent CLI grants: attachments check the verified file ID and every Slack share") {
+    const auto     cfg  = base::test::makeTempDir("cli-file-grants-");
+    const auto     path = file::join(cfg, "agent-cli-permissions.json");
+    json::Document req, shared;
+    REQUIRE(req.parse(R"({"action":"files download","workspace":"T01","file":"F01"})"));
+    REQUIRE(shared.parse(
+        R"({"id":"F01","groups":["G1"],"shares":{"public":{"C1":[]},"private":{"D1":[]}}})"
+    ));
+    const auto allowed = [&] { return agent_cli::permittedFile(cfg, req.root(), shared.root()); };
+    CHECK(!allowed());
+    const auto set = [&](std::string grant) {
+        return file::writeAtomic(path, R"({"v":1,"workspaces":{"T01":{)" + grant + "}}}", 0600);
+    };
+    REQUIRE(set(R"("files download":["C1"])"));
+    CHECK(allowed());
+    REQUIRE(set(R"("files download":["F01"])"));
+    CHECK(allowed());
+    REQUIRE(set(R"("files download":["C2"])"));
+    CHECK(!allowed());
+    REQUIRE(set(R"("files download":{"deny":["D1"]})"));
+    CHECK(!allowed());
+    REQUIRE(set(R"("files download":{"deny":["C2"]})"));
+    CHECK(allowed());
+    REQUIRE(set(R"("files download":true,"enabled_actions":["status"])"));
+    CHECK(!allowed());
+    CHECK(!agent_cli::permitted(cfg, req.root()));
+    REQUIRE(file::writeAtomic(path, R"({"v":1,"workspaces":{"*":{"files download":true}}})", 0600));
+    CHECK(allowed());
+    REQUIRE(
+        file::writeAtomic(
+            path,
+            R"({"v":1,"workspaces":{"*":{"files download":true},"T01":{"files download":false}}})",
+            0600
+        )
+    );
+    CHECK(!allowed());
+    REQUIRE(set(R"("files download":true)"));
+    REQUIRE(shared.parse(R"({"id":"FOTHER"})"));
+    CHECK(!allowed());
+    base::test::removeTree(cfg);
+}

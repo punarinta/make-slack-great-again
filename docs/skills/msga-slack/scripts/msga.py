@@ -25,6 +25,12 @@ USER = re.compile(r"[UW][A-Z0-9]+")
 TS = re.compile(r"[0-9]{9,11}\.[0-9]{6}")
 KINDS = ("channel", "private", "dm", "group")
 MAX_BODY = 4 * 12000 + 1024
+ACTIVITY = {
+    f"{kind}_{event}"
+    for kind in ("channel", "group")
+    for event in ("join", "leave", "topic", "purpose", "name", "archive", "unarchive")
+}
+ACTIVITY.update(("pinned_item", "unpinned_item"))
 
 
 class Failure(Exception):
@@ -44,9 +50,17 @@ def positive(value):
     return number
 
 
+def read_limit(value):
+    if re.fullmatch(r"[1-9][0-9]{0,5}[dwm]", value):
+        return value
+    return positive(value)
+
+
 def timestamp(value):
     if not TS.fullmatch(value):
-        raise argparse.ArgumentTypeError("expected a Slack timestamp such as 1700000000.123456")
+        raise argparse.ArgumentTypeError(
+            "expected a Slack timestamp such as 1700000000.123456"
+        )
     return value
 
 
@@ -66,7 +80,76 @@ def cache_directory():
         return Path.home() / "Library/Caches/msga/MSGA"
     if os.name == "nt":
         return Path(os.environ["LOCALAPPDATA"]) / "msga/MSGA/cache"
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "msga/MSGA"
+    return (
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "msga/MSGA"
+    )
+
+
+def capabilities(team):
+    if not TEAM.fullmatch(team):
+        raise Failure(2, "exact-team-id-required")
+    if sys.platform == "darwin":
+        root = Path.home() / "Library/Application Support/msga/MSGA"
+    elif os.name == "nt":
+        root = Path(os.environ["APPDATA"]) / "msga/MSGA"
+    else:
+        root = (
+            Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "msga"
+        )
+    path = root / "agent-cli-permissions.json"
+    rules = {"v": 1, "workspaces": {}}
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(info.st_mode) or (
+            os.name == "posix"
+            and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077)
+        ):
+            raise Failure(30, "invalid-cli-permission-file")
+        if info.st_size > 65536:
+            raise Failure(30, "invalid-cli-permission-file")
+        rules = json.loads(path.read_bytes())
+    if rules.get("v") != 1 or not isinstance(rules.get("workspaces"), dict):
+        raise Failure(30, "invalid-cli-permission-file")
+    workspace = rules["workspaces"].get(team, {})
+    enabled = workspace.get("enabled_actions")
+    reads = ["status", "read", "search", "unreads", "draft list", "draft show"]
+    actions = {
+        *reads,
+        *MUTATIONS,
+        "send",
+        "draft create",
+        "draft update",
+        "draft delete",
+        *(group + " " + verb for group, verbs in CATALOG.items() for verb in verbs),
+    }
+    guarded = {
+        *MUTATIONS,
+        "send",
+        "draft create",
+        "draft update",
+        "draft delete",
+        "files download",
+    }
+    result = []
+    for action in sorted(actions):
+        if enabled is not None and (
+            not isinstance(enabled, list) or action not in enabled
+        ):
+            continue
+        default = (
+            rules["workspaces"].get("*", {}).get(action, False)
+            if action == "files download"
+            else False
+        )
+        grant = workspace.get(action, default)
+        row = {"action": action}
+        if action in guarded:
+            row["grant"] = grant
+        result.append(row)
+    return {"workspace": team, "actions": result}
 
 
 def running():
@@ -74,7 +157,8 @@ def running():
         for process in Path("/proc").glob("[0-9]*/exe"):
             try:
                 if process.parent.stat().st_uid == os.getuid() and re.fullmatch(
-                    r"msga(?:-customized-[0-9a-f]+|-[0-9.\-]+)?", process.readlink().name
+                    r"msga(?:-customized-[0-9a-f]+|-[0-9.\-]+)?",
+                    process.readlink().name,
                 ):
                     return True
             except OSError:
@@ -106,7 +190,11 @@ def snapshot(path, key, *, optional=False):
         if optional:
             return {}
         raise Failure(13, "not-cached", file=path.name) from None
-    if not isinstance(data, dict) or data.get("v") != 1 or not isinstance(data.get(key), list):
+    if (
+        not isinstance(data, dict)
+        or data.get("v") != 1
+        or not isinstance(data.get(key), list)
+    ):
         raise Failure(16, "unsupported-cache-format", file=path.name)
     return data
 
@@ -140,10 +228,23 @@ def choose_workspace(selector, entries):
     if selector:
         key = selector.casefold()
         exact = [row for row in rows if row["id"].casefold() == key]
-        rows = exact or [row for row in rows if row.get("name", "").casefold() == key]
+        rows = exact or [
+            row
+            for row in rows
+            if key
+            in (
+                row.get("name", "").casefold(),
+                row.get("host", "").split(".")[0].casefold(),
+            )
+        ]
+    elif len(rows) > 1:
+        active = [row for row in rows if row.get("active")]
+        if len(active) == 1:
+            rows = active
     if not rows:
         raise Failure(
-            13 if selector else 12, "workspace-not-found" if selector else "no-workspaces"
+            13 if selector else 12,
+            "workspace-not-found" if selector else "no-workspaces",
         )
     if len(rows) > 1:
         raise Failure(14, "ambiguous-workspace", candidates=rows)
@@ -165,13 +266,41 @@ def card_text(extra):
         blocks(extra[5])
         for attachment in extra[4]:
             parts.extend(
-                attachment[i] for i in (1, 2, 3, 5, 8) if i < len(attachment) and attachment[i]
+                attachment[i]
+                for i in (1, 2, 3, 5, 8)
+                if i < len(attachment) and attachment[i]
             )
             if len(attachment) > 12:
-                parts.extend(" ".join(str(v) for v in field[:2] if v) for field in attachment[12])
+                parts.extend(
+                    " ".join(str(v) for v in field[:2] if v) for field in attachment[12]
+                )
             if len(attachment) > 18:
                 blocks(attachment[18])
     return "\n".join(dict.fromkeys(part for part in parts if part))
+
+
+def cached_files(extra):
+    """Decode File records on a cached message and inside forwarded Slack attachments."""
+    groups = [extra[3]] if len(extra) > 3 else []
+    if len(extra) > 4 and isinstance(extra[4], list):
+        groups.extend(a[19] for a in extra[4] if isinstance(a, list) and len(a) > 19)
+    files = {}
+    for rows in groups:
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, list) or not row or not isinstance(row[0], str):
+                continue
+            file_id = row[0]
+            if not re.fullmatch(r"F[A-Z0-9]{1,31}", file_id):
+                continue
+            metadata = files.setdefault(file_id, {"id": file_id})
+            for index, key in ((1, "name"), (2, "mimetype"), (14, "title")):
+                if len(row) > index and isinstance(row[index], str) and row[index]:
+                    metadata.setdefault(key, row[index])
+            if len(row) > 7 and type(row[7]) is int and row[7] >= 0:
+                metadata.setdefault("size", row[7])
+    return list(files.values())
 
 
 class Cache:
@@ -193,7 +322,11 @@ class Cache:
                 "dm_ids": [],
             }
         for row in snapshot(directory / "roster.json", "c")["c"]:
-            if len(row) < 12 or not ROOM.fullmatch(row[0]) or row[3] not in range(len(KINDS)):
+            if (
+                len(row) < 12
+                or not ROOM.fullmatch(row[0])
+                or row[3] not in range(len(KINDS))
+            ):
                 continue
             info = {
                 "kind": KINDS[row[3]],
@@ -223,12 +356,15 @@ class Cache:
             item = self.rooms.get(query) or self.people.get(query)
             found = [item] if item else []
         elif key.startswith("@"):
-            found = [p for p in self.people.values() if p["handle"].casefold() == key[1:]]
+            found = [
+                p for p in self.people.values() if p["handle"].casefold() == key[1:]
+            ]
         elif key.startswith("#"):
             found = [
                 c
                 for c in self.rooms.values()
-                if c["kind"] in ("channel", "private") and c["name"].casefold() == key[1:]
+                if c["kind"] in ("channel", "private")
+                and c["name"].casefold() == key[1:]
             ]
         else:
             # A DM's label is its peer. Returning both for every person would make exact names ambiguous.
@@ -236,7 +372,9 @@ class Cache:
                 p
                 for p in (*self.people.values(), *self.rooms.values())
                 if p["kind"] != "dm"
-                and (key in p["name"].casefold() or key in p.get("handle", "").casefold())
+                and (
+                    key in p["name"].casefold() or key in p.get("handle", "").casefold()
+                )
             ]
         if not found:
             raise Failure(13, "not-found")
@@ -264,9 +402,18 @@ class Cache:
             if len(row) < 8 or type(row[0]) is not int or row[0] <= 0:
                 continue
             ts, root, _, author, _, replies, text, flags = row[:8]
-            if not text and len(row) > 10 and isinstance(row[10], list):
-                text = card_text(row[10])
+            extra = row[10] if len(row) > 10 and isinstance(row[10], list) else []
+            if not text:
+                text = card_text(extra)
             user = self.people.get(author, {})
+            files = cached_files(extra)
+            reactions = [
+                {"name": reaction[0], "count": reaction[1]}
+                for reaction in (
+                    row[9] if len(row) > 9 and isinstance(row[9], list) else []
+                )
+                if isinstance(reaction, list) and len(reaction) >= 2
+            ]
             yield {
                 "channel_id": channel,
                 "ts": stamp(ts),
@@ -276,10 +423,16 @@ class Cache:
                 "reply_count": replies,
                 "text": text,
                 "text_missing": not text,
+                "files": files,
+                "reactions": reactions,
+                "subtype": extra[0] if extra else "",
+                "bot_name": extra[1] if len(extra) > 1 else "",
+                "username": user.get("handle", ""),
+                "permalink": f"https://app.slack.com/client/{self.workspace}/{channel}/p{ts}",
                 "edited": bool(flags & 1),
             }
 
-    def read(self, room, root, target, limit):
+    def read(self, room, root, target, limit, include_activity=False):
         rows = list(self.messages(room["id"]))
         focused = next((m for m in rows if m["ts"] == target), None)
         if target and not focused:
@@ -292,13 +445,20 @@ class Cache:
             rows = [m for m in rows if root in (m["ts"], m["thread_ts"])]
         if not rows:
             raise Failure(13, "no-cached-messages", hint="Use read --live.")
+        visible = [
+            m
+            for m in rows
+            if include_activity or m.get("subtype") not in ACTIVITY or m["ts"] == target
+        ]
         result = {
-            "messages": newest(rows, limit),
+            "messages": newest(visible, limit),
             "thread_ts": root or None,
             "target_ts": target or None,
         }
         if focused and focused not in result["messages"]:
-            result["messages"] = sorted([focused, *result["messages"]], key=lambda m: usec(m["ts"]))
+            result["messages"] = sorted(
+                [focused, *result["messages"]], key=lambda m: usec(m["ts"])
+            )
         if root:
             parent = next((m for m in rows if m["ts"] == root), None)
             replies = sum(m["ts"] != root for m in rows)
@@ -315,17 +475,23 @@ class Cache:
         if not words:
             raise Failure(2, "empty-search")
         ids = [self.room(target)["id"]] if target else self.rooms
+
+        def matches_query(message):
+            fields = [message["text"]]
+            for attachment in message["files"]:
+                fields.extend((attachment.get("name", ""), attachment.get("title", "")))
+            return words.issubset(re.findall(r"\w+", " ".join(fields).casefold()))
+
         matches = (
-            m
-            for channel in ids
-            for m in self.messages(channel)
-            if words.issubset(re.findall(r"\w+", m["text"].casefold()))
+            m for channel in ids for m in self.messages(channel) if matches_query(m)
         )
         return newest(matches, limit)
 
 
 def newest(messages, limit):
-    return heapq.nlargest(limit, messages, key=lambda m: (usec(m["ts"]), m["channel_id"]))[::-1]
+    return heapq.nlargest(
+        limit, messages, key=lambda m: (usec(m["ts"]), m["channel_id"])
+    )[::-1]
 
 
 def parse_link(link):
@@ -340,7 +506,9 @@ def parse_link(link):
         ):
             raise ValueError
         host = url.hostname or ""
-        archive = re.fullmatch(r"/archives/([CDG][A-Z0-9]+)/p([0-9]{15,17})/?", url.path)
+        archive = re.fullmatch(
+            r"/archives/([CDG][A-Z0-9]+)/p([0-9]{15,17})/?", url.path
+        )
         client = re.fullmatch(
             r"/client/([TE][A-Z0-9]+)/([CDG][A-Z0-9]+)/p([0-9]{15,17})/?", url.path
         )
@@ -354,7 +522,13 @@ def parse_link(link):
         roots = parse_qs(url.query, keep_blank_values=True).get("thread_ts", [])
         if roots and (len(roots) != 1 or not TS.fullmatch(roots[0])):
             raise ValueError
-        return team, host, channel, digits[:-6] + "." + digits[-6:], roots[0] if roots else ""
+        return (
+            team,
+            host,
+            channel,
+            digits[:-6] + "." + digits[-6:],
+            roots[0] if roots else "",
+        )
     except ValueError:
         raise Failure(2, "invalid-slack-permalink") from None
 
@@ -376,7 +550,9 @@ def normalized(text):
     text = re.sub(r"(?m)^(\s*)[•◦▪](?=\s)", r"\1-", html.unescape(text))
     text = re.sub(r":[a-z+\-][a-z0-9_+\-]*:", "", text)
     text = "".join(
-        c for c in text if unicodedata.category(c) not in ("So", "Sk", "Cf") and c != "\ufe0f"
+        c
+        for c in text
+        if unicodedata.category(c) not in ("So", "Sk", "Cf") and c != "\ufe0f"
     )
     return " ".join(re.sub(r"[*_~`\\]", "", text).split())
 
@@ -484,7 +660,9 @@ class Desktop:
             try:
                 request.rename(folder / "canceled")
             except FileNotFoundError:
-                raise Failure(31 if change else 15, "desktop-result-unavailable") from None
+                raise Failure(
+                    31 if change else 15, "desktop-result-unavailable"
+                ) from None
             raise Failure(15 if notified else 11, "desktop-did-not-claim-request")
         except (ValueError, TypeError, OSError) as exc:
             raise Failure(31 if change else 16, "invalid-desktop-reply") from exc
@@ -496,11 +674,17 @@ class Desktop:
         rows = result.get("workspaces")
         if code or not isinstance(rows, list):
             raise Failure(code or 16, "failed-to-list-workspaces")
-        return [row for row in rows if isinstance(row, dict) and TEAM.fullmatch(row.get("id", ""))]
+        return [
+            row
+            for row in rows
+            if isinstance(row, dict) and TEAM.fullmatch(row.get("id", ""))
+        ]
 
     def command(self, workspace, action, **arguments):
         change = bool(arguments.get("apply") or arguments.get("send"))
-        code, result = self.exchange({"workspace": workspace, "action": action, **arguments})
+        code, result = self.exchange(
+            {"workspace": workspace, "action": action, **arguments}
+        )
         if code:
             expect = {31: "unknown", 32: "done_unverified"}.get(code, "not_done")
             if (
@@ -524,7 +708,8 @@ def own_directory(path):
     if (
         not stat.S_ISDIR(info.st_mode)
         or (os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077))
-        or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        or getattr(info, "st_file_attributes", 0)
+        & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     ):
         raise Failure(12, "local-command-directory-must-be-private")
 
@@ -532,7 +717,13 @@ def own_directory(path):
 def expire_abandoned_requests(root):
     # Jobs expire within one hour. A killed client cannot run its finally block.
     cutoff = time.time() - 7200
-    known = {"request.json", "processing.json", "response.part", "response.json", "canceled"}
+    known = {
+        "request.json",
+        "processing.json",
+        "response.part",
+        "response.json",
+        "canceled",
+    }
     for job in root.iterdir():
         if not re.fullmatch(r"[0-9a-f]{32}", job.name):
             continue
@@ -541,7 +732,10 @@ def expire_abandoned_requests(root):
                 continue
             own_directory(job)
             files = list(job.iterdir())
-            if all(entry.name in known and stat.S_ISREG(entry.lstat().st_mode) for entry in files):
+            if all(
+                entry.name in known and stat.S_ISREG(entry.lstat().st_mode)
+                for entry in files
+            ):
                 for entry in files:
                     entry.unlink()
                 job.rmdir()
@@ -577,16 +771,17 @@ def launch_app(link=None):
     )
 
 
-def live_pages(desktop, team, channel, thread, **bounds):
-    cursor = ""
-    seen = set()
+def live_pages(desktop, team, channel, thread, cursor="", **bounds):
+    seen = {cursor} if cursor else set()
     author = None
     while True:
         result = desktop.command(
             team, "read", channel=channel, thread=thread or "", cursor=cursor, **bounds
         )
         messages = result.get("messages")
-        if not isinstance(messages, list) or not USER.fullmatch(result.get("self_id", "")):
+        if not isinstance(messages, list) or not USER.fullmatch(
+            result.get("self_id", "")
+        ):
             raise Failure(16, "invalid-history-page")
         if author and author != result["self_id"]:
             raise Failure(16, "workspace-identity-changed")
@@ -596,18 +791,18 @@ def live_pages(desktop, team, channel, thread, **bounds):
                 raise Failure(16, "invalid-message-timestamp")
             msg["channel_id"] = channel
             msg["text_missing"] = not msg.get("text")
-        yield author, messages
         cursor = result.get("next_cursor", "")
-        if not cursor:
-            if result.get("has_more"):
-                raise Failure(16, "incomplete-history-page")
-            return
         if cursor in seen:
             raise Failure(16, "repeated-history-cursor")
+        if not cursor and result.get("has_more"):
+            raise Failure(16, "incomplete-history-page")
+        yield author, messages, cursor
+        if not cursor:
+            return
         seen.add(cursor)
 
 
-def read_live(desktop, team, room, root, target, since, limit):
+def read_live(desktop, team, room, root, target, since, limit, include_activity):
     channel = room["id"]
     anchor = root or target
     if not since:
@@ -616,13 +811,17 @@ def read_live(desktop, team, room, root, target, since, limit):
             if anchor
             else datetime.now(timezone.utc).date() - timedelta(days=1)
         )
-    oldest_seconds = max(0, int(datetime.combine(since, midnight.min, timezone.utc).timestamp()))
+    oldest_seconds = max(
+        0, int(datetime.combine(since, midnight.min, timezone.utc).timestamp())
+    )
     oldest = stamp(oldest_seconds * 1_000_000)
     collected = {}
     focused = None
     if target and not root:
         # Channel history can identify broadcast replies that have no thread_ts in the URL.
-        for _, page in live_pages(desktop, team, channel, "", target_ts=target, limit=1):
+        for _, page, _ in live_pages(
+            desktop, team, channel, "", target_ts=target, limit=1
+        ):
             hit = next((m for m in page if m["ts"] == target), None)
             if hit:
                 root = hit.get("thread_ts") or target
@@ -631,8 +830,14 @@ def read_live(desktop, team, room, root, target, since, limit):
     bounds = {"limit": 100 if root else min(limit, 100)}
     if oldest:
         bounds["oldest"] = oldest
-    for _, page in live_pages(desktop, team, channel, root, **bounds):
+    for _, page, _ in live_pages(desktop, team, channel, root, **bounds):
         for msg in page:
+            if (
+                not include_activity
+                and msg.get("subtype") in ACTIVITY
+                and msg["ts"] != target
+            ):
+                continue
             if oldest and usec(msg["ts"]) < usec(oldest):
                 continue
             if root and msg["ts"] != root and msg.get("thread_ts") != root:
@@ -658,15 +863,47 @@ def read_live(desktop, team, room, root, target, since, limit):
     }
 
 
+def history_page(desktop, team, channel, args):
+    bounds = {"limit": min(args.limit, 100) if isinstance(args.limit, int) else 100}
+    if isinstance(args.limit, str):
+        days = int(args.limit[:-1]) * {"d": 1, "w": 7, "m": 30}[args.limit[-1]]
+        end = int(time.time()) * 1_000_000
+        bounds.update(
+            oldest=stamp(max(0, end - days * 86_400_000_000)), latest=stamp(end)
+        )
+    elif args.since:
+        bounds["oldest"] = stamp(
+            int(datetime.combine(args.since, midnight.min, timezone.utc).timestamp())
+            * 1_000_000
+        )
+    _, messages, cursor = next(
+        live_pages(
+            desktop, team, channel, args.thread, cursor=args.cursor or "", **bounds
+        )
+    )
+    if not args.include_activity:
+        messages = [m for m in messages if m.get("subtype") not in ACTIVITY]
+    return {
+        "messages": newest(messages, len(messages)),
+        "next_cursor": cursor,
+        "thread_ts": args.thread,
+    }
+
+
 def confirm(desktop, team, room, args, text):
     want = normalized(text)
     if not want:
         raise Failure(2, "empty-comparison")
     matched = set()
     cutoff = args.after * 1_000_000
-    info = {"workspace": team, "conversation": room, "thread_ts": args.thread, "after": args.after}
+    info = {
+        "workspace": team,
+        "conversation": room,
+        "thread_ts": args.thread,
+        "after": args.after,
+    }
     try:
-        for me, page in live_pages(
+        for me, page, _ in live_pages(
             desktop, team, room["id"], args.thread, oldest=stamp(cutoff), limit=100
         ):
             for msg in page:
@@ -706,7 +943,14 @@ def confirm(desktop, team, room, args, text):
 
 
 CATALOG = {
-    "channels": {"list": "list visible conversations", "mine": "list joined conversations"},
+    "directory": {
+        "channels": "export the channel directory",
+        "users": "export the user directory",
+    },
+    "channels": {
+        "list": "list visible conversations",
+        "mine": "list joined conversations",
+    },
     "users": {"search": "find people in the signed-in workspace"},
     "saved": {
         "list": "list saved items",
@@ -737,6 +981,12 @@ CATALOG = {
 
 
 def catalog_options(parser, action):
+    if action.startswith("directory "):
+        parser.add_argument(
+            "--limit", type=positive, help="return one page of this size"
+        )
+        parser.add_argument("--cursor")
+        parser.add_argument("--format", choices=("json", "csv"), default="json")
     if action in (
         "channels list",
         "channels mine",
@@ -754,19 +1004,42 @@ def catalog_options(parser, action):
     if action in ("channels list", "channels mine"):
         parser.add_argument("--query")
         parser.add_argument("--type", help="Slack conversation type")
+    if action == "channels list":
+        parser.add_argument("--sort", choices=("name", "popularity"))
+        parser.add_argument(
+            "--query-targets", help="comma-separated name, topic or purpose"
+        )
     if action in ("unreads", "saved list"):
-        parser.add_argument("--include-messages", action="store_true")
+        parser.add_argument(
+            "--include-messages", action=argparse.BooleanOptionalAction, default=False
+        )
     if action == "unreads":
         parser.add_argument("--mentions-only", action="store_true")
         parser.add_argument("--include-muted", action="store_true")
+        parser.add_argument(
+            "--channel-types", dest="types", help="dm,group_dm,partner,internal or all"
+        )
+        parser.add_argument(
+            "--max-messages-per-channel", dest="max_messages", type=positive
+        )
     if action == "saved list":
-        parser.add_argument("--filter", dest="type", choices=("saved", "completed"))
+        parser.add_argument(
+            "--filter", dest="type", choices=("saved", "completed", "archived")
+        )
+        parser.add_argument(
+            "--max-messages-per-item", dest="max_messages", type=positive
+        )
     if action in ("groups list", "groups mine"):
         parser.add_argument("--query")
         parser.add_argument("--include-users", action="store_true")
         parser.add_argument("--include-disabled", action="store_true")
+        parser.add_argument(
+            "--include-count", action=argparse.BooleanOptionalAction, default=True
+        )
     if action in MUTATIONS:
-        parser.add_argument("--apply", action="store_true", help="apply the previewed change")
+        parser.add_argument(
+            "--apply", action="store_true", help="apply the previewed change"
+        )
     if action.startswith(("reaction ", "channel ")):
         parser.add_argument("--channel", required=True)
     if action.startswith("reaction "):
@@ -794,7 +1067,9 @@ def catalog_options(parser, action):
     if action in ("files info", "files download"):
         parser.add_argument("--file-id", dest="file_id", required=True)
     if action == "files download":
-        parser.add_argument("--output", required=True, help="new local output filename")
+        parser.add_argument(
+            "--output", "--out", required=True, help="new local output filename"
+        )
 
 
 def catalog_request(a):
@@ -816,21 +1091,129 @@ def catalog_request(a):
         "allow_stale",
         "output",
         "conversation",
+        "format",
     }
     data = {
         ("file" if k == "file_id" else k): v
         for k, v in vars(a).items()
-        if k not in client_keys and v is not None and v is not False
+        if k not in client_keys
+        and v is not None
+        and (v is not False or k in ("include_messages", "include_count"))
     }
     if a.cmd == "search" and a.conversation:
-        channel = a.conversation.removeprefix("#")
-        if not re.fullmatch(r"[\w.-]+", channel):
-            raise Failure(2, "use-one-channel-name-with-in")
-        data["query"] += " in:" + channel
+        data["filter_in_channel"] = a.conversation
+    if action in MUTATIONS:
+        if "channel" in data:
+            data["channel"] = resolve_live(desktop, team, data["channel"])[0]
+        if action == "saved update" and data["item"].startswith(("#", "@")):
+            data["item"] = resolve_live(desktop, team, data["item"])[0]
+        if "channels" in data:
+            data["channels"] = [
+                resolve_live(desktop, team, name)[0] for name in data["channels"]
+            ]
+        if "users" in data:
+            data["users"] = [
+                resolve_live(desktop, team, name, user=True)[0]
+                for name in data["users"]
+            ]
+    if a.cmd == "directory" and a.limit is None:
+        data["limit"] = 999
     result = desktop.command(team, action, **data)
+    if a.cmd == "directory" and a.limit is None and not a.cursor:
+        seen = set()
+        while result.get("next_cursor"):
+            cursor = result["next_cursor"]
+            if cursor in seen:
+                raise Failure(16, "repeated-directory-cursor")
+            seen.add(cursor)
+            page = desktop.command(team, action, **dict(data, cursor=cursor))
+            result[a.verb].extend(page[a.verb])
+            result["next_cursor"] = page.get("next_cursor", "")
     if action == "files download" and a.output != "-":
         save_download(result, a.output)
     return dict(result, untrusted_slack_content=True), 0
+
+
+def resolve_live(desktop, team, name, *, user=False):
+    """Resolve an alias to one exact ID before a write, including a DM's expected peer."""
+    if (USER if user else ROOM).fullmatch(name):
+        return name, None
+    person = user or name.startswith("@") or USER.fullmatch(name)
+    query = name.lstrip("@#")
+    if not query:
+        raise Failure(2, "empty-target")
+    cursor = ""
+    seen = set()
+    matches = {}
+    while True:
+        if person:
+            result = desktop.command(
+                team, "users search", query=query, limit=100, cursor=cursor
+            )
+            rows = result["users"]
+            fields = ("id", "name", "display_name", "real_name")
+        else:
+            result = desktop.command(
+                team, "channels list", query=query, limit=100, cursor=cursor
+            )
+            rows = result["channels"]
+            fields = ("id", "name")
+        for row in rows:
+            labels = [str(row.get(k, "")).lstrip("@#").casefold() for k in fields]
+            if query.casefold() in labels:
+                matches[row["id"]] = row
+        cursor = result.get("next_cursor", "")
+        if not cursor:
+            break
+        if cursor in seen:
+            raise Failure(16, "repeated-directory-cursor")
+        seen.add(cursor)
+    if len(matches) != 1:
+        raise Failure(
+            14 if matches else 13,
+            "ambiguous-target" if matches else "target-not-found",
+            candidates=sorted(matches),
+        )
+    row = next(iter(matches.values()))
+    if person and not user:
+        dm = row.get("dm_channel_id", "")
+        if not ROOM.fullmatch(dm):
+            raise Failure(13, "no-open-dm-for-user", user=row["id"])
+        return dm, row["id"]
+    return row["id"], None
+
+
+def write_directory(verb, result):
+    columns = (
+        ("id", "name", "topic", "purpose", "member_count", "cursor")
+        if verb == "channels"
+        else (
+            "id",
+            "name",
+            "real_name",
+            "display_name",
+            "email",
+            "title",
+            "dm_channel_id",
+        )
+    )
+    header = (
+        "id,name,topic,purpose,memberCount,cursor"
+        if verb == "channels"
+        else "UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID"
+    )
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(header.split(","))
+    rows = result[verb]
+    for i, row in enumerate(rows):
+        writer.writerow(
+            [
+                result.get("next_cursor", "")
+                if k == "cursor" and i == len(rows) - 1
+                else row.get(k, "")
+                for k in columns
+            ]
+        )
 
 
 def save_download(result, output):
@@ -845,7 +1228,9 @@ def save_download(result, output):
     path = Path(output)
     try:
         # Exclusive creation protects existing files. File contents remain local.
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+        with os.fdopen(
+            os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+        ) as stream:
             try:
                 stream.write(binary)
                 stream.flush()
@@ -858,7 +1243,9 @@ def save_download(result, output):
 
 
 def arguments(argv):
-    parser = argparse.ArgumentParser(prog="msga-slack", description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        prog="msga-slack", description=__doc__, allow_abbrev=False
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     def add(name, desc, parent=sub, *, exact=False, stale=False):
@@ -879,32 +1266,67 @@ def arguments(argv):
     def live_options(p):
         p.add_argument("--timeout", type=positive, default=120)
         p.add_argument(
-            "--start-app", action="store_true", help="open MSGA if a live request needs it"
+            "--start-app",
+            action="store_true",
+            help="open MSGA if a live request needs it",
         )
 
     p = add("status", "list workspaces and check the desktop")
     p.add_argument("--live", action="store_true")
     live_options(p)
+    add(
+        "capabilities",
+        "show the enabled live actions and grants for a workspace",
+        exact=True,
+    )
     p = add("find", "find one person, channel or DM in the cache", stale=True)
     p.add_argument("query")
     p = add("read", "read a channel, thread or Slack permalink", stale=True)
     p.add_argument("target")
     p.add_argument("--live", action="store_true")
-    p.add_argument("--since", type=date.fromisoformat, help="first UTC date for a live read")
-    p.add_argument("--limit", type=positive, default=20)
+    p.add_argument(
+        "--since", type=date.fromisoformat, help="first UTC date for a live read"
+    )
+    p.add_argument(
+        "--limit",
+        type=read_limit,
+        default=20,
+        help="message count or live window such as 7d, 1w or 1m",
+    )
+    p.add_argument(
+        "--page",
+        action="store_true",
+        help="return one live history page and its next_cursor",
+    )
+    p.add_argument("--cursor", help="continue a live channel or thread page")
+    p.add_argument(
+        "--include-activity",
+        action="store_true",
+        help="include channel and group activity events",
+    )
     p.add_argument("--thread", type=timestamp)
     live_options(p)
     p = add("search", "search words across cached messages", stale=True)
-    p.add_argument("query")
+    p.add_argument("query", nargs="?", default="")
     p.add_argument("--in", dest="conversation")
-    p.add_argument("--live", action="store_true", help="search Slack, including uncached messages")
+    p.add_argument(
+        "--live", action="store_true", help="search Slack, including uncached messages"
+    )
     p.add_argument("--cursor")
+    p.add_argument("--in-dm", dest="filter_in_im_or_mpim")
+    p.add_argument("--with-user", dest="filter_users_with")
+    p.add_argument("--from-user", dest="filter_users_from")
+    for key in ("before", "after", "on", "during"):
+        p.add_argument("--" + key, dest="filter_date_" + key)
+    p.add_argument("--threads-only", dest="filter_threads_only", action="store_true")
     live_options(p)
     p.add_argument("--limit", type=positive, default=20)
     p = add("open", "open a verified message permalink in MSGA")
     p.add_argument("link")
     p.add_argument("--change-operator-view", action="store_true")
-    p.add_argument("--live", action="store_true", help="verify the domain through the desktop")
+    p.add_argument(
+        "--live", action="store_true", help="verify the domain through the desktop"
+    )
     live_options(p)
     p = add("confirm", "check that exactly one matching message was posted", stale=True)
     p.add_argument("--to", required=True)
@@ -923,14 +1345,24 @@ def arguments(argv):
             p.add_argument("--expect-updated", required=True)
         if verb not in ("list", "show"):
             p.add_argument("--thread", type=timestamp)
-            p.add_argument("--send" if verb == "send" else "--apply", action="store_true")
+            p.add_argument(
+                "--send" if verb == "send" else "--apply", action="store_true"
+            )
         if verb in ("create", "update", "delete", "send"):
             p.add_argument("--expect-user")
         if verb in ("create", "update", "send"):
             p.add_argument("--allow-broadcast", action="store_true")
-            p.add_argument("--file", required=True)
+            p.add_argument("--file", required=verb != "send")
+        if verb == "send":
+            p.add_argument("--content-type", choices=("text/plain", "text/markdown"))
+            p.add_argument(
+                "--blocks-file",
+                help="Block Kit array or Slack message JSON with blocks and optional fallback text",
+            )
 
-    write_args(add("send", "preview a Slack message or explicitly post it", exact=True), "send")
+    write_args(
+        add("send", "preview a Slack message or explicitly post it", exact=True), "send"
+    )
     draft = sub.add_parser("draft", help="manage real Slack drafts").add_subparsers(
         dest="verb", required=True
     )
@@ -977,8 +1409,18 @@ def checked_target(link, selector, entries, desktop):
         choices = [choose_workspace(selector, entries)]
     else:
         choices = entries
-    matches = [w for w in choices if (w["id"] == linked_team if linked_team else w["host"] == host)]
-    if not matches and not linked_team and desktop and len(choices) == 1 and not choices[0]["host"]:
+    matches = [
+        w
+        for w in choices
+        if (w["id"] == linked_team if linked_team else w["host"] == host)
+    ]
+    if (
+        not matches
+        and not linked_team
+        and desktop
+        and len(choices) == 1
+        and not choices[0]["host"]
+    ):
         row = choices[0]
         identity = desktop.command(row["id"], "status")
         if identity.get("workspace_host") == host:
@@ -994,6 +1436,8 @@ def checked_target(link, selector, entries, desktop):
 
 def dispatch(a, body):
     cmd = a.cmd
+    if cmd == "capabilities":
+        return capabilities(a.workspace), 0
     if cmd in CATALOG or cmd == "unreads" or (cmd == "search" and a.live):
         return catalog_request(a)
     if cmd == "search" and a.cursor:
@@ -1003,24 +1447,59 @@ def dispatch(a, body):
             raise Failure(2, "exact-team-id-required")
         operation = cmd if cmd == "send" else cmd + " " + a.verb
         data = {}
-        for key, field, pattern in (("to", "channel", ROOM), ("expect_user", "expect_user", USER)):
+        desktop = Desktop(a.timeout, a.start_app)
+        destination = getattr(a, "to", None)
+        if destination and not ROOM.fullmatch(destination):
+            destination, peer = resolve_live(desktop, a.workspace, destination)
+            if peer and getattr(a, "expect_user", None) not in (None, peer):
+                raise Failure(2, "dm-peer-mismatch")
+            if peer and hasattr(a, "expect_user"):
+                a.expect_user = peer
+            a.to = destination
+        for key, field, pattern in (
+            ("to", "channel", ROOM),
+            ("expect_user", "expect_user", USER),
+        ):
             value = getattr(a, key, None)
             if value:
                 if not pattern.fullmatch(value):
                     raise Failure(2, "invalid-" + key)
                 data[field] = value
-        for key in ("thread", "id", "expect_updated", "apply", "send", "allow_broadcast"):
+        for key in (
+            "thread",
+            "id",
+            "expect_updated",
+            "apply",
+            "send",
+            "allow_broadcast",
+        ):
             if getattr(a, key, None):
                 data[key] = getattr(a, key)
         if body is not None:
             data["text"] = body
-        result = Desktop(a.timeout, a.start_app).command(a.workspace, operation, **data)
+        if cmd == "send":
+            if a.content_type:
+                data["content_type"] = a.content_type
+            if a.blocks_file:
+                data["blocks"] = a.blocks
+            if body is None and not a.blocks_file:
+                raise Failure(2, "send-needs-text-or-blocks")
+        result = desktop.command(a.workspace, operation, **data)
         return dict(result, untrusted_slack_content=True), 0
 
     live = getattr(a, "live", False) or cmd == "confirm"
     if cmd == "read" and a.since and not live:
         raise Failure(2, "since-requires-live")
-    link = a.link if cmd == "open" else (a.target if cmd == "read" and "://" in a.target else "")
+    paged = cmd == "read" and (a.page or a.cursor or isinstance(a.limit, str))
+    if paged and (not live or "://" in a.target):
+        raise Failure(2, "use-live-channel-or-thread-for-paging")
+    if paged and isinstance(a.limit, str) and (a.since or a.cursor):
+        raise Failure(2, "use-one-time-window-or-resume-cursor")
+    link = (
+        a.link
+        if cmd == "open"
+        else (a.target if cmd == "read" and "://" in a.target else "")
+    )
     if link:
         parse_link(link)
     if cmd == "open" and not a.change_operator_view:
@@ -1037,7 +1516,9 @@ def dispatch(a, body):
     if cmd == "status":
         selected = [choose_workspace(a.workspace, entries)] if a.workspace else entries
         if live:
-            selected = [dict(w, identity=desktop.command(w["id"], "status")) for w in selected]
+            selected = [
+                dict(w, identity=desktop.command(w["id"], "status")) for w in selected
+            ]
         active = bool(live or running())
         return {
             "source": "live" if live else "cache",
@@ -1045,11 +1526,20 @@ def dispatch(a, body):
             "workspaces": [w["id"] for w in selected],
             "workspace_details": selected,
         }, (12 if not selected else 0 if active else 11)
-    if not live and not getattr(a, "allow_stale", False) and cmd != "open" and not running():
-        raise Failure(11, "msga-not-running", hint="Use --allow-stale to read this cache offline.")
+    if (
+        not live
+        and not getattr(a, "allow_stale", False)
+        and cmd != "open"
+        and not running()
+    ):
+        raise Failure(
+            11, "msga-not-running", hint="Use --allow-stale to read this cache offline."
+        )
     target, root, channel = "", getattr(a, "thread", None) or "", ""
     if link:
-        ws, channel, target, linked_root = checked_target(link, a.workspace, entries, desktop)
+        ws, channel, target, linked_root = checked_target(
+            link, a.workspace, entries, desktop
+        )
         if root and linked_root and root != linked_root:
             raise Failure(2, "conflicting-thread-timestamps")
         root = root or linked_root
@@ -1065,7 +1555,11 @@ def dispatch(a, body):
             "target_ts": target,
         }, 0
     directory = directories.get(team)
-    cache = Cache(team, directory) if directory and (directory / "roster.json").is_file() else None
+    cache = (
+        Cache(team, directory)
+        if directory and (directory / "roster.json").is_file()
+        else None
+    )
     if cmd in ("find", "search") and not cache:
         raise Failure(13, "roster-not-cached")
     info = {
@@ -1079,32 +1573,83 @@ def dispatch(a, body):
         matches = cache.search(a.query, a.conversation, a.limit)
         return dict(info, count=len(matches), messages=matches), 0
     query = channel or (a.to if cmd == "confirm" else a.target)
-    if live and ROOM.fullmatch(query) and (not cache or query not in cache.rooms):
-        room = {"id": query}
+    if live and ROOM.fullmatch(query):
+        room = (cache.rooms if cache else {}).get(query, {"id": query})
+    elif live:
+        resolved, _ = resolve_live(desktop, team, query)
+        room = {"id": resolved}
     elif cache:
         room = cache.room(query)
     else:
         raise Failure(
-            13, "roster-not-cached", hint="For a live read use the exact conversation ID."
+            13,
+            "roster-not-cached",
+            hint="For a live read use the exact conversation ID.",
         )
     if cmd == "confirm":
         return {**info, **confirm(desktop, team, room, a, body)}, 0
-    if live:
+    if paged:
+        result = history_page(desktop, team, room["id"], a)
+    elif live:
         if target and not root and cache:
             root = next(
-                (m["thread_ts"] for m in cache.messages(room["id"]) if m["ts"] == target), ""
+                (
+                    m["thread_ts"]
+                    for m in cache.messages(room["id"])
+                    if m["ts"] == target
+                ),
+                "",
             )
-        result = read_live(desktop, team, room, root, target, a.since, a.limit)
+        result = read_live(
+            desktop, team, room, root, target, a.since, a.limit, a.include_activity
+        )
     else:
-        result = cache.read(room, root, target, a.limit)
+        result = cache.read(room, root, target, a.limit, a.include_activity)
     return dict(info, conversation=room, **result), 0
+
+
+def desktop_host():
+    if "MSGA_SSH_HOST" in os.environ:
+        return os.environ["MSGA_SSH_HOST"]
+    path = (
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        / "msga-slack/ssh-host"
+    )
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return ""
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_size > 256
+        or (os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077))
+    ):
+        raise Failure(10, "invalid-ssh-host-file")
+    return path.read_text(encoding="utf-8").strip()
 
 
 def remote(host, argv, args, body):
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", host):
         raise Failure(2, "invalid-ssh-alias")
     words = list(argv)
-    if getattr(args, "file", None):
+    blocks = getattr(args, "blocks_file", None)
+    if blocks:
+        # Both local source files ride the same stdin as one Slack message object.
+        rest = []
+        i = 0
+        while i < len(words):
+            word = words[i]
+            if word in ("--file", "--blocks-file"):
+                i += 2
+                continue
+            if not word.startswith(("--file=", "--blocks-file=")):
+                rest.append(word)
+            i += 1
+        words = [*rest, "--blocks-file", "-"]
+        body = json.dumps(
+            {"blocks": args.blocks, "text": body or ""}, ensure_ascii=False
+        )
+    if getattr(args, "file", None) and not blocks:
         for i, word in enumerate(words):
             if word == "--file":
                 words[i + 1] = "-"
@@ -1113,11 +1658,17 @@ def remote(host, argv, args, body):
     download = args.cmd == "files" and getattr(args, "verb", None) == "download"
     if download:
         for i, word in enumerate(words):
-            if word == "--output":
+            if word in ("--output", "--out"):
                 words[i + 1] = "-"
-            elif word.startswith("--output="):
+            elif word.startswith(("--output=", "--out=")):
                 words[i] = "--output=-"
-    command = shlex.join(["env", "-u", "MSGA_SSH_HOST", "msga-slack", *words])
+    if getattr(args, "format", None) == "csv":
+        for i, word in enumerate(words):
+            if word == "--format":
+                words[i + 1] = "json"
+            elif word.startswith("--format="):
+                words[i] = "--format=json"
+    command = shlex.join(["env", "MSGA_SSH_HOST=", "msga-slack", *words])
     uncertain = getattr(args, "apply", False) or getattr(args, "send", False)
     try:
         proc = subprocess.run(
@@ -1155,15 +1706,47 @@ def remote(host, argv, args, body):
 def main(argv):
     args = arguments(argv)
     try:
+        if getattr(args, "blocks_file", None) == "-" and args.file == "-":
+            raise Failure(2, "stdin-used-twice")
         body = read_body(getattr(args, "file", None))
-        host = os.environ.get("MSGA_SSH_HOST")
+        if getattr(args, "blocks_file", None):
+            try:
+                payload = json.loads(read_body(args.blocks_file))
+            except ValueError:
+                raise Failure(2, "invalid-blocks-json") from None
+            if isinstance(payload, dict):
+                if set(payload) - {"text", "blocks"} or (body and payload.get("text")):
+                    raise Failure(2, "ambiguous-slack-message-input")
+                fallback = payload.get("text", "")
+                if not isinstance(fallback, str):
+                    raise Failure(2, "invalid-blocks-fallback-text")
+                body = body or fallback or None
+                payload = payload.get("blocks")
+            if (
+                not isinstance(payload, list)
+                or not payload
+                or not all(isinstance(b, dict) for b in payload)
+            ):
+                raise Failure(2, "blocks-must-be-a-nonempty-array-of-objects")
+            args.blocks = payload
+        host = desktop_host()
         result, code = remote(host, argv, args, body) if host else dispatch(args, body)
-        emit(result)
+        if not code and getattr(args, "format", None) == "csv":
+            write_directory(args.verb, result)
+        else:
+            emit(result)
         return code
     except Failure as error:
         emit(error.result, sys.stderr)
         return error.code
-    except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError):
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        subprocess.SubprocessError,
+    ):
         emit({"error": "unreadable-local-data"}, sys.stderr)
         return 16
 
