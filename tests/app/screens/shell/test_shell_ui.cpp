@@ -433,6 +433,33 @@ TEST("sidebar: under unreads-only a drafted row's unread change rebuilds nothing
     CHECK_STR(h.sidebar().rowState(random).section, "Drafts");
 }
 
+TEST("sidebar: hidden, a peer's new status waits for the show; then one rebuild") {
+    Harness       h;
+    const ConvRef mira = h.conv("D0MIRA");
+    REQUIRE(h.sidebar().rowState(mira).exists);
+    const model::UserRef peer = h.store.conversation(mira).dmUser;
+    h.sidebar().setWindowShown(false); // hidden to the tray
+    const int rebuilds             = h.sidebar().rebuildCount();
+    h.store.user(peer).statusEmoji = "palm_tree"; // part of the row's shape
+    h.store.usersChanged(peer);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds);
+    h.store.user(peer).statusEmoji = "coffee";
+    h.store.usersChanged(peer);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds);
+    h.sidebar().setWindowShown(true);
+    CHECK(h.sidebar().rebuildCount() == rebuilds + 1);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds + 1);
+    CHECK(h.sidebar().rowState(mira).exists);
+    // Shown, the same change rebuilds as before.
+    h.store.user(peer).statusEmoji = "palm_tree";
+    h.store.usersChanged(peer);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds + 2);
+}
+
 TEST("sidebar: selecting a row below the fold keeps the scroll position") {
     Harness h;
     for (int i = 0; i < 40; ++i) {

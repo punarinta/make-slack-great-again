@@ -1925,6 +1925,7 @@ void Shell::syncWindowVisible() {
     if (visible == _windowVisible)
         return;
     _windowVisible = visible;
+    _sidebar->setWindowShown(visible);
     if (_running.empty())
         _ctx.backend().setWindowVisible(visible);
     for (const auto &r : _running)

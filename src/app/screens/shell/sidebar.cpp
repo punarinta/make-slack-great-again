@@ -1091,6 +1091,7 @@ void Sidebar::rebuild() {
                 break;
             }
     const bool focusRing = win && win->focusVisible();
+    _staleWhileHidden    = false;
     _dragRow             = nullptr; // a drag under way ends with its row
     _items->clearChildren();
     _rows.clear();
@@ -1467,7 +1468,10 @@ void Sidebar::usersSoon() {
         }
         const uint64_t shape = userShape();
         if (shape != _userShape) {
-            rebuild();
+            if (!_windowShown) // a peer's status in the tray: rebuilt on show
+                _staleWhileHidden = true;
+            else
+                rebuild();
             return;
         }
         noteShape(shape);
@@ -1823,8 +1827,21 @@ void Sidebar::showAllChannels() {
     rebuildSoon(); // not from inside the row's own click
 }
 
+void Sidebar::setWindowShown(bool shown) {
+    _windowShown = shown;
+    if (shown && std::exchange(_staleWhileHidden, false)) {
+        rebuild();
+        if (std::exchange(_revealOnRebuild, false))
+            revealSelectedAfterLayout();
+    }
+}
+
 void Sidebar::rebuildSoon(bool reveal) {
     _revealOnRebuild = _revealOnRebuild || reveal;
+    if (!_windowShown) { // nobody sees it: once, on show
+        _staleWhileHidden = true;
+        return;
+    }
     if (_rebuildTimer)
         return;
     std::weak_ptr<int> alive = _alive;

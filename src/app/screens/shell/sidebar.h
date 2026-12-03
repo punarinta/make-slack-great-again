@@ -135,7 +135,12 @@ public:
     // other built-in.
     static std::string    sectionKey(Kind kind, const std::string &id);
 
-    void                        rebuild();                   // from the Store (roster changed)
+    void                        rebuild(); // from the Store (roster changed)
+    // The main window shown or not (hidden to the tray, minimized): while
+    // it isn't, a rebuild that can wait (a move, a peer's new status) only
+    // marks the list stale, and showing it rebuilds once. A Roster change
+    // still rebuilds at once: the rows must never point past the Store.
+    void                        setWindowShown(bool shown);
     void                        select(model::ConvRef conv); // highlight only (kNoConv clears)
     model::ConvRef              selected() const { return _selected; }
     // Conversations in on-screen order (the quick switcher's empty query).
@@ -305,6 +310,8 @@ private:
     model::UserRef           _shapeMe                = model::kNoUser;
     int                      _rebuilds               = 0;
     bool                     _revealOnRebuild        = false;
+    bool                     _windowShown            = true;
+    bool                     _staleWhileHidden       = false; // a rebuild waits for the show
     bool                     _revealSelectedOnLayout = false; // see revealSelectedAfterLayout()
     int                      _hiddenChannels         = 0;
 
