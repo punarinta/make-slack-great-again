@@ -116,10 +116,10 @@ public:
     // Scroll so the message is visible (search hits, permalinks); `flash`
     // briefly highlights it.
     void scrollToMessage(Ts ts, bool animated = true, bool flash = true);
-    // A search result: scrollToMessage, or — while the
-    // conversation's first page is still loading — once it is in. A target
-    // that page doesn't have is dropped; so is one the loaded list lacks.
-    void jumpTo(Ts ts);
+    // Reveal an exact timestamp after layout and any pending load. If an
+    // adjacent history page or the thread refresh lacks it, call onMissing.
+    void jumpTo(Ts ts, std::function<void()> onMissing = {});
+    void cancelJump();
 
     // "Reply in thread" from the toolbar or menu (default: Context::openThread).
     std::function<void(ConvRef, Ts)> onReply;
@@ -255,7 +255,7 @@ public:
     bool               unfurlExpanded(Ts ts, int attachment) const;
     void               toggleUnfurl(Ts ts, int attachment);
     void               openFileViewer(Ts ts, const std::string &path);
-    void               openHtmlFile(const model::File &f);
+    void               openFile(const model::File &f);
     void               openCanvas(const model::File &f);
     // A canvas card's preview HTML (null while loading, *state -1 if it
     // failed); the cards showing it are bound again when it arrives.
@@ -287,6 +287,7 @@ private:
     void toggleQuickReaction(const std::string &name);
     void placeFileBar();
     bool applyJump();
+    void finishJumpPage();
 
 public:
     std::vector<Ts> threadRoots(Ts except) const; // for "Move to thread…"
@@ -354,6 +355,7 @@ private:
     std::shared_ptr<char>      _alive; // guards timers and backend callbacks
     ConvRef                    _conv = model::kNoConv;
     Ts                         _root = 0, _markedTs = 0, _flashTs = 0, _jumpTs = 0;
+    std::function<void()>      _jumpMissing;
     uint32_t                   _observer  = 0;
     plat::TimerId              _edgeTimer = 0, _flashTimer = 0, _usersTimer = 0;
     // The Store revisions the rows were last bound against (usersChanged).
@@ -363,6 +365,8 @@ private:
     uint32_t                   _bodyEpoch = 0;
     MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
     bool                       _loadingOlder = false, _loadingThread = false, _waiting = false;
+    uint64_t                   _historyLoad = 0, _threadLoad = 0;
+    bool                       _refreshingThread = false;
     // Selection.
     TextPos                    _selAnchor, _selFocus;
     bool                       _selDragging = false;

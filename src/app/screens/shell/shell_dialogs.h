@@ -61,6 +61,13 @@ ui::Popup *showForwardDialog(
     std::vector<ForwardWorkspace>            workspaces      = {},
     PrefillTeammate                          prefillTeammate = {}
 );
+// Share the original Slack file link after the user picks a conversation.
+ui::Popup *showSlackFileShareDialog(
+    screens::Context                                   &ctx,
+    ui::Window                                         &w,
+    const std::string                                  &name,
+    std::function<void(model::ConvRef, model::UserRef)> share
+);
 // The forwarded text for another workspace (portable mrkdwn): `mrkdwn`
 // from `source` with its workspace-local tokens turned into the words they
 // read as there — <@U…> "@Name", <#C…> "#name", <!subteam^…> "@handle",

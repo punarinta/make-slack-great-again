@@ -788,6 +788,23 @@ void SettingsDialog::buildSystem() {
         );
     }
 
+#if defined(MSGA_FREEDESKTOP) || defined(_WIN32)
+    if (!identity::flatpak()) {
+        heading(_content, tr("Slack links"));
+        auto *links = group(_content);
+        auto *makeDefault =
+            button(links, tr("Open slack:// links in msga"), Button::Kind::Secondary);
+        auto *status         = caption(links, {});
+        makeDefault->onClick = [this, status] {
+            const bool registered = _ctx.app.platform().registerUrlScheme("slack");
+            status->setText(
+                registered ? tr("Registered msga for Slack links.")
+                           : tr("Couldn't register msga for Slack links.")
+            );
+        };
+    }
+#endif
+
     heading(_content, tr("Slack connection"));
     caption(_content, tr("Choose how msga connects to Slack."));
     static const bool startupSession = _s.slackSession;

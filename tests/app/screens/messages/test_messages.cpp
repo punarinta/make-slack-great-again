@@ -1047,6 +1047,26 @@ TEST(
     CHECK_FALSE(e.list->flashing(6000 * 1000000LL));
 }
 
+TEST("anchoring: a jump before the first layout takes priority over the saved position") {
+    Env                         e(false);
+    const int64_t               start = base::nowSecs() - 3600;
+    std::vector<model::Message> messages;
+    for (int i = 0; i < 80; ++i)
+        messages.push_back(msg(0, start + i, "A message from the conversation"));
+    const ConvRef conv   = addConv(e.store, std::move(messages));
+    const Ts      target = (start + 5) * 1000000;
+    e.list->setVisible(false);
+    auto *list = e.win->root().add<MessageList>(e.ctx);
+    list->showConversation(conv);
+    list->jumpTo(target);
+    REQUIRE(until([&] {
+        for (int i = std::max(0, list->list().firstVisible()); i <= list->list().lastVisible(); ++i)
+            if (list->items()[size_t(i)].ts == target)
+                return list->flashing(target);
+        return false;
+    }));
+}
+
 TEST("actions: a reaction pill toggles mine; the newest message on screen marks read") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
@@ -3204,6 +3224,30 @@ TEST("loading: the ring and its hints until the first page, then No messages yet
     CHECK(e.list->state() == State::None);
 }
 
+TEST("loading: reopening a channel keeps its new jump when the old request finishes") {
+    HoldEnv e;
+    const ConvRef first = e.conv("C1");
+    const ConvRef other = e.conv("C2");
+    const Ts target = 5000 * 1000000LL;
+    e.list->showConversation(first);
+    REQUIRE(until([&] { return e.backend.history.size() == 1; }));
+    e.list->showConversation(other);
+    REQUIRE(until([&] { return e.backend.history.size() == 2; }));
+    e.list->showConversation(first);
+    bool missing = false;
+    e.list->jumpTo(target, [&] { missing = true; });
+    REQUIRE(until([&] { return e.backend.history.size() == 3; }));
+
+    e.backend.history[0](true, {});
+    e.backend.history[1](true, {});
+    CHECK_FALSE(missing);
+    e.store.addMessage(first, msg(e.mira, 5000, "The selected message"));
+    e.store.updateConversation(first, [](model::Conversation &c) { c.hasMoreBefore = false; });
+    e.backend.history[2](true, {});
+    REQUIRE(until([&] { return e.list->flashing(target); }));
+    CHECK_FALSE(missing);
+}
+
 TEST("loading: a thread shows the ring, not its root, until the replies are in") {
     using State = MessageList::State;
     HoldEnv        e;
@@ -3261,9 +3305,9 @@ TEST("loading: a thread whose root is older than the loaded history loads and sh
     for (const auto &it : e.list->items())
         messages += it.kind == Kind::Message;
     CHECK(messages == 2);
-    // Shown again, root and replies held: no new load.
+    // Reopening refreshes the replies while leaving the cached thread visible.
     e.list->showThread(c, rootTs);
-    CHECK(e.backend.threads.size() == 1);
+    CHECK(e.backend.threads.size() == 2);
     CHECK(e.list->state() == State::None);
 }
 
