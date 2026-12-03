@@ -123,7 +123,9 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     head->add<Label>(participants(), Font::Small, C::TextMuted)->setMaxLines(1);
 
     _body                                                           = cardBody(this);
-    _body->add<MessageRow>(ctx, page._avatars, _item.root)->onClick = [this] { openThread(); };
+    _body->add<MessageRow>(ctx, page._avatars, _item.root)->onClick = [this] {
+        openThread(_item.root.ts);
+    };
     // "Show N more replies": the rest lives in the thread panel.
     const int hidden = int(_item.root.replyCount) - int(_item.latestReplies.size());
     if (hidden > 0) {
@@ -160,8 +162,8 @@ std::string ThreadsPage::Card::participants() const {
 void ThreadsPage::Card::rebuildReplies() {
     _replies->clearChildren();
     for (const model::Message &m : _item.latestReplies)
-        _replies->add<MessageRow>(_page._ctx, _page._avatars, m)->onClick = [this] {
-            openThread();
+        _replies->add<MessageRow>(_page._ctx, _page._avatars, m)->onClick = [this, ts = m.ts] {
+            openThread(ts);
         };
 }
 
@@ -172,10 +174,10 @@ void ThreadsPage::Card::markRead() {
     _newPill->setVisible(false);
 }
 
-void ThreadsPage::Card::openThread() {
+void ThreadsPage::Card::openThread(Ts message) {
     markRead();
     if (_page.onOpenThread)
-        _page.onOpenThread(_item.conv, _item.root.ts);
+        _page.onOpenThread(_item.conv, _item.root.ts, message);
 }
 
 // A real thread composer, made on first use (one per card up front would be

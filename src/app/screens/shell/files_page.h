@@ -2,7 +2,7 @@
 // row each — a 40 px tile (the picture for an image or a PDF's page, else
 // the file type's square), the name in bold over "who · date · type ·
 // size". A click opens the file: a picture in the file viewer, a canvas in
-// the canvas viewer, anything else on its Slack page in the browser. The
+// the canvas viewer, other uploads through the shared file handler. The
 // list comes a page at a time (Backend::loadConversationFiles); the next
 // page loads as the end scrolls into view.
 #pragma once
