@@ -80,6 +80,37 @@ void releaseLater(plat::App &app, std::unique_ptr<T> &p) {
     app.post([dying] {});
 }
 
+// Keep the cached Store on screen without making requests on a dead session.
+class CachedWorkspaceBackend final : public model::NullBackend {
+public:
+    CachedWorkspaceBackend(plat::App &app, model::Store &store, const std::string &key)
+        : NullBackend(store), _cache(app, store, cache::WorkspaceCache::dirFor(app, key)) {}
+
+    void setActiveConversation(model::ConvRef conv, model::Ts) override {
+        _cache.loadMessages(conv);
+    }
+
+    void loadHistory(model::ConvRef conv, model::Ts, Done done) override {
+        _cache.loadMessages(conv);
+        if (conv < _store.conversationCount() && _store.conversation(conv).hasMoreBefore)
+            _store.updateConversation(conv, [](model::Conversation &c) {
+                c.hasMoreBefore = false;
+            });
+        if (done)
+            done(true, {});
+    }
+
+    void loadThread(model::ConvRef, model::Ts, Done done) override {
+        if (done)
+            done(true, {});
+    }
+
+private:
+    // The roster is already in the Store. Read message pages on demand;
+    // only the network backend opens the cache for writes.
+    cache::WorkspaceCache _cache;
+};
+
 } // namespace
 
 struct Accounts::Running {
@@ -93,6 +124,8 @@ struct Accounts::Running {
     net::RequestId                  iconReq    = 0;
     model::ConvRef                  lastOpen   = model::kNoConv; // shown when it was left
     bool                            live       = false;          // connected once
+    bool                            connectionLost = false;
+    bool                            needsSignIn    = false; // cached, needs a fresh sign-in
 #ifdef MSGA_MULTIBACKEND
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
 #endif
@@ -115,6 +148,7 @@ Accounts::Accounts(
     // The links live in the Claude Code workspace's files (links.json) and
     // fetch the askers' files into its cache.
     plat::App        &pa    = ctx.app.platform();
+    _networkOffline         = !pa.networkOnline().value_or(true);
     const std::string data  = identity::dataDir(pa);
     const std::string cache = identity::cacheDir(pa);
     _links                  = std::make_unique<claude::Links>(
@@ -353,7 +387,16 @@ void Accounts::adoptRecord(auth::WorkspaceRecord rec) {
     activate(key);
 }
 
+void Accounts::updateLoadingConnection() {
+    if (_active)
+        _shell.setWorkspaceConnectionLost(
+            !_active->claude && (_networkOffline || _active->connectionLost)
+        );
+}
+
 void Accounts::networkChanged(bool online) {
+    _networkOffline = !online;
+    updateLoadingConnection();
     if (auto sock = _socketMode.lock())
         sock->networkChanged(online);
 }
@@ -456,6 +499,13 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         auto backend =
             std::make_unique<slack::SlackBackend>(st, pa, _client, slack::fromRecord(*rec));
+        backend->onConnectionLostChanged = [this, serial](bool lost) {
+            if (Running *x = bySerial(serial)) {
+                x->connectionLost = lost;
+                if (x == _active)
+                    updateLoadingConnection();
+            }
+        };
         // Dead credentials found by any later call: the same as at connect().
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         // A refresh rotated the token: this workspace's record keeps the new one.
@@ -620,8 +670,10 @@ void Accounts::activate(const std::string &key) {
     _ctx.store.setTarget(r->store);
     _activeKey = key;
     refreshRail();
+    _shell.setWorkspaceNeedsSignIn(r->needsSignIn);
     _shell.setSignedIn(true);
     _shell.setLive(r->live);
+    updateLoadingConnection();
     _shell.workspaceChanged();
     restoreLast(*r);
 }
@@ -690,6 +742,11 @@ void Accounts::connect(uint64_t serial) {
             authLost(serial, error);
             return;
         }
+        if (!r->slack && !r->claude) {
+            r->connectionLost = slack::isConnectionError(error);
+            if (r == _active)
+                updateLoadingConnection();
+        }
         // Offline or Slack unreachable: keep the workspace, try again.
         LOG_INFO("accounts", "%s: connect failed (%s), retrying", r->key.c_str(), error.c_str());
         r->retryTimer = _ctx.app.platform().addTimer(kRetryMs, false, [this, serial] {
@@ -701,16 +758,39 @@ void Accounts::connect(uint64_t serial) {
     });
 }
 
-// The credentials are dead (signed out by the server): the record
-// stays (signing in again replaces it), the workspace stops; the open one
-// shows the signed-out page, the others keep running.
+// The workspace stays selectable after Slack rejects the session. Stop the
+// network backend and keep its Store available until the user reconnects.
 void Accounts::authLost(uint64_t serial, const std::string &error) {
     Running *r = bySerial(serial);
     if (!r)
         return;
     LOG_WARN("accounts", "%s: signed out (%s)", r->key.c_str(), error.c_str());
     _shell.notifySessionExpired(r->store.workspaceName);
-    drop(r, true);
+    if (!r->slack) {
+        drop(r, true);
+        return;
+    }
+    if (r->lastOpen == model::kNoConv)
+        r->lastOpen = r->slack->lastConversation();
+    shutdown(*r, true);
+    releaseLater(_ctx.app.platform(), r->backend);
+    r->slack      = nullptr;
+    r->retryTimer = 0;
+    r->iconReq    = 0;
+    r->serial     = ++_serial; // ignore callbacks from the retired backend
+    r->live       = false;
+    r->needsSignIn = true;
+    r->backend    = std::make_unique<CachedWorkspaceBackend>(_ctx.app.platform(), r->store, r->key);
+    imageAuth();
+    if (r == _active) {
+        _ctx.backend.setTarget(*r->backend);
+        _shell.setLive(false);
+        _shell.setWorkspaceNeedsSignIn(true);
+        if (_shell.current() == model::kNoConv)
+            restoreLast(*r);
+        else
+            r->backend->setActiveConversation(_shell.current(), 0);
+    }
 }
 
 void Accounts::fetchIcon(Running &r) {
@@ -788,6 +868,7 @@ void Accounts::showSignedOut() {
     _active = nullptr;
     _activeKey.clear();
     refreshRail();
+    _shell.setWorkspaceNeedsSignIn(false);
     _shell.setSignedIn(false);
 }
 

@@ -623,6 +623,7 @@ int main(int argc, char **argv) {
             acc.reorder(keys);
         };
         sh.onImportSlackSession = [&acc] { acc.importSession(); };
+        sh.onReconnectWorkspace = [&acc] { acc.connectSlack(); };
         sh.onConvertToSession   = [&acc] { acc.convertToSession(); };
         sh.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
         sh.claudeHost           = [&acc](std::string *dest, std::string *msga) {

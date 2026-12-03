@@ -80,8 +80,8 @@ public:
 
     // The workspace's first load (no conversations yet) —
     // the loading state even with no conversation shown.
-    void setWaiting(bool on);
-    bool waiting() const { return _waiting; }
+    void setWaiting(bool on, bool connectionLost = false);
+    bool waiting() const { return _workspaceState != State::None; }
 
     // Settings → Threads changed (Context::threadsInline): inline threads
     // close; the rows are rebuilt.
@@ -141,7 +141,7 @@ public:
     std::string              itemLabel(size_t i) const; // Day: "Today"; Divider: "3 replies"
     // What the empty list shows, and its text (the hint under the ring, or
     // "No messages yet").
-    enum class State : uint8_t { None, Loading, Empty };
+    enum class State : uint8_t { None, Loading, Reconnecting, Empty };
     State              state() const;
     std::string        stateText() const;
     const std::string &typingText() const;
@@ -362,7 +362,8 @@ private:
     int                        _rowBinds  = 0;
     uint32_t                   _bodyEpoch = 0;
     MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
-    bool                       _loadingOlder = false, _loadingThread = false, _waiting = false;
+    bool                       _loadingOlder = false, _loadingThread = false;
+    State                      _workspaceState = State::None;
     // Selection.
     TextPos                    _selAnchor, _selFocus;
     bool                       _selDragging = false;

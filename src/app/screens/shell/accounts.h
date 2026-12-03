@@ -121,6 +121,7 @@ private:
     void     restart(const std::string &key); // new credentials: a fresh backend
     void     startNext();                     // the background ones, one at a time
     void     connect(uint64_t serial);
+    void     updateLoadingConnection();
     void     authLost(uint64_t serial, const std::string &error);
     void     fetchIcon(Running &r);
     std::shared_ptr<slack::SocketMode> socketMode(); // null: session mode / no xapp
@@ -150,6 +151,7 @@ private:
     std::vector<std::unique_ptr<Running>> _running;
     Running                              *_active = nullptr; // the one the screens show
     std::string                           _activeKey;
+    bool                                  _networkOffline = false;
     std::vector<std::string>              _pending; // not started yet (startNext)
     uint64_t                              _serial = 0, _staggerTimer = 0;
     std::unique_ptr<slack::OAuthFlow>     _oauth;
