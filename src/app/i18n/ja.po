@@ -814,6 +814,18 @@ msgstr "旗"
 msgid "Tomorrow"
 msgstr "明日"
 
+#: src/app/screens/common/downloads.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't open the Slack file."
+msgstr "Slackのファイルを開けませんでした。"
+
+#: src/app/screens/common/downloads.cpp src/app/screens/messages/message_list.cpp
+msgid "file"
+msgstr "ファイル"
+
+#: src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
+msgid "Downloading %1"
+msgstr "%1をダウンロード中"
+
 #: src/app/screens/common/file_dialogs.cpp
 msgid "Attach files"
 msgstr "ファイルを添付"
@@ -869,10 +881,6 @@ msgstr "一時停止"
 #: src/app/screens/messages/audio_card.cpp
 msgid "Play"
 msgstr "再生"
-
-#: src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
-msgid "Downloading %1"
-msgstr "%1をダウンロード中"
 
 #: src/app/screens/messages/audio_card.cpp
 msgid "Download failed"
@@ -1049,10 +1057,6 @@ msgstr "エージェントに質問"
 #: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Share"
 msgstr "共有"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "file"
-msgstr "ファイル"
 
 #: src/app/screens/messages/message_list.cpp src/app/screens/shell/typing_indicator.cpp
 msgid "%1 is typing…"
@@ -3591,10 +3595,6 @@ msgstr "このSlackリンクを開くには、アクセスできるワークス�
 #: src/app/screens/shell/shell.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Couldn't open the chat."
 msgstr "チャットを開けませんでした。"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't open the Slack file."
-msgstr "Slackのファイルを開けませんでした。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
