@@ -955,7 +955,8 @@ void Backend::launchFork(
             f.info.sessionId = sessionId;
             f.info.cwd       = cwd;
             f.info.kind      = SessionInfo::Kind::Background;
-            f.forkOf         = parentConv; // detectForks confirms it from the transcript
+            f.forkOf         = parentConv; // detectForks finds its root in the transcript
+            f.forkPinned     = true;
             f.awaitingRoot   = true;
             // Its turn is msga's, like any send: typing, then the answer.
             f.sending        = true;

@@ -257,6 +257,8 @@ void Backend::loadKnown() {
         t.lastRead        = model::parseTs(o["lastRead"].str());
         t.localName       = o["localName"].str();
         t.standalone      = o["standalone"].boolean();
+        t.forkOf          = o["forkOf"].str(); // a /btw's parent, as launched
+        t.forkPinned      = !t.forkOf.empty();
         t.role            = o["role"].str();
         t.starred         = o["starred"].boolean();
         t.muted           = o["muted"].boolean();
@@ -334,6 +336,8 @@ void Backend::saveKnown() {
             w.key("localName").value(t.localName);
         if (t.standalone)
             w.key("standalone").value(true); // a branch opened as a session
+        if (t.forkPinned && !t.forkOf.empty())
+            w.key("forkOf").value(t.forkOf); // a /btw: its parent, never guessed again
         if (const std::string role = roleOf(t); role != kGeneralist)
             w.key("role").value(role);
         if (t.starred)
@@ -1693,7 +1697,9 @@ void Backend::applyReactions(const std::string &convId, std::vector<Visible> &li
 // parent, so the family is read off the transcripts: sessions whose first
 // item is the same are one family, and each younger member is a fork of the
 // older one it shares the longest start with. The thread's root is the fork's
-// first prompt after that shared start.
+// first prompt after that shared start. A /btw msga launched needs no
+// family: its parent is known (forkPinned), which a compacted parent's fork —
+// a copy from the summary on — couldn't be told by.
 
 bool Backend::asThread(const Tracked &t) const {
     return !t.forkOf.empty() && !t.standalone && t.forkOf != t.convId && find(t.forkOf);
@@ -1764,7 +1770,20 @@ std::unordered_set<std::string> Backend::detectForks() {
         keyed.emplace_back(familyKey(items.front()), &t);
     }
     std::stable_sort(keyed.begin(), keyed.end(), byFirst);
-    std::unordered_set<std::string> changed; // parents whose threads changed
+    std::unordered_set<std::string>     changed; // parents whose threads changed
+    std::unordered_set<const Tracked *> placed;  // forks whose parent and root are set
+    const auto                          setFork = [&](Tracked &f, const Tracked &parent, int at) {
+        const Ts root = at >= 0 ? f.parser.items()[size_t(at)].ts : 0;
+        if (f.forkOf != parent.convId || f.forkAt != at || f.forkRoot != root) {
+            if (!f.forkOf.empty())
+                changed.insert(f.forkOf);
+            changed.insert(parent.convId);
+        }
+        f.forkOf   = parent.convId;
+        f.forkAt   = at;
+        f.forkRoot = root;
+        placed.insert(&f);
+    };
     for (size_t from = 0, to = 0; from < keyed.size(); from = to) {
         const TranscriptItem &first = keyed[from].second->parser.items().front();
         for (to = from + 1; to < keyed.size() && keyed[to].first == keyed[from].first; ++to) {
@@ -1791,6 +1810,8 @@ std::unordered_set<std::string> Backend::detectForks() {
                     best   = n;
                 }
             }
+            if (f.forkPinned && f.forkOf != parent->convId)
+                continue; // a /btw of another: its own parent's (below)
             const auto &items = f.parser.items();
             int         at    = -1;
             for (size_t k = best; k < items.size(); ++k)
@@ -1798,16 +1819,36 @@ std::unordered_set<std::string> Backend::detectForks() {
                     at = int(k);
                     break;
                 }
-            const Ts root = at >= 0 ? items[size_t(at)].ts : 0;
-            if (f.forkOf != parent->convId || f.forkAt != at || f.forkRoot != root) {
-                if (!f.forkOf.empty())
-                    changed.insert(f.forkOf);
-                changed.insert(parent->convId);
-            }
-            f.forkOf   = parent->convId;
-            f.forkAt   = at;
-            f.forkRoot = root;
+            setFork(f, *parent, at);
         }
+    }
+    // A /btw msga launched whose family the first items don't show: its
+    // parent was compacted, and the fork's copy starts at the summary, not
+    // at the parent's first prompt. Its parent is known all the same, and its
+    // root is its first prompt the parent hasn't got (copied ones keep their
+    // times).
+    for (auto &[id, tp] : _sessions) {
+        Tracked &f = *tp;
+        if (!f.forkPinned || placed.count(&f) || f.forkOf == f.convId)
+            continue;
+        Tracked *parent = find(f.forkOf);
+        if (!parent)
+            continue;
+        f.inFamily = parent->inFamily = true; // their changes are looked at (_forkSig)
+        const auto &items             = f.parser.items();
+        if (parent->parsing || f.parsing || items.empty() || parent->parser.items().empty())
+            continue; // not read yet: it's looked at again once it is
+        std::unordered_set<Ts> asked;
+        for (const TranscriptItem &item : parent->parser.items())
+            if (item.kind == TranscriptItem::Kind::UserPrompt)
+                asked.insert(item.ts);
+        int at = -1;
+        for (size_t k = 0; k < items.size(); ++k)
+            if (items[k].kind == TranscriptItem::Kind::UserPrompt && !asked.count(items[k].ts)) {
+                at = int(k);
+                break;
+            }
+        setFork(f, *parent, at);
     }
     return changed;
 }

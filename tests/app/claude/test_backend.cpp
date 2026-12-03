@@ -4006,7 +4006,8 @@ if [ -z "$sid" ] || [ -n "$fork" ]; then
 fi
 short=$(echo "$sid" | cut -c1-8)
 T="$H/projects/-fake/$sid.jsonl"
-[ -n "$fork" ] && cp "$H/projects/-fake/$parent.jsonl" "$T"
+# A compacted session's fork copies it from its last compaction on.
+[ -n "$fork" ] && awk '/"compact_boundary"/ { buf = "" } { buf = buf $0 "\n" } END { printf "%s", buf }' "$H/projects/-fake/$parent.jsonl" > "$T"
 now() { perl -MTime::HiRes=time -MPOSIX=strftime -e '$t = time; printf "%s.%03dZ", strftime("%Y-%m-%dT%H:%M:%S", gmtime $t), ($t - int $t) * 1000' 2>/dev/null || python3 -c 'import datetime as d; print(d.datetime.now(d.timezone.utc).isoformat(timespec="milliseconds")[:-6] + "Z")'; }
 ts=$(now)
 u=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -4217,6 +4218,67 @@ TEST("backend: an agent branch runs without tools, answers each turn, and keeps 
     CHECK(contains(home.text("calls.log"), flags + "@" + uploadsDir() + "/"));
     CHECK(contains(home.text("calls.log"), "/notes.txt read this\n"));
     CHECK(rig->errors.empty());
+}
+
+TEST("backend: a /btw of a compacted session is a thread in it, after a restart too") {
+    // A fork of a compacted session starts at the compaction, not at the
+    // session's first prompt: no family by first items, so only msga's
+    // knowing what it launched keeps it a thread.
+    FakeClaudeHome    home;
+    const std::string work = tempDir("work");
+    file::makeDirs(home.dir + "/jobs");
+    file::makeDirs(home.dir + "/projects/-fake");
+    home.trust(work);
+    const std::string cli = writeCli(work, kBranchCli);
+    const std::string sPath =
+        home.dir + "/projects/-fake/abcdef11-0000-4000-8000-000000000001.jsonl";
+
+    auto          rig  = std::make_unique<Rig>(Credentials{cli});
+    const ConvRef conv = rig->start(work);
+    REQUIRE(conv != kNoConv);
+    rig->load(conv);
+    rig->send(conv, "first");
+    REQUIRE(rig->wait([&] { return rig->answered(conv, "answer: first"); }));
+    rig->pump(300);
+    // Compacted, then a turn after it.
+    writeFile(
+        sPath,
+        readText(sPath) +
+            R"({"type":"system","subtype":"compact_boundary","uuid":"cb-1","content":"Compacted"})"
+            "\n"
+            R"({"type":"user","uuid":"cs-1","isCompactSummary":true,"message":{"content":"Summary."}})"
+            "\n"
+    );
+    rig->send(conv, "second");
+    REQUIRE(rig->wait([&] { return rig->answered(conv, "answer: second"); }));
+    rig->pump(300);
+    REQUIRE(rig->listedCount() == 1);
+
+    rig->send(conv, "/btw side?");
+    // The question a thread in the session, the answer in it.
+    const auto answered = [](Rig &r, ConvRef c) {
+        const model::Message *m = r.byText(c, "side?");
+        if (!m || m->replyCount == 0)
+            return false;
+        for (const model::Message *reply : r.loadThread(c, m->ts))
+            if (plain(*reply) == "answer: side?")
+                return true;
+        return false;
+    };
+    REQUIRE(rig->wait([&] { return answered(*rig, conv); }, 10000));
+    rig->pump(300);
+    CHECK(rig->listedCount() == 1); // the branch isn't a session of its own
+    CHECK(rig->errors.empty());
+    const std::string session = rig->store.conversation(conv).id;
+    rig.reset();
+
+    // Restarted: still a thread, its parent remembered.
+    rig = std::make_unique<Rig>(Credentials{cli});
+    REQUIRE(rig->wait([&] { return rig->listed(session); }));
+    const ConvRef again = rig->ref(session);
+    rig->load(again);
+    REQUIRE(rig->wait([&] { return answered(*rig, again); }));
+    CHECK(rig->listedCount() == 1);
 }
 
 TEST("backend: a message in flight is delivered when its session turns out to be a thread") {
