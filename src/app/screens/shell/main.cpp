@@ -24,6 +24,8 @@
 // Leak hunting (Debug and demo builds): SIGUSR1 prints the memory numbers
 // (app/diag/mem_stats.h) and, in an ASan build, runs a LeakSanitizer pass;
 // MSGA_MEMSTATS=<seconds> prints them that often.
+#include "plat/instance.h"
+#include "app/agent_cli/notify.h"
 #include "app/auth/workspaces.h"
 #include "app/cache/workspace_cache.h"
 #include "app/claude/approvals.h"
@@ -248,6 +250,15 @@ void useHostVisibleTemp() {
 #endif
 
 int main(int argc, char **argv) {
+    // Hand off the opaque request before the app touches settings, creates
+    // temporary directories or needs a display connection (e.g. over SSH).
+    if (argc >= 2 && agent_cli::isNotifyArg(argv[1])) {
+        const std::string_view arg = argv[1];
+        if (argc != 2 || !arg.starts_with(agent_cli::kNotifyArg) ||
+            !agent_cli::validRequestId(arg.substr(agent_cli::kNotifyArg.size())))
+            return 2;
+        return plat::forwardToInstance(identity::instanceKey(), {std::string(arg)}) ? 0 : 11;
+    }
 #ifdef MSGA_HOST_EXEC
     if (identity::flatpak())
         useHostVisibleTemp();
@@ -259,6 +270,9 @@ int main(int argc, char **argv) {
     // Headless: serves this machine's Claude Code to an msga elsewhere (over ssh).
     if (argc >= 2 && argv[1] == claude::relay::kFlag)
         return claude::runRelay(argc, argv);
+    for (int i = 2; i < argc; ++i)
+        if (agent_cli::isNotifyArg(argv[i]))
+            return 2; // never forward a background request mixed with UI arguments
 #ifdef MSGA_DEMO
     std::string demo;
 #else
@@ -598,6 +612,16 @@ int main(int argc, char **argv) {
         return false;
     };
     app->onEvent = [&](const plat::Event &e) {
+#ifndef MSGA_PORT
+        if (e.type == plat::EventType::InstanceActivated && e.strings.size() == 1 &&
+            e.strings[0].starts_with(agent_cli::kNotifyArg)) {
+            if (accounts)
+                accounts->handleAgentRequest(
+                    std::string_view(e.strings[0]).substr(agent_cli::kNotifyArg.size())
+                );
+            return; // A background CLI request must not raise or switch the desktop.
+        }
+#endif
         // Apple Events deliver slack:// URLs independently of argv. Linux
         // and Windows launch the executable with the URL (handled below).
         if (e.type == plat::EventType::OpenUrls)

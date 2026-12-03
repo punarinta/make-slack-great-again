@@ -5,6 +5,7 @@
 // and Wine; on macOS/Windows run it in a logged-in desktop session.
 //
 // Output is one PASS/FAIL/SKIP line per case; exit status 1 on any FAIL.
+#include "plat/instance.h"
 #include "plat/plat.h"
 #include "plat/testing.h"
 #include "test_util.h"
@@ -1046,10 +1047,13 @@ void caseWindowPosition() {
 
 // Runs a second copy of this program as `--plat-secondary <key> args…`;
 // returns its exit status (-1 = could not start).
-int runSecondary(const std::string &key, const std::vector<std::string> &args) {
+int runSecondary(
+    const std::string &key, const std::vector<std::string> &args, bool background = false
+) {
+    const char *mode = background ? "--plat-forward-only" : "--plat-secondary";
 #if defined(_WIN32)
     auto        quote = [](const std::string &a) { return "\"" + a + "\""; };
-    std::string cmd   = quote(g_self) + " --plat-secondary " + quote(key);
+    std::string cmd   = quote(g_self) + " " + mode + " " + quote(key);
     for (auto &a : args)
         cmd += " " + quote(a);
     std::wstring        wcmd(cmd.begin(), cmd.end()); // args are ASCII here
@@ -1069,7 +1073,7 @@ int runSecondary(const std::string &key, const std::vector<std::string> &args) {
     CloseHandle(pi.hProcess);
     return code == STILL_ACTIVE ? -1 : int(code);
 #else
-    std::vector<std::string> all = {g_self, "--plat-secondary", key};
+    std::vector<std::string> all = {g_self, mode, key};
     all.insert(all.end(), args.begin(), args.end());
     std::vector<char *> argv;
     for (auto &a : all)
@@ -1102,7 +1106,17 @@ void caseSingleInstance() {
                                                    getpid()
 #endif
                                                );
+    // A background secondary cannot start an absent primary.
+    CHECK(runSecondary(key, {"notify"}, true) == 11);
     CHECK(g_app->claimSingleInstance(key, {}));
+    g_events.clear();
+    CHECK(runSecondary(key, {"notify"}, true) == 0);
+    CHECK(pumpUntil([] { return find(EventType::InstanceActivated) != nullptr; }, 3000));
+    if (const auto *e = find(EventType::InstanceActivated)) {
+        CHECK(e->strings == std::vector<std::string>{"notify"});
+        CHECK(e->activationToken.empty());
+        CHECK(e->text.empty());
+    }
     const bool schemes = std::getenv("PLAT_SELFTEST_ALLOW_REGISTRATION") != nullptr;
     if (schemes)
         CHECK(g_app->registerUrlScheme("plat-selftest"));
@@ -1479,6 +1493,8 @@ static int secondaryMain(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 3 && std::string_view(argv[1]) == "--plat-forward-only")
+        return forwardToInstance(argv[2], std::vector<std::string>(argv + 3, argv + argc)) ? 0 : 11;
     if (argc >= 3 && std::string(argv[1]) == "--plat-secondary")
         return secondaryMain(argc, argv);
     {

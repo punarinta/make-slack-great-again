@@ -14,6 +14,7 @@
 // Who is primary is decided under an flock() on a lock file next to the
 // socket: "connect refused → unlink the stale socket → bind" is otherwise a
 // race in which two simultaneous launches can both end up primary.
+#include "plat/instance.h"
 #include "freedesktop/instance.h"
 
 #include "core/hash.h"
@@ -130,8 +131,7 @@ bool isOurDir(const char *dir) {
            st.st_uid == getuid();
 }
 
-std::string socketDir() {
-    const char *rt = std::getenv("XDG_RUNTIME_DIR");
+std::string runtimeSocketDir(const char *rt) {
     if (isOurDir(rt)) {
         if (const char *fp = std::getenv("FLATPAK_ID"); fp && *fp) {
             const std::string app = std::string(rt) + "/app/" + fp;
@@ -140,7 +140,18 @@ std::string socketDir() {
         }
         return rt;
     }
-    const std::string tmp = "/tmp/plat-" + std::to_string(getuid());
+    return {};
+}
+
+std::string fallbackDir() {
+    return "/tmp/plat-" + std::to_string(getuid());
+}
+
+std::string socketDir() {
+    auto rt = runtimeSocketDir(std::getenv("XDG_RUNTIME_DIR"));
+    if (!rt.empty())
+        return rt;
+    const std::string tmp = fallbackDir();
     return privateDir(tmp) ? tmp : std::string();
 }
 
@@ -332,16 +343,18 @@ private:
 
 // Hand our launch to the primary on the connected socket; true once it
 // acknowledged. Blocking with timeouts: this runs before the app does anything.
-bool forward(int fd, const std::vector<std::string> &args) {
+bool forward(int fd, const std::vector<std::string> &args, bool activate = true) {
     timeval tv{kSecondaryMs / 1000, (kSecondaryMs % 1000) * 1000};
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     std::string token;
-    if (const char *t = std::getenv("XDG_ACTIVATION_TOKEN"); t && *t)
-        token = t;
-    else if (const char *s = std::getenv("DESKTOP_STARTUP_ID"); s && *s)
-        token = s;
-    const std::string msg = encode(currentDir(), token, args);
+    if (activate) {
+        if (const char *t = std::getenv("XDG_ACTIVATION_TOKEN"); t && *t)
+            token = t;
+        else if (const char *s = std::getenv("DESKTOP_STARTUP_ID"); s && *s)
+            token = s;
+    }
+    const std::string msg = encode(activate ? currentDir() : "", token, args);
     for (size_t off = 0; off < msg.size();) {
         const ssize_t n = send(fd, msg.data() + off, msg.size() - off, MSG_NOSIGNAL);
         if (n < 0 && errno == EINTR)
@@ -616,3 +629,41 @@ bool registerUrlScheme(BackendApp &app, std::string_view schemeIn) {
 }
 
 } // namespace plat::linux_instance
+
+namespace plat {
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace linux_instance;
+    // No endpoint: another conventional directory can be tried. Once a
+    // connection was made, a missing acknowledgement must not replay the call.
+    auto deliver = [&](const std::string &dir) -> std::optional<bool> {
+        sockaddr_un addr{};
+        if (dir.empty() || !makeAddr(dir + "/" + socketName(key) + ".sock", &addr))
+            return std::nullopt;
+        const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0)
+            return false;
+        const timeval tv{kSecondaryMs / 1000, (kSecondaryMs % 1000) * 1000};
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+            close(fd);
+            return std::nullopt;
+        }
+        uid_t      uid  = 0;
+        const bool sent = peerUid(fd, &uid) && uid == getuid() && forward(fd, args, false);
+        close(fd);
+        return sent;
+    };
+    if (auto dir = runtimeSocketDir(std::getenv("XDG_RUNTIME_DIR")); !dir.empty())
+        return deliver(dir).value_or(false);
+#ifdef __linux__
+    // SSH sessions may lack the desktop's XDG_RUNTIME_DIR.
+    const auto runtime = "/run/user/" + std::to_string(getuid());
+    if (auto sent = deliver(runtimeSocketDir(runtime.c_str())))
+        return *sent;
+#endif
+    const auto fallback = fallbackDir();
+    return isOurDir(fallback.c_str()) && deliver(fallback).value_or(false);
+}
+
+} // namespace plat

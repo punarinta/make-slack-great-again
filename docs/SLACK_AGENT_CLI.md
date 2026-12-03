@@ -15,7 +15,7 @@ msga-slack status
 
 The second install path is for agents that discover skills in `~/.agents/skills`. For Claude Code use `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference. On Windows, copy the skill directory to your client's skill directory and invoke the helper with `py -3 docs/skills/msga-slack/scripts/msga.py`.
 
-Build and run the native MSGA desktop from this same branch for live operations and use the [normal build instructions](../README.md). A live command hands a single opaque request ID to MSGA through its existing per-user desktop channel. The running workspace performs the requested Slack operation. There is no network listener to configure, no local bearer to provision, and cached reads work with the desktop closed.
+Build and run the native MSGA desktop from this same branch for live operations and use the [normal build instructions](../README.md). A live command hands a single opaque request ID to MSGA through its existing per-user desktop channel. The running workspace performs the requested Slack operation. The operating system verifies the local user. Cached reads also work with the desktop closed.
 
 ### Allow writes
 
@@ -37,7 +37,7 @@ Each key is an exact CLI action such as `send`, `draft update`, `reaction add` o
 | `read TARGET --live [--since YYYY-MM-DD]` | Paged history from Slack. The date starts at midnight UTC. The default starts on the previous UTC day for a channel or the parent's UTC day for a thread. |
 | `search 'words' [--in CHANNEL] [--limit N]` | Newest cached matches containing all the words. Only conversations the app has cached can match. |
 | `draft list [--to CHANNEL]` / `draft show --id ID` | Metadata for real Slack drafts, or the contents of one named draft. |
-| `draft create` / `draft update` / `draft delete` | A live preview. Add `--apply` to make the requested change. Update and delete check the draft ID, original destination and version. |
+| `draft create` / `draft update` / `draft delete` | A live preview. Add `--apply` to make the requested change. Update and delete check the draft ID, original destination and exact version from a fresh list. Slack handles the submitted edit time at millisecond precision. Two edits in the same millisecond on different devices can still race. |
 | `send --to CHANNEL --file PATH` | A preview of the literal text, recipient and mentions. Add `--send` to deliver once. |
 | `confirm --to CHANNEL --file PATH --after UNIX_SECONDS` | Checks every available page after the cutoff for exactly one matching message by the signed-in user, in the selected conversation or thread. |
 | `open PERMALINK --change-operator-view` | Hands the verified link to MSGA’s existing message navigation. |

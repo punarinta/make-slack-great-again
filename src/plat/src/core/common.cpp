@@ -1,3 +1,4 @@
+#include "plat/instance.h"
 #include "core/backends.h"
 #include "core/pacing.h"
 
@@ -88,6 +89,13 @@ std::vector<std::string> App::preferredLanguages() const {
     out.emplace_back(locale);
     return out;
 }
+
+#if !defined(PLAT_HAS_WAYLAND) && !defined(PLAT_HAS_X11) && !defined(PLAT_HAS_COCOA) &&            \
+    !defined(PLAT_HAS_WIN32)
+bool forwardToInstance(std::string_view, const std::vector<std::string> &) {
+    return false;
+}
+#endif
 
 std::unique_ptr<App> App::create(std::string *error) {
     const char           *forced = std::getenv("PLAT_BACKEND");

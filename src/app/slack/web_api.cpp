@@ -124,8 +124,15 @@ void addParam(std::string &form, std::string_view key, std::string_view value) {
     form += net::percentEncode(value);
 }
 
-net::RequestId apiCall(
-    net::Client &client, const Auth &auth, std::string_view method, std::string form, ApiDone done
+namespace {
+net::RequestId startApiCall(
+    net::Client     &client,
+    const Auth      &auth,
+    std::string_view method,
+    std::string      form,
+    int              timeoutMs,
+    int              maxRedirects,
+    OwnedApiDone     done
 ) {
     // Grid: the org's methods go with the org token, on the org's host.
     Auth       org;
@@ -146,6 +153,8 @@ net::RequestId apiCall(
 
     net::Request req;
     req.method = "POST";
+    req.timeoutMs    = timeoutMs;
+    req.maxRedirects = maxRedirects;
     req.url    = apiBase(use).append(method);
     req.body   = std::move(form);
     req.headers.push_back({"Content-Type", "application/x-www-form-urlencoded; charset=utf-8"});
@@ -153,8 +162,27 @@ net::RequestId apiCall(
     auto answer = std::make_shared<ApiAnswer>();
     req.handler = answer;
     return client.send(std::move(req), [answer, done = std::move(done)](net::Response) {
-        done(answer->doc, answer->error);
+        done(std::move(answer->doc), std::move(answer->error));
     });
+}
+
+} // namespace
+
+net::RequestId apiCall(
+    net::Client &client, const Auth &auth, std::string_view method, std::string form, ApiDone done
+) {
+    return startApiCall(client, auth, method, std::move(form), 30000, 5, std::move(done));
+}
+
+net::RequestId apiCallOnce(
+    net::Client     &client,
+    const Auth      &auth,
+    std::string_view method,
+    std::string      form,
+    int              timeoutMs,
+    OwnedApiDone     done
+) {
+    return startApiCall(client, auth, method, std::move(form), timeoutMs, 0, std::move(done));
 }
 
 std::string parseApiResponse(net::Response r, json::Document *doc) {

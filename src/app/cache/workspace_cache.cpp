@@ -945,9 +945,16 @@ void WorkspaceCache::writePending() {
         if (s.workspaceId.starts_with("T") && url.parse(s.workspaceUrl) && url.scheme == "https" &&
             url.port == 443 && url.host.ends_with(".slack.com")) {
             json::Writer identity;
-            identity.beginObject().key("v").value(kVersion)
-                .key("id").value(s.workspaceId).key("name").value(s.workspaceName)
-                .key("host").value(url.host).endObject();
+            identity.beginObject()
+                .key("v")
+                .value(kVersion)
+                .key("id")
+                .value(s.workspaceId)
+                .key("name")
+                .value(s.workspaceName)
+                .key("host")
+                .value(url.host)
+                .endObject();
             write("workspace.json", identity.take());
         }
         // {"v":1,"c":[record,…]}, each record hashed as it goes: a later

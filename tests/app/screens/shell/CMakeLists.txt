@@ -43,3 +43,12 @@ msga_add_test(typing_indicator_tests COMMAND msga_app_tests test_typing_indicato
 target_sources(msga_app_tests PRIVATE test_identity.cpp)
 msga_add_test(identity_tests COMMAND msga_app_tests test_identity
     HOME ${CMAKE_CURRENT_BINARY_DIR}/test-home-identity LABELS shell)
+
+if(TARGET msga AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (PLAT_WAYLAND OR PLAT_X11) AND NOT MSGA_PORT AND NOT CMAKE_CROSSCOMPILING)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(TARGET Python3::Interpreter)
+        add_test(NAME agent_cli_notify
+            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/test_notify_only.py
+                $<TARGET_FILE:msga> $<IF:$<BOOL:${MSGA_FLATPAK}>,com.nisdos.msga,msga>)
+    endif()
+endif()

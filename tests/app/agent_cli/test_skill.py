@@ -383,6 +383,99 @@ class Skill(unittest.TestCase):
             )
             self.assertEqual(len(calls), prior + 1)
 
+    def test_abandoned_requests_are_removed_after_the_maximum_lease(self):
+        jobs = self.root / "agent-cli"
+        jobs.mkdir(mode=0o700)
+        old = jobs / ("a" * 32)
+        reserved = jobs / ("b" * 32)
+        recent = jobs / ("c" * 32)
+        for job in (old, reserved, recent):
+            job.mkdir(mode=0o700)
+        (old / "response.json").touch()
+        (reserved / "notes").touch()
+        for job in (old, reserved):
+            os.utime(job, (1, 1))
+        with desktop(self.root, lambda args: response(workspaces=[])) as (exe, _):
+            self.cli("status", "--live", code=12, MSGA_EXECUTABLE=exe)
+        self.assertFalse(old.exists())
+        self.assertTrue((reserved / "notes").exists())
+        self.assertTrue(recent.exists())
+
+    def test_directory_and_action_command_arguments(self):
+        def serve(args):
+            if args["action"] in (
+                "reaction add",
+                "channel mark",
+                "saved update",
+                "groups members",
+            ) and not args.get("apply"):
+                return {"code": 0, "result": {"workspace": TEAM, "status": "dry_run"}}
+            return response(rows=[])
+
+        with desktop(self.root, serve) as (exe, calls):
+            for action, flags in [
+                ("channels list", ["--query", "dev"]),
+                ("channels mine", []),
+                ("users search", ["river"]),
+                ("search", ["--live", "from:river after:2023-11-13"]),
+                ("unreads", ["--mentions-only"]),
+                ("saved list", []),
+                ("groups list", ["--include-users"]),
+                ("groups mine", []),
+                ("files list", ["--channel", ROOM]),
+                ("files info", ["--file-id", "F01"]),
+                ("reaction add", ["--channel", ROOM, "--ts", PARENT, "--emoji", "wave"]),
+                ("channel mark", ["--channel", ROOM, "--ts", PARENT]),
+                ("saved update", ["--item", ROOM, "--ts", PARENT, "--mark", "completed"]),
+                ("groups members", ["--group", "S01", "--users", PEER, "UOTHER"]),
+            ]:
+                self.cli(*action.split(), "--workspace", TEAM, *flags, MSGA_EXECUTABLE=exe)
+                self.assertEqual(calls[-1]["action"], action)
+                self.assertEqual(calls[-1]["workspace"], TEAM)
+                self.assertFalse(calls[-1].get("apply"))
+            self.assertEqual(calls[-1]["users"], [PEER, "UOTHER"])
+            self.cli(
+                "reaction",
+                "add",
+                "--workspace",
+                TEAM,
+                "--channel",
+                ROOM,
+                "--ts",
+                PARENT,
+                "--emoji",
+                "wave",
+                "--apply",
+                MSGA_EXECUTABLE=exe,
+            )
+            self.assertTrue(calls[-1]["apply"])
+
+    def test_file_download_uses_file_id_and_exclusive_local_destination(self):
+        def serve(args):
+            return response(name="report.txt", mime="text/plain", data_base64="cmVwb3J0")
+
+        with desktop(self.root, serve) as (exe, calls):
+            out = self.root / "report.txt"
+            cmd = [
+                "files",
+                "download",
+                "--workspace",
+                TEAM,
+                "--file-id",
+                "F01",
+                "--output",
+                str(out),
+            ]
+            result = self.cli(*cmd, MSGA_EXECUTABLE=exe)
+            self.assertEqual(out.read_bytes(), b"report")
+            self.assertEqual(result["bytes"], 6)
+            self.assertNotIn("data_base64", result)
+            self.assertNotIn("output", calls[-1])
+            self.assertEqual(calls[-1]["file"], "F01")
+            out.write_text("existing")
+            self.cli(*cmd, code=2, MSGA_EXECUTABLE=exe)
+            self.assertEqual(out.read_text(), "existing")
+
     @unittest.skipUnless(os.name == "posix", "POSIX permissions")
     def test_reject_shared_request_directory(self):
         path = self.root / "agent-cli"

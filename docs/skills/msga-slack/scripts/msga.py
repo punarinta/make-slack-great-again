@@ -408,6 +408,7 @@ class Desktop:
         self.root = cache_directory() / "agent-cli"
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         own_directory(self.root)
+        expire_abandoned_requests(self.root)
         if start_app and not self.notify(secrets.token_hex(16)):
             launch_app()
             # Probe with a read-only request until the first account is ready. An applied
@@ -528,6 +529,26 @@ def own_directory(path):
         raise Failure(12, "local-command-directory-must-be-private")
 
 
+def expire_abandoned_requests(root):
+    # Jobs expire within one hour. A killed client cannot run its finally block.
+    cutoff = time.time() - 7200
+    known = {"request.json", "processing.json", "response.part", "response.json", "canceled"}
+    for job in root.iterdir():
+        if not re.fullmatch(r"[0-9a-f]{32}", job.name):
+            continue
+        try:
+            if job.lstat().st_mtime >= cutoff:
+                continue
+            own_directory(job)
+            files = list(job.iterdir())
+            if all(entry.name in known and stat.S_ISREG(entry.lstat().st_mode) for entry in files):
+                for entry in files:
+                    entry.unlink()
+                job.rmdir()
+        except (OSError, Failure):
+            pass
+
+
 def desktop_executable():
     exe = os.environ.get("MSGA_EXECUTABLE") or shutil.which("msga")
     if not exe and sys.platform == "darwin":
@@ -595,7 +616,8 @@ def read_live(desktop, team, room, root, target, since, limit):
             if anchor
             else datetime.now(timezone.utc).date() - timedelta(days=1)
         )
-    oldest = stamp(int(datetime.combine(since, midnight.min, timezone.utc).timestamp()) * 1_000_000)
+    oldest_seconds = max(0, int(datetime.combine(since, midnight.min, timezone.utc).timestamp()))
+    oldest = stamp(oldest_seconds * 1_000_000)
     collected = {}
     focused = None
     if target and not root:
@@ -738,8 +760,9 @@ def catalog_options(parser, action):
         parser.add_argument("--mentions-only", action="store_true")
         parser.add_argument("--include-muted", action="store_true")
     if action == "saved list":
-        parser.add_argument("--filter")
+        parser.add_argument("--filter", dest="type", choices=("saved", "completed"))
     if action in ("groups list", "groups mine"):
+        parser.add_argument("--query")
         parser.add_argument("--include-users", action="store_true")
         parser.add_argument("--include-disabled", action="store_true")
     if action in MUTATIONS:
@@ -767,6 +790,7 @@ def catalog_options(parser, action):
         parser.add_argument("--users", nargs="+", required=True)
     if action == "files list":
         parser.add_argument("--channel")
+        parser.add_argument("--type", help="Slack file type filter")
     if action in ("files info", "files download"):
         parser.add_argument("--file-id", dest="file_id", required=True)
     if action == "files download":
@@ -775,12 +799,12 @@ def catalog_options(parser, action):
 
 def catalog_request(a):
     action = a.cmd + " " + a.verb if a.cmd in CATALOG else a.cmd
+    if action in MUTATIONS and (not a.workspace or not TEAM.fullmatch(a.workspace)):
+        raise Failure(2, "exact-team-id-required")
     desktop = Desktop(a.timeout, a.start_app)
     if a.workspace and TEAM.fullmatch(a.workspace):
         team = a.workspace
     else:
-        if action in MUTATIONS:
-            raise Failure(2, "exact-team-id-required")
         team = choose_workspace(a.workspace, desktop.workspaces())["id"]
     client_keys = {
         "workspace",
@@ -799,7 +823,10 @@ def catalog_request(a):
         if k not in client_keys and v is not None and v is not False
     }
     if a.cmd == "search" and a.conversation:
-        data["channel"] = a.conversation
+        channel = a.conversation.removeprefix("#")
+        if not re.fullmatch(r"[\w.-]+", channel):
+            raise Failure(2, "use-one-channel-name-with-in")
+        data["query"] += " in:" + channel
     result = desktop.command(team, action, **data)
     if action == "files download" and a.output != "-":
         save_download(result, a.output)
@@ -910,7 +937,10 @@ def arguments(argv):
     for verb in ("list", "show", "create", "update", "delete"):
         write_args(add(verb, verb + " Slack drafts", draft, exact=True), verb)
     for group, verbs in CATALOG.items():
-        choices = sub.add_parser(group).add_subparsers(dest="verb", required=True)
+        group_parser = sub.add_parser(group)
+        if not argv or argv[0] != group:
+            continue
+        choices = group_parser.add_subparsers(dest="verb", required=True)
         for verb, desc in verbs.items():
             action = group + " " + verb
             p = add(verb, desc, choices, exact=action in MUTATIONS)

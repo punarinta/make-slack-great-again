@@ -52,6 +52,10 @@ public:
 
     // Opens the active workspace, or the signed-out page.
     void start();
+#ifndef MSGA_PORT
+    // An explicit command from the local CLI. The argument is an opaque request ID.
+    void handleAgentRequest(std::string_view id);
+#endif
     // The rail's "+" / "Log in to workspace": the service menu at `anchor`.
     void promptAdd(ui::PointF anchor);
     // Slack's sign-in (the session-import dialog first).
