@@ -127,6 +127,22 @@ msga-slack draft update --workspace T0123 --to C0456 --id Dr0123 \
 
 The cache may be incomplete. Use `--allow-stale` to read it with the desktop closed, or `--live` for current data. For older caches without workspace domain metadata, a workspace-domain permalink needs a live read until the app refreshes its roster. Thread-reply permalinks work most reliably with Slack’s original `thread_ts` query parameter. A reply omitted from channel history and the cache needs its parent timestamp. Live commands can launch the desktop when explicitly given `--start-app`. `MSGA_EXECUTABLE` names another program to start the desktop with and to deliver live requests through. `MSGA_CACHE_DIR` selects the directory containing `workspaces/` for a nonstandard installation.
 
+### Commands that only read
+
+A harness that asks before each shell command can allow these by prefix. None of them changes Slack:
+
+```text
+msga-slack read            msga-slack search          msga-slack find
+msga-slack status          msga-slack workspaces      msga-slack capabilities
+msga-slack confirm         msga-slack directory       msga-slack channels list
+msga-slack channels mine   msga-slack users search    msga-slack unreads
+msga-slack saved list      msga-slack groups list     msga-slack groups mine
+msga-slack files list      msga-slack files info      msga-slack draft list
+msga-slack draft show
+```
+
+`msga-slack files download` reads Slack and writes one new local file. Every other command changes Slack only when it carries `--apply` or `--send`, and prints a preview without them; do not allow by prefix those two flags, `msga-slack open --change-operator-view` (it changes what the MSGA window shows), `--start-app` (it starts MSGA) or `msga-slack session` (it runs whatever commands it is given).
+
 ### From another computer
 
 Install MSGA on both computers. Set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling computer. Its SSH host key must already be trusted, key-based login must work, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop with its own local settings. Bodies read from caller-side files travel on stdin.
