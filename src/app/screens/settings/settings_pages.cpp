@@ -1011,7 +1011,7 @@ void SettingsDialog::buildAgentSkill() {
                     break;
                 }
             if (!word)
-                switch (found[i].state) {
+                switch (done ? done[i].target.state : found[i].state) {
                 case skill::State::Missing:
                     word = tr("not installed");
                     break;
@@ -1032,23 +1032,15 @@ void SettingsDialog::buildAgentSkill() {
         status->setText(text);
     };
     show(find(), nullptr);
-    install->onClick = [find, show, replace] {
+    const auto change = [find, show, replace](bool installing) {
         const auto found = find();
-        const auto done  = skill::install(
-            found, skill::invocation(base::executablePath()), *replace
-        );
-        std::vector<skill::Target> now;
-        for (const auto &d : done)
-            now.push_back(d.target);
-        show(now, done.data());
+        const auto done = installing
+            ? skill::install(found, skill::invocation(base::executablePath()), *replace)
+            : skill::remove(found, *replace);
+        show(found, done.data());
     };
-    remove->onClick = [find, show, replace] {
-        const auto                 done = skill::remove(find(), *replace);
-        std::vector<skill::Target> now;
-        for (const auto &d : done)
-            now.push_back(d.target);
-        show(now, done.data());
-    };
+    install->onClick = [change] { change(true); };
+    remove->onClick = [change] { change(false); };
 }
 #endif
 
