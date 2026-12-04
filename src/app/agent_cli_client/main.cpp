@@ -142,7 +142,8 @@ std::optional<std::string> messageLines(std::string_view json) {
             notes += label;
             field(notes, value);
         };
-        if (const auto thread = row["thread_ts"].str(); !thread.empty() && thread != ts)
+        if (const auto thread = row["thread_ts"].str();
+            !thread.empty() && thread != ts && thread != root["thread_ts"].str())
             note("thread=", thread);
         if (const auto replies = row["reply_count"]; replies.isInt() && replies.exactInteger() > 0)
             note("replies=", std::to_string(replies.exactInteger()));
@@ -196,6 +197,9 @@ bool cacheCannotAnswer(const Args &args, const Reply &reply) {
     if (args[0] == "search")
         return reply.code == 0 && doc.root()["count"].isInt() &&
                doc.root()["count"].exactInteger() == 0;
+    // The cache keeps no replies, so a cached thread is its first message at most.
+    if (reply.code == 0)
+        return doc.root()["thread_replies"]["incomplete"].boolean();
     const auto reason = doc.root()["error"].str();
     return (reply.code == 12 && reason == "no-workspaces") ||
            (reply.code == 13 &&
