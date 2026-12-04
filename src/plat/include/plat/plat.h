@@ -806,6 +806,11 @@ public:
     // (Action and Separator items); a choice comes as AppMenuItem. Each call
     // replaces the last set. Ignored elsewhere.
     virtual void setAppMenuItems(std::vector<MenuItem> items) { (void)items; }
+    // macOS: the app's own menus in the menu bar, between the app menu and
+    // Window: one Submenu item per menu (its label the title), any kinds
+    // below it (Checkbox shows a tick); a choice comes as AppMenuItem. Each
+    // call replaces the last set. Ignored elsewhere.
+    virtual void setMenuBarMenus(std::vector<MenuItem> menus) { (void)menus; }
 
     virtual bool notificationsAvailable() const { return false; }
     // `id` (caller-chosen, > 0) is what NotificationActivated/Closed carry

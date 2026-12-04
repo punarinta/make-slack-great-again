@@ -260,6 +260,8 @@ private:
     void               moveInto(model::ConvRef conv, SectionHeader *to);
     // reveal: scroll the selected row into view afterwards.
     void               rebuildSoon(bool reveal = true);
+    // The text size changed: rows were built at the old height.
+    void               styleChanged() override;
     void               revealSelectedAfterLayout(); // once its row has a frame
     void               usersSoon();
     void               sectionsSoon(); // refreshSections + refreshTeammates, coalesced
@@ -301,6 +303,7 @@ private:
     model::Store::ObserverId _observer        = 0;
     std::shared_ptr<int>     _alive           = std::make_shared<int>(0);
     plat::TimerId            _rebuildTimer    = 0;
+    float                    _builtRowH       = 0; // rowH() at the last rebuild
     plat::TimerId            _usersTimer      = 0;
     plat::TimerId            _sectionsTimer   = 0;
     uint64_t                 _userShape       = 0; // userShape() at the last rebuild

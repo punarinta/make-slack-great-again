@@ -129,6 +129,32 @@ bool isWake(NSEvent *ev) {
 }
 
 NSString *const kAppMenuMark = @"plat.appMenuItem"; // setAppMenuItems' own
+NSString *const kBarMenuMark = @"plat.barMenu";     // setMenuBarMenus' own
+
+// A menu of plat items whose choices go to the app delegate (AppMenuItem).
+NSMenu *appMenuFrom(NSString *title, const std::vector<MenuItem> &items) {
+    NSMenu *m          = [[NSMenu alloc] initWithTitle:title];
+    m.autoenablesItems = NO; // enabled is the app's to say
+    for (const MenuItem &it : items) {
+        if (it.kind == MenuItem::Kind::Separator) {
+            [m addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        NSString   *label = [NSString stringWithUTF8String:it.label.c_str()] ?: @"";
+        NSMenuItem *mi    = [[NSMenuItem alloc] initWithTitle:label action:nil keyEquivalent:@""];
+        mi.enabled        = it.enabled;
+        if (it.kind == MenuItem::Kind::Submenu) {
+            mi.submenu = appMenuFrom(label, it.children);
+        } else {
+            mi.action = NSSelectorFromString(@"appMenuItemChosen:");
+            mi.tag    = NSInteger(it.id);
+            if (it.kind == MenuItem::Kind::Checkbox)
+                mi.state = it.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        }
+        [m addItem:mi];
+    }
+    return m;
+}
 
 void buildMainMenu() {
     NSString   *name    = NSProcessInfo.processInfo.processName;
@@ -619,6 +645,26 @@ void CocoaApp::requestSettings() {
 void CocoaApp::appMenuItemChosen(uint32_t id) {
     emit({.type = EventType::AppMenuItem, .id = id});
     noteWork();
+}
+
+void CocoaApp::setMenuBarMenus(std::vector<MenuItem> menus) {
+    NSMenu *bar = NSApp.mainMenu;
+    if (!bar)
+        return;
+    // The last set goes; the new one goes in after the app menu, in order.
+    for (NSMenuItem *mi in [bar.itemArray copy])
+        if ([mi.representedObject isEqual:kBarMenuMark])
+            [bar removeItem:mi];
+    NSInteger at = 1;
+    for (const MenuItem &menu : menus) {
+        if (menu.kind != MenuItem::Kind::Submenu)
+            continue;
+        NSString   *title = [NSString stringWithUTF8String:menu.label.c_str()] ?: @"";
+        NSMenuItem *mi    = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+        mi.submenu        = appMenuFrom(title, menu.children);
+        mi.representedObject = kBarMenuMark;
+        [bar insertItem:mi atIndex:at++];
+    }
 }
 
 void CocoaApp::setAppMenuItems(std::vector<MenuItem> items) {

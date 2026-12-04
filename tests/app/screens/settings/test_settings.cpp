@@ -767,11 +767,12 @@ TEST("settings: Appearance changes wait for Save, which applies them and closes"
     lang->onChange(2); // 日本語
     pump();
     CHECK_STR(d.draft().language, "ja");
-    // Nothing applied or saved yet.
+    // Nothing applied or saved yet, but for the font size: it applies at
+    // once, like the menu bar's View → Font size.
     CHECK_STR(base::dateLanguage(), "en");
-    CHECK(h.settings.fontSize == 1);
+    CHECK(h.settings.fontSize == 2);
+    CHECK(app().userTextScale() > 1.1f);
     CHECK_FALSE(h.settings.use24h);
-    CHECK(app().userTextScale() == 1.f);
     // The draft survives switching pages.
     d.showPage(SettingsDialog::Page::About);
     pump();

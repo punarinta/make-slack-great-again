@@ -332,6 +332,7 @@ public:
     void requestSettings();              // the app menu's "Settings…": SettingsRequested
     void appMenuItemChosen(uint32_t id); // AppMenuItem
     void setAppMenuItems(std::vector<MenuItem> items) override;
+    void setMenuBarMenus(std::vector<MenuItem> menus) override;
     // The NSApplication launch (menu bar, Dock icon, activation) happens on
     // first need — a window, tray, dialog or pump — so a second instance
     // that only calls claimSingleInstance() and exits never shows up in the

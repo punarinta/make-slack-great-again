@@ -451,7 +451,11 @@ private:
     bool       navInput(const plat::Event &e);        // the window's input filter
     // A workspace's tray item is kTrayWorkspace + its index on the rail.
     enum : uint32_t { kTraySettings = 1, kTrayResetSize, kTrayQuit, kTrayWorkspace = 100 };
-    enum : uint32_t { kAppMenuAddWorkspace = 1 }; // the macOS app menu's own items
+    // The macOS menu bar's own items: the app menu's, then View → Font size
+    // (kAppMenuFontSize + Settings::fontSize).
+    enum : uint32_t { kAppMenuAddWorkspace = 1, kAppMenuFontSize = 10 };
+    void          rebuildMenuBar();      // View → Font size, its tick on the current size
+    void          setFontSize(int size); // from the menu: applied, saved and shown at once
     void          showWorkspaceMenu(const std::string &key, ui::PointF at);
     // Switch to the i-th workspace on the rail (0-based), as Cmd/Ctrl+1..9 do;
     // a no-op when the rail has no such tile or it is already open, and
@@ -654,6 +658,11 @@ private:
     void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
     // Settings covers the main window (in it, not in a window of its own).
     bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
+    float                    textScale() const;     // as ui::font applies it
+    void                     styleChanged();        // theme or text size: the window's style walk
+    float                    _builtTextScale = 1;
+    plat::TimerId            _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
     bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
     std::string              _builtLanguage; // the date language the rows were built in

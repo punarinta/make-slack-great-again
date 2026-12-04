@@ -25,7 +25,9 @@
 #endif
 
 #include <cstring>
+#include <map>
 #include <memory>
+#include <set>
 
 using namespace model;
 using shell::shortcuts::Id;
@@ -77,7 +79,8 @@ struct Harness {
     std::unique_ptr<shell::Shell> sh;
     int                           closeRequests = 0;
 
-    Harness() {
+    explicit Harness(int fontSize = 1) {
+        settings.fontSize = fontSize;
         backend.setFixture(MSGA_TEST_ASSETS, base::fromLocal(2026, 9, 21, 16, 0));
         bool done = false;
         backend.connect([&](bool ok, const std::string &) { done = ok; });
@@ -95,7 +98,10 @@ struct Harness {
         sh->open(store.findConversation("C0DESIGN"));
         pump();
     }
-    ~Harness() { shell::shortcuts::setCtrlEnterSends(false); }
+    ~Harness() {
+        shell::shortcuts::setCtrlEnterSends(false);
+        app().setUserTextScale(1); // the App outlives every case
+    }
     ConvRef conv(const char *id) const { return store.findConversation(id); }
 
     // A key with portable modifiers (shortcuts::Ctrl = the primary key).
@@ -1148,4 +1154,91 @@ TEST("shortcuts: the panel shows while no conversation is open") {
     };
     walk(walk, &win.root());
     CHECK(found);
+}
+
+// ── Text size ───────────────────────────────────────────────────────────────
+
+namespace {
+// Every shown text's size, by its text (rows scrolled off have none).
+void textSizes(ui::View *v, std::map<std::string, std::set<std::pair<float, float>>> &out) {
+    if (!v->visible())
+        return;
+    const ui::RectF r = v->windowRect();
+    if (v->role() == ui::Role::Text && !v->accessibleName().empty() && r.w > 0)
+        out[v->accessibleName()].insert({r.w, r.h});
+    for (size_t i = 0; i < v->childCount(); ++i)
+        textSizes(v->child(i), out);
+}
+} // namespace
+
+TEST("text size: a change while running lays out like a start at that size") {
+    std::map<std::string, std::set<std::pair<float, float>>> live, fresh, before;
+    float                                                    rowLive = 0, rowFresh = 0;
+    // The sidebar row holding the "design" channel's label.
+    const auto                                               rowOf = [](Harness &h) -> ui::View                                               *{
+        std::vector<ui::View *> stack{&h.sh->sidebar()};
+        while (!stack.empty()) {
+            ui::View *v = stack.back();
+            stack.pop_back();
+            if (v->role() == ui::Role::Text && v->accessibleName() == "design")
+                return v->parent();
+            for (size_t i = 0; i < v->childCount(); ++i)
+                stack.push_back(v->child(i));
+        }
+        return nullptr;
+    };
+    {
+        Harness h;
+        textSizes(&h.win->root(), before);
+        // View → Font size → Large (Shell's kAppMenuFontSize + 2).
+        h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 12});
+        pump(40); // the rebuilds wait for the style walk to end
+        textSizes(&h.win->root(), live);
+        if (ui::View *r = rowOf(h))
+            rowLive = r->frame().h;
+    }
+    {
+        Harness h(2); // started at Large
+        pump(40);
+        textSizes(&h.win->root(), fresh);
+        if (ui::View *r = rowOf(h))
+            rowFresh = r->frame().h;
+    }
+    app().setUserTextScale(1.f);
+    pump();
+    CHECK(rowFresh > 30);       // 30 at Medium
+    CHECK(rowLive == rowFresh); // the sidebar's rows
+    int compared = 0, grew = 0;
+    for (const auto &[text, sizes] : live) {
+        const auto f = fresh.find(text);
+        if (f == fresh.end())
+            continue;
+        ++compared;
+        bool same = false;
+        for (const auto &s : sizes)
+            same = same || f->second.count(s);
+        if (!CHECK(same))
+            std::fprintf(stderr, "  stale after a live change: \"%s\"\n", text.c_str());
+        const auto b = before.find(text);
+        grew += b != before.end() && *b->second.begin() != *sizes.begin();
+    }
+    CHECK(compared > 30); // the header, the sidebar and the messages
+    CHECK(grew > 30);
+}
+
+TEST("text size: View → Font size in the menu bar applies at once") {
+    Harness h;
+    // Shell's kAppMenuFontSize + Settings::fontSize: 12 is Large.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 12});
+    pump();
+    CHECK(h.settings.fontSize == 2);
+    CHECK(app().userTextScale() > 1.1f);
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 10});
+    pump();
+    CHECK(h.settings.fontSize == 0);
+    CHECK(app().userTextScale() < 1.f);
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 11});
+    pump();
+    CHECK(h.settings.fontSize == 1);
+    CHECK(app().userTextScale() == 1.f);
 }

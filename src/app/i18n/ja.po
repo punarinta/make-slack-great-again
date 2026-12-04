@@ -914,7 +914,7 @@ msgstr "検索結果"
 msgid "Frequently used"
 msgstr "よく使う絵文字"
 
-#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Custom"
 msgstr "カスタム"
 
@@ -1619,19 +1619,19 @@ msgstr "ダーク"
 msgid "Color theme"
 msgstr "カラーテーマ"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Font size"
 msgstr "文字サイズ"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Small"
 msgstr "小"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Medium (default)"
 msgstr "中（デフォルト）"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Large"
 msgstr "大"
 
@@ -3651,6 +3651,10 @@ msgstr "終了"
 #: src/app/screens/shell/shell.cpp
 msgid "Notification status: %1"
 msgstr "通知の状態: %1"
+
+#: src/app/screens/shell/shell.cpp
+msgid "View"
+msgstr "表示"
 
 #: src/app/screens/shell/shell_agents.cpp
 msgid "That session is gone: Claude Code no longer has it."

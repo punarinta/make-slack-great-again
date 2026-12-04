@@ -96,9 +96,9 @@ bool shell::Settings::*const kAppearanceBools[] = {
     &shell::Settings::animateEmoji,
     &shell::Settings::animateMedia,
 };
+// (The font size is not among them: it applies at once, like the menu bar's
+// View → Font size.)
 int shell::Settings::*const kAppearanceInts[] = {
-    &shell::Settings::fontSize,
-    &shell::Settings::fontPercent,
     &shell::Settings::relevantDays,
     &shell::Settings::names,
     &shell::Settings::quickReactions,
@@ -355,6 +355,16 @@ View *SettingsDialog::find(std::string_view name) const {
     return findIn(_content, name);
 }
 
+void SettingsDialog::fontSizeChanged() {
+    _draft.fontSize    = _s.fontSize;
+    _draft.fontPercent = _s.fontPercent;
+    if (!_p || !_p->fontSizes) // not on Appearance
+        return;
+    _p->fontSizes->setSelected(_s.fontSize);
+    _p->fontPct->setValue(_s.fontPercent);
+    _p->fontCustom->setVisible(_s.fontSize == 3);
+}
+
 void SettingsDialog::changed() {
     if (_hooks.changed)
         _hooks.changed();
@@ -498,9 +508,20 @@ void SettingsDialog::buildAppearance() {
         custom->style().padding(24, 0, 0, 0); // under its radio
         auto *pct = custom->add<SpinBox>(d.fontPercent, 50, 200, "%");
         pct->style().width(90);
-        pct->onChange = [this](int v) { _draft.fontPercent = v; };
+        // Applied at once (no Save), like the menu bar's View → Font size.
+        pct->onChange = [this](int v) {
+            _draft.fontPercent = _s.fontPercent = v;
+            changed();
+        };
         custom->setVisible(d.fontSize == 3);
-        andThen(sizes, [custom](int i) { custom->setVisible(i == 3); });
+        andThen(sizes, [this, custom](int i) {
+            custom->setVisible(i == 3);
+            _s.fontSize = i;
+            changed();
+        });
+        _p->fontSizes  = sizes;
+        _p->fontPct    = pct;
+        _p->fontCustom = custom;
     }
 
     heading(_content, tr("Language"));
@@ -887,7 +908,6 @@ void SettingsDialog::saveAppearance() {
     _s.quickReactionNames = _draft.quickReactionNames;
     if (_p && _p->smileys)
         _s.smileyMap = smileyMapText(_p->smileys->text());
-    _ctx.app.setUserTextScale(_s.fontScale());
     changed();
     close();
 }

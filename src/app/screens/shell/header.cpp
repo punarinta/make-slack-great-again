@@ -547,6 +547,11 @@ public:
         label->setText(std::move(t));
         fit();
     }
+    // The text size changed: the width was measured at the old one.
+    void styleChanged() override {
+        fit();
+        Clickable::styleChanged();
+    }
     // Sized with the bold face, so a tab never shifts when it activates; the
     // title elides past 240 px.
     void fit() {

@@ -11,7 +11,7 @@
 //                  GIF picker key, memory
 //   About          license, contact, bug reports
 //
-// The color mode, the theme cards and the tray icon apply
+// The color mode, the theme cards, the font size and the tray icon apply
 // and persist at once, as do the AI, Storage and System pages; the rest of
 // Appearance and Notifications is kept in a draft until that page's Save
 // (which also closes the dialog). Hooks::changed fires after every write to
@@ -85,6 +85,8 @@ public:
     // The whole of a window of its own (Settings in a window, macOS): the
     // panel fills it, and the window's title bar stands in for the title row.
     void                   fillWindow();
+    // The font size changed elsewhere (the menu bar): the page shows it.
+    void                   fontSizeChanged();
     // The size of the panel (and so of such a window), logical.
     static ui::SizeF       panelSize();
     ui::SectionList       &sections() { return *_sections; }

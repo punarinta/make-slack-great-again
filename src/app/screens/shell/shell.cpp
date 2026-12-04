@@ -1414,6 +1414,7 @@ Shell::~Shell() {
     // their drafts into the store from their destructors, so nothing of ours
     // may answer a store change once the tree below is cleared.
     _ctx.store.unobserve(_observer);
+    _ctx.app.cancelTimer(_textScaleTimer);
     // Settings' own window goes first, without telling us it closed.
     _ctx.app.cancelTimer(_settingsWinTimer);
     if (_settingsWin) {
@@ -1494,7 +1495,8 @@ void Shell::buildTitleBar(View *parent) {
     _titleBar->style().row().height(kTitleBarH).noShrink().items(Align::Center);
     _titleBar->add<View>()->style().flex(1);
 #endif
-    strip->onStyleChanged = [this] { syncChrome(); };
+    strip->onStyleChanged = [this] { styleChanged(); };
+    _builtTextScale       = textScale();
     syncChrome();
 #ifndef __APPLE__ // macOS keeps its traffic lights
     auto chrome = [&](Icon icon, const char *tip, bool danger) {
@@ -1561,6 +1563,41 @@ void Shell::buildTitleBar(View *parent) {
 // traffic lights) dark when the content surface is, whatever the system's
 // own appearance — a dark theme on a light-mode Mac would otherwise get a
 // bright rim along the top edge. Custom palettes included.
+// What is shown in the message list and the thread panel, built again: the
+// rows bake the time format, link previews and their text sizes in.
+void Shell::rebuildMessageViews() {
+    if (_current == kNoConv)
+        return;
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->showConversation(_current);
+#else
+    static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
+#endif
+    if (threadOpen())
+        _thread->show(_thread->conv, _thread->root);
+}
+
+// The text's scale as ui::font applies it (the OS's and the app's own).
+float Shell::textScale() const {
+    const double ts = _ctx.app.settings().textScale;
+    return float((ts > 0 ? ts : 1.0) * _ctx.app.userTextScale());
+}
+
+// A style change (theme, text size) reached the window. A new text size
+// rebuilds the message views, once the window's walk over the tree is done.
+void Shell::styleChanged() {
+    syncChrome();
+    if (textScale() == _builtTextScale || _textScaleTimer)
+        return;
+    _textScaleTimer = _ctx.app.addTimer(0, false, [this] {
+        _textScaleTimer = 0;
+        if (textScale() == _builtTextScale)
+            return;
+        _builtTextScale = textScale();
+        rebuildMessageViews();
+    });
+}
+
 void Shell::syncChrome() {
     const auto dark = [](Color c) {
         const int r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
@@ -3501,6 +3538,8 @@ void Shell::handleAppEvent(const plat::Event &e) {
                                 ? _addBtn->windowRect()
                                 : RectF{8, titleBarHeight(), 0, 0};
             addWorkspace({r.x + r.w, r.y});
+        } else if (e.id >= kAppMenuFontSize && e.id < kAppMenuFontSize + 4) {
+            setFontSize(int(e.id - kAppMenuFontSize));
         }
         break;
     case T::TrayActivated:
@@ -4183,7 +4222,48 @@ void Shell::openCreateChannel() {
     );
 }
 
+void Shell::rebuildMenuBar() {
+    using K = plat::MenuItem::Kind;
+    std::vector<plat::MenuItem> sizes;
+    const char *const           names[] = {N_("Small"), N_("Medium (default)"), N_("Large")};
+    for (int i = 0; i < 3; ++i)
+        sizes.push_back(
+            {K::Checkbox,
+             uint32_t(kAppMenuFontSize + i),
+             tr(names[i]),
+             true,
+             _settings.fontSize == i}
+        );
+    // Custom only while it is the one in use (Settings sets its percentage).
+    if (_settings.fontSize == 3)
+        sizes.push_back(
+            {K::Checkbox,
+             uint32_t(kAppMenuFontSize + 3),
+             str::concat({tr("Custom"), " (", str::number(int64_t(_settings.fontPercent)), "%)"}),
+             true,
+             true}
+        );
+    plat::MenuItem fontSize{K::Submenu, 0, tr("Font size")};
+    fontSize.children = std::move(sizes);
+    plat::MenuItem view{K::Submenu, 0, tr("View")};
+    view.children = {std::move(fontSize)};
+    _ctx.app.platform().setMenuBarMenus({std::move(view)});
+}
+
+void Shell::setFontSize(int size) {
+    if (size == _settings.fontSize)
+        return;
+    _settings.fontSize = size;
+    saveSettingsAsync();
+    applySettings(); // the text size, the menu's tick
+    if (_settingsDlg)
+        _settingsDlg->fontSizeChanged();
+}
+
 void Shell::applySettings() {
+    // The text size: every window restyles; what bakes sizes in rebuilds.
+    _ctx.app.setUserTextScale(_settings.fontScale());
+    rebuildMenuBar();
     // The send key: the composers read the table on every key; the tooltips
     // and the shortcuts panel show it.
     if (_settings.ctrlEnterSends != shortcuts::ctrlEnterSends()) {
@@ -4274,15 +4354,7 @@ void Shell::applySettings() {
         _builtLanguage = _settings.language;
         _builtAnimate  = _settings.animateMedia;
         _builtEmoji    = _settings.animateEmoji;
-        if (_current != kNoConv) {
-#ifdef MSGA_HAVE_MESSAGES
-            static_cast<screens::MessageList *>(_messages)->showConversation(_current);
-#else
-            static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
-#endif
-            if (threadOpen())
-                _thread->show(_thread->conv, _thread->root);
-        }
+        rebuildMessageViews();
     }
     // Settings → Appearance (relevant days, Agents & apps, External
     // connections, DMs and external conversations first, unreads only and
