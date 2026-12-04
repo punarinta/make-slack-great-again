@@ -1281,9 +1281,14 @@ struct Backend::Impl {
             noteFollowing(data["thread_id"].str(), data["state"].boolean());
         } else if (ev == "thread_read_changed") {
             // Read elsewhere (another client): the panel and page follow.
-            const Ts         root = knownTs(data["thread_id"].str());
-            const int64_t    at   = data["timestamp"].integer();
-            std::string_view ch   = data["channel_id"].str();
+            const std::string_view id   = data["thread_id"].str();
+            const Ts               root = knownTs(id);
+            const int64_t          at   = data["timestamp"].integer();
+            // The server's mark, also one moved back ("Mark unread"
+            // elsewhere): a later read here is sent again.
+            if (!id.empty() && at > 0)
+                threadReadSent[std::string(id)] = at;
+            std::string_view ch = data["channel_id"].str();
             if (ch.empty())
                 ch = chId;
             const ConvRef c = store.findConversation(ch);
