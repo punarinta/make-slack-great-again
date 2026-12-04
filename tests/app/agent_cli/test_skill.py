@@ -23,6 +23,13 @@ PARENT, REPLY, LAST = "1700000001.000000", "1700000002.000000", "1700000003.0000
 LINK = "https://lumen.slack.com/archives/CROOM/p1700000002000000"
 
 
+def record_args(args):
+    """Request full records for native commands whose default output is rows."""
+    if args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files"):
+        return (args[0], "--json", *args[1:])
+    return args
+
+
 def write_cache(root, team=TEAM, host="lumen.slack.com", messages=3):
     directory = root / "workspaces" / ("slack_" + team)
     (directory / "messages").mkdir(parents=True)
@@ -119,6 +126,12 @@ def desktop(scratch, answer):
         thread.join()
 
 
+def open_spool(root):
+    job = next((root / "agent-cli").glob("*/processing.json")).parent
+    fd = os.open(job / "attachment.bin", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    return os.fdopen(fd, "wb")
+
+
 def response(**extra):
     return {
         "code": 0,
@@ -153,9 +166,8 @@ class Skill(unittest.TestCase):
         )
 
     def cli(self, *args, code=0, body=None, **environment):
-        # The native client prints one line per message; these tests check the full records.
-        if NATIVE and args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files") and "--help" not in args:
-            args = (args[0], "--json", *args[1:])
+        if NATIVE and "--help" not in args:
+            args = record_args(args)
         result = subprocess.run(
             [*CLI_COMMAND, *args],
             input=body,
@@ -699,13 +711,7 @@ class Skill(unittest.TestCase):
     def test_file_download_uses_file_id_and_exclusive_local_destination(self):
         def serve(args):
             self.assertTrue(args["binary"])
-            job = next((self.root / "agent-cli").glob("*/processing.json")).parent
-            with os.fdopen(
-                os.open(
-                    job / "attachment.bin", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-                ),
-                "wb",
-            ) as out:
+            with open_spool(self.root) as out:
                 out.write(b"report")
             return response(
                 id="F01", name="report.txt", mime="text/plain", size=6, transfer="spool"
@@ -750,15 +756,7 @@ class Skill(unittest.TestCase):
 
             def serve(args):
                 self.assertTrue(args["binary"])
-                job = next((self.root / "agent-cli").glob("*/processing.json")).parent
-                with os.fdopen(
-                    os.open(
-                        job / "attachment.bin",
-                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                        0o600,
-                    ),
-                    "wb",
-                ) as output:
+                with open_spool(self.root) as output:
                     for _ in range(count):
                         output.write(block)
                 return response(id="F01", size=len(block) * count, transfer="spool")
@@ -821,15 +819,7 @@ class Skill(unittest.TestCase):
         for mode in ("wrong-size", "wrong-id", "denied", "unverified-transfer"):
 
             def serve(args):
-                job = next((self.root / "agent-cli").glob("*/processing.json")).parent
-                with os.fdopen(
-                    os.open(
-                        job / "attachment.bin",
-                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                        0o600,
-                    ),
-                    "wb",
-                ) as f:
+                with open_spool(self.root) as f:
                     f.write(b"report")
                 if mode == "denied":
                     return {

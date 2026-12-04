@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from test_skill import CLI, LINK, PEER, REPLY, ROOM, TEAM, write_cache
+from test_skill import CLI, LINK, PEER, REPLY, ROOM, TEAM, record_args, write_cache
 
 
 BINARY = Path(sys.argv.pop(1)).absolute()  # msga-slack is a link to msga
@@ -35,9 +35,8 @@ class NativeCacheTest(unittest.TestCase):
         }
 
     def invoke(self, argv, args, **kw):
-        # The native client prints one line per message; the reference always prints records.
-        if argv == [self.native] and args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files"):
-            args = (args[0], "--json", *args[1:])
+        if argv == [self.native]:
+            args = record_args(args)
         result = subprocess.run(
             [*argv, *args], capture_output=True, text=True, encoding="utf-8",
             env=self.env, timeout=8, **kw,

@@ -12,6 +12,8 @@ import tempfile
 import threading
 import unittest
 
+from test_skill import ROOM, record_args, write_cache
+
 BINARY = str(Path(sys.argv.pop(1)).absolute())  # msga-slack is a link to msga
 TEAM = "TFIXTURE"
 FILE = "FSAMPLE"
@@ -192,9 +194,8 @@ class ClientTest(unittest.TestCase):
         reply(sock, 0, {"status": "done"})
 
     def call(self, *args, stdin=None):
-        # These tests check the full records, not the one-line-per-message default.
-        if args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files") and "--help" not in args:
-            args = (args[0], "--json", *args[1:])
+        if "--help" not in args:
+            args = record_args(args)
         return subprocess.run(
             [BINARY, *args],
             env=self.env,
@@ -282,8 +283,6 @@ class ClientTest(unittest.TestCase):
         self.assertEqual([r["cursor"] for r in self.jobs if r["action"] == "read"], ["", "page2"])
 
     def test_read_and_search_ask_slack_when_the_cache_cannot_answer(self):
-        from test_skill import ROOM, write_cache
-
         import shutil
         import time
 
