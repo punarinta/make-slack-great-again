@@ -918,7 +918,10 @@ bool isCaretNavKey(Key k) {
     NSView *content = self.contentView;
     NSView *frame   = content.superview; // theme frame: hitTest: takes window coords
     NSView *hit     = [frame hitTest:ev.locationInWindow];
-    if (!hit || hit == content || [hit isDescendantOf:content])
+    // The theme frame answers for itself along the edges (a few points in,
+    // more at the corners): its edge-resize zone, which shows the resize
+    // cursor. Those presses are AppKit's to resize with, not the title bar's.
+    if (!hit || hit == frame || hit == content || [hit isDescendantOf:content])
         return NO;
     for (NSView *v = hit; v; v = v.superview)
         if ([v isKindOfClass:[NSControl class]]) // close / minimise / zoom

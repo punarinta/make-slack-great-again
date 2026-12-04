@@ -6418,7 +6418,7 @@ TEST("title bar: controls take their presses, empty space drags the window") {
     CHECK(at({400, 20}) == H::Caption); // empty header space
     CHECK(at({600, 2}) == H::Caption);  // its edges too: AppKit resizes from its own zone
     CHECK(at({2, 20}) == H::Caption);
-    CHECK(at({2, 300}) == H::ResizeLeft);
+    CHECK(at({2, 300}) == H::Client); // AppKit's edge zone takes resize presses first
     // Settings blocks the header's actions; its backdrop still drags.
     h.sh->openSettings();
     pump();

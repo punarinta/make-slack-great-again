@@ -4267,10 +4267,11 @@ plat::HitArea Shell::hitTest(plat::Point p) const {
     plat::Window &nat = _win.native();
     const SizeF   sz  = _win.size();
 #ifdef __APPLE__
-    // AppKit resizes from its own edge zone (on and just outside the frame);
-    // ours would only leave a dead band along the unified header's edges,
-    // where the whole title bar drags.
-    const bool resizable = p.y >= titleBarHeight();
+    // AppKit resizes from its own edge zone (on and just outside the frame,
+    // wider at the corners) and takes those presses before the view sees
+    // them; a band of ours would only be a dead strip next to it, where a
+    // press starts nothing (AppKit has no public "begin interactive resize").
+    const bool resizable = false;
 #else
     const bool resizable = true;
 #endif
