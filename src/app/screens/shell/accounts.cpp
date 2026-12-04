@@ -444,6 +444,8 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     else if (rec->service == mattermost::kService) {
         auto backend =
             std::make_unique<mattermost::Backend>(st, pa, _client, mattermost::fromRecord(*rec));
+        const std::string cached = iconCachePath(pa, rec->iconUrl);
+        st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         backend->onError    = onError;
         backend->setWindowVisible(_shell.windowVisible());
@@ -729,6 +731,11 @@ void Accounts::fetchIcon(Running &r) {
     }
     net::Request req;
     req.url = url;
+#ifdef MSGA_MULTIBACKEND
+    // A Mattermost team's picture is behind its server's token.
+    if (r.mattermost && r.mattermost->ownsUrl(url))
+        r.mattermost->addAuthHeader(req.headers);
+#endif
     if (r.iconReq)
         _client.cancel(r.iconReq);
     const uint64_t serial = r.serial;
