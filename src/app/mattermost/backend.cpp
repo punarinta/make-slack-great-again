@@ -495,8 +495,21 @@ struct Backend::Impl {
             }
             m.extras().files.push_back(std::move(file));
         }
-        // Link previews (OpenGraph).
+        // Link previews (OpenGraph), and links to an image: the image itself,
+        // as Slack's unfurl of one (its size in metadata.images, by URL).
         for (json::Value e : meta["embeds"]) {
+            if (e["type"].str() == "image") {
+                model::Attachment at;
+                at.linkPreview         = true;
+                at.link                = own(e["url"]);
+                at.image               = at.link;
+                const json::Value size = meta["images"][e["url"].str()];
+                at.imageWidth          = int32_t(size["width"].integer());
+                at.imageHeight         = int32_t(size["height"].integer());
+                if (!at.image.empty())
+                    m.extras().attachments.push_back(std::move(at));
+                continue;
+            }
             if (e["type"].str() != "opengraph")
                 continue;
             const json::Value d = e["data"];
