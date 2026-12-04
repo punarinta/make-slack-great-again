@@ -21,10 +21,23 @@ namespace {
 
 using View = std::string_view;
 
+constexpr bool contains(View fields, View key) {
+    while (!fields.empty()) {
+        const auto end = fields.find(' ');
+        if (fields.substr(0, end) == key)
+            return true;
+        if (end == View::npos)
+            break;
+        fields.remove_prefix(end + 1);
+    }
+    return false;
+}
+
 struct Schema {
     View action, fields;
     bool positionalQuery = false;
     bool defaultLimit    = true;
+    bool hasWriteFlag    = contains(fields, "apply") || contains(fields, "send");
 };
 
 constexpr Schema options[] = {
@@ -76,23 +89,11 @@ const Schema *schema(View action) {
     return it == std::end(options) ? nullptr : it;
 }
 
-bool contains(View fields, View key) {
-    str::Splitter words(fields, ' ');
-    for (View word; words.next(&word);)
-        if (!word.empty() && word == key)
-            return true;
-    return false;
-}
-
 bool isFlag(View field) {
     return contains(
         "include_messages include_count include_users include_disabled mentions_only "
         "include_muted filter_threads_only apply send allow_broadcast", field
     );
-}
-
-bool hasWriteFlag(const Schema &definition) {
-    return contains(definition.fields, "apply") || contains(definition.fields, "send");
 }
 
 struct Alias {
@@ -158,7 +159,7 @@ std::optional<Parsed> parse(const Args &args) {
     bool       live = false, positional = false, done = false, stdoutDownload = false;
     bool       haveLimit = false, haveCursor = false, haveCount = false, haveMessages = false;
     Parsed     result{.action = action};
-    const bool   writes = hasWriteFlag(*definition);
+    const bool   writes = definition->hasWriteFlag;
     const bool   drafts = action.starts_with("draft ");
     json::Writer fields;
     fields.beginObject();
@@ -644,7 +645,7 @@ std::optional<Reply> capabilities(const Args &args) {
     }
     std::map<View, bool> actions{{"status", false}, {"read", false}};
     for (const auto &definition : options)
-        actions[definition.action] = hasWriteFlag(definition) || definition.action == "files download";
+        actions[definition.action] = definition.hasWriteFlag || definition.action == "files download";
     const auto   workspace = rules.root()["workspaces"][team];
     const auto   enabled   = workspace["enabled_actions"];
     json::Writer w;
@@ -682,7 +683,8 @@ std::string catalogHelp(View action) {
     if (definition->positionalQuery)
         usage += action == "search" ? " [QUERY]" : " QUERY";
     usage += " [--workspace TEAM] [--timeout SECONDS] [--start-app]\n";
-    for (auto field : str::split(definition->fields, ' ')) {
+    str::Splitter fields(definition->fields, ' ');
+    for (View field; fields.next(&field);) {
         if (field.empty() || (field == "query" && definition->positionalQuery))
             continue;
         std::string name(helpName(field, action));
