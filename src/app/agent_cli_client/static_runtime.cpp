@@ -69,6 +69,9 @@ void __throw_out_of_range(const char *where) {
 void __throw_out_of_range_fmt(const char *where, ...) {
     fail("out of range", where);
 }
+void __glibcxx_assert_fail(const char *, int, const char *, const char *condition) noexcept {
+    fail("library assertion failed", condition);
+}
 
 } // namespace std
 
@@ -131,6 +134,32 @@ void __cxa_guard_release(__cxxabiv1::__guard *guard) noexcept {
 
 void __cxa_guard_abort(__cxxabiv1::__guard *guard) noexcept {
     __atomic_store_n(&reinterpret_cast<unsigned char *>(guard)[1], 0, __ATOMIC_RELEASE);
+}
+
+} // extern "C"
+
+// libstdc++.a's own string code is compiled with exceptions: its cleanup
+// paths name the personality routine and the catch and resume entry points.
+// The library versions of these bring in the DWARF unwinder (about 35 KB) and
+// an exception memory pool allocated at every start. Nothing in this program
+// can raise an exception (the unwinder's raise function is not linked at
+// all), so none of these can run.
+extern "C" {
+
+int __gxx_personality_v0(...) {
+    fail("C++ exception");
+}
+void *__cxa_begin_catch(void *) noexcept {
+    fail("C++ exception");
+}
+void __cxa_end_catch() {
+    fail("C++ exception");
+}
+void __cxa_rethrow() {
+    fail("C++ exception");
+}
+void _Unwind_Resume(void *) {
+    fail("C++ exception");
 }
 
 } // extern "C"
