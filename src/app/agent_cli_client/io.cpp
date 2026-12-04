@@ -44,6 +44,13 @@ void Fd::reset(int value) {
     }
     _value = value;
 }
+void setNonBlocking(int fd) {
+#ifdef _WIN32
+    (void)fd; // no stream channel on Windows
+#else
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+#endif
+}
 bool privateFd(int fd, bool directory) {
 #ifdef _WIN32
     if (fd < 0)

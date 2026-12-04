@@ -16,7 +16,7 @@ CLI = Path(__file__).with_name("reference.py")
 CLI_COMMAND = [sys.executable, str(CLI)]
 NATIVE = len(sys.argv) >= 3 and sys.argv[1] == "--native"
 if NATIVE:
-    CLI_COMMAND = [str(Path(sys.argv.pop(2)).resolve())]
+    CLI_COMMAND = [str(Path(sys.argv.pop(2)).absolute())]  # a link to msga
     sys.argv.pop(1)
 TEAM, ROOM, PEER = "TDEMO", "CROOM", "UPEER"
 PARENT, REPLY, LAST = "1700000001.000000", "1700000002.000000", "1700000003.000000"

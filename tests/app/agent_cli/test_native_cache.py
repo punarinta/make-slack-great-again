@@ -11,7 +11,7 @@ import unittest
 from test_skill import CLI, LINK, PEER, REPLY, ROOM, TEAM, write_cache
 
 
-BINARY = Path(sys.argv.pop(1)).resolve()
+BINARY = Path(sys.argv.pop(1)).absolute()  # msga-slack is a link to msga
 
 
 class NativeCacheTest(unittest.TestCase):

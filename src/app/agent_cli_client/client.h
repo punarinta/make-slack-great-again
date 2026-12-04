@@ -42,6 +42,10 @@ struct Command {
     bool                       mutation = false;
     std::optional<std::string> input;
 };
+// The arguments from argv[first], and standard streams ready for a
+// command-line caller (startup_posix.cpp, startup_win.cpp).
+Args                   startCommandLine(int argc, char **argv, int first);
+void                   setNonBlocking(int fd);
 std::optional<Command> fastCommand(const Args &args);
 bool                   privateFd(int fd, bool directory);
 bool                   validId(std::string_view id, std::string_view prefixes);
@@ -78,6 +82,8 @@ public:
     std::optional<Reply> query(std::string_view request, Deadline deadline, bool canReplay = true);
 
     bool hasSocket() const { return bool(_socket); }
+    // The desktop's own request channel; false where the platform has none.
+    static bool streams();
 
 private:
     Fd _socket;

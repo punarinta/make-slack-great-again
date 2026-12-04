@@ -1,32 +1,12 @@
-set(_plat_src "${CMAKE_CURRENT_SOURCE_DIR}/../../plat/src")
-add_executable(msga-slack main.cpp cache.cpp catalog.cpp history.cpp help.cpp input.cpp unicode.cpp desktop.cpp download.cpp environment.cpp file_access.cpp io.cpp ssh_command.cpp)
+# msga_agent_cli_client — the Slack command line inside the msga executable
+# (mode.h: `msga-slack …` by name, or `msga slack …`). It needs msga_base and
+# plat's instance channel only, and runs before anything of the desktop starts.
+add_library(msga_agent_cli_client STATIC main.cpp cache.cpp catalog.cpp history.cpp help.cpp
+    input.cpp unicode.cpp desktop.cpp download.cpp environment.cpp file_access.cpp io.cpp
+    ssh_command.cpp)
 if(WIN32)
-    target_sources(msga-slack PRIVATE remote_win.cpp)
+    target_sources(msga_agent_cli_client PRIVATE remote_win.cpp startup_win.cpp)
 else()
-    target_sources(msga-slack PRIVATE remote.cpp)
+    target_sources(msga_agent_cli_client PRIVATE remote.cpp startup_posix.cpp)
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(msga-slack PRIVATE "${_plat_src}/freedesktop/instance_socket.cpp")
-endif()
-target_include_directories(msga-slack PRIVATE "${_plat_src}")
-target_link_libraries(msga-slack PRIVATE msga_base)
-set_target_properties(msga-slack PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-
-# Use only the needed parts of libstdc++ when its archive is available. Minimal
-# Linux development installations often ship only the shared C++ runtime.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT MSGA_STATIC)
-    find_file(MSGA_CLI_STATIC_CXX NAMES libstdc++.a HINTS ${CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES})
-    if(MSGA_CLI_STATIC_CXX)
-        get_filename_component(_runtime_dir "${MSGA_CLI_STATIC_CXX}" DIRECTORY)
-        target_link_directories(msga-slack PRIVATE "${_runtime_dir}")
-        target_link_options(msga-slack PRIVATE -static-libstdc++ -static-libgcc LINKER:--as-needed)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_sources(msga-slack PRIVATE static_runtime.cpp)
-        endif()
-    endif()
-endif()
-
-if(WIN32)
-    target_link_libraries(msga-slack PRIVATE shell32)
-endif()
-install(TARGETS msga-slack RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+target_link_libraries(msga_agent_cli_client PUBLIC msga_app_core msga_flags)

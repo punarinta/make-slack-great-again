@@ -85,6 +85,12 @@ if(NOT MSGA_PORT)
 endif()
 target_link_libraries(msga_app_slack PUBLIC msga_app_core msga_net msga_flags)
 
+# msga_agent_cli_client — the Slack command line the msga executable also is
+# (agent_cli_client/mode.h). A port has no host shell or local transport.
+if(NOT MSGA_PORT)
+    add_subdirectory(agent_cli_client)
+endif()
+
 # msga_app_update — the in-app updater (msga.app manifests, the download, the
 # binary swap).
 if(MSGA_SELF_UPDATE)

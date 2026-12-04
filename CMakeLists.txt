@@ -302,13 +302,6 @@ foreach(mod ${MSGA_MODULES})
     endif()
 endforeach()
 
-# Agent CLI shares the desktop's command protocol. The SDK port has no host
-# executable or local transport to attach to.
-if(TARGET msga_base AND NOT MSGA_PORT)
-    include(GNUInstallDirs)
-    add_subdirectory(src/app/agent_cli_client agent_cli_client)
-endif()
-
 if(MSGA_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

@@ -4,17 +4,10 @@
 
 #include <algorithm>
 #include <charconv>
-#include <fcntl.h>
-#if defined(__linux__)
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
 
-#include "base/host.h"
+#include "app/identity.h"
 #include "base/process.h"
-#ifdef __linux__
-#include "freedesktop/instance_socket.h"
-#endif
+#include "plat/instance.h"
 
 namespace cli {
 std::optional<Command> fastCommand(const Args &words) {
@@ -70,12 +63,12 @@ std::optional<Command> fastCommand(const Args &words) {
     cmd.arguments = words;
     return cmd;
 }
+bool Desktop::streams() {
+    return plat::instanceStreams();
+}
 std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bool canReplay) {
-#ifndef __linux__
-    return submitJob(*this, std::string(request), until, false, true);
-#else
     const auto legacy = [&]() -> std::optional<Reply> {
-        if (!canReplay || desktopExecutable().empty())
+        if (!canReplay)
             return {};
         auto reply = submitJob(*this, std::string(request), until, false, true);
         return reply;
@@ -86,15 +79,10 @@ std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bo
     std::string payload;
     for (int attempt = 0;; ++attempt) {
         if (!_socket) {
-#if defined(MSGA_FLATPAK)
-            const char *key = "com.nisdos.msga";
-#else
-            const char *key = base::host::inFlatpak() ? "com.nisdos.msga" : "msga";
-#endif
-            _socket.reset(plat::linux_instance::connectExisting(key));
+            _socket.reset(plat::connectToInstance(identity::instanceKey()));
             if (!_socket)
                 return canReplay ? legacy() : error(11, "desktop-did-not-claim-request");
-            fcntl(_socket.get(), F_SETFL, O_NONBLOCK);
+            setNonBlocking(_socket.get());
         }
         if (writeFrame(_socket.get(), "MSGC", request, until) &&
             readFrame(_socket.get(), "MSGR", maxReply, payload, until))
@@ -109,7 +97,6 @@ std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bo
     if (!decodeEnvelope(std::move(payload), doc))
         return error(16, "invalid-desktop-reply");
     return Reply(int(doc.root()["code"].exactInteger()), json::write(doc.root()["result"]));
-#endif
 }
 Reply commandError(int code, json::Value data) {
     const auto state = code == 31 ? "unknown" : code == 32 ? "done_unverified" : "not_done";
@@ -208,13 +195,12 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
         }
         // Negotiate with a read before publishing a claim. A legacy primary never sees
         // a job; a dropped reply to a claim on a modern connection must not cause a replay.
-#ifdef __linux__
-        if ((!_socket || idlePeerClosed(_socket.get())) && base::env("MSGA_EXECUTABLE").empty()) {
+        if (streams() && (!_socket || idlePeerClosed(_socket.get())) &&
+            base::env("MSGA_EXECUTABLE").empty()) {
             auto probe = query("{\"action\":\"workspaces\"}", until);
             if (!probe || probe->code)
                 return probe;
         }
-#endif
         return fetchDownload(*this, json::owned(selected[0]["id"]), cmd, until);
     }
     json::Writer result;

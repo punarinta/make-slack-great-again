@@ -5,23 +5,11 @@
 #include "app/agent_cli_client/help.h"
 #include "base/process.h"
 
+#include "app/agent_cli_client/mode.h"
+
 #include <cstdio>
 #include <cstdlib>
-#include <csignal>
 #include <thread>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <shellapi.h>
-#include <fcntl.h>
-#include <io.h>
-#include "base/winstr.h"
-#else
-#include <unistd.h>
-#endif
 
 namespace cli {
 namespace {
@@ -193,24 +181,8 @@ int session(Desktop &desktop, Remote &remote, const std::string &host) {
 }
 } // namespace
 } // namespace cli
-int main(int argc, char **argv) {
-    using namespace cli;
-#ifdef _WIN32
-    _setmode(_fileno(stdin), _O_BINARY);
-    _setmode(_fileno(stdout), _O_BINARY);
-    _setmode(_fileno(stderr), _O_BINARY);
-    int  count = 0;
-    auto wide  = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!wide)
-        return 2;
-    Args args;
-    for (int i = 1; i < count; ++i)
-        args.push_back(base::narrow(wide[i]));
-    LocalFree(wide);
-#else
-    signal(SIGPIPE, SIG_IGN);
-    const Args args(argv + 1, argv + argc);
-#endif
+int cli::runCommandLine(int argc, char **argv, int first) {
+    const Args args = startCommandLine(argc, argv, first);
     if (args == Args{"--agent-session-v1"})
         return serveRemote();
     if (auto description = help(args))

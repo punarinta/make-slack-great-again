@@ -65,20 +65,20 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME slack_agent_cli COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py)
     set_tests_properties(slack_agent_cli PROPERTIES LABELS "agent-cli")
-    if(TARGET msga-slack)
+    # The process suites run the msga executable under its command-line name.
+    if(TARGET msga_agent_cli_client AND TARGET msga AND NOT WIN32)
+        set(_cli "$<TARGET_FILE_DIR:msga>/msga-slack")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(NAME slack_agent_cli_native COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_client.py $<TARGET_FILE:msga-slack>)
+            ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_client.py ${_cli})
             set_tests_properties(slack_agent_cli_native PROPERTIES LABELS "agent-cli")
         endif()
-        if(NOT WIN32)
-            add_test(NAME slack_agent_cli_native_interface COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py --native $<TARGET_FILE:msga-slack>)
-            set_tests_properties(slack_agent_cli_native_interface PROPERTIES LABELS "agent-cli")
-            add_test(NAME slack_agent_cli_native_cache COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_cache.py $<TARGET_FILE:msga-slack>)
-            set_tests_properties(slack_agent_cli_native_cache PROPERTIES LABELS "agent-cli")
-        endif()
+        add_test(NAME slack_agent_cli_native_interface COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py --native ${_cli})
+        set_tests_properties(slack_agent_cli_native_interface PROPERTIES LABELS "agent-cli")
+        add_test(NAME slack_agent_cli_native_cache COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_cache.py ${_cli})
+        set_tests_properties(slack_agent_cli_native_cache PROPERTIES LABELS "agent-cli")
     endif()
 endif()
 

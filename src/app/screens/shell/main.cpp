@@ -26,6 +26,9 @@
 // MSGA_MEMSTATS=<seconds> prints them that often.
 #include "plat/instance.h"
 #include "app/agent_cli/notify.h"
+#ifndef MSGA_PORT
+#include "app/agent_cli_client/mode.h"
+#endif
 #include "app/auth/workspaces.h"
 #include "app/cache/workspace_cache.h"
 #include "app/claude/approvals.h"
@@ -250,6 +253,12 @@ void useHostVisibleTemp() {
 #endif
 
 int main(int argc, char **argv) {
+#ifndef MSGA_PORT
+    // The Slack command line (app/agent_cli_client/mode.h): chosen by how the
+    // program was invoked, before anything of the desktop starts.
+    if (const int first = cli::commandLineStart(argc, argv))
+        return cli::runCommandLine(argc, argv, first);
+#endif
     // Hand off the opaque request before the app touches settings, creates
     // temporary directories or needs a display connection (e.g. over SSH).
     if (argc >= 2 && agent_cli::isNotifyArg(argv[1])) {

@@ -12,7 +12,7 @@ import tempfile
 import threading
 import unittest
 
-BINARY = str(Path(sys.argv.pop(1)).resolve())
+BINARY = str(Path(sys.argv.pop(1)).absolute())  # msga-slack is a link to msga
 TEAM = "TFIXTURE"
 FILE = "FSAMPLE"
 DATA = bytes(range(256)) * 4097
@@ -372,11 +372,14 @@ class ClientTest(unittest.TestCase):
         self.mode = "old"
         result = self.call("status", "--live", "--workspace", TEAM)
         self.assertEqual(result.returncode, 11, result.stderr)
-        self.assertEqual(self.connections, 1)
+        # The request frame, then the launch-message fallback an older desktop
+        # understands, sent by this process on the same channel.
+        self.assertEqual(self.connections, 2)
+        self.assertEqual(json.loads(result.stderr)["error"], "desktop-did-not-claim-request")
         help_result = self.call("find", "--help")
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         self.assertIn("Usage: msga-slack find QUERY", help_result.stdout)
-        self.assertEqual(self.connections, 1)
+        self.assertEqual(self.connections, 2)
 
     def test_native_capabilities_without_desktop(self):
         row = self.assert_ok(self.call("capabilities", "--workspace", TEAM))

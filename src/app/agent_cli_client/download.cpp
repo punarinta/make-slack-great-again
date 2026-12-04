@@ -4,6 +4,9 @@
 #include "base/process.h"
 #include "base/file.h"
 #include "base/crypto.h"
+#include "app/agent_cli/notify.h"
+#include "app/identity.h"
+#include "plat/instance.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -174,28 +177,36 @@ std::optional<Reply> exchangeJob(
     size_t length = 0;
     Fd     reply;
     if (notifier) {
-        const auto executable = desktopExecutable();
-        if (executable.empty())
-            return error(11, "msga-executable-not-found");
-        const auto budget = std::max<int64_t>(
-            1,
-            std::min<int64_t>(
-                8000,
-                std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count()
-            )
-        );
-        const auto process = base::run(
-            executable, {"--agent-cli-notify=" + job.id}, {.timeoutMs = int(budget), .here = true}
-        );
-        if (!process.started)
-            return error(11, "desktop-did-not-claim-request");
-        if (!process.timedOut && process.code != 0)
-            return error(change ? 31 : 11, "desktop-did-not-claim-request");
+        // The running desktop takes the opaque ID on its instance channel.
+        // MSGA_EXECUTABLE names another program to deliver it instead.
+        const auto notice     = std::string(agent_cli::kNotifyArg) + job.id;
+        const auto executable = base::env("MSGA_EXECUTABLE");
+        bool       timedOut   = false;
+        if (executable.empty()) {
+            if (!plat::forwardToInstance(identity::instanceKey(), {notice}))
+                return error(change ? 31 : 11, "desktop-did-not-claim-request");
+        } else {
+            const auto budget = std::max<int64_t>(
+                1,
+                std::min<int64_t>(
+                    8000,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now())
+                        .count()
+                )
+            );
+            const auto process =
+                base::run(executable, {notice}, {.timeoutMs = int(budget), .here = true});
+            if (!process.started)
+                return error(11, "desktop-did-not-claim-request");
+            if (!process.timedOut && process.code != 0)
+                return error(change ? 31 : 11, "desktop-did-not-claim-request");
+            timedOut = process.timedOut;
+        }
         while (Clock::now() < until) {
             reply = job.readFile("response.json", maxReply, length);
             if (reply)
                 break;
-            if (process.timedOut)
+            if (timedOut)
                 return error(change ? 31 : 15, "desktop-result-unavailable");
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
@@ -224,11 +235,10 @@ std::optional<Reply> exchangeJob(
 
 std::optional<Reply>
 submitJob(Desktop &desktop, std::string request, Deadline until, bool change, bool notifier) {
-#ifdef __linux__
     // An older primary rejects the read-only negotiation before any action is
     // dispatched. A missing reply after a claim never triggers a second send.
     if (!notifier && !desktop.hasSocket()) {
-        if (!base::env("MSGA_EXECUTABLE").empty())
+        if (!Desktop::streams() || !base::env("MSGA_EXECUTABLE").empty())
             notifier = true;
         else {
             auto probe = desktop.query("{\"action\":\"workspaces\"}", until);
@@ -237,9 +247,6 @@ submitJob(Desktop &desktop, std::string request, Deadline until, bool change, bo
             notifier = !desktop.hasSocket();
         }
     }
-#else
-    notifier = true;
-#endif
     json::Document args;
     if (!args.parse(std::move(request)) || !args.root().isObject())
         return error(2, "invalid-desktop-command");
@@ -272,11 +279,7 @@ fetchDownload(Desktop &desktop, const std::string &workspace, const Command &cmd
         .endObject();
     json::Document request, doc;
     request.parse(args.take());
-#if defined(__linux__)
     const bool notifier = !desktop.hasSocket();
-#else
-    const bool notifier = true;
-#endif
     if (auto failure = exchangeJob(desktop, job, request.root(), until, doc, false, notifier))
         return failure;
     const int  code   = int(doc.root()["code"].exactInteger());

@@ -4,19 +4,19 @@
 #include "base/file.h"
 #include "base/process.h"
 
+#include "app/agent_cli_client/mode.h"
+#include "app/identity.h"
+#include "plat/instance.h"
+
 #ifdef __linux__
-#include "base/host.h"
-#include "freedesktop/instance_socket.h"
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
-#if !defined(_WIN32) && !defined(__linux__)
-#include <unistd.h>
-#endif
 
 namespace cli {
 
@@ -45,28 +45,17 @@ std::string configDirectory() {
 }
 
 std::string desktopExecutable() {
+    // This program is the desktop. MSGA_EXECUTABLE names another one.
     auto exe = base::env("MSGA_EXECUTABLE");
-    if (exe.empty())
-        exe = base::findExecutable("msga");
-#ifdef __APPLE__
-    if (exe.empty()) {
-        constexpr std::string_view relative = "Applications/MSGA.app/Contents/MacOS/msga";
-        for (const auto &path :
-             {file::join(base::homeDir(), relative), "/" + std::string(relative)})
-            if (base::isExecutable(path))
-                return path;
-    }
-#endif
-    return exe;
+    return exe.empty() ? base::executablePath() : exe;
 }
 
 bool desktopRunning() {
-#ifdef __linux__
-    const Fd socket(
-        plat::linux_instance::connectExisting(base::host::inFlatpak() ? "com.nisdos.msga" : "msga")
-    );
-    if (socket)
+    if (plat::instanceRunning(identity::instanceKey()))
         return true;
+#ifdef __linux__
+    // A desktop whose socket this login cannot reach (another runtime
+    // directory). Command-line processes of the same program do not count.
     std::vector<file::DirEntry> processes;
     file::listDir("/proc", &processes);
     for (const auto &proc : processes) {
@@ -81,43 +70,30 @@ bool desktopRunning() {
         const auto size = readlink((path + "/exe").c_str(), target, sizeof target);
         if (size <= 0 || size == sizeof target)
             continue;
-        auto name = file::baseName(std::string_view(target, size_t(size)));
-        if (name == "msga")
-            return true;
+        auto name      = file::baseName(std::string_view(target, size_t(size)));
+        bool isDesktop = name == "msga";
         if (name.starts_with("msga-customized-")) {
             name.remove_prefix(16);
-            if (!name.empty() && std::ranges::all_of(name, [](char c) {
-                    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-                }))
-                return true;
+            isDesktop = !name.empty() && std::ranges::all_of(name, [](char c) {
+                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            });
         } else if (name.starts_with("msga-")) {
             name.remove_prefix(5);
-            if (!name.empty() && std::ranges::all_of(name, [](char c) {
-                    return (c >= '0' && c <= '9') || c == '.' || c == '-';
-                }))
-                return true;
+            isDesktop = !name.empty() && std::ranges::all_of(name, [](char c) {
+                return (c >= '0' && c <= '9') || c == '.' || c == '-';
+            });
         }
+        std::string words;
+        if (!isDesktop || !file::readRange(path + "/cmdline", 0, 4096, &words))
+            continue;
+        const char *argv[2] = {words.c_str(), ""};
+        if (const auto second = std::strlen(argv[0]) + 1; second < words.size())
+            argv[1] = words.c_str() + second;
+        if (!commandLineStart(2, argv))
+            return true;
     }
-    return false;
-#elif !defined(_WIN32)
-    const auto exe = base::findExecutable("pgrep");
-    return !exe.empty() && base::run(
-                               exe,
-                               {"-u", std::to_string(getuid()), "-ix", "msga"},
-                               {.timeoutMs = 1000, .here = true}
-                           )
-                                   .code == 0;
-#else
-    const auto exe = base::findExecutable("tasklist");
-    if (exe.empty())
-        return false;
-    const auto run = base::run(
-        exe,
-        {"/FI", "IMAGENAME eq msga.exe", "/FO", "CSV", "/NH"},
-        {.timeoutMs = 1000, .here = true}
-    );
-    return run.code == 0 && run.output.find("\"msga.exe\"") != std::string::npos;
 #endif
+    return false;
 }
 
 } // namespace cli

@@ -82,6 +82,25 @@ endif()
 # backend: `msga --demo <dir>` runs the demo workspace.
 add_executable(msga main.cpp)
 target_link_libraries(msga PRIVATE msga_screens_shell)
+# The same executable is the Slack command line when run as msga-slack
+# (app/agent_cli_client/mode.h): a link beside it in the build and install
+# trees, where the OS has them. `msga slack …` works everywhere.
+if(TARGET msga_agent_cli_client)
+    target_link_libraries(msga PRIVATE msga_agent_cli_client)
+    if(UNIX)
+        add_custom_command(TARGET msga POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E create_symlink msga "$<TARGET_FILE_DIR:msga>/msga-slack"
+            VERBATIM)
+    endif()
+    if(UNIX AND NOT APPLE)
+        include(GNUInstallDirs)
+        if(NOT MSGA_FLATPAK) # the Flatpak installs msga itself (../../../../CMakeLists.txt)
+            install(TARGETS msga RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        endif()
+        install(CODE "execute_process(COMMAND \"${CMAKE_COMMAND}\" -E create_symlink msga
+            \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/msga-slack\")")
+    endif()
+endif()
 if(TARGET msga_app_update)
     target_link_libraries(msga PRIVATE msga_app_update)
 endif()
