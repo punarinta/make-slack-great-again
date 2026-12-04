@@ -368,9 +368,7 @@ std::optional<Reply> selectLiveWorkspace(
             if (!identity.parse(std::move(response->result)))
                 return error(16, "invalid-desktop-reply");
             if (response->code)
-                return identity.root().has("error")
-                           ? Reply(response->code, json::write(identity.root()))
-                           : commandError(response->code, identity.root());
+                return desktopError(response->code, identity.root());
             if (identity.root()["workspace"].str() != workspace ||
                 identity.root()["workspace_host"].str() != link->host ||
                 identity.root()["status"].str() != "done")
@@ -415,11 +413,8 @@ std::optional<Reply> liveExchange(
         return error(95, "native-read-unavailable");
     if (!doc.parse(std::move(answer->result)))
         return error(change ? 31 : 16, "invalid-desktop-reply");
-    if (answer->code) {
-        if (doc.root().has("error"))
-            return Reply(answer->code, json::write(doc.root()));
-        return commandError(answer->code, doc.root());
-    }
+    if (answer->code)
+        return desktopError(answer->code, doc.root());
     if (doc.root()["workspace"].str() != team ||
         doc.root()["status"].str() != (preview ? "dry_run" : "done"))
         return error(change || preview ? 31 : 16, "unexpected-desktop-result");

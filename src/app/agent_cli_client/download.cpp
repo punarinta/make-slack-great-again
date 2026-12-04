@@ -305,8 +305,7 @@ fetchDownload(Desktop &desktop, const std::string &workspace, const Command &cmd
             if (!body.parse(std::move(response->result)))
                 return error(16, "invalid-file-response");
             if (response->code)
-                return body.root().has("error") ? Reply(response->code, json::write(body.root()))
-                                                : commandError(response->code, body.root());
+                return desktopError(response->code, body.root());
             return saveLegacyDownload(body.root(), cmd, until);
         }
         return commandError(code, result);

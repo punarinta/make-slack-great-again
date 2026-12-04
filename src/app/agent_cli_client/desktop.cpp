@@ -111,6 +111,9 @@ Reply commandError(int code, json::Value data) {
     w.key("untrusted_slack_content").value(true);
     return {code, w.endObject().take()};
 }
+Reply desktopError(int code, json::Value data) {
+    return data.has("error") ? Reply(code, json::write(data)) : commandError(code, data);
+}
 std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
     json::Document           workspaces;
     std::vector<json::Value> selected;
@@ -188,11 +191,8 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
             return {};
         json::Document identity;
         identity.parse(std::move(reply->result));
-        if (reply->code) {
-            if (identity.root().has("error"))
-                return Reply(reply->code, json::write(identity.root()));
-            return commandError(reply->code, identity.root());
-        }
+        if (reply->code)
+            return desktopError(reply->code, identity.root());
         if (identity.root()["workspace"].str() != team["id"].str() ||
             identity.root()["status"].str() != "done")
             return error(16, "unexpected-desktop-result");

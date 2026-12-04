@@ -61,6 +61,8 @@ struct Reply {
 };
 Reply       error(int code, std::string_view message);
 Reply       commandError(int code, json::Value data);
+// A desktop query can also return an already-formed CLI error.
+Reply       desktopError(int code, json::Value data);
 bool        decodeEnvelope(std::string bytes, json::Document &doc);
 std::string envelope(const Reply &reply, bool wire = false);
 // Double embedded quotes in a quoted field. CSV also quotes commas and line breaks.
