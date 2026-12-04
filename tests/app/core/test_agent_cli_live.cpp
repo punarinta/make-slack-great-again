@@ -100,6 +100,52 @@ TEST("agent_cli_live: history uses the bound account and returns Slack paginatio
     CHECK(calls("conversations.history") == 1);
 }
 
+TEST("agent_cli_live: reads share one sign-in check, changes and status repeat it") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop     desktop;
+    const char *identity =
+        R"({"ok":true,"team_id":"T01","user_id":"U01","url":"https://example.slack.com/"})";
+    script("auth.test", std::string("[") + identity + "," + identity + "," + identity + "]");
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"one"}]},{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"two"}]},{"ok":false,"error":"invalid_auth"},{"ok":true,"messages":[]}])"
+    );
+    const auto read = [&] {
+        desktop.done = false;
+        desktop.start(R"("action":"read","channel":"C01","limit":1)");
+        REQUIRE(desktop.finish());
+    };
+    read();
+    CHECK(calls("auth.test") == 1);
+    read();
+    CHECK(desktop.result.code == 0);
+    CHECK_STR(desktop.output.root()["self_id"].str(), "U01");
+    CHECK_STR(desktop.output.root()["workspace_host"].str(), "example.slack.com");
+    CHECK_STR(desktop.output.root()["messages"][0]["text"].str(), "two");
+    CHECK(calls("auth.test") == 1);
+    CHECK(calls("conversations.history") == 2);
+
+    desktop.done = false;
+    desktop.start(R"("action":"status")");
+    REQUIRE(desktop.finish());
+    CHECK(calls("auth.test") == 2);
+
+    // Slack refusing the read as signed out is reported as such, and the next read checks again.
+    read();
+    CHECK(desktop.result.code == 12);
+    CHECK(calls("auth.test") == 2);
+    read();
+    CHECK(desktop.result.code == 0);
+    CHECK(calls("auth.test") == 3);
+
+    // Another account of the same workspace never inherits the answer.
+    Desktop other;
+    script("conversations.history", R"([{"ok":true,"messages":[]}])");
+    other.start(R"("action":"read","channel":"C01","limit":1)");
+    REQUIRE(other.finish());
+    CHECK(calls("auth.test") == 1);
+}
+
 TEST("agent_cli_live: a confirmed send is never replayed on a redirect") {
     REQUIRE(!fakeslack::server().empty());
     Desktop desktop;

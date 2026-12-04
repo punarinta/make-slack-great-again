@@ -10,6 +10,7 @@
 #include "prim/fn.h"
 
 #include <algorithm>
+#include <map>
 
 namespace agent_cli {
 namespace {
@@ -32,6 +33,18 @@ std::shared_ptr<DraftTarget> reserveDraft(DraftTarget target) {
     return slot;
 }
 
+// What Slack's auth.test said about an account's sign-in, kept while that account
+// lives. A read reuses it in place of one more auth.test; status and every change
+// ask Slack again, and a read that Slack refuses as signed out forgets it.
+struct SignIn {
+    std::weak_ptr<bool> account;
+    std::string         answer;
+};
+std::map<std::string, SignIn, std::less<>> &signIns() {
+    static std::map<std::string, SignIn, std::less<>> known; // UI loop only
+    return known;
+}
+
 // Everything one request owns. The worker sequences operations; only the UI
 // loop dispatches on the account, reads the store and delivers the result.
 struct Session {
@@ -47,6 +60,7 @@ struct Session {
     std::shared_ptr<const CatalogDirectory> directory;
     DmChannels                              dmChannels;
     std::string                             args;
+    std::string                             signIn, checkedSignIn; // auth.test: reused, fresh
     Result                                  result{};
     // Only the metadata for this one file is kept until the response is
     // published. Re-evaluate the user's current grant at delivery time.
@@ -199,7 +213,14 @@ void work(const SessionRef &session) {
         argsDoc.root(),
         session->team,
         [&](std::string_view method, std::string form, json::Document &doc, int timeoutMs) {
-            return exchange(session, method, std::move(form), doc, timeoutMs);
+            if (method != "auth.test")
+                return exchange(session, method, std::move(form), doc, timeoutMs);
+            if (!session->signIn.empty() && doc.parse(std::string(session->signIn)))
+                return std::string();
+            auto why = exchange(session, method, std::move(form), doc, timeoutMs);
+            if (why.empty())
+                session->checkedSignIn = json::write(doc.root());
+            return why;
         },
         session->dmChannels,
         &catalog
@@ -209,6 +230,10 @@ void work(const SessionRef &session) {
 void deliver(Session &session) {
     auto      &result   = session.result;
     const auto metadata = session.downloadMetadata.root();
+    if (session.accountCurrent() && !session.checkedSignIn.empty())
+        signIns()[session.team] = {session.alive, std::move(session.checkedSignIn)};
+    else if (result.code == 12 && !session.signIn.empty())
+        signIns().erase(session.team);
     if (!session.current())
         result = session.closed();
     else if (
@@ -271,6 +296,11 @@ void runLive(
     }
     if (needsCatalogDirectory(request))
         session->directory = snapshotCatalogDirectory(store);
+    if (action == "read" || (isCatalogAction(action) && !isCatalogMutation(action))) {
+        const auto known = signIns().find(session->team);
+        if (known != signIns().end() && known->second.account.lock() == session->alive)
+            session->signIn = known->second.answer;
+    }
     session->binary         = flag(request, "binary");
     session->messages       = action == "read" || action == "search" ||
                               ((action == "unreads" || action == "saved list") &&
