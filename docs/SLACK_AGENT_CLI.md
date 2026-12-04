@@ -38,6 +38,14 @@ When `msga-slack` on `PATH` is not this executable, the installed text names the
 
 With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. On Linux the CLI can reuse that connection for replies and attachment jobs. Other platforms send the desktop an opaque request ID on the same channel. Cached reads can also run with the desktop closed.
 
+### Start-up time of a dynamically linked build
+
+The static Linux release has no dynamic loader, so a `msga-slack` call starts as fast as a small program. A build
+linked against shared libraries pays the loader for the desktop's libraries (fonts, D-Bus, keyboard, Wayland, the C++
+runtime) on every call: about 4 ms instead of under 1 ms. Distribution builds can configure with
+`-DMSGA_LAZY_DESKTOP_LIBS=ON` (Linux x86-64): those libraries are then loaded when the desktop first calls them.
+An agent that makes many calls can also keep one process: see the next section.
+
 ### Run multiple commands in one process
 
 An agent making repeated calls can keep one `msga-slack session` process open. Write one JSON argument array per line to its stdin, flush, and read one JSON response line. A response contains `code` (the command's exit code) and `result`. Closing stdin ends the session.
