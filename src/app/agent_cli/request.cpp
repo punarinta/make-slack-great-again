@@ -3,6 +3,7 @@
 #include "app/agent_cli/catalog.h"
 
 #include "base/file.h"
+#include "base/str.h"
 #include "base/time.h"
 
 #include <cstdio>
@@ -195,14 +196,10 @@ namespace {
 
 // `item` is one of the '|'-separated entries.
 bool inList(const char *list, std::string_view item) {
-    while (*list) {
-        const char *end = list;
-        while (*end && *end != '|')
-            ++end;
-        if (item == std::string_view(list, size_t(end - list)))
+    str::Splitter entries(list, '|');
+    for (std::string_view entry; entries.next(&entry);)
+        if (entry == item)
             return true;
-        list = *end ? end + 1 : end;
-    }
     return false;
 }
 

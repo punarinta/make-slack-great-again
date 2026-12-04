@@ -5,6 +5,7 @@
 #include "app/agent_cli_client/help.h"
 #include "app/agent_cli_client/history.h"
 #include "base/process.h"
+#include "base/str.h"
 
 #include "app/agent_cli_client/mode.h"
 
@@ -545,12 +546,10 @@ Reply dispatch(
             else
                 badShape = true;
         } else if (const auto fields = option("--fields")) {
-            for (size_t at = 0; at <= fields->size();) {
-                const auto end = std::min(fields->find(',', at), fields->size());
-                if (end > at)
-                    shape.fields.push_back(fields->substr(at, end - at));
-                at = end + 1;
-            }
+            str::Splitter columns(*fields, ',');
+            for (std::string_view column; columns.next(&column);)
+                if (!column.empty())
+                    shape.fields.emplace_back(column);
             badShape = badShape || shape.fields.empty();
         } else
             args.push_back(word);

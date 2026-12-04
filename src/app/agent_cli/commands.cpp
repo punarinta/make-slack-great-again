@@ -55,22 +55,9 @@ void putBool(json::Writer &out, const char *key, bool value) {
     out.key(key).value(value);
 }
 
-namespace {
-// The next of the space-separated words; false at the end.
-bool nextWord(const char *&at, std::string_view &word) {
-    if (!*at)
-        return false;
-    const char *end = at;
-    while (*end && *end != ' ')
-        ++end;
-    word = {at, size_t(end - at)};
-    at   = *end ? end + 1 : end;
-    return true;
-}
-} // namespace
-
 void copyFields(json::Writer &out, json::Value source, const char *keys) {
-    for (std::string_view key; nextWord(keys, key);) {
+    str::Splitter fields(keys, ' ');
+    for (std::string_view key; fields.next(&key);) {
         const auto value = source[key];
         if (value.exists())
             out.key(key).value(value);
@@ -104,7 +91,8 @@ bool decimalTs(std::string_view text, size_t secondsDigits) {
 }
 
 bool hasWord(const char *words, std::string_view word) {
-    for (std::string_view candidate; nextWord(words, candidate);)
+    str::Splitter fields(words, ' ');
+    for (std::string_view candidate; fields.next(&candidate);)
         if (!candidate.empty() && candidate == word)
             return true;
     return false;
@@ -145,11 +133,9 @@ std::string messageBody(json::Value msg) {
     };
     // Blocks often open with the text itself: each line is judged alone.
     const auto addLines = [&](const std::string &lines) {
-        for (size_t at = 0; at < lines.size();) {
-            const auto end = std::min(lines.find('\n', at), lines.size());
-            add(std::string_view(lines).substr(at, end - at));
-            at = end + 1;
-        }
+        str::Splitter parts(lines, '\n');
+        for (std::string_view line; parts.next(&line);)
+            add(line);
     };
     // A rich_text block is the text itself as the author typed it.
     bool typed = false;

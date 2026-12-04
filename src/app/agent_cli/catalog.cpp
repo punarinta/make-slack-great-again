@@ -178,7 +178,7 @@ bool validFields(int op, V r) {
 
 bool matches(S value, S needle) {
     return needle.empty() ||
-           str::asciiLower(value).find(str::asciiLower(needle)) != std::string::npos;
+           str::icontains(value, needle);
 }
 
 // One request: its arguments, the Slack client with a deadline, and the answer
@@ -516,7 +516,7 @@ bool same(S value, S query) {
     return !query.empty() && str::iequals(value, query);
 }
 bool begins(S value, S query) {
-    return !query.empty() && str::asciiLower(value).starts_with(str::asciiLower(query));
+    return !query.empty() && str::iequals(value.substr(0, query.size()), query);
 }
 
 // False when the entry is filtered out.
