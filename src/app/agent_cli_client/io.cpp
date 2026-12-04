@@ -91,6 +91,21 @@ std::string envelope(const Reply &reply, bool wire) {
     std::string out = wire ? "{\"v\":1,\"code\":" : "{\"code\":";
     return out + std::to_string(reply.code) + ",\"result\":" + reply.result + "}";
 }
+void appendQuoted(std::string &out, std::string_view text) {
+    out += '"';
+    for (const char c : text) {
+        if (c == '"')
+            out += '"';
+        out += c;
+    }
+    out += '"';
+}
+void appendCsvField(std::string &out, std::string_view text, bool forceQuotes) {
+    if (forceQuotes || text.find_first_of(",\"\r\n") != text.npos)
+        appendQuoted(out, text);
+    else
+        out += text;
+}
 namespace {
 #ifndef _WIN32
 bool ready(int fd, short events, Deadline deadline) {

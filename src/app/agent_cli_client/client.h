@@ -63,6 +63,9 @@ Reply       error(int code, std::string_view message);
 Reply       commandError(int code, json::Value data);
 bool        decodeEnvelope(std::string bytes, json::Document &doc);
 std::string envelope(const Reply &reply, bool wire = false);
+// Double embedded quotes in a quoted field. CSV also quotes commas and line breaks.
+void appendQuoted(std::string &out, std::string_view text);
+void appendCsvField(std::string &out, std::string_view text, bool forceQuotes = false);
 
 bool  readExact(int fd, void *data, size_t bytes, Deadline deadline);
 bool  idlePeerClosed(int fd);

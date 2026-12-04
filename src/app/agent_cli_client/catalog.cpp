@@ -607,16 +607,7 @@ std::optional<Reply> runCatalog(Desktop &desktop, const Command &command, Deadli
                                     ? json::owned(data.root()["next_cursor"])
                                 : value.isInt() ? std::to_string(value.exactInteger())
                                                 : json::owned(value);
-            const bool escape = cell.find_first_of(",\n\r\"") != std::string::npos;
-            if (escape)
-                csv += '"';
-            for (const auto symbol : cell) {
-                if (symbol == '"')
-                    csv += '"';
-                csv += symbol;
-            }
-            if (escape)
-                csv += '"';
+            appendCsvField(csv, cell);
         }
         csv += '\n';
     }

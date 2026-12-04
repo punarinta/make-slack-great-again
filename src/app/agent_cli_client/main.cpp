@@ -266,15 +266,8 @@ std::optional<Table> messageTable(json::Value root) {
             const auto name = file["name"].str();
             if (name.find_first_of(" \"") == name.npos)
                 notes += name;
-            else {
-                notes += '"';
-                for (const char c : name) {
-                    if (c == '"')
-                        notes += '"';
-                    notes += c;
-                }
-                notes += '"';
-            }
+            else
+                appendQuoted(notes, name);
         }
         for (const auto reaction : row["reactions"]) {
             note(":", reaction["name"].str());
@@ -354,30 +347,18 @@ bool project(Table &table, const std::vector<std::string> &fields) {
 std::string render(const Table &table, Shape::Kind kind) {
     std::string out   = table.head + "\n";
     const char  comma = kind == Shape::Csv ? ',' : '\t';
-    const auto  cell  = [&](const std::string &text) {
-        if (kind != Shape::Csv)
-            return field(out, text);
-        // RFC 4180: quotes around a cell with a comma, a quote or a line break.
-        if (text.find_first_of(",\"\r\n") == std::string::npos && !text.starts_with('#'))
-            return void(out += text);
-        out += '"';
-        for (const char c : text) {
-            if (c == '"')
-                out += '"';
-            out += c;
-        }
-        out += '"';
-    };
     const auto line = [&](const std::vector<std::string> &cells) {
         // Only the header and the closing notes start with '#', and no row is a blank line.
         if (kind != Shape::Csv && !cells.empty() && cells[0].starts_with('#'))
             out += '\\';
-        if (kind == Shape::Csv && cells.size() == 1 && cells[0].empty())
-            out += "\"\"";
         for (size_t i = 0; i < cells.size(); ++i) {
             if (i)
                 out += comma;
-            cell(cells[i]);
+            if (kind == Shape::Csv)
+                appendCsvField(out, cells[i], cells[i].starts_with('#') ||
+                                              (cells.size() == 1 && cells[i].empty()));
+            else
+                field(out, cells[i]);
         }
         out += '\n';
     };
