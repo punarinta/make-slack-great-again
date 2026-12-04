@@ -1180,6 +1180,20 @@ DividerRow::DividerRow() {
     add<ui::Separator>()->style().flex(1);
 }
 
+HiddenThreadsRow::HiddenThreadsRow() {
+    setLook({C::None, C::None, C::None, C::None, 0});
+    style().row().padding(kPadH, 8).spacing(6).items(Align::Center);
+    _label = add<ui::Label>("", Font::Small, C::TextMuted);
+    add<ui::Label>("·", Font::Small, C::TextMuted);
+    _action = add<ui::Label>("", Font::SmallBold, C::ReplyLink);
+    add<ui::Separator>()->style().flex(1);
+}
+
+void HiddenThreadsRow::set(std::string label, bool shown) {
+    _label->setText(std::move(label));
+    _action->setText(shown ? tr("Hide") : tr("Show"));
+}
+
 // ── MessageRow ──────────────────────────────────────────────────────────────
 
 MessageRow::MessageRow(MessageList &list, int kind) : _list(list), _kind(kind) {

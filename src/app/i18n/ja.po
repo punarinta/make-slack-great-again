@@ -56,11 +56,11 @@ msgid "%n year ago"
 msgid_plural "%n years ago"
 msgstr[0] "%n 年前"
 
-#: src/ui/controls.cpp
+#: src/ui/controls.cpp src/app/screens/messages/rows.cpp
 msgid "Show"
 msgstr "表示"
 
-#: src/ui/controls.cpp
+#: src/ui/controls.cpp src/app/screens/messages/rows.cpp
 msgid "Hide"
 msgstr "非表示"
 
@@ -1058,6 +1058,14 @@ msgstr "共有"
 msgid "file"
 msgstr "ファイル"
 
+#: src/app/screens/messages/message_list.cpp
+msgid "1 hidden thread"
+msgstr "1件の非表示スレッド"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "%1 hidden threads"
+msgstr "%1件の非表示スレッド"
+
 #: src/app/screens/messages/message_list.cpp src/app/screens/shell/typing_indicator.cpp
 msgid "%1 is typing…"
 msgstr "%1が入力中…"
@@ -1105,6 +1113,14 @@ msgstr "スレッドをミュート"
 #: src/app/screens/messages/message_list.cpp src/app/screens/messages/thread_panel.cpp
 msgid "Unmute thread"
 msgstr "スレッドのミュート解除"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Hide thread"
+msgstr "スレッドを非表示"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Show thread"
+msgstr "スレッドを表示"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "Get notified about new replies"

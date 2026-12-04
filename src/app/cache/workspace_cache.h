@@ -11,8 +11,8 @@
 //                        am in it (meta.json's "x"."ug" held them before,
 //                        with members; read once, then moved)
 //   meta.json            me, the last open conversation, my user groups,
-//                        muted threads, reminders, and the backend's own
-//                        state ("x": Slack's saved items, followed threads,
+//                        muted and hidden threads, reminders, and the
+//                        backend's own state ("x": Slack's saved items, followed threads,
 //                        off-roster probe times, the DM activity sweep stamp)
 //   messages/<conv>.json the newest kMaxMessages top-level messages of each
 //                        conversation opened (no pending copies, no threads)
@@ -91,7 +91,7 @@ public:
     static void        remove(plat::App &app, std::string_view workspaceKey);
 
     // Fills the Store from disk (users, conversations, emoji, my groups,
-    // muted threads, reminders, me). False when there is no usable roster —
+    // muted and hidden threads, reminders, me). False when there is no usable roster —
     // then nothing is loaded. *meta keeps meta.json for the caller's own
     // state (meta->root()["x"]).
     bool        load(json::Document *meta);

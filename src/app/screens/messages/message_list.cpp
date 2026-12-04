@@ -74,6 +74,8 @@ uint64_t keyOf(const MessageList::Item &it) {
         return (1ull << 63) | uint64_t(it.day & 0xffffffff);
     case Kind::Divider:
         return 1ull << 62;
+    case Kind::Hidden:
+        return 1ull << 61;
     default:
         return uint64_t(it.ts);
     }
@@ -340,6 +342,8 @@ public:
             return kRowDay;
         case Kind::Divider:
             return kRowDivider;
+        case Kind::Hidden:
+            return kRowHidden;
         case Kind::System:
             return kRowSystem;
         default:
@@ -351,6 +355,11 @@ public:
             return std::make_unique<DayRow>();
         if (k == kRowDivider)
             return std::make_unique<DividerRow>();
+        if (k == kRowHidden) {
+            auto row     = std::make_unique<HiddenThreadsRow>();
+            row->onClick = [l = &_l] { l->setHiddenThreadsShown(!l->hiddenThreadsShown()); };
+            return row;
+        }
         return std::make_unique<MessageRow>(_l, k);
     }
     // A message row is its message's: kept while the list says nothing
@@ -366,6 +375,8 @@ public:
             static_cast<DayRow &>(row).setText(_l.itemLabel(size_t(i)));
         else if (it.kind == Kind::Divider)
             static_cast<DividerRow &>(row).setText(_l.itemLabel(size_t(i)));
+        else if (it.kind == Kind::Hidden)
+            static_cast<HiddenThreadsRow &>(row).set(_l.itemLabel(size_t(i)), _l._showHidden);
         else {
             ++_l._rowBinds;
             static_cast<MessageRow &>(row).bind(it);
@@ -757,8 +768,10 @@ void MessageList::showConversation(ConvRef conv) {
     _selAnchor = _selFocus = {};
     _selDragging           = false;
     stopDragScroll();
-    if (conv != _conv)
+    if (conv != _conv) {
         _inlineThreads.clear();
+        _showHidden = false;
+    }
     _conv         = conv;
     _root         = 0;
     _markedTs     = 0;
@@ -859,15 +872,26 @@ private:
 
 void MessageList::rebuild(bool notify) {
     std::vector<Item> items;
+    _seenLocalRev = _ctx.store().localRevision();
+    _hiddenCount  = 0;
     if (_conv != model::kNoConv) {
         const model::Conversation &c = _ctx.store().conversation(_conv);
         DayOf                      dayOf;
-        auto                       addRun = [&](const auto &msgs, bool days) {
+        // The conversation's hidden threads (its own list only): their roots
+        // are left out, or counted only while they are listed anyway.
+        const std::vector<Ts>      hidden =
+            _root == 0 ? _ctx.store().hiddenThreads(_conv) : std::vector<Ts>();
+        auto addRun = [&](const auto &msgs, bool days) {
             const model::Message *prev    = nullptr;
             int64_t               prevDay = INT64_MIN;
             for (const auto &e : msgs) {
-                const model::Message &m   = deref(e);
-                const int64_t         day = dayOf(model::tsSecs(m.ts));
+                const model::Message &m = deref(e);
+                if (!hidden.empty() && !m.isReply() && has(hidden, m.ts)) {
+                    ++_hiddenCount;
+                    if (!_showHidden)
+                        continue;
+                }
+                const int64_t day = dayOf(model::tsSecs(m.ts));
                 if (days && day != prevDay) {
                     items.push_back({m.ts, day, Kind::Day, false});
                     prev = nullptr;
@@ -882,6 +906,8 @@ void MessageList::rebuild(bool notify) {
         };
         if (_root == 0) {
             addRun(c.messages, true);
+            if (_hiddenCount)
+                items.push_back({0, 0, Kind::Hidden, false});
         } else if (_loadingThread) {
             // Nothing until the replies are in (the loading state).
         } else if (const model::Message *root = _ctx.store().findMessage(_conv, _root)) {
@@ -928,7 +954,24 @@ void MessageList::rebuild(bool notify) {
         _list->itemsInserted(int(p), int(inserted));
     for (int i : changed)
         rowsChanged(i, 1);
+    // The Hidden line's count or Show / Hide may have changed.
+    if (!_items.empty() && _items.back().kind == Kind::Hidden)
+        _list->itemsChanged(int(_items.size()) - 1, 1);
     updateState();
+}
+
+void MessageList::setHiddenThreadsShown(bool on) {
+    if (on == _showHidden)
+        return;
+    _showHidden = on;
+    hideToolbar();
+    rebuild(true);
+}
+
+void MessageList::revealHidden(Ts ts) {
+    if (!_showHidden && _root == 0 && _conv != model::kNoConv &&
+        _ctx.store().threadHidden(_conv, ts))
+        setHiddenThreadsShown(true);
 }
 
 void MessageList::updateState() {
@@ -984,6 +1027,11 @@ void MessageList::onChange(const model::Change &ch) {
         updateTyping();
         return;
     case CK::Meta:
+        // A thread hidden or shown (an app-local mark: muted threads and
+        // reminders move the revision too, and leave the items as they are).
+        if (_root == 0 && ch.conv == _conv && _ctx.store().localRevision() != _seenLocalRev)
+            rebuild(true);
+        return;
     case CK::Roster:
     case CK::ThreadRead:
         return;
@@ -1219,6 +1267,9 @@ std::string MessageList::itemLabel(size_t i) const {
         const size_t                       n    = r ? r->size() : root ? root->replyCount : 0;
         return screens::repliesText(int64_t(n));
     }
+    if (it.kind == Kind::Hidden)
+        return _hiddenCount == 1 ? std::string(tr("1 hidden thread"))
+                                 : arg(tr("%1 hidden threads"), str::number(int64_t(_hiddenCount)));
     return {};
 }
 
@@ -1290,9 +1341,11 @@ void MessageList::checkEdges() {
     }
     const model::Conversation &c = _ctx.store().conversation(_conv);
     // Marked unread here: it stays so, new messages and all, until opened
-    // again.
+    // again. The newest item on screen (the Hidden line under it needn't be).
+    const int                  newestItem =
+        int(_items.size()) - 1 - int(!_items.empty() && _items.back().kind == Kind::Hidden);
     if (_reading && !_openPending && !c.messages.empty() && !_ctx.unreadHeld(_conv, 0) &&
-        _list->lastVisible() >= int(_items.size()) - 1) {
+        _list->lastVisible() >= newestItem) {
         const Ts newest = c.messages.back().ts;
         if (newest > c.lastRead && newest != _markedTs && !c.messages.back().pending) {
             _markedTs = newest;
@@ -1766,6 +1819,8 @@ constexpr ui::MenuDef kItemDefs[] = {
      "T"},
     {MessageList::kMuteThread, uint16_t(gfx::Icon::BellOff), N_("Mute thread"), nullptr, nullptr},
     {MessageList::kUnmuteThread, uint16_t(gfx::Icon::Bell), N_("Unmute thread"), nullptr, nullptr},
+    {MessageList::kHideThread, uint16_t(gfx::Icon::EyeOff), N_("Hide thread"), nullptr, nullptr},
+    {MessageList::kShowThread, uint16_t(gfx::Icon::Eye), N_("Show thread"), nullptr, nullptr},
     {MessageList::kFollowThread,
      uint16_t(gfx::Icon::Bell),
      N_("Get notified about new replies"),
@@ -1903,6 +1958,13 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (_root == 0 && (m->replyCount > 0 || m->isReply())) {
         const Ts root = m->isReply() ? m->threadTs : m->ts;
         addItem(items, st.threadMuted(_conv, root) ? kUnmuteThread : kMuteThread);
+    }
+    // Hide a thread (its root here, or in the thread panel any of its
+    // messages) that has replies; Show thread while hidden ones are listed.
+    if (const Ts root = _root ? _root : m->isReply() ? 0 : m->ts; root) {
+        const model::Message *r = _root ? message(_root) : m;
+        if (r && r->replyCount > 0)
+            addItem(items, st.threadHidden(_conv, root) ? kShowThread : kHideThread);
     }
     // Follow the thread in the service (any message: one without replies
     // yet too), or stop following it — in the thread panel as well.
@@ -2104,6 +2166,10 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
     case kMuteThread:
     case kUnmuteThread:
         _ctx.store().setThreadMuted(conv, msg->isReply() ? msg->threadTs : ts, id == kMuteThread);
+        break;
+    case kHideThread:
+    case kShowThread:
+        _ctx.store().setThreadHidden(conv, _root ? _root : ts, id == kHideThread);
         break;
     case kFollowThread:
     case kUnfollowThread:
@@ -2353,6 +2419,8 @@ void MessageList::jumpTo(Ts ts) {
 }
 
 bool MessageList::applyJump() {
+    if (_jumpTs)
+        revealHidden(_jumpTs);
     if (!_jumpTs || itemIndex(_jumpTs) < 0)
         return false;
     scrollToMessage(std::exchange(_jumpTs, 0));
@@ -2360,6 +2428,7 @@ bool MessageList::applyJump() {
 }
 
 void MessageList::scrollToMessage(Ts ts, bool animated, bool flash) {
+    revealHidden(ts);
     const int i = itemIndex(ts);
     if (i < 0)
         return;

@@ -541,6 +541,49 @@ TEST("store: thread replies update their root") {
     CHECK((r.log[1].kind == ChangeKind::Update && r.log[1].ts == 100));
 }
 
+TEST("store: a hidden thread stays hidden until a newer reply, mine too") {
+    Fixture f;
+    f.s.addPage(f.c, page({100, 200}, f.mira));
+    f.s.addMessage(f.c, msg(150, f.mira, "reply", 100));
+    Recorder r;
+    f.s.observe(f.c, r.fn());
+    const uint64_t rev = f.s.localRevision();
+    f.s.setThreadHidden(f.c, 100, true);
+    CHECK(f.s.threadHidden(f.c, 100));
+    CHECK_FALSE(f.s.threadHidden(f.c, 200));
+    CHECK(f.s.localRevision() > rev);
+    REQUIRE(r.log.size() == 1);
+    CHECK(r.log[0].kind == ChangeKind::Meta);
+    CHECK((f.s.hiddenThreads(f.c) == std::vector<Ts>{100}));
+    f.s.setThreadHidden(f.c, 100, true); // already: nothing
+    CHECK(r.log.size() == 1);
+    // A reaction or an edit doesn't bring it back; a reply of mine does.
+    f.s.updateMessage(f.c, 100, [](Message &m) { m.edited = true; });
+    CHECK(f.s.threadHidden(f.c, 100));
+    f.s.addMessage(f.c, msg(300, f.me, "back to it", 100));
+    CHECK_FALSE(f.s.threadHidden(f.c, 100));
+    CHECK(f.s.hiddenThreads(f.c).empty());
+    // Hidden again: up to the newest reply now.
+    f.s.setThreadHidden(f.c, 100, true);
+    CHECK(f.s.threadHidden(f.c, 100));
+    REQUIRE(f.s.hiddenThreadMarks().size() == 1);
+    CHECK(f.s.hiddenThreadMarks()[0].value == 300);
+    f.s.setThreadHidden(f.c, 100, false);
+    CHECK_FALSE(f.s.threadHidden(f.c, 100));
+    CHECK(f.s.hiddenThreadMarks().empty());
+    // A root that isn't loaded stays hidden (the cache's marks at a start).
+    f.s.setThreadHidden(f.c, 900, true, 950);
+    CHECK(f.s.threadHidden(f.c, 900));
+    CHECK(f.s.hiddenThreadMarks()[0].value == 950);
+    // At most kMaxHiddenThreads: the oldest goes.
+    for (Ts t = 1; t <= Ts(Store::kMaxHiddenThreads); ++t)
+        f.s.setThreadHidden(f.c, 10000 + t, true, 0);
+    CHECK(f.s.hiddenThreadMarks().size() == Store::kMaxHiddenThreads);
+    CHECK_FALSE(f.s.threadHidden(f.c, 900));
+    f.s.clear();
+    CHECK(f.s.hiddenThreadMarks().empty());
+}
+
 TEST("store: a thread root older than the loaded history is kept beside its replies") {
     Fixture f;
     f.s.addPage(f.c, page({500, 600}, f.mira)); // the latest page only

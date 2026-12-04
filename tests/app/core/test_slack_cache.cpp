@@ -137,6 +137,7 @@ void coldStart() {
     });
     e.store.setAiTranscript("F1", "Hello there", "OpenAI"); // "Transcribe with AI"
     e.store.setThreadMuted(general, model::parseTs("1700000002.000000"), true);
+    e.store.setThreadHidden(general, model::parseTs("1700000002.000000"), true, 42);
     e.store.setDraft(general, 0, "half a thought", {"/tmp/a.txt"});
 }
 
@@ -181,6 +182,9 @@ TEST("slack cache: a cold start writes it, a warm start shows it before the netw
     CHECK_STR(e.store.emojiFor("yay").image, "https://e/party.png");
     REQUIRE(e.store.myGroups.size() == 1);
     CHECK(e.store.threadMuted(e.conv("C1"), model::parseTs("1700000002.000000")));
+    CHECK(e.store.threadHidden(e.conv("C1"), model::parseTs("1700000002.000000")));
+    REQUIRE(e.store.hiddenThreadMarks().size() == 1);
+    CHECK(e.store.hiddenThreadMarks()[0].value == 42); // the newest reply it was hidden at
     REQUIRE(e.store.aiTranscript("F1") != nullptr);
     CHECK_STR(e.store.aiTranscript("F1")->text, "Hello there");
     CHECK_STR(e.store.aiTranscript("F1")->by, "OpenAI");
