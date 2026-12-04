@@ -218,7 +218,7 @@ void Window::setFocus(View *v, bool visible) {
     if (v == _focus || (v && !v->enabled()))
         return;
     _focusVisible = visible;
-    _scrollKeys    = nullptr;
+    _scrollKeys   = nullptr;
     View *old     = _focus;
     _focus        = v;
     if (old) {
@@ -689,14 +689,19 @@ void Window::key(const plat::Event &pe) {
     const uint32_t mods = pe.mods & kModMask;
     if (_scrollKeys) {
         using K = plat::Key;
-        const bool navigation = e.key == K::Up || e.key == K::Down ||
-                                e.key == K::PageUp || e.key == K::PageDown;
-        const auto *editor = _focus && _focus->flag(View::TextEditor)
-                                 ? static_cast<const TextEdit *>(_focus)
-                                 : nullptr;
+        const bool navigation =
+            e.key == K::Up || e.key == K::Down || e.key == K::PageUp || e.key == K::PageDown;
+        const auto  *editor = _focus && _focus->flag(View::TextEditor)
+                                  ? static_cast<const TextEdit *>(_focus)
+                                  : nullptr;
+        // A one-line field keeps Up/Down for the list it drives (a switcher,
+        // a picker, search results), and an open popup (the composer's @ list)
+        // keeps its keys.
+        const bool   arrow  = e.key == K::Up || e.key == K::Down;
+        const Popup *popup  = topPopup();
         if (navigation && !mods && _scrollKeys->enabled() && _scrollKeys->canScroll() &&
-            (!editor || (editor->preedit().empty() && !editor->keepsVerticalNavigation())) &&
-            dispatch(_scrollKeys, e))
+            (!editor || (editor->preedit().empty() && !(arrow && editor->maxLines() == 1))) &&
+            (!popup || popup->isAncestorOf(_scrollKeys)) && dispatch(_scrollKeys, e))
             return taken();
         if (e.key != K::Home && e.key != K::End)
             _scrollKeys = nullptr;

@@ -107,7 +107,6 @@ MessageSearch::MessageSearch(screens::Context &ctx) : _ctx(ctx) {
     _field = header->add<TextEdit>();
     _field->style().flex(1).padding(0, 4);
     _field->setMaxLines(1);
-    _field->setKeepsVerticalNavigation(true);
     _field->setFont(Font::Field);
     _field->setPlaceholder(tr("Search messages\xE2\x80\xA6"));
     _field->onKey     = [this](const Event &e) { return e.type == EventType::KeyDown && key(e); };

@@ -74,6 +74,7 @@ public:
     void setPlaceholder(std::string s);
     void setMinLines(int n);
     void setMaxLines(int n); // 0 = grow without limit
+    int  maxLines() const { return _maxLines; }
     void setFont(Font f);
     // Links drawn as pills on this background (C::None: plain link colour).
     void setLinkBackground(C c);
@@ -91,9 +92,6 @@ public:
     // Every KeyDown first: return true to consume (mention popup navigation,
     // Up in an empty composer to edit the last message, …).
     std::function<bool(const Event &)> onKey;
-    // A search field can drive its results even after a wheel gesture.
-    void setKeepsVerticalNavigation(bool on) { _keepsVerticalNavigation = on; }
-    bool keepsVerticalNavigation() const { return _keepsVerticalNavigation; }
     // The pointer over a plain link (a pill never), or off one: `url` empty.
     struct LinkHover {
         std::string url;
@@ -281,7 +279,6 @@ private:
     bool                          _typingSet = false, _caretOn = true, _dragging = false;
     bool                          _caretTyped = false; // the caret last moved by an edit
     bool                          _masked = false, _plainPaste = false;
-    bool                          _keepsVerticalNavigation = false;
     bool                          _pasting   = false; // a paste's text is going in
     bool                          _hoverLink = false; // the pointer is on a plain link
     uint32_t                      _hoverFrom = 0, _hoverTo = 0;

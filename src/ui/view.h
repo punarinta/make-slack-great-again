@@ -600,9 +600,9 @@ private:
     float                              _scale = 1;
     View                              *_focus = nullptr, *_capture = nullptr, *_dropView = nullptr;
     View                              *_scrollLatch = nullptr, *_handled = nullptr;
-    ScrollArea                        *_scrollKeys  = nullptr; // wheel destination while editing
-    std::vector<View *>                _hoverChain; // leaf first
-    std::vector<View *>                _hoverNext;  // updateHover's scratch
+    ScrollArea                        *_scrollKeys = nullptr; // wheel destination while editing
+    std::vector<View *>                _hoverChain;           // leaf first
+    std::vector<View *>                _hoverNext;            // updateHover's scratch
     std::vector<View *>                _ticking, _tickScratch;
     std::vector<View *>                _hideWatchers; // watchAncestorHide()
     std::vector<View *>                _focusStack;   // focus to restore per popup
