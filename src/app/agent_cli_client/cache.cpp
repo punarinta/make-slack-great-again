@@ -862,7 +862,7 @@ std::string cachedConversation(View team, View channel) {
     return out.take();
 }
 std::string cachedChannelId(View team, View name) {
-    if (!validId(team, "TE") || !name.starts_with('#'))
+    if (!validId(team, "TE") || !(name.starts_with('#') || name.starts_with('@')))
         return {};
     Workspace workspace{
         .id   = std::string(team),
@@ -872,6 +872,9 @@ std::string cachedChannelId(View team, View name) {
     const Entry *room = nullptr;
     if (dir.load(workspace) || dir.resolve(name, true, room))
         return {};
+    // A person stands for the one direct conversation with them, if the desktop has it.
+    if (!validId(room->id, "CDG"))
+        return room->dms.size() == 1 ? std::string(room->dms[0]) : std::string();
     return std::string(room->id);
 }
 int64_t cachedThread(View team, View channel, int64_t target) {

@@ -638,7 +638,7 @@ std::optional<Reply> runHistory(Desktop &desktop, const Command &command, Deadli
         return Reply(0, w.endObject().take());
     }
     const auto query = link ? View(link->channel) : options->query;
-    // A channel the desktop already lists by this name needs no directory request.
+    // A #channel or @person the desktop already lists by this name needs no directory request.
     channel = cachedChannelId(team, query);
     const bool exact = !channel.empty() || validId(query, "CDG");
     if (channel.empty())

@@ -334,6 +334,11 @@ class ClientTest(unittest.TestCase):
         # One link pattern in the header stands for the permalink of every message.
         self.assertIn(" link=https://example.slack.com/archives/CROOM/p{ts without dot} ", head)
         self.assertNotIn(first.replace(".", ""), proc.stdout)
+        # A person's direct conversation resolves the same way.
+        count = len(self.jobs)
+        self.assertEqual(run("read", "@river", "--live").returncode, 0)
+        self.assertEqual([job["action"] for job in self.jobs[count:]], ["read"])
+        self.assertRegex(self.jobs[-1]["channel"], "^D")
         # --json keeps every field, and an explicit --allow-stale never leaves the cache.
         full = self.assert_ok(run("read", "#engineering", "--json"))
         self.assertEqual(full["messages"][0]["text"], "two\nlines\there")
