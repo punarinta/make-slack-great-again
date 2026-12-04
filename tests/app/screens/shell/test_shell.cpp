@@ -24,6 +24,7 @@
 #include "base/str.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/remote_images.h"
+#include "screens/shell/pick_field.h"
 #include "screens/shell/channel_dialogs.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/context_menus.h"
@@ -2506,6 +2507,39 @@ TEST("forward: the picker's field follows the theme, so its text stays readable"
     app().setThemeMode(ui::ThemeMode::System);
 }
 
+TEST("forward: Down moves the picker's highlight and Enter takes that row") {
+    Harness       h;
+    const ConvRef design = h.conv("C0DESIGN");
+    h.ctx.forwardMessage(design, h.store.conversation(design).messages.back().ts, {});
+    pump();
+    auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
+    REQUIRE(dlg != nullptr);
+    typeInto(*h.win, "#");             // every channel
+    REQUIRE(h.win->topPopup() != dlg); // the list, over the dialog
+    auto *list = static_cast<shell::PickerList *>(h.win->topPopup());
+    REQUIRE(list != nullptr);
+    REQUIRE(list->count() >= 2);
+    CHECK(list->current() == 0);
+    press(*h.win, plat::Key::Down);
+    CHECK(list->current() == 1);
+    const std::string second = list->label(1);
+    press(*h.win, plat::Key::Enter);
+    pump();
+    CHECK(h.win->topPopup() == dlg); // the list closed on the pick
+    // The chip shows the second row.
+    std::function<bool(ui::View *)> shows = [&](ui::View *v) -> bool {
+        if (v->visible() && v->accessibleName() == second)
+            return true;
+        for (size_t i = 0; i < v->childCount(); ++i)
+            if (shows(v->child(i)))
+                return true;
+        return false;
+    };
+    CHECK(shows(dlg));
+    dlg->reject();
+    pump();
+}
+
 TEST("forward: Escape with the picker's list open closes both") {
     Harness       h;
     const ConvRef design = h.conv("C0DESIGN");
@@ -3032,7 +3066,14 @@ TEST("first load: no conversations yet hides the column and shows the loading st
     CHECK_FALSE(sh.sidebar().visible());
     CHECK_FALSE(showsText(&win.root(), "Keyboard shortcuts"));
 #ifdef MSGA_HAVE_MESSAGES
-    // The hint after a second.
+    const char *lost = "Lost connection to the servers, attempting to reconnect...";
+    CHECK(until([&] { return showsText(&win.root(), "Loading your stuff..."); }, 2500));
+    CHECK_FALSE(showsText(&win.root(), lost));
+    sh.setWorkspaceConnectionLost(true);
+    CHECK(showsText(&win.root(), lost));
+    CHECK_FALSE(showsText(&win.root(), "Loading your stuff..."));
+    sh.setWorkspaceConnectionLost(false);
+    CHECK_FALSE(showsText(&win.root(), lost));
     CHECK(until([&] { return showsText(&win.root(), "Loading your stuff..."); }, 2500));
 #endif
     // Connected: the column is back, and the shortcuts panel (nothing open).
@@ -3049,7 +3090,11 @@ TEST("first load: no conversations yet hides the column and shows the loading st
     // Signing out ends it too.
     sh.setSignedIn(false);
     sh.setSignedIn(true); // the store still has the workspace: no waiting
+    sh.setWorkspaceConnectionLost(true);
     CHECK_FALSE(sh.waiting());
+#ifdef MSGA_HAVE_MESSAGES
+    CHECK_FALSE(showsText(&win.root(), lost));
+#endif
 }
 
 TEST("workspace switch: the open chat and thread are left before the Store empties") {
@@ -3730,6 +3775,28 @@ TEST("history: back and forward step through the Activity page (issue #127)") {
     CHECK(h.sh->pageOpen(shell::Shell::Page::Activity));
 }
 
+TEST("activity page: a presence change keeps the rows; a new name redraws them") {
+    Harness h;
+    h.sh->sidebar().onActivity();
+    shell::ActivityPage &page = *h.sh->activityPage();
+    waitForActivity(page);
+    REQUIRE(page.itemCount() > 0);
+    h.store.usersChanged(); // the fixture's users, named since the rows came
+    pump();
+    // A hidden row is one this test touched: a rebuilt one is visible again
+    // (addresses can't tell, a new row may take the old one's).
+    page.row(0).setVisible(false);
+    model::User &me = h.store.user(h.store.me);
+    me.active       = !me.active;
+    h.store.usersChanged(h.store.me);
+    pump();
+    CHECK_FALSE(page.row(0).visible()); // presence shows nowhere in a row
+    me.displayName = "Someone new";
+    h.store.usersChanged(h.store.me);
+    pump();
+    CHECK(page.row(0).visible());
+}
+
 TEST("activity page: mark as read / unread, and the unread filter") {
     Harness h;
     h.sh->showPage(shell::Shell::Page::Activity);
@@ -4239,6 +4306,37 @@ TEST("workspaces: a background workspace notifies, its name first; the click goe
     w.post(w.a, "C0GENERAL", "shh");
     pump();
     CHECK(lastNotification(nullptr) == here);
+}
+
+TEST("notifications: keep-in-place focuses without the Wayland re-map") {
+    TwoWorkspaces w;
+    auto         *hooks = app().platform().testHooks();
+    auto          click = [&](uint64_t id) {
+        plat::Event e;
+        e.type = plat::EventType::NotificationActivated;
+        e.id   = id;
+        w.sh->handleAppEvent(e);
+        pump();
+    };
+    const uint64_t before = lastNotification(nullptr);
+    w.post(w.b, "C0GENERAL", "come look");
+    pump();
+    const uint64_t id = lastNotification(nullptr);
+    REQUIRE(id > before);
+    // Settings → Notifications "keep the window in place": activateInPlace(),
+    // so the compositor does not move the window to its workspace.
+    w.settings.notifyKeepInPlace = true;
+    click(id);
+    CHECK(hooks->activatedInPlace(w.win->native()));
+    // Default: the click raises the window through activate() (the Wayland
+    // backend re-maps there).
+    w.settings.notifyKeepInPlace = false;
+    w.post(w.b, "D0MIRA", "and again"); // general is open now: no alert from it
+    pump();
+    const uint64_t id2 = lastNotification(nullptr);
+    REQUIRE(id2 > id);
+    click(id2);
+    CHECK_FALSE(hooks->activatedInPlace(w.win->native()));
 }
 
 TEST("workspaces: each tile shows its own dot; the badge sums the unmuted ones") {

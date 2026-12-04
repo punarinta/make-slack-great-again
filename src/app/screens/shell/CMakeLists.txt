@@ -39,6 +39,7 @@ add_library(msga_screens_shell STATIC
     sidebar_model.cpp
     teammate_page.cpp
     workflow_form.cpp
+    pick_field.cpp
     overview_page.cpp
     saved_page.cpp
     scheduled_page.cpp

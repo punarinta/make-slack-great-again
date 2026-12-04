@@ -212,6 +212,12 @@ public:
         setVisible(show);
         if (!show)
             return;
+        // The same badge again: no restyle (each one invalidates the layout
+        // up to the scroll view).
+        const int shape = count > 99 ? 100 : count > 0 ? count : 0;
+        if (shape == _shown)
+            return;
+        _shown = shape;
         setText(
             count <= 0   ? std::string()
             : count > 99 ? std::string("99+")
@@ -225,6 +231,9 @@ public:
             setBackground(C::BadgeActivity, 4);
         }
     }
+
+private:
+    int _shown = -1; // what set() last drew: 0 the dot, 1..99, 100 "99+"
 };
 
 // Slack's group DM tile: the number of other people in it.
@@ -1091,6 +1100,7 @@ void Sidebar::rebuild() {
                 break;
             }
     const bool focusRing = win && win->focusVisible();
+    _staleWhileHidden    = false;
     _dragRow             = nullptr; // a drag under way ends with its row
     _items->clearChildren();
     _rows.clear();
@@ -1467,7 +1477,10 @@ void Sidebar::usersSoon() {
         }
         const uint64_t shape = userShape();
         if (shape != _userShape) {
-            rebuild();
+            if (!_windowShown) // a peer's status in the tray: rebuilt on show
+                _staleWhileHidden = true;
+            else
+                rebuild();
             return;
         }
         noteShape(shape);
@@ -1654,6 +1667,9 @@ void Sidebar::setCollapsed(Collapsed collapsed) {
     });
     _collapsed = std::move(collapsed);
     _openedUp.clear();
+    // "N more channels" was opened for the last workspace, not this one.
+    if (std::exchange(_showAllChannels, false))
+        rebuildSoon(false);
     _collapsedOf = &_ctx.store();
     _prunedOf    = nullptr; // another state: checked again
     for (SectionHeader *h : _sections) {
@@ -1690,6 +1706,10 @@ void Sidebar::restoreCollapse(SectionHeader *h) {
 void Sidebar::toggleCollapse(SectionHeader *h) {
     h->collapsed = !h->collapsed;
     applyCollapse(h);
+    // Folding Channels folds "N more channels" back too: every member
+    // channel kept as a row costs views and text for the whole session.
+    if (h->collapsed && h->kind == Channels && std::exchange(_showAllChannels, false))
+        rebuildSoon(false);
     const std::string key = sectionKey(h->kind, h->sectionId);
     if (key.empty())
         return;
@@ -1816,8 +1836,21 @@ void Sidebar::showAllChannels() {
     rebuildSoon(); // not from inside the row's own click
 }
 
+void Sidebar::setWindowShown(bool shown) {
+    _windowShown = shown;
+    if (shown && std::exchange(_staleWhileHidden, false)) {
+        rebuild();
+        if (std::exchange(_revealOnRebuild, false))
+            revealSelectedAfterLayout();
+    }
+}
+
 void Sidebar::rebuildSoon(bool reveal) {
     _revealOnRebuild = _revealOnRebuild || reveal;
+    if (!_windowShown) { // nobody sees it: once, on show
+        _staleWhileHidden = true;
+        return;
+    }
     if (_rebuildTimer)
         return;
     std::weak_ptr<int> alive = _alive;

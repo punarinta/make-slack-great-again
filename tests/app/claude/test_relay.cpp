@@ -311,6 +311,44 @@ echo "backgrounded · $short"
 
 // ── The protocol ────────────────────────────────────────────────────────────
 
+TEST("line buffer: lines across reads, a long one, the unfinished rest") {
+    LineBuffer               b;
+    std::vector<std::string> got;
+    const auto               drain = [&] {
+        for (std::string_view l; b.next(&l);)
+            got.emplace_back(l);
+    };
+    b.append("ab", 2);
+    drain();
+    CHECK(got.empty());
+    CHECK(b.unfinished() == 2);
+    b.append("c\nd\n\ne", 6);
+    drain();
+    REQUIRE(got.size() == 3);
+    CHECK(got[0] == "abc");
+    CHECK(got[1] == "d");
+    CHECK(got[2] == "");
+    CHECK(b.unfinished() == 1);
+    // A line in many small reads (the search resumes where it stopped).
+    got.clear();
+    std::string long_(5000, 'x');
+    for (size_t i = 0; i < long_.size(); i += 7)
+        b.append(long_.data() + i, std::min<size_t>(7, long_.size() - i)), drain();
+    CHECK(got.empty());
+    b.append("\n", 1);
+    drain();
+    REQUIRE(got.size() == 1);
+    CHECK(got[0] == "e" + long_);
+    CHECK(b.unfinished() == 0);
+}
+
+TEST("relay protocol: a hash goes across as hex and back") {
+    CHECK(relay::hex(0) == "0000000000000000");
+    CHECK(relay::hex(0xfedcba9876543210ull) == "fedcba9876543210");
+    CHECK(relay::unhex(relay::hex(0x0123456789abcdefull)) == 0x0123456789abcdefull);
+    CHECK(relay::unhex("FF") == 255);
+}
+
 TEST("relay protocol: shapes go across as they are") {
     SessionInfo s;
     s.sessionId       = "S1";

@@ -16,8 +16,6 @@
 namespace plat::linux_services {
 namespace {
 
-constexpr const char *kPortal        = "org.freedesktop.portal.Desktop";
-constexpr const char *kPortalPath    = "/org/freedesktop/portal/desktop";
 constexpr const char *kSettingsIface = "org.freedesktop.portal.Settings";
 constexpr const char *kAppearance    = "org.freedesktop.appearance";
 constexpr const char *kLauncherIface = "com.canonical.Unity.LauncherEntry";

@@ -106,6 +106,10 @@ enum class FillRule : uint8_t { NonZero, EvenOdd };
 struct Affine {
     float a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
 };
+// mul(l, r) applies r first, then l; invert: false (out untouched) when
+// the transform is singular.
+Affine mul(const Affine &l, const Affine &r);
+bool   invert(const Affine &m, Affine *out);
 
 // Linear or radial gradient paint. Colours are interpolated premultiplied
 // (like browsers); outside [0, 1] the spread method applies.
@@ -266,12 +270,16 @@ struct AnimFrame {
 };
 // How decodeAnimation sizes and bounds what it keeps.
 struct AnimOptions {
-    // Each frame cover-resized to width×height as it is decoded (as
-    // coverResize would after); 0,0 keeps the canvas size.
+    // Each frame of an animation cover-resized to width×height as it is
+    // decoded (as coverResize would after), but never past the canvas: a
+    // bigger ask keeps the canvas-sized crop of that aspect, for the painter
+    // to scale up. 0,0 keeps the canvas size. A still is resized exactly.
     int     width = 0, height = 0;
     // The pixels all kept frames may take together (after the resize); an
     // animation past it keeps its first frame only (shown still).
     int64_t maxPixels = 32ll << 20; // 128 MB of ARGB32
+    // The frames kept at most (0: all); 1 is the first frame alone, a still.
+    int     maxFrames = 0;
 };
 // Animated GIF or WebP (when compiled in) → composited frames
 // decoded one at a time, never the whole animation at canvas size

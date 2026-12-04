@@ -119,7 +119,8 @@ MessageSearch::MessageSearch(screens::Context &ctx) : _ctx(ctx) {
     add<View>()->style().flex(1);
     // A late-resolved user can now be named in a result's preview.
     _observer = _ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
-        if (ch.kind == model::ChangeKind::Users && !_results.empty() && visible())
+        if (ch.kind == model::ChangeKind::Users && !_results.empty() && visible() &&
+            _ctx.store().namedRevision() != _namedRev)
             renameSoon();
     });
 }
@@ -273,6 +274,7 @@ std::string MessageSearch::headText(const model::Backend::SearchHit &r) const {
 }
 
 void MessageSearch::populate() {
+    _namedRev = _ctx.store().namedRevision();
     _rows.clear();
     _heads.clear();
     _previews.clear();
@@ -313,6 +315,7 @@ void MessageSearch::renameSoon() {
 
 void MessageSearch::rename() {
     const model::Store &store = _ctx.store;
+    _namedRev                 = store.namedRevision();
     for (size_t i = 0; i < _rows.size() && i < _results.size(); ++i) {
         _heads[i]->setText(headText(_results[i]));
         _previews[i]->setText(searchPreview(store, _results[i].text));

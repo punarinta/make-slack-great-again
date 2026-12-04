@@ -2,6 +2,7 @@
 
 #include "app/claude/render.h"
 #include "app/mrkdwn/mrkdwn.h"
+#include "base/str.h"
 
 #include <vector>
 
@@ -114,7 +115,7 @@ std::string restoreEscapes(const std::string &s) {
             (static_cast<unsigned char>(s[i + 1]) & 0xFE) == 0x80) {
             const int p = ((static_cast<unsigned char>(s[i + 1]) & 1) << 6) |
                           (static_cast<unsigned char>(s[i + 2]) & 0x3F);
-            out += "&#" + std::to_string(p) + ";";
+            out += str::concat({"&#", str::number(p), ";"});
             i += 2;
             continue;
         }

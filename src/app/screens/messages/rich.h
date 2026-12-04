@@ -21,6 +21,13 @@ class Button;
 
 namespace screens {
 
+class MessageList;
+
+struct MessageMenuTarget {
+    MessageList *list = nullptr;
+    Ts           ts   = 0;
+};
+
 // A piece of message text the message list selects across (RichOptions::
 // labels, MessageRow::selectionLabels): a body label, or a data table's cells
 // (TableView). Offsets are bytes of its text (selectableTexts' part).
@@ -95,14 +102,20 @@ void activateTarget(
 );
 // A right click on a link target: the link menu (a URL link's, a message
 // link's permalink). False: none for this target.
-bool showTargetMenu(Context &ctx, const LinkTarget &tg, ui::Window &w, ui::PointF windowPos);
+bool showTargetMenu(
+    Context          &ctx,
+    const LinkTarget &tg,
+    ui::Window       &w,
+    ui::PointF        windowPos,
+    MessageMenuTarget message = {}
+);
 
 // A Label that knows what its links point at and paints custom emoji boxes.
 // Clicks go through the Context (openUrl / openConversation / openProfile).
 class RichLabel : public ui::Label, public SelectableText {
 public:
     using Target = LinkTarget;
-    RichLabel(Context &ctx, ui::View *imageWaiter);
+    RichLabel(Context &ctx, ui::View *imageWaiter, MessageMenuTarget message = {});
     ~RichLabel() override;
 
     // Replaces the text; targets[i] is linkId i + 1, images[i] is box id i + 1.
@@ -127,6 +140,9 @@ public:
     void        wordAt(uint32_t offset, uint32_t *from, uint32_t *to) const override;
     void        lineAt(ui::PointF local, uint32_t *from, uint32_t *to) const override;
     std::string codeAt(ui::PointF windowPos) const override;
+    // The code under the point as a byte range of the text (no copy: the
+    // pointer asks per move); false when there is none.
+    bool        codeRangeAt(ui::PointF windowPos, uint32_t *from, uint32_t *to) const;
 
     void        paint(gfx::Painter &p) override;
     // Hover on a mention or name: the profile card; right click on a link:
@@ -143,6 +159,7 @@ public:
 private:
     Context                 &_ctx;
     ui::View                *_waiter; // repainted when an emoji image lands
+    MessageMenuTarget        _message;
     std::vector<Target>      _targets;
     std::vector<std::string> _images;
     TargetHover              _hover;
@@ -176,7 +193,8 @@ uint32_t buildBody(
     ui::View          *column,
     std::string_view   mrkdwnText,
     const RichOptions &o,
-    ui::View          *imageWaiter
+    ui::View          *imageWaiter,
+    MessageMenuTarget  message = {}
 );
 
 // The whole of a mrkdwn string as one styled run of text (no paragraphs):

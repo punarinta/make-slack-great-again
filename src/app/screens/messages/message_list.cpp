@@ -103,7 +103,12 @@ public:
         p.strokeRoundRect(b, 8, 1, ui::color(C::FormDivider));
         View::paint(p);
     }
-    bool onEvent(ui::Event &e) override { return e.type == ui::EventType::PointerDown; }
+    bool onEvent(ui::Event &e) override {
+        if (e.type == ui::EventType::ContextMenu && onMenu)
+            return onMenu(e.windowPos);
+        return e.type == ui::EventType::PointerDown && e.button == plat::Button::Left;
+    }
+    std::function<bool(ui::PointF)> onMenu;
 };
 
 // Click anywhere or Escape to close.
@@ -398,23 +403,21 @@ public:
     void set(State s) {
         if (s == _s)
             return;
-        const bool was = _s == State::Loading;
-        _s             = s;
-        if (s == State::Loading && !was) {
+        const bool wasSpinning = spinning();
+        _s                     = s;
+        if (s == State::Loading)
             _since = ui::app()->nowMs();
+        if (spinning() && !wasSpinning)
             _ring.start();
-        } else if (s != State::Loading) {
+        else if (!spinning() && wasSpinning)
             _ring.stop();
-        }
         _empty->setVisible(s == State::Empty);
         setVisible(s != State::None);
         refresh();
     }
     State       state() const { return _s; }
     std::string text() const {
-        return _s == State::Empty     ? std::string(tr("No messages yet"))
-               : _s == State::Loading ? _hintText
-                                      : std::string();
+        return _s == State::Empty ? std::string(tr("No messages yet")) : _hintText;
     }
     void layout() override {
         const float w = width(), h = height();
@@ -431,7 +434,7 @@ public:
     }
     void paint(gfx::Painter &p) override {
         View::paint(p);
-        if (_s == State::Loading)
+        if (spinning())
             _ring.paint(p, bounds());
     }
 
@@ -439,10 +442,12 @@ private:
     static text::Style font(float k) {
         return ui::pxFont(15 * k, text::Weight::Regular, ui::themed(C::TextMuted));
     }
-    // Every ring step: the hint for how long it has been.
+    bool spinning() const { return _s == State::Loading || _s == State::Reconnecting; }
     void refresh() {
         const char *hint = nullptr;
-        if (_s == State::Loading) {
+        if (_s == State::Reconnecting) {
+            hint = tr("Lost connection to the servers, attempting to reconnect...");
+        } else if (_s == State::Loading) {
             const double ms = ui::app()->nowMs() - _since;
             if (ms >= 15000)
                 hint =
@@ -536,7 +541,11 @@ MessageList::MessageList(Context &ctx)
     // The hover toolbar: the one-click reactions, Add reaction, Reply in
     // thread, Forward message, Save for later, Ask agent (agent thread
     // links), More actions.
-    _toolbar = add<ToolbarCard>();
+    auto *toolbar   = add<ToolbarCard>();
+    toolbar->onMenu = [this](ui::PointF at) {
+        return _toolbarRow && openMenu(_toolbarRow->ts(), at);
+    };
+    _toolbar = toolbar;
     _tbQuick = _toolbar->add<ui::View>();
     _tbQuick->style().row().spacing(4).items(ui::Align::Center);
     _tbEmoji          = _toolbar->add<ActionButton>(gfx::Icon::Smile, tr("Add reaction"));
@@ -575,7 +584,9 @@ MessageList::MessageList(Context &ctx)
     };
     _toolbar->setVisible(false);
     // The file action bar: Download, Share, Add reaction, More actions.
-    _fileBar          = add<ToolbarCard>();
+    auto *fileBar     = add<ToolbarCard>();
+    fileBar->onMenu   = [this](ui::PointF at) { return openMenu(_fileTs, at); };
+    _fileBar          = fileBar;
     auto *download    = _fileBar->add<ActionButton>(gfx::Icon::Download, tr("Download"));
     download->onClick = [this] { downloadFile(_fileTs, _filePath); };
     auto *share       = _fileBar->add<ActionButton>(gfx::Icon::Share2, tr("Share"));
@@ -766,6 +777,7 @@ void MessageList::showConversation(ConvRef conv) {
         if (_openAnchor.conv.empty())
             _openLastRead = _ctx.store().conversation(conv).lastRead;
     }
+    _list->setHomeKeyEnabled(false); // Channel history can extend above the loaded page.
     _list->setBottomAligned(true);
     rebuild(false);
     resetRows();
@@ -788,6 +800,7 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _jumpTs        = 0;
     _loadingThread = false;
     // A thread reads from its root down; a short one sits at the top.
+    _list->setHomeKeyEnabled(root != 0);
     _list->setBottomAligned(false);
     rebuild(false);
     resetRows();
@@ -846,6 +859,9 @@ private:
 
 void MessageList::rebuild(bool notify) {
     std::vector<Item> items;
+    _seenLocalRev = _ctx.store().localRevision();
+    _hiddenRoots  = _root == 0 && _conv != model::kNoConv ? _ctx.store().hiddenThreads(_conv)
+                                                          : std::vector<Ts>();
     if (_conv != model::kNoConv) {
         const model::Conversation &c = _ctx.store().conversation(_conv);
         DayOf                      dayOf;
@@ -918,26 +934,48 @@ void MessageList::rebuild(bool notify) {
     updateState();
 }
 
+bool MessageList::threadHiddenHere(Ts root) const {
+    // Asked of the Store each time: a newer reply ends it with only an
+    // Update of the root, which _hiddenRoots (the Meta diff) doesn't see.
+    return _root == 0 && _conv != model::kNoConv && _ctx.store().threadHidden(_conv, root);
+}
+
+void MessageList::hiddenThreadsChanged() {
+    _seenLocalRev = _ctx.store().localRevision();
+    if (_root != 0 || _conv == model::kNoConv)
+        return;
+    std::vector<Ts> now = _ctx.store().hiddenThreads(_conv);
+    std::swap(now, _hiddenRoots);
+    for (Ts ts : now) // no longer hidden
+        if (!has(_hiddenRoots, ts))
+            rowChanged(ts);
+    for (Ts ts : _hiddenRoots) // newly hidden
+        if (!has(now, ts)) {
+            std::erase(_inlineThreads, ts);
+            rowChanged(ts);
+        }
+}
+
 void MessageList::updateState() {
     State s = State::None;
     if (_items.empty()) {
-        bool loading = _waiting;
-        if (_conv != model::kNoConv) {
+        if (waiting()) {
+            s = _workspaceState;
+        } else if (_conv != model::kNoConv) {
             const model::Conversation &c = _ctx.store().conversation(_conv);
             // Never loaded: no messages yet, but more before them.
-            loading = loading || (_root ? _loadingThread : c.messages.empty() && c.hasMoreBefore);
-            s       = loading ? State::Loading : State::Empty;
-        } else if (loading) {
-            s = State::Loading;
+            const bool loading = _root ? _loadingThread : c.messages.empty() && c.hasMoreBefore;
+            s                  = loading ? State::Loading : State::Empty;
         }
     }
     _state->set(s);
 }
 
-void MessageList::setWaiting(bool on) {
-    if (on == _waiting)
+void MessageList::setWaiting(bool on, bool connectionLost) {
+    const State state = !on ? State::None : connectionLost ? State::Reconnecting : State::Loading;
+    if (state == _workspaceState)
         return;
-    _waiting = on;
+    _workspaceState = state;
     updateState();
 }
 
@@ -971,6 +1009,11 @@ void MessageList::onChange(const model::Change &ch) {
         updateTyping();
         return;
     case CK::Meta:
+        // A thread hidden or shown (an app-local mark: muted threads and
+        // reminders move the revision too, and leave the items as they are).
+        if (_root == 0 && ch.conv == _conv && _ctx.store().localRevision() != _seenLocalRev)
+            hiddenThreadsChanged();
+        return;
     case CK::Roster:
     case CK::ThreadRead:
         return;
@@ -1204,7 +1247,7 @@ std::string MessageList::itemLabel(size_t i) const {
         const model::Message              *root = message(_root);
         const std::vector<model::Message> *r    = _ctx.store().replies(_conv, _root);
         const size_t                       n    = r ? r->size() : root ? root->replyCount : 0;
-        return n == 1 ? std::string(tr("1 reply")) : arg(tr("%1 replies"), str::number(int64_t(n)));
+        return screens::repliesText(int64_t(n));
     }
     return {};
 }
@@ -1740,6 +1783,7 @@ namespace {
 
 // The hint is the shortcut (the key chooses it while the menu is open).
 constexpr ui::MenuDef kItemDefs[] = {
+    {MessageList::kAddReaction, uint16_t(gfx::Icon::Smile), N_("Add reaction"), nullptr, "R"},
     {MessageList::kReply,
      uint16_t(gfx::Icon::MessageSquareReply),
      N_("Reply in thread"),
@@ -1752,6 +1796,8 @@ constexpr ui::MenuDef kItemDefs[] = {
      "T"},
     {MessageList::kMuteThread, uint16_t(gfx::Icon::BellOff), N_("Mute thread"), nullptr, nullptr},
     {MessageList::kUnmuteThread, uint16_t(gfx::Icon::Bell), N_("Unmute thread"), nullptr, nullptr},
+    {MessageList::kHideThread, uint16_t(gfx::Icon::EyeOff), N_("Hide thread"), nullptr, nullptr},
+    {MessageList::kShowThread, uint16_t(gfx::Icon::Eye), N_("Show thread"), nullptr, nullptr},
     {MessageList::kFollowThread,
      uint16_t(gfx::Icon::Bell),
      N_("Get notified about new replies"),
@@ -1769,6 +1815,11 @@ constexpr ui::MenuDef kItemDefs[] = {
      N_("Copy link from message"),
      nullptr,
      nullptr},
+    {MessageList::kCopySelection,
+     uint16_t(gfx::Icon::Copy),
+     N_("Copy selected text"),
+     nullptr,
+     "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
@@ -1885,6 +1936,13 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
         const Ts root = m->isReply() ? m->threadTs : m->ts;
         addItem(items, st.threadMuted(_conv, root) ? kUnmuteThread : kMuteThread);
     }
+    // Hide a thread (its root here, or in the thread panel any of its
+    // messages) that has replies; Show thread while hidden ones are listed.
+    if (const Ts root = _root ? _root : m->isReply() ? 0 : m->ts; root) {
+        const model::Message *r = _root ? message(_root) : m;
+        if (r && r->replyCount > 0)
+            addItem(items, st.threadHidden(_conv, root) ? kShowThread : kHideThread);
+    }
     // Follow the thread in the service (any message: one without replies
     // yet too), or stop following it — in the thread panel as well.
     if (const Ts root = m->isReply() ? m->threadTs : m->ts;
@@ -1901,7 +1959,14 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
         addItem(items, kCopyLink);
     if (!firstLink(m->text).empty())
         addItem(items, kCopyLinkInText);
-    addItem(items, kCopyText);
+    // Text selected in this message (or across it): copy just that, as
+    // Ctrl/Cmd+C does; "Copy message" then gives up the shortcut.
+    if (selectionCovers(ts)) {
+        addItem(items, kCopySelection);
+        addItem(items, kCopyText).hint.clear();
+    } else {
+        addItem(items, kCopyText);
+    }
     ui::addMenuSeparator(items);
     // A reply only where the thread has a cursor of its own to move back
     // (a followed thread); otherwise the conversation's, where I'm in it.
@@ -1928,6 +1993,8 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     // Always offered where AI is wired: without a provider it says so (and
     // links to Settings → AI assistance).
     addItem(items, kSummarize, _ctx.ai != nullptr);
+    if (!isSystem(*m) && !(agent && m->user == st.me))
+        addItem(items, kAddReaction);
     // Agent thread links (asking is the toolbar's robot): let the author
     // ask too, unlink from the root.
     if (const Context::AgentLink link =
@@ -2001,18 +2068,24 @@ std::vector<Ts> MessageList::threadRoots(Ts except) const {
     return out;
 }
 
-void MessageList::openMenu(Ts ts, ui::PointF at) {
+bool MessageList::openMenu(Ts ts, ui::PointF at, const std::string &link) {
     if (!window())
-        return;
+        return false;
     std::vector<ui::MenuItem> items = menuItems(ts);
     if (items.empty())
-        return;
+        return false;
+    if (!link.empty()) {
+        ui::addMenuSeparator(items);
+        addItem(items, kOpenLink);
+        addItem(items, kCopyLinkUrl).label = tr("Copy link address");
+    }
     std::weak_ptr<char> alive = _alive;
     const ConvRef       conv  = _conv;
-    ui::Menu::popupAt(*window(), at, std::move(items), [this, alive, conv, ts, at](int id) {
+    ui::Menu::popupAt(*window(), at, std::move(items), [this, alive, conv, ts, at, link](int id) {
         if (!alive.expired() && conv == _conv)
-            runMenuAction(ts, id, {}, at);
+            runMenuAction(ts, id, link, at);
     });
+    return true;
 }
 
 void MessageList::openFileMenu(Ts ts, const std::string &path, ui::PointF at) {
@@ -2053,6 +2126,16 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         return;
     }
     switch (id) {
+    case kAddReaction:
+        openReactionPicker(ts, {at.x, at.y, 0, 0});
+        break;
+    case kOpenLink:
+        if (_ctx.openUrl)
+            _ctx.openUrl(path);
+        break;
+    case kCopyLinkUrl:
+        copy = path;
+        break;
     case kReply:
     case kOpenThread:
         reply(ts);
@@ -2060,6 +2143,10 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
     case kMuteThread:
     case kUnmuteThread:
         _ctx.store().setThreadMuted(conv, msg->isReply() ? msg->threadTs : ts, id == kMuteThread);
+        break;
+    case kHideThread:
+    case kShowThread:
+        _ctx.store().setThreadHidden(conv, _root ? _root : ts, id == kHideThread);
         break;
     case kFollowThread:
     case kUnfollowThread:
@@ -2076,6 +2163,9 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         break;
     case kCopyLinkInText:
         copy = firstLink(msg->text);
+        break;
+    case kCopySelection:
+        copy = selectedText();
         break;
     case kCopyText: // shortened link labels copy as their full URLs
         copy = plainText(_ctx.store(), msg->text, true);
@@ -2245,18 +2335,19 @@ void MessageList::openCsvPreview(const model::File &f) {
     plat::App          &pa    = _ctx.app.platform();
     std::weak_ptr<char> alive = _alive;
     auto                parse = [this, alive, &pa, job](std::string local, bool temp) {
-        auto rows = std::make_shared<std::vector<std::vector<std::string>>>();
+        auto rows  = std::make_shared<std::vector<std::vector<std::string>>>();
+        auto total = std::make_shared<size_t>(0);
         model::runInBackground(
             pa,
-            [rows, local, temp] {
-                *rows = readCsvFile(local);
+            [rows, total, local, temp] {
+                *rows = readCsvFile(local, total.get());
                 if (temp)
                     removeTempDownload(local);
             },
-            [this, alive, rows, job] {
+            [this, alive, rows, total, job] {
                 model::jobs().end(job);
                 if (!alive.expired() && window())
-                    showTableViewer(*window(), std::move(*rows));
+                    showTableViewer(*window(), std::move(*rows), *total);
             }
         );
     };
@@ -2467,6 +2558,13 @@ void MessageList::stopDragScroll() {
 
 bool MessageList::hasSelection() const {
     return _selAnchor.ts && _selFocus.ts && !(_selAnchor == _selFocus);
+}
+
+bool MessageList::selectionCovers(Ts ts) const {
+    if (!hasSelection())
+        return false;
+    const auto [lo, hi] = std::minmax(_selAnchor.ts, _selFocus.ts);
+    return ts >= lo && ts <= hi;
 }
 
 void MessageList::select(TextPos a, TextPos f) {

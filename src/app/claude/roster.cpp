@@ -9,6 +9,7 @@
 #include "base/thread.h"
 #include "base/time.h"
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -655,8 +656,9 @@ std::optional<SessionInfo> cachedParse(
 
 } // namespace
 
-std::vector<SessionInfo>
-scanSessions(const Paths &paths, std::vector<SessionInfo> *live, JobStateCache *cache) {
+std::vector<SessionInfo> scanSessions(
+    const Paths &paths, std::vector<SessionInfo> *live, JobStateCache *cache, HostAlive *hostAlive
+) {
     std::vector<SessionInfo>                     out;
     std::unordered_map<std::string, SessionInfo> workers;      // background workers, by session id
     std::unordered_map<std::string, SessionInfo> workersOfJob; // …and by job, when they name it
@@ -671,9 +673,23 @@ scanSessions(const Paths &paths, std::vector<SessionInfo> *live, JobStateCache *
             parsed.push_back(std::move(*s));
         }
     // A pid file can outlive a crashed session. One look for them all: on
-    // the host, in a sandbox.
-    const std::vector<int64_t>        alive = aliveProcesses(pids);
-    const std::unordered_set<int64_t> aliveSet(alive.begin(), alive.end());
+    // the host, in a sandbox (or what it last said, see HostAlive).
+    std::unordered_set<int64_t> aliveSet;
+    if (hostAlive) {
+        std::vector<int64_t> &want = hostAlive->wanted;
+        want                       = pids;
+        std::sort(want.begin(), want.end());
+        want.erase(std::unique(want.begin(), want.end()), want.end());
+        const auto has = [](const std::vector<int64_t> &v, int64_t p) {
+            return std::binary_search(v.begin(), v.end(), p);
+        };
+        for (const int64_t p : want)
+            if (has(hostAlive->alive, p) || !has(hostAlive->asked, p))
+                aliveSet.insert(p);
+    } else {
+        const std::vector<int64_t> alive = aliveProcesses(pids);
+        aliveSet.insert(alive.begin(), alive.end());
+    }
     for (SessionInfo &s : parsed) {
         if (!aliveSet.count(s.pid))
             continue;

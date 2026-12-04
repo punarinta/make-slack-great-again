@@ -34,6 +34,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace shell {
@@ -224,7 +225,7 @@ public:
     // Tests: user labels folded into the @ filter's cache so far (each one
     // once, again only when it changes), and the pick list recomputes (an
     // edit's onChange + onSelectionChange count once).
-    size_t    mentionFolds() const { return _mentionFolds; }
+    size_t    mentionFolds() const { return _ctx.people.folds(); }
     size_t    pickRecomputes() const { return _pickRecomputes; }
     // Undo send: after a send, for 5 s, Ctrl+Z in the empty editor (or the
     // chip) deletes the message and puts the text and files back.
@@ -285,6 +286,8 @@ public:
     // Set: Enter / Send call it instead of sending (the
     // forward dialog's composer).
     std::function<bool()> onSendRequest;
+    // The messages above: PageUp/PageDown typed here scroll them.
+    ui::ScrollArea       *pageTarget = nullptr;
 
 private:
     void rebuildChips();
@@ -389,18 +392,8 @@ private:
     PickInputs  _pickIn;
     std::string _pickText;
     bool        _pickInValid = false, _pickShown = false;
-    // The @ filter's folded user names, by UserRef: one buffer per user,
-    // "label\nname\nreal name\nprofile name" folded, with where the label
-    // and the name end. An entry refolds only when its user changed
-    // (Store::userRevision; the id guards a slot reused by another user),
-    // and all of them for another Store.
-    struct FoldedUser {
-        uint64_t    rev = ~uint64_t(0); // none yet
-        std::string id, folded;
-        uint32_t    labelEnd = 0, nameEnd = 0;
-    };
-    std::vector<FoldedUser> _folded;
-    const model::Store     *_foldedStore = nullptr;
+    // The @ filter's folded user names: screens::Context::people, shared
+    // with the other people pickers.
     // The # filter's folded channel names, by ConvRef (refolded on a rename).
     struct FoldedName {
         std::string name, folded;
@@ -416,6 +409,20 @@ private:
     };
     std::vector<FoldedGroup> _foldedGroups;
 
+    // The @ list's channel members (they rank people who are here first),
+    // by conversation id: loaded on the first @ there, again after
+    // kMembersMaxAgeSecs, never for a channel past kMembersMax.
+    struct ChannelMembers {
+        std::vector<model::UserRef> users;
+        int64_t                     at      = 0; // when asked (epoch secs)
+        bool                        pending = false;
+    };
+    std::unordered_map<std::string, ChannelMembers> _channelMembers;
+    const model::Store                             *_membersStore      = nullptr;
+    static constexpr int64_t                        kMembersMaxAgeSecs = 30 * 60;
+    static constexpr uint32_t                       kMembersMax        = 1000;
+    const std::vector<model::UserRef>              *mentionMembers();
+
     // The / list: the conversation's commands as last fetched, and the same
     // sorted by name with their names folded (redone when the list changes).
     model::ConvRef                       _cmdConv = model::kNoConv;
@@ -423,7 +430,7 @@ private:
     std::vector<std::string>             _cmdNames;
     std::vector<model::Backend::Command> _cmdSorted;
     std::vector<std::string>             _cmdFolded;
-    size_t                               _mentionFolds = 0, _pickRecomputes = 0;
+    size_t                               _pickRecomputes = 0;
     void                                 computePickList();
     void                                 refreshCommands();
     std::vector<std::string>             _files;

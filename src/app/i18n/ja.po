@@ -822,6 +822,14 @@ msgstr "ファイルを添付"
 msgid "Attach a file"
 msgstr "ファイルを添付"
 
+#: src/app/screens/common/message_text.cpp
+msgid "1 reply"
+msgstr "1件の返信"
+
+#: src/app/screens/common/message_text.cpp
+msgid "%1 replies"
+msgstr "%1件の返信"
+
 #: src/app/screens/common/tag_badge.cpp src/app/screens/shell/composer_popups.cpp
 msgid "APP"
 msgstr "アプリ"
@@ -922,14 +930,6 @@ msgstr "チャンネルから移動 · 元の投稿者: %1（%2 %3）"
 msgid "(no text)"
 msgstr "（本文なし）"
 
-#: src/app/screens/messages/message_dialogs.cpp src/app/screens/messages/message_list.cpp src/app/screens/messages/rows.cpp src/app/screens/shell/standin.cpp
-msgid "1 reply"
-msgstr "1件の返信"
-
-#: src/app/screens/messages/message_dialogs.cpp src/app/screens/messages/message_list.cpp src/app/screens/messages/rows.cpp src/app/screens/shell/standin.cpp
-msgid "%1 replies"
-msgstr "%1件の返信"
-
 #: src/app/screens/messages/message_dialogs.cpp
 msgid "Move to thread"
 msgstr "スレッドに移動"
@@ -1009,6 +1009,10 @@ msgstr "閉じる"
 #: src/app/screens/messages/message_list.cpp
 msgid "No messages yet"
 msgstr "まだメッセージはありません"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Lost connection to the servers, attempting to reconnect..."
+msgstr "サーバーとの接続が切れました。再接続を試みています…"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "Oh my gosh, I really apologize, but your company is a reaaaly active Slack user. Still loading..."
@@ -1103,6 +1107,14 @@ msgid "Unmute thread"
 msgstr "スレッドのミュート解除"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Hide thread"
+msgstr "スレッドを非表示"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Show thread"
+msgstr "スレッドを表示"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Get notified about new replies"
 msgstr "新しい返信について通知を受け取る"
 
@@ -1121,6 +1133,10 @@ msgstr "リンクをコピー"
 #: src/app/screens/messages/message_list.cpp
 msgid "Copy link from message"
 msgstr "メッセージ内のリンクをコピー"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy selected text"
+msgstr "選択したテキストをコピー"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "Copy message"
@@ -1217,6 +1233,10 @@ msgstr "これについてリマインド…"
 #: src/app/screens/messages/message_list.cpp
 msgid "Custom…"
 msgstr "カスタム…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy link address"
+msgstr "リンクのアドレスをコピー"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "image"
@@ -1956,6 +1976,14 @@ msgstr "「メンションのみ」のチャンネルも新着メッセージが
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Show notification pop-ups"
 msgstr "通知のポップアップを表示する"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Keep the window in place when a notification is clicked"
+msgstr "通知をクリックしたときにウィンドウを移動しない"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Switch to msga on its own workspace instead of moving it to the current one."
+msgstr "msga を今のデスクトップのワークスペースへ移動させず、msga があるワークスペースに切り替えます。"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Play a sound for notifications"

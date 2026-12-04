@@ -44,10 +44,17 @@ private:
     void rebuild() override;
     void resolvePreviews();
     void onChange(const model::Change &ch) override;
+    // True when the Store's saved list is still the one the cards show
+    // (same items, same order), so one card can be redone alone.
+    bool sameList() const;
+    void refreshCardsSoon(model::ConvRef conv, model::Ts ts);
+    void refreshCards();
 
     std::vector<Card *>                               _cards;
     std::vector<model::Store::SavedItem>              _items; // what the cards show, in order
     std::vector<std::pair<model::ConvRef, model::Ts>> _tried; // previews asked for
+    std::vector<std::pair<model::ConvRef, model::Ts>> _stale; // cards to redo alone
+    bool                                              _refreshQueued = false;
 };
 
 } // namespace shell

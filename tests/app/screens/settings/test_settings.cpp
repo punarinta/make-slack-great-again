@@ -111,6 +111,18 @@ struct Harness {
         shell::setMarkdownFormatting(false);
     }
 
+    // The settings as written to disk. The shell saves a moment after a
+    // change, on a worker (Settings::saveInBackground), so wait by the clock
+    // until the file holds what the settings in memory would write.
+    shell::Settings saved() {
+        const std::string want = settings.toFile();
+        const int64_t     end  = base::monotonicMs() + 10000;
+        std::string       text;
+        while (!(file::readAll(path, &text) && text == want) && base::monotonicMs() < end)
+            app().pump(5);
+        return shell::Settings::load(path);
+    }
+
     SettingsDialog &open() {
         sh->openSettings();
         pump();
@@ -233,6 +245,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK(def.notifications);
     CHECK(def.notifyPopups); // pop-ups on unless turned off
     CHECK_FALSE(def.notifyOnceUntilRead);
+    CHECK_FALSE(def.notifyKeepInPlace);
     CHECK(def.fontSize == 1);
     CHECK(def.paletteLight == int(ui::Palette::Purple));
     CHECK(def.paletteDark == int(ui::Palette::Charcoal));
@@ -268,6 +281,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.notifySound                        = false;
     s.notifyPopups                       = false;
     s.notifyOnceUntilRead                = true;
+    s.notifyKeepInPlace                  = true;
     s.cacheLimitMb                       = 600;
     s.minimizeToTray                     = true;
     s.useTray                            = false;
@@ -280,6 +294,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.smileyMap                          = ":-) :wave:\n:) \xF0\x9F\x99\x82";
     s.spellLanguages                     = {"en_US", "de_DE_frami"};
     s.emojiRecent                        = {"tada", "+1"};
+    s.emojiUsage                         = {{"tada", 3}, {"+1", 24}};
+    s.mentionUsage                       = {{"U0MIRA", 5}, {"U0JONAS", 1}};
     s.emojiSkinTone                      = 3;
     s.quickReactions                     = 2;
     s.quickReactionNames                 = {"tada", "fire", "eyes"};
@@ -313,6 +329,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_FALSE(r.notifySound);
     CHECK_FALSE(r.notifyPopups);
     CHECK(r.notifyOnceUntilRead);
+    CHECK(r.notifyKeepInPlace);
     CHECK(r.cacheLimitMb == 600);
     CHECK(r.minimizeToTray);
     CHECK_FALSE(r.useTray);
@@ -327,6 +344,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_STR(r.spellLanguages[1], "de_DE_frami");
     REQUIRE(r.emojiRecent.size() == 2);
     CHECK_STR(r.emojiRecent[0], "tada");
+    CHECK(r.emojiUsage == s.emojiUsage);
+    CHECK(r.mentionUsage == s.mentionUsage);
     CHECK(r.emojiSkinTone == 3);
     CHECK(r.quickReactions == 2);
     REQUIRE(r.quickReactionNames.size() == 3);
@@ -433,6 +452,22 @@ TEST("settings: the gear opens a window-filling overlay; Escape and the backdrop
     CHECK(h.sh->settingsDialog() != nullptr);
     h.clickAt(40, 40);
     CHECK(h.sh->settingsDialog() == nullptr);
+}
+
+TEST("settings: Home returns the page to the top after scrolling") {
+    Harness h;
+    auto   &scroll = h.open().scroll();
+    REQUIRE(scroll.canScroll());
+    scroll.scrollToBottom();
+    pump();
+    REQUIRE(scroll.scrollOffset() > 0);
+    const ui::RectF r = scroll.windowRect();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w - 24, r.y + 35});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    pump();
+    REQUIRE(scroll.focused());
+    h.key(plat::Key::Home);
+    CHECK(scroll.scrollOffset() == 0);
 }
 
 TEST("settings: the pages and their sections, in order") {
@@ -567,7 +602,7 @@ TEST("settings: color mode and theme cards apply and persist at once") {
     CHECK(h.settings.paletteLight == int(ui::Palette::Green));
     CHECK(ui::color(ui::C::Rail) != purple);
     CHECK(ui::color(ui::C::Rail) == ui::paletteColors(ui::Palette::Green, false).rail);
-    CHECK(shell::Settings::load(path).paletteLight == int(ui::Palette::Green));
+    CHECK(h.saved().paletteLight == int(ui::Palette::Green));
     const ui::Color rail = ui::color(ui::C::Rail);
     h.click(d.find("Dark Blue"));
     CHECK(h.settings.paletteDark == int(ui::Palette::Blue));
@@ -584,7 +619,7 @@ TEST("settings: color mode and theme cards apply and persist at once") {
     CHECK(d.find("Theme imported") != nullptr);
     CHECK(h.settings.custom.primary == 0xff1a2b3cu);
     CHECK(ui::color(ui::C::Rail) == 0xff1a2b3cu);
-    CHECK(shell::Settings::load(path).custom.primary == 0xff1a2b3cu);
+    CHECK(h.saved().custom.primary == 0xff1a2b3cu);
     // A 10-colour string pins what it names outright.
     imp->setText("#1A2B3C,#222222,#1164A3,#EEEEEE,#333333,#DDDDDD,#2BAC76,#CD2553,#101010,#C0C0C0");
     h.click(d.find("Import"));
@@ -593,7 +628,7 @@ TEST("settings: color mode and theme cards apply and persist at once") {
     CHECK(ui::color(ui::C::SidebarSelectedText) == 0xffeeeeeeu);
     CHECK(ui::color(ui::C::TitleBar) == 0xff101010u);
     CHECK(ui::color(ui::C::TitleBarControl) == 0xffc0c0c0u);
-    const shell::Settings back = shell::Settings::load(path);
+    const shell::Settings back = h.saved();
     CHECK(back.custom.itemHover == 0xff333333u && back.custom.itemText == 0xffddddddu);
     CHECK(back.custom.itemSelText == 0xffeeeeeeu && back.custom.titleBarBg == 0xff101010u);
     CHECK(back.custom.titleBarText == 0xffc0c0c0u);
@@ -629,7 +664,7 @@ TEST("settings: the Markdown formatting choice reaches the composer on Save") {
     auto &c = h.sh->composer();
     c.edit().insertText("*it* **bold**");
     CHECK_STR(mrkdwn::compose(c.mrkdwn()).mrkdwn, "_it_ *bold*");
-    CHECK(shell::Settings::load(path).markdownFormatting); // saved
+    CHECK(h.saved().markdownFormatting); // saved
 }
 
 TEST("settings: smileys are on by default and listed; the map is theirs to edit") {
@@ -660,7 +695,7 @@ TEST("settings: smileys are on by default and listed; the map is theirs to edit"
     CHECK_FALSE(h.settings.smileyToEmoji);
     CHECK_FALSE(h.ctx.smileyToEmoji);
     CHECK_STR(h.ctx.smileyMap, ":-) :wave:\n:) \xF0\x9F\x99\x82");
-    const shell::Settings r = shell::Settings::load(path);
+    const shell::Settings r = h.saved();
     CHECK_FALSE(r.smileyToEmoji);
     CHECK_STR(r.smileyMap, ":-) :wave:\n:) \xF0\x9F\x99\x82");
 }
@@ -763,7 +798,7 @@ TEST("settings: Appearance changes wait for Save, which applies them and closes"
     );
     CHECK_FALSE(h.ctx.linkPreviews);
     CHECK(h.settings.relevantDays == 16);
-    const shell::Settings r = shell::Settings::load(path);
+    const shell::Settings r = h.saved();
     CHECK(r.fontSize == 2 && r.use24h && !r.linkPreviews && r.relevantDays == 16);
     CHECK(h.settings.names == 2 && r.names == 2);
     file::remove(path);
@@ -788,7 +823,7 @@ TEST("settings: the External connections section can be turned off, on Save") {
     pump();
     h.click(save);
     CHECK_FALSE(h.settings.externalSection);
-    CHECK_FALSE(shell::Settings::load(path).externalSection);
+    CHECK_FALSE(h.saved().externalSection);
     file::remove(path);
 }
 
@@ -828,7 +863,7 @@ TEST("settings: direct messages at the top, under the External connections box, 
     pump();
     h.click(save);
     CHECK(h.settings.directAndExternalFirst);
-    CHECK(shell::Settings::load(path).directAndExternalFirst);
+    CHECK(h.saved().directAndExternalFirst);
     file::remove(path);
 }
 
@@ -889,7 +924,7 @@ TEST("settings: unread-only's scopes are greyed out without it, and written on S
     h.click(save);
     CHECK(h.settings.unreadsOnly);
     CHECK(h.settings.unreadsOnlyAppliesToCustomSections && h.settings.unreadsOnlyAppliesToStarred);
-    const shell::Settings r = shell::Settings::load(path);
+    const shell::Settings r = h.saved();
     CHECK(r.unreadsOnlyAppliesToCustomSections && r.unreadsOnlyAppliesToStarred);
     file::remove(path);
 }
@@ -1125,7 +1160,7 @@ TEST("settings: AI providers connect through the inline editor") {
         ) != nullptr
     );
     CHECK(d.find("Disconnect") != nullptr);
-    CHECK_STR(shell::Settings::load(path).provider("anthropic")->key, "sk-ant-test9876");
+    CHECK_STR(h.saved().provider("anthropic")->key, "sk-ant-test9876");
     // Anthropic has no speech-to-text: the warning stays.
     CHECK(
         d.find("Voice input needs an OpenAI or OpenAI-compatible provider with speech-to-text.") !=
@@ -1229,7 +1264,7 @@ TEST("settings: System and Storage controls persist at once") {
     h.click(save);
     CHECK_STR(h.settings.giphyKey, "giphy-key");
     CHECK(d.find("Key saved.") != nullptr);
-    const shell::Settings r = shell::Settings::load(path);
+    const shell::Settings r = h.saved();
 #ifndef __APPLE__
     CHECK(r.minimizeToTray);
 #endif

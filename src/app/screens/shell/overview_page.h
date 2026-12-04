@@ -49,6 +49,7 @@ public:
     virtual void clear() = 0;
 
     const std::string &statusText() const { return _statusText; }
+    ui::ScrollView    &scroll() const { return *_scroll; }
 
     void paint(gfx::Painter &p) override; // one grey surface; the cards are white
 

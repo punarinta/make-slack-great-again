@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "base/crypto.h"
 #include "base/str.h"
 #include "plat/plat.h"
 
@@ -102,7 +103,13 @@ namespace {
 // page is hundreds of KB of JSON); the UI thread gets the Document ready.
 class ApiAnswer final : public net::Handler {
 public:
-    void finished(net::Response &r) override { error = parseApiResponse(std::move(r), &doc); }
+    void finished(net::Response &r) override {
+        // The body's hash first (the parse consumes it): a poll tells an
+        // answer identical to the last one without mapping it again.
+        const uint64_t h = r.error.empty() ? crypto::fnv1a(r.body) : 0;
+        error            = parseApiResponse(std::move(r), &doc);
+        doc.setSourceHash(h);
+    }
     json::Document doc;
     std::string    error;
 };
@@ -176,21 +183,16 @@ std::string parseApiResponse(net::Response r, json::Document *doc) {
     return err.empty() ? "unknown_error" : err;
 }
 
-bool isTransportError(const std::string &e) {
-    static const char *const kReasons[] = {
-        "dns",
-        "connect",
-        "tls",
-        "timeout",
-        "protocol",
-        "too_many_redirects",
-        "bad_json",
-    };
+bool isConnectionError(const std::string &e) {
     const std::string_view head = std::string_view(e).substr(0, e.find(':'));
-    for (const char *r : kReasons)
-        if (head == r)
-            return true;
-    return false;
+    return head == "dns" || head == "connect" || head == "tls" || head == "timeout" ||
+           e == "protocol: truncated head" || e == "protocol: truncated body";
+}
+
+bool isTransportError(const std::string &e) {
+    const std::string_view head = std::string_view(e).substr(0, e.find(':'));
+    return isConnectionError(e) || head == "protocol" || head == "too_many_redirects" ||
+           head == "bad_json";
 }
 
 bool isTransientSlackError(const std::string &e) {

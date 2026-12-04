@@ -950,6 +950,179 @@ void caretLongLine() {
 // size, clamped to its axis (17..96, default 28), and HarfBuzz gets one font
 // per point size for trak instead of a shared font changed while shaping.
 // Elsewhere keys and fonts don't depend on the size.
+// Two layouts of the same text that must be the same in everything a
+// caller can see: size, lines, boxes, hits, carets, selections, words.
+bool sameLayout(const Layout &a, const Layout &b, const std::string &text, const char *what) {
+    int        bad  = 0;
+    const auto near = [](float x, float y) { return std::fabs(x - y) < 0.001f; };
+    const auto rect = [&](const gfx::RectF &x, const gfx::RectF &y) {
+        return near(x.x, y.x) && near(x.y, y.y) && near(x.w, y.w) && near(x.h, y.h);
+    };
+    if (!near(a.width(), b.width()) || !near(a.height(), b.height()) ||
+        a.lineCount() != b.lineCount() || a.truncated() != b.truncated())
+        ++bad;
+    for (int i = 0; !bad && i < a.lineCount(); ++i)
+        if (!near(a.baseline(i), b.baseline(i)) || !rect(a.lineRect(i), b.lineRect(i)))
+            ++bad;
+    if (a.boxes().size() != b.boxes().size())
+        ++bad;
+    for (size_t i = 0; !bad && i < a.boxes().size(); ++i)
+        if (a.boxes()[i].id != b.boxes()[i].id || !rect(a.boxes()[i].rect, b.boxes()[i].rect))
+            ++bad;
+    for (float y = -2; !bad && y < a.height() + 4; y += 3.5f)
+        for (float x = -3; !bad && x < a.width() + 6; x += 4.25f) {
+            const HitResult h = a.hitTest({x, y}), k = b.hitTest({x, y});
+            if (h.offset != k.offset || h.linkId != k.linkId || h.inside != k.inside)
+                ++bad;
+        }
+    for (uint32_t off = 0; !bad && off <= text.size(); ++off) {
+        if (!rect(a.caretRect(off), b.caretRect(off)))
+            ++bad;
+        for (int dy : {-1, 1})
+            if (a.moveCaret(off, 0, dy) != b.moveCaret(off, 0, dy))
+                ++bad;
+        if (a.wordStart(off) != b.wordStart(off) || a.wordEnd(off) != b.wordEnd(off))
+            ++bad;
+    }
+    for (uint32_t from = 0; !bad && from < text.size(); from += 5) {
+        const auto x = a.selectionRects(from, uint32_t(text.size()) - from / 2);
+        const auto y = b.selectionRects(from, uint32_t(text.size()) - from / 2);
+        if (x.size() != y.size())
+            ++bad;
+        for (size_t i = 0; !bad && i < x.size(); ++i)
+            if (!rect(x[i], y[i]))
+                ++bad;
+    }
+    if (bad)
+        std::printf("  differs: %s\n", what);
+    return !bad;
+}
+
+void rewrap() {
+    // A width change keeps the shaping and redoes only the lines: whatever it
+    // gives must be what a fresh build at that width gives.
+    struct Case {
+        const char    *name;
+        AttributedText text;
+        LayoutOptions  opts;
+    };
+    std::vector<Case> cases;
+    const auto        plain = [&](const char *name, std::string s, LayoutOptions o = {}) {
+        AttributedText t;
+        t.append(s, Style{});
+        cases.push_back({name, std::move(t), o});
+    };
+    plain(
+        "latin",
+        "The quick brown fox jumps over the lazy dog and keeps running far away, "
+        "past the river and the hills, until the evening comes."
+    );
+    plain(
+        "newlines",
+        "first line\nsecond line that is a good deal longer than the first\n\n"
+        "after an empty one\r\nand a CRLF\n"
+    );
+    plain(
+        "bidi",
+        "English then \xD7\xA2\xD7\x91\xD7\xA8\xD7\x99\xD7\xAA \xD7\x9B\xD7\x90\xD7\x9F "
+        "and \xD8\xB9\xD8\xB1\xD8\xA8\xD9\x8A then back to English words here"
+    );
+    plain(
+        "emoji",
+        "Party \xF0\x9F\x8E\x89 time \xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD with "
+        "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7 "
+        "family and flags \xF0\x9F\x87\xB8\xF0\x9F\x87\xAA everywhere"
+    );
+    plain(
+        "cjk",
+        "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE6\x96\x87\xE7\xAB\xA0"
+        "\xE3\x81\xAF\xE5\x8D\x98\xE8\xAA\x9E\xE3\x81\xAE\xE9\x96\x93\xE3\x81\xA7"
+        "\xE6\x8A\x98\xE3\x82\x8A\xE8\xBF\x94\xE3\x81\x99 mixed with English"
+    );
+    plain("long word", "a supercalifragilisticexpialidocious-and-then-some-more word breaks");
+    {
+        LayoutOptions o;
+        o.align = LayoutOptions::Align::Center;
+        plain("centred", "Centred text that wraps over a few lines at narrow widths", o);
+        o.align = LayoutOptions::Align::Right;
+        plain("right", "Right-aligned text that wraps over a few lines at narrow widths", o);
+        o          = {};
+        o.maxLines = 2;
+        o.ellipsis = true;
+        plain("ellipsis", "Two lines at most, then an ellipsis cuts the rest of this long text", o);
+        o.ellipsis = false;
+        plain("max lines", "Two lines at most, then the rest of this long text is just cut off", o);
+        o            = {};
+        o.lineHeight = 1.8f;
+        plain(
+            "line height", "Taller lines with some words to wrap across them at narrow widths", o
+        );
+    }
+    {
+        AttributedText t;
+        Style          bold, mono, link, box;
+        bold.weight     = Weight::Bold;
+        mono.mono       = true;
+        mono.background = gfx::rgb(0xEEEEEE);
+        link.linkId     = 3;
+        link.underline  = true;
+        box.inlineBoxId = 9;
+        box.boxWidth    = 20;
+        box.boxHeight   = 20;
+        t.append("Some ", Style{});
+        t.append("bold words", bold);
+        t.append(" and ", Style{});
+        t.append("inline code", mono);
+        t.append(" with a ", Style{});
+        t.append("link here", link);
+        t.append(" and a box ", Style{});
+        t.append(":e:", box);
+        t.append(" at the end of the rich text", Style{});
+        cases.push_back({"rich", std::move(t), LayoutOptions{}});
+    }
+    for (Case &c : cases)
+        for (float scale : {1.0f, 1.5f}) {
+            LayoutOptions o = c.opts;
+            o.maxWidth      = 1e9f;
+            auto l          = Layout::build(c.text, o, scale);
+            for (float w : {400.f, 37.f, 90.f, 150.f, 1e9f, 61.f, 250.f, 12.f, 400.f}) {
+                l->rewrap(w);
+                o.maxWidth = w;
+                auto fresh = Layout::build(c.text, o, scale);
+                char what[96];
+                std::snprintf(what, sizeof what, "%s at %.0f (scale %.1f)", c.name, w, scale);
+                CHECK(sameLayout(*l, *fresh, c.text.text, what));
+            }
+        }
+    // The comparison can tell: a rewrap to one width is not a build at another.
+    {
+        auto l = lay("The quick brown fox jumps over the lazy dog and keeps running", 1e9f);
+        l->rewrap(90);
+        auto other = lay("The quick brown fox jumps over the lazy dog and keeps running", 150);
+        std::printf("  (the next line is the control, expected)\n");
+        CHECK(!sameLayout(*l, *other, "The quick brown fox", "control"));
+    }
+    // Paint-time state stays: a recolour and an underlined link survive.
+    {
+        AttributedText t;
+        Style          link;
+        link.linkId = 4;
+        t.append("a link that wraps over lines ", link);
+        auto l = Layout::build(t, LayoutOptions{}, 1);
+        l->setUnderlinedLink(4);
+        l->rewrap(60);
+        CHECK(l->lineCount() > 1);
+    }
+    // No reshaping: a rewrap is not a build.
+    {
+        auto         l      = lay("words to wrap at several widths, again and again", 1e9f);
+        const size_t builds = layoutBuilds();
+        for (float w : {50.f, 80.f, 120.f})
+            l->rewrap(w);
+        CHECK(layoutBuilds() == builds);
+    }
+}
+
 void opticalSize() {
     auto key = [](float size) {
         Style st;
@@ -1024,6 +1197,7 @@ constexpr Case kCases[] = {
     {"underline_link", underlineLink},
     {"selection_order", selectionOrder},
     {"optical_size", opticalSize},
+    {"rewrap", rewrap},
 };
 
 } // namespace

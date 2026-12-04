@@ -243,6 +243,12 @@ private:
     void                       refresh();
     void                       refreshScan(); // refresh()'s body
     void                       scheduleRefresh();
+    // One watched transcript grew (the usual while an answer streams): only
+    // its session is read and synced, not the roster and every session. The
+    // full pass runs instead when anything else asked for one meanwhile.
+    void                       scheduleGrown(const std::string &transcript);
+    void                       armRefresh();
+    bool                       refreshGrown(const std::unordered_set<std::string> &transcripts);
     void                       watchTick();
     void                       watchCheck(); // the look: what changed since the last
     void                       syncWatches();
@@ -542,11 +548,13 @@ private:
     std::vector<model::ConvRef> _copying;
 
     uint64_t _debounce = 0, _watchTimer = 0, _safetyPoll = 0, _saveTimer = 0, _typingTimer = 0;
-    model::OneShotTimers                                         _oneShots{_app};
-    bool                                                         _started       = false;
-    bool                                                         _firstScanDone = false;
-    int                                                          _batchUsers    = 0;
-    bool                                                         _usersDirty    = false;
+    bool     _fullRefresh = false;          // a full pass asked for since the debounce began
+    std::unordered_set<std::string> _grown; // transcripts that grew meanwhile (scheduleGrown)
+    model::OneShotTimers            _oneShots{_app};
+    bool                            _started       = false;
+    bool                            _firstScanDone = false;
+    int                             _batchUsers    = 0;
+    bool                            _usersDirty    = false;
     // What the watcher saw last (path → size + mtime), and when it last looked.
     std::unordered_map<std::string, std::pair<int64_t, int64_t>> _watched;
     int64_t                                                      _watchCheckedMs = 0;

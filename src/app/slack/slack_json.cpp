@@ -139,14 +139,21 @@ void richText(std::string &out, const Value &block) {
             }
             out += '\n';
         } else if (stype == "rich_text_list") {
+            // The official client's fallback: 4 spaces a level, "•" "◦" "▪"
+            // by level; the renderer draws nested numbers as "a." / "i.".
+            static constexpr std::string_view kBullets[] = {
+                "\xE2\x80\xA2 ", "\xE2\x97\xA6 ", "\xE2\x96\xAA "
+            };
             const bool        ordered = section["style"].str() == "ordered";
             int64_t           n       = section["offset"].integer();
-            const std::string indent(
-                size_t(std::clamp<int64_t>(section["indent"].integer(), 0, 3)) * 4, ' '
-            );
+            const int64_t     level   = std::clamp<int64_t>(section["indent"].integer(), 0, 7);
+            const std::string indent(size_t(level) * 4, ' ');
             for (const Value item : section["elements"]) {
                 out += indent;
-                out.append(ordered ? str::concat({str::number(++n), ". "}) : std::string("• "));
+                out.append(
+                    ordered ? str::concat({str::number(++n), ". "})
+                            : std::string(kBullets[level % 3])
+                );
                 richInlines(out, item["elements"]);
                 out += '\n';
             }
@@ -309,9 +316,24 @@ std::string blockMrkdwn(const Value &b, std::string_view *fallback) {
 void dropShownFallback(const Value &blocks, std::string_view *fallback) {
     if (!fallback || fallback->empty())
         return;
+    const auto isText = [](std::string_view t) {
+        return t == "rich_text" || t == "header" || t == "section" || t == "context" ||
+               t == "table";
+    };
+    // Only an unknown block reads the fallback: without one, nothing to drop
+    // (and no block rendered just to search it).
+    bool unknown = false;
     for (const Value b : blocks) {
         const std::string_view t = b["type"].str();
-        if (t != "rich_text" && t != "header" && t != "section" && t != "context" && t != "table")
+        if (!isText(t) && !shownElsewhere(t)) {
+            unknown = true;
+            break;
+        }
+    }
+    if (!unknown)
+        return;
+    for (const Value b : blocks) {
+        if (!isText(b["type"].str()))
             continue;
         if (blockMrkdwn(b, nullptr).find(*fallback) != std::string::npos) {
             *fallback = {};
@@ -777,6 +799,43 @@ std::string hexColor(std::string_view c) {
     return hex ? str::concat({"#", c}) : std::string(c); // "good" / "danger" stay names
 }
 
+// A Work Object (Linear's issue card, …): an attachment with none of the
+// legacy fields, its card in work_object_entity.layouts: title, subtitle,
+// the app's name and icon, and labelled rich-text fields. A lone link gets
+// the "expanded" layout; several links in one message get "compact" ones.
+void workObject(const Value &w, model::Attachment &a) {
+    if (!w.isObject())
+        return;
+    const Value layouts = w["layouts"];
+    const Value l       = layouts.has("expanded") ? layouts["expanded"] : layouts["compact"];
+    if (a.title.empty())
+        a.title = owned(l["title"]["text"]);
+    if (a.text.empty())
+        a.text = owned(l["subtitle"]["text"]);
+    if (a.link.empty())
+        a.link = owned(w["external_url"]);
+    if (a.service.empty()) {
+        a.service = owned(l["header_title"]["text"]);
+        if (a.service.empty())
+            a.service = owned(w["product_name"]);
+    }
+    if (a.favicon.empty()) {
+        a.favicon = owned(l["product_icon"]["image_url"]);
+        if (a.favicon.empty())
+            a.favicon = owned(w["app_icons"]["image_36"]["image_url"]);
+    }
+    for (const Value f : l["fields"]["elements"]) {
+        std::string value;
+        if (f.has("rich_text"))
+            richText(value, f["rich_text"]);
+        else
+            value = owned(f["text"].isObject() ? f["text"]["text"] : f["text"]);
+        trimTrailingNewlines(value);
+        if (!value.empty())
+            a.fields.push_back({owned(f["label"]), std::move(value)});
+    }
+}
+
 model::Attachment toAttachment(const Value &o) {
     using A                             = model::Attachment;
     static const StrField<A> kStrings[] = {
@@ -816,6 +875,7 @@ model::Attachment toAttachment(const Value &o) {
         for (const Value f : o["files"])
             a.files.push_back(toFile(f));
     }
+    workObject(o["work_object_entity"], a);
     std::string_view fallback = o["fallback"].str();
     a.blocks                  = toBlocks(o["blocks"], &fallback);
     // Generated previews: app cards, shared-message links, URL unfurls. Bot
@@ -1422,7 +1482,7 @@ void readElement(const Value &el, Field &f) {
     } else if (type == "datetimepicker") {
         f.kind = FKind::DateTime;
         if (const int64_t t = el["initial_date_time"].integer(); t > 0)
-            f.initial.text = std::to_string(t);
+            f.initial.text = str::number(t);
     } else {
         f.kind = FKind::Unsupported; // file_input, external selects, …
     }

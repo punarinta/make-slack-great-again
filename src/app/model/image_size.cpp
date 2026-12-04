@@ -1,6 +1,11 @@
 #include "app/model/image_size.h"
 
+#include "base/file.h"
+#include "base/mime.h"
+#include "base/str.h"
 #include "prim/bytes.h"
+
+#include <algorithm>
 
 #include <cstdio>
 #include <cstring>
@@ -104,6 +109,20 @@ bool imageSize(const std::string &path, int32_t *w, int32_t *h) {
     }
     std::fclose(f);
     return *w > 0 && *h > 0;
+}
+
+File fileFromPath(const std::string &path) {
+    File f;
+    f.id                  = "pending:" + path;
+    f.name                = std::string(file::baseName(path));
+    f.path                = path;
+    f.size                = std::max<int64_t>(0, file::size(path));
+    const std::string ext = str::asciiLower(file::extension(f.name));
+    f.prettyType          = str::asciiUpper(ext);
+    f.mime                = std::string(mime::fromNameOr(f.name));
+    if (imageSize(path, &f.width, &f.height) && !str::startsWith(f.mime, "image/"))
+        f.mime = "image/" + ext;
+    return f;
 }
 
 } // namespace model

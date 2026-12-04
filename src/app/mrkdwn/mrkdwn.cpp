@@ -941,16 +941,48 @@ MessageRef refFromToken(std::string_view token) {
 
 namespace {
 
-// "• ", "◦ ", "▪ ", "- " or "12. " / "12) " after up to 6 spaces.
-bool listMarker(std::string_view line, uint32_t *markerLen, uint16_t *ordinal, uint8_t *indent) {
+// "a." … "z." (a nested numbered item, alpha) or "i." … "xxxix." (roman).
+int letterOrdinal(std::string_view t) {
+    return t.size() == 1 && t[0] >= 'a' && t[0] <= 'z' ? t[0] - 'a' + 1 : 0;
+}
+int romanOrdinal(std::string_view t) {
+    int n = 0, prev = 1000;
+    for (char c : t) {
+        const int v = c == 'i' ? 1 : c == 'v' ? 5 : c == 'x' ? 10 : 0;
+        if (!v)
+            return 0;
+        n += v > prev ? v - 2 * prev : v; // "iv": 1 + (5 - 2)
+        prev = v;
+    }
+    return n;
+}
+
+// "• ", "◦ ", "▪ " (also "▪︎ ", as the official client's fallback has it),
+// "- " or "12. " / "12) " after any leading spaces; indented, also "b. " or
+// "ii. " (a nested numbered list's letters and numerals). `*spaces` is the
+// indent, `*alpha` the letters still to read as one or the other once the
+// level is known.
+bool listMarker(
+    std::string_view  line,
+    uint32_t         *markerLen,
+    uint16_t         *ordinal,
+    uint32_t         *spaces,
+    std::string_view *alpha
+) {
     size_t sp = 0;
-    while (sp < line.size() && sp < 6 && line[sp] == ' ')
+    while (sp < line.size() && line[sp] == ' ')
         ++sp;
     std::string_view rest = line.substr(sp);
     size_t           mark = 0;
     uint16_t         ord  = 0;
-    if (startsWith(rest, "\xE2\x80\xA2 ") || startsWith(rest, "\xE2\x97\xA6 ") ||
-        startsWith(rest, "\xE2\x96\xAA ")) // • ◦ ▪
+    *alpha                = {};
+    if (startsWith(rest, "\xE2\x96\xAA\xEF\xB8\x8E ") ||
+        startsWith(rest, "\xE2\x96\xAA\xEF\xB8\x8F ")) // ▪ + VS15 / VS16
+        mark = 7;
+    else if (
+        startsWith(rest, "\xE2\x80\xA2 ") || startsWith(rest, "\xE2\x97\xA6 ") ||
+        startsWith(rest, "\xE2\x96\xAA ")
+    ) // • ◦ ▪
         mark = 4;
     else if (startsWith(rest, "- "))
         mark = 2;
@@ -958,18 +990,56 @@ bool listMarker(std::string_view line, uint32_t *markerLen, uint16_t *ordinal, u
         size_t d = 0;
         while (d < rest.size() && d < 3 && isAsciiDigit(rest[d]))
             ord = uint16_t(ord * 10 + (rest[d++] - '0'));
+        if (d == 0 && sp > 0)
+            while (d < rest.size() && d < 6 && rest[d] >= 'a' && rest[d] <= 'z')
+                ++d;
         if (d > 0 && d + 1 < rest.size() && (rest[d] == '.' || rest[d] == ')') &&
-            rest[d + 1] == ' ')
+            rest[d + 1] == ' ') {
             mark = d + 2;
-        else
+            if (!isAsciiDigit(rest[0])) {
+                *alpha = rest.substr(0, d);
+                if (!letterOrdinal(*alpha) && !romanOrdinal(*alpha))
+                    return false; // "    word. " is a sentence, not a marker
+            }
+        } else
             ord = 0;
     }
     if (!mark)
         return false;
     *markerLen = uint32_t(sp + mark);
     *ordinal   = ord;
-    *indent    = uint8_t(std::min<size_t>(sp / 2, 3));
+    *spaces    = uint32_t(sp);
     return true;
+}
+
+// A run of list lines [from, to) of `out`, their `indent` still the raw
+// leading spaces: nesting level = rank of the indent among the run's
+// indents, the way the composer nests on the way out (markdown.cpp), so
+// "  - b" and Slack's own "    ◦ b" are both one level in. Letters wait for
+// the level: "i." is the ninth letter at level 1, numeral one at level 2.
+void rankRun(
+    std::vector<Block>                  &out,
+    size_t                               from,
+    size_t                               to,
+    const std::vector<uint32_t>         &spaces,
+    const std::vector<std::string_view> &alphas
+) {
+    std::vector<uint32_t> ranks(spaces.begin(), spaces.end());
+    std::sort(ranks.begin(), ranks.end());
+    ranks.erase(std::unique(ranks.begin(), ranks.end()), ranks.end());
+    for (size_t k = from; k < to; ++k) {
+        Block &b = out[k];
+        b.indent = uint8_t(
+            std::min<ptrdiff_t>(
+                std::lower_bound(ranks.begin(), ranks.end(), spaces[k - from]) - ranks.begin(), 7
+            )
+        );
+        if (const std::string_view a = alphas[k - from]; !a.empty()) {
+            const int letter = letterOrdinal(a), roman = romanOrdinal(a);
+            b.ordinal =
+                uint16_t(b.indent % 3 == 2 ? (roman ? roman : letter) : (letter ? letter : roman));
+        }
+    }
 }
 
 // Lines of [start, end) → Paragraph / ListItem blocks. Consecutive non-list
@@ -977,21 +1047,33 @@ bool listMarker(std::string_view line, uint32_t *markerLen, uint16_t *ordinal, u
 void splitLines(
     const std::string &text, uint32_t start, uint32_t end, bool quoted, std::vector<Block> &out
 ) {
-    bool     inPara = false;
-    uint32_t pos    = start;
+    bool                          inPara  = false;
+    uint32_t                      pos     = start;
+    size_t                        runFrom = 0; // the current run of list lines
+    std::vector<uint32_t>         runSpaces;
+    std::vector<std::string_view> runAlphas;
+    auto                          endRun = [&] {
+        if (!runSpaces.empty())
+            rankRun(out, runFrom, runFrom + runSpaces.size(), runSpaces, runAlphas);
+        runSpaces.clear();
+        runAlphas.clear();
+    };
     while (pos <= end) {
         uint32_t eol = uint32_t(text.find('\n', pos));
         if (eol > end || eol == uint32_t(std::string::npos))
             eol = end;
         const std::string_view line(text.data() + pos, eol - pos);
-        uint32_t               markerLen = 0;
-        uint16_t               ordinal   = 0;
-        uint8_t                indent    = 0;
-        if (listMarker(line, &markerLen, &ordinal, &indent)) {
+        uint32_t               markerLen = 0, spaces = 0;
+        uint16_t               ordinal = 0;
+        std::string_view       alpha;
+        if (listMarker(line, &markerLen, &ordinal, &spaces, &alpha)) {
+            if (runSpaces.empty())
+                runFrom = out.size();
+            runSpaces.push_back(spaces);
+            runAlphas.push_back(alpha);
             Block b;
             b.kind      = BlockKind::ListItem;
             b.quoted    = quoted;
-            b.indent    = indent;
             b.ordinal   = ordinal;
             b.start     = pos;
             b.end       = eol;
@@ -1001,6 +1083,7 @@ void splitLines(
         } else if (inPara) {
             out.back().end = eol; // extend over the line break
         } else {
+            endRun();
             Block b;
             b.quoted = quoted;
             b.start  = pos;
@@ -1012,6 +1095,7 @@ void splitLines(
             break;
         pos = eol + 1;
     }
+    endRun();
 }
 
 // Text between block-level elements: one newline next to a code block or a
@@ -1114,6 +1198,47 @@ std::vector<Block> blocks(const Rich &r) {
     std::vector<Block> out;
     blocksIn(r, 0, uint32_t(r.text.size()), false, out);
     return out;
+}
+
+std::string listMarkerText(const Block &b) {
+    static constexpr std::string_view kBullets[] = {
+        "\xE2\x80\xA2", "\xE2\x97\xA6", "\xE2\x96\xAA"
+    }; // • ◦ ▪
+    if (!b.ordinal)
+        return std::string(kBullets[b.indent % 3]);
+    int n = b.ordinal;
+    switch (b.indent % 3) {
+    case 1: { // a … z, aa … zz
+        std::string s;
+        for (; n > 0; n = (n - 1) / 26)
+            s.insert(s.begin(), char('a' + (n - 1) % 26));
+        return s + ".";
+    }
+    case 2: { // i, ii, iii, iv …
+        static constexpr std::pair<int, std::string_view> kRoman[] = {
+            {1000, "m"},
+            {900, "cm"},
+            {500, "d"},
+            {400, "cd"},
+            {100, "c"},
+            {90, "xc"},
+            {50, "l"},
+            {40, "xl"},
+            {10, "x"},
+            {9, "ix"},
+            {5, "v"},
+            {4, "iv"},
+            {1, "i"},
+        };
+        std::string s;
+        for (const auto &[v, r] : kRoman)
+            for (; n >= v; n -= v)
+                s.append(r);
+        return s + ".";
+    }
+    default:
+        return str::number(n) + ".";
+    }
 }
 
 void runs(const Rich &r, uint32_t start, uint32_t end, std::vector<Run> &out) {

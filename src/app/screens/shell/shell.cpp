@@ -15,6 +15,7 @@
 #include "gfx/icons_generated.h"
 #include "screens/common/avatar_initial.h"
 #include "screens/common/file_dialogs.h"
+#include "screens/common/mention_rank.h"
 #include "screens/common/remote_images.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/canvas_page.h"
@@ -663,6 +664,7 @@ public:
         composer =
             static_cast<Composer *>(panel->setComposer(std::make_unique<Composer>(ctx, drafts)));
         composer->setThreadMode(true);
+        composer->pageTarget           = &panel->list().list();
         // "Also send to channel": one reply's worth; an edit or attachments
         // untick it until they are gone.
         composer->broadcastWanted      = [this] { return panel->broadcastWanted(); };
@@ -699,6 +701,13 @@ public:
         list->setTarget(conv, root);
 #endif
         composer->setTarget(conv, root);
+    }
+    void focusMessages() {
+#ifdef MSGA_HAVE_MESSAGES
+        panel->list().list().focus();
+#else
+        list->focus();
+#endif
     }
     // Over the messages: a back arrow in the header leads back to them.
     void setCovering(bool on) {
@@ -1105,15 +1114,26 @@ Shell::Shell(
     win.native().setHitTest([this](plat::Point p) { return hitTest(p); });
 #ifdef MSGA_HAVE_MESSAGES
     // The emoji picker's "Frequently used" and skin tone.
-    screens::EmojiPicker::restoreState(_settings.emojiRecent, _settings.emojiSkinTone);
-    screens::EmojiPicker::setStateObserver(
-        [this](const std::vector<std::string> &recent, int tone) {
-            _settings.emojiRecent   = recent;
-            _settings.emojiSkinTone = tone;
-            saveSettingsSoon();
-        }
+    screens::EmojiPicker::restoreState(
+        _settings.emojiRecent, _settings.emojiSkinTone, _settings.emojiUsage
     );
+    screens::EmojiPicker::setStateObserver([this](
+                                               const std::vector<std::string>    &recent,
+                                               int                                tone,
+                                               const screens::EmojiPicker::Usage &usage
+                                           ) {
+        _settings.emojiRecent   = recent;
+        _settings.emojiSkinTone = tone;
+        _settings.emojiUsage    = usage;
+        saveSettingsSoon();
+    });
 #endif
+    // Who the @ list ranks up for having been picked before.
+    screens::mention::restoreUsage(_settings.mentionUsage);
+    screens::mention::setUsageObserver([this](const screens::mention::Usage &usage) {
+        _settings.mentionUsage = usage;
+        saveSettingsSoon();
+    });
     applySettings(); // creates the tray icon too
     // The saved size was measured on whatever monitor was attached last time.
     fitToScreen();
@@ -1389,6 +1409,7 @@ Shell::~Shell() {
 #ifdef MSGA_HAVE_MESSAGES
     screens::EmojiPicker::setStateObserver(nullptr);
 #endif
+    screens::mention::setUsageObserver(nullptr);
     _ctx.messageUser = nullptr;
     if (_ownsBackendError)
         _ctx.backend.onError = nullptr;
@@ -1712,6 +1733,11 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     _typing     = area->add<TypingIndicator>(_ctx);
     _composer   = area->add<Composer>(_ctx, _drafts);
     _composer->setEnabled(false); // until a conversation is open
+#ifdef MSGA_HAVE_MESSAGES
+    _composer->pageTarget = &static_cast<screens::MessageList *>(_messages)->list();
+#else
+    _composer->pageTarget = static_cast<MessageStandIn *>(_messages);
+#endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
     _search                    = areaHost->add<MessageSearch>(_ctx);
     // A result: the conversation opened the usual way, then the
@@ -1785,6 +1811,12 @@ void Shell::setLive(bool on) {
     _live = on;
     if (on)
         setWaiting(false); // connected: whatever arrived is all there is
+}
+
+void Shell::setWorkspaceConnectionLost(bool lost) {
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->setWaiting(_waiting, lost);
+#endif
 }
 
 // A workspace opening with no cache, until the conversations' first arrival:
@@ -1893,10 +1925,14 @@ void Shell::noteActivity() {
         return;
     _lastActivityNote = now;
     // Every running workspace's link: presence is per workspace, the user is the same.
+    eachBackend([](model::Backend &b) { b.noteUserActivity(); });
+}
+
+void Shell::eachBackend(const std::function<void(model::Backend &)> &fn) {
     if (_running.empty())
-        _ctx.backend().noteUserActivity();
+        fn(_ctx.backend());
     for (const auto &r : _running)
-        r->backend->noteUserActivity();
+        fn(*r->backend);
 }
 
 // Hidden to the tray or minimised, backends poll
@@ -1907,10 +1943,8 @@ void Shell::syncWindowVisible() {
     if (visible == _windowVisible)
         return;
     _windowVisible = visible;
-    if (_running.empty())
-        _ctx.backend().setWindowVisible(visible);
-    for (const auto &r : _running)
-        r->backend->setWindowVisible(visible);
+    _sidebar->setWindowShown(visible);
+    eachBackend([visible](model::Backend &b) { b.setWindowVisible(visible); });
 }
 
 // The Settings dialog's sample notification with the workspace
@@ -2322,7 +2356,11 @@ void Shell::openThread(ConvRef conv, Ts root) {
     _splitter->setVisible(true);
     _ctx.backend().loadThread(conv, root, nullptr);
     _ctx.backend().setActiveConversation(conv, root);
-    // The focus stays where it was (the reply bar that opened it).
+    // Navigation works in the thread immediately. The first printable key
+    // hands focus to its composer through typeIntoComposer. A reply being
+    // typed (the thread opened again) keeps it.
+    if (View *f = _win.focusView(); !f || !_thread->composer->isAncestorOf(f))
+        _thread->focusMessages();
 }
 
 void Shell::closeThread() {
@@ -2438,6 +2476,7 @@ void Shell::showPage(Page p) {
     _sidebar->selectNav(p);
     page->setVisible(true);
     page->open();
+    page->scroll().focus();
     noteNav({_activeKey, {}, uint8_t(p)}); // back/forward lands here too
 }
 
@@ -2535,7 +2574,7 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
     }
     const auto it = _notified.find(id);
     if (it == _notified.end()) {
-        restore(token);
+        restore(token, _settings.notifyKeepInPlace);
         return;
     }
     const Notified to = it->second;
@@ -2555,12 +2594,12 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
         onSwitchWorkspace(to.key);
     const Running *r = to.key.empty() ? nullptr : findRunning(to.key);
     if (!to.key.empty() && !(r && r->store == &_ctx.store() && _signedIn)) {
-        restore(token);
+        restore(token, _settings.notifyKeepInPlace);
         return;
     }
     model::Store &st   = to.key.empty() ? _ctx.store() : *r->store;
     const ConvRef conv = to.convId.empty() ? kNoConv : st.findConversation(to.convId);
-    restore(token);
+    restore(token, _settings.notifyKeepInPlace);
     if (conv == kNoConv) // gone/left/stale (e.g. a restart-old click): just focus
         return;
     if (to.ts)
@@ -3096,7 +3135,7 @@ void Shell::minimize() {
 bool Shell::hideWindow() {
     if (!_tray || !_tray->isVisible())
         return false;
-    saveState();
+    saveState(false); // no fsync on the UI thread for a hide
     _hiddenMaximized = _win.native().isMaximized();
     _win.native().hide();
     _hidden = true;
@@ -3169,7 +3208,7 @@ void Shell::quit() {
         onQuit();
 }
 
-void Shell::restore(const std::string &token) {
+void Shell::restore(const std::string &token, bool inPlace) {
     auto &w = _win.native();
     if (_hidden) {
         _hidden = false;
@@ -3180,9 +3219,12 @@ void Shell::restore(const std::string &token) {
         fitToScreen(); // on show: monitors may have changed meanwhile
     }
     syncWindowVisible();
-    // Un-minimising is the backend's job (Wayland remaps the window).
+    // Un-minimising is the backend's job (Wayland remaps the window); `inPlace`
+    // skips that re-map (notifyKeepInPlace). A token never re-maps.
     if (!token.empty())
         w.activateWithToken(token);
+    else if (inPlace)
+        w.activateInPlace();
     else
         w.activate();
 }
@@ -3287,8 +3329,10 @@ void Shell::updateAttention() {
     const AppBadge  badge = appBadge(sum, _settings.badgeLevel == 0);
     if (badge != _lastBadge)
         _ctx.app.platform().setBadgeCount(badge.count, badge.dot);
+    // The tray picture has three states (dot() reads the same two facts
+    // refreshTrayIcon draws), so a new count alone draws nothing new.
     const int tray = sum.dot();
-    if (n != _lastBadge.count || tray != _lastTray)
+    if (tray != _lastTray)
         refreshTrayIcon(n, sum.unread || n > 0);
     _lastBadge = badge;
     _lastTray  = tray;
@@ -3860,16 +3904,10 @@ void Shell::applySettings() {
     // Settings → System → Presence: global, applied to every running
     // workspace (Accounts hands it to every new one).
     const auto presence = model::Backend::PresenceMode(_settings.presence);
-    if (_running.empty())
-        _ctx.backend().setPresenceMode(presence);
-    for (const auto &r : _running)
-        r->backend->setPresenceMode(presence);
+    eachBackend([presence](model::Backend &b) { b.setPresenceMode(presence); });
     // Settings → Appearance → Names: the same, per workspace Store.
     const auto names = model::Backend::NamesMode(_settings.names);
-    if (_running.empty())
-        _ctx.backend().setNamesMode(names);
-    for (const auto &r : _running)
-        r->backend->setNamesMode(names);
+    eachBackend([names](model::Backend &b) { b.setNamesMode(names); });
     // Settings → Check spelling: loads (or frees) the dictionaries; the
     // composers re-check when it is ready.
     spell::Checker::instance().configure(
@@ -4126,7 +4164,7 @@ void Shell::storeCollapsed() {
     });
 }
 
-void Shell::saveState() {
+void Shell::saveState(bool now) {
     _composer->stashNow();
     storeVisited();
     if (_thread)
@@ -4143,8 +4181,13 @@ void Shell::saveState() {
             _settings.y           = int(pos->y);
         }
     }
-    saveSettingsNow();
-    saveNotifiedNow();
+    if (now) {
+        saveSettingsNow();
+        saveNotifiedNow();
+    } else {
+        saveSettingsAsync();
+        saveNotifiedSoon();
+    }
 }
 
 } // namespace shell

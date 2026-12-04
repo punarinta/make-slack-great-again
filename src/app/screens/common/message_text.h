@@ -36,6 +36,9 @@ std::string plainText(const model::Store &store, std::string_view mrkdwn, bool f
 // there is none. The forward dialog's "Copy link" uses it.
 std::string firstLink(std::string_view mrkdwn);
 
+// "1 reply", "%1 replies": a thread's reply count in words.
+std::string repliesText(int64_t n);
+
 // A local path as a file:// URL; a URL (it has "://") is returned as is.
 std::string fileUrl(const std::string &pathOrUrl);
 

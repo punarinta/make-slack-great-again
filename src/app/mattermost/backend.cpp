@@ -1,7 +1,9 @@
 #include "app/mattermost/backend.h"
 
+#include "app/cache/workspace_cache.h"
 #include "app/claude/render.h"
 #include "app/identity.h"
+#include "app/model/download.h"
 #include "app/model/image_size.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/model/jobs.h"
@@ -27,14 +29,27 @@ using model::UserRef;
 
 namespace {
 
-constexpr int kPollMs          = 30000; // the socket down: counts and the open chat
-constexpr int kTypingMs        = 6000;  // someone typing shows this long without a repeat
-constexpr int kTypingSendMs    = 3000;  // my typing goes out at most this often
-constexpr int kReadDelayMs     = 800;   // read marks gathered this long
-constexpr int kPageSize        = 60;
-constexpr int kUserPage        = 200;
-constexpr int kMaxReconnectMs  = 60000;
-constexpr int kUploadTimeoutMs = 300000;
+constexpr int     kPollMs               = 30000;  // the socket down: counts and the open chat
+constexpr int     kPollHiddenMs         = 120000; // the same while the window is hidden
+// History no view shows is cut back (Store::trimIdleHistory) this often;
+// threads go once quiet this long.
+constexpr int     kTrimMs               = 10 * 60'000;
+constexpr int64_t kTrimQuietUs          = 60 * 60'000'000ll;
+constexpr int     kTypingMs             = 6000; // someone typing shows this long without a repeat
+constexpr int     kTypingSendMs         = 3000; // my typing goes out at most this often
+constexpr int     kReadDelayMs          = 800;  // read marks gathered this long
+constexpr int     kPageSize             = 60;
+constexpr int     kUserPage             = 200;
+// The full user and emoji lists: one under a day old stands in (as Slack's
+// users.list does); a running app fetches them again after a day.
+constexpr int     kListsRefreshGapMs    = 24 * 60 * 60'000;
+constexpr int     kMaxReconnectMs       = 60000;
+constexpr int     kUploadTimeoutMs      = 300000;
+// The Threads page: threads per page, the replies each card shows, and how
+// long thread changes are gathered before the unread total is asked again.
+constexpr int     kThreadsPageSize      = 10;
+constexpr int     kThreadCardReplies    = 2;
+constexpr int     kThreadsTotalsDelayMs = 500;
 
 std::string own(json::Value v) {
     return std::string(v.str());
@@ -83,26 +98,15 @@ const char *desktopOf(model::NotifyLevel l) {
     }
 }
 
-// The pending copy's card for a local file (an image previews from disk).
-model::File localFile(const std::string &path) {
-    model::File f;
-    f.id                  = "pending:" + path;
-    f.name                = std::string(file::baseName(path));
-    f.path                = path;
-    f.size                = std::max<int64_t>(0, file::size(path));
-    const std::string ext = str::asciiLower(file::extension(f.name));
-    f.prettyType          = str::asciiUpper(ext);
-    f.mime                = std::string(mime::fromNameOr(f.name));
-    if (model::imageSize(path, &f.width, &f.height) && !str::startsWith(f.mime, "image/"))
-        f.mime = "image/" + ext;
-    return f;
-}
-
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct Backend::Impl {
+    using FollowedThread  = model::Backend::FollowedThread;
+    using ThreadsView     = model::Backend::ThreadsView;
+    using ThreadsViewDone = model::Backend::ThreadsViewDone;
+
     Backend              &b;
     model::Store         &store;
     plat::App            &app;
@@ -133,12 +137,62 @@ struct Backend::Impl {
     int64_t                         wsReadyAt = 0; // µs; a connection that held resets the backoff
     int                             wsSeq     = 1;
     int                             wsBackoff = 1000;
-    plat::TimerId                   wsTimer = 0, pollTimer = 0, readTimer = 0;
+    plat::TimerId                   wsTimer = 0, pollTimer = 0, readTimer = 0, trimTimer = 0;
     bool                            connected = false;
+
+    // Collapsed threads (the sidebar's Threads page): the roots I follow, by
+    // post id (from the feed, root posts' is_following and the socket), the
+    // read marks sent per root, and the timer that asks the server for the
+    // unread-thread total again.
+    std::unordered_set<std::string>          followed;
+    std::unordered_map<std::string, int64_t> threadReadSent; // root id → ms
+    plat::TimerId                            threadsTimer = 0;
+    // Whether collapsed threads are on for me: the server's mode
+    // (CollapsedThreads: "always_on", "default_on", "default_off",
+    // "disabled"; "" = it didn't say) and, where the mode leaves it to me,
+    // my "Threaded Discussions" preference ("on", "off", "" = unset). What
+    // the sidebar was last told (crtSync).
+    std::string                              crtMode, crtPref;
+    bool                                     crtShown = true;
 
     ConvRef     active       = kNoConv;
     Ts          activeThread = 0;
     std::string lastId; // the last conversation shown (its file's content)
+
+    // The disk cache (openCache), and when the full user and emoji lists
+    // last came (unix secs, kept in it): under a day old they stand in at
+    // a boot, and a timer brings them again a day after.
+    std::unique_ptr<cache::WorkspaceCache> cache;
+    int64_t                                usersAt = 0, emojiAt = 0;
+    bool                                   usersLoading = false, emojiLoading = false;
+    plat::TimerId                          listsTimer = 0;
+    void                                   extrasChanged() {
+        if (cache)
+            cache->extrasChanged();
+    }
+    static bool fresh(int64_t at) {
+        return at > 0 && base::nowSecs() - at < kListsRefreshGapMs / 1000;
+    }
+    // The daily refresh of both lists, due a day after the older one (a
+    // list loading now, or never loaded, counts from now: a failed load
+    // waits a day, or the next boot).
+    void armListsRefresh() {
+        if (listsTimer)
+            app.cancelTimer(listsTimer);
+        const int64_t now   = base::nowSecs();
+        const auto    since = [now](int64_t at, bool loading) { return loading || !at ? now : at; };
+        const int64_t older = std::min(since(usersAt, usersLoading), since(emojiAt, emojiLoading));
+        const int64_t gap   = kListsRefreshGapMs / 1000;
+        const int64_t left  = std::clamp<int64_t>(older + gap - now, 60, gap);
+        listsTimer          = app.addTimer(int(left * 1000), false, [this] {
+            listsTimer = 0;
+            if (!usersLoading && !fresh(usersAt))
+                loadUsers(0);
+            if (!emojiLoading && !fresh(emojiAt))
+                loadEmoji(0);
+            armListsRefresh();
+        });
+    }
 
     std::string lastFile() const {
         const std::string dir = identity::cacheDir(app);
@@ -210,7 +264,7 @@ struct Backend::Impl {
         *alive = false;
         for (net::RequestId id : inflight)
             client.cancel(id);
-        for (plat::TimerId t : {wsTimer, pollTimer, readTimer})
+        for (plat::TimerId t : {wsTimer, pollTimer, readTimer, trimTimer, listsTimer, threadsTimer})
             if (t)
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
@@ -236,7 +290,7 @@ struct Backend::Impl {
             path,
             std::move(json),
             [this, slot, m, path, done = std::move(done)](
-                const json::Document &doc, const std::string &err
+                json::Document &doc, const std::string &err
             ) {
                 inflight.erase(*slot);
                 if (err == "invalid_auth")
@@ -396,6 +450,9 @@ struct Backend::Impl {
         m.pinned = p["is_pinned"].boolean();
         // Every post of a thread carries the thread's count: a root's only.
         if (root.empty()) {
+            // With collapsed threads a root says whether I follow it.
+            if (p.has("is_following"))
+                noteFollowing(p["id"].str(), p["is_following"].boolean());
             m.replyCount  = uint32_t(std::max<int64_t>(0, p["reply_count"].integer()));
             m.latestReply = p["last_reply_at"].integer() * 1000;
             for (json::Value u : p["participants"])
@@ -465,8 +522,21 @@ struct Backend::Impl {
             }
             m.extras().files.push_back(std::move(file));
         }
-        // Link previews (OpenGraph).
+        // Link previews (OpenGraph), and links to an image: the image itself,
+        // as Slack's unfurl of one (its size in metadata.images, by URL).
         for (json::Value e : meta["embeds"]) {
+            if (e["type"].str() == "image") {
+                model::Attachment at;
+                at.linkPreview         = true;
+                at.link                = own(e["url"]);
+                at.image               = at.link;
+                const json::Value size = meta["images"][e["url"].str()];
+                at.imageWidth          = int32_t(size["width"].integer());
+                at.imageHeight         = int32_t(size["height"].integer());
+                if (!at.image.empty())
+                    m.extras().attachments.push_back(std::move(at));
+                continue;
+            }
             if (e["type"].str() != "opengraph")
                 continue;
             const json::Value d = e["data"];
@@ -546,14 +616,16 @@ struct Backend::Impl {
         return c;
     }
 
-    ConvRef addChannel(json::Value ch, json::Value member) {
+    // A channel of the answer as a Conversation, merged with what the
+    // Store already knows of it; false for one this workspace doesn't list.
+    bool channelOf(json::Value ch, json::Value member, model::Conversation *out) {
         const std::string_view type = ch["type"].str();
         if ((type == "D" || type == "G") && !creds().dms)
-            return kNoConv;
+            return false;
         if (type != "D" && type != "G" && ch["team_id"].str() != creds().teamId)
-            return kNoConv;
+            return false;
         if (ch["delete_at"].integer() != 0)
-            return kNoConv;
+            return false;
         model::Conversation c   = toConversation(ch, member);
         const ConvRef       old = store.findConversation(c.id);
         if (old != kNoConv && c.members.empty()) // loaded on their own (loadGroupMembers)
@@ -567,11 +639,49 @@ struct Backend::Impl {
             c.mentions                   = o.mentions;
             c.members                    = o.members;
         }
-        const ConvRef ref = store.addConversation(std::move(c));
-        slug[ref]         = own(ch["name"]);
-        if (type == "G" && store.conversation(ref).members.empty())
+        *out = std::move(c);
+        return true;
+    }
+
+    // After a channel went into the Store: its URL name, a group DM's members.
+    void channelAdded(ConvRef ref, json::Value ch) {
+        slug[ref] = own(ch["name"]);
+        if (ch["type"].str() == "G" && store.conversation(ref).members.empty())
             loadGroupMembers(ref);
+    }
+
+    ConvRef addChannel(json::Value ch, json::Value member) {
+        model::Conversation c;
+        if (!channelOf(ch, member, &c))
+            return kNoConv;
+        const ConvRef ref = store.addConversation(std::move(c));
+        channelAdded(ref, ch);
         return ref;
+    }
+
+    // The channel list joined with the memberships, into the Store at once:
+    // one Roster emit, not one per channel (each one a sidebar rebuild).
+    // `membersOnly`: skip channels without a membership.
+    void addChannels(json::Value channels, json::Value members, bool membersOnly) {
+        std::unordered_map<std::string_view, json::Value> memberOf;
+        for (json::Value m : members)
+            memberOf.emplace(m["channel_id"].str(), m);
+        std::vector<model::Conversation> add;
+        std::vector<json::Value>         added;
+        for (json::Value ch : channels) {
+            const auto it = memberOf.find(ch["id"].str());
+            if (membersOnly && it == memberOf.end())
+                continue;
+            model::Conversation c;
+            if (!channelOf(ch, it == memberOf.end() ? json::Value() : it->second, &c))
+                continue;
+            add.push_back(std::move(c));
+            added.push_back(ch);
+        }
+        store.addConversations(std::move(add));
+        for (json::Value ch : added)
+            if (const ConvRef ref = store.findConversation(ch["id"].str()); ref != kNoConv)
+                channelAdded(ref, ch);
     }
 
     void loadGroupMembers(ConvRef ref) {
@@ -606,8 +716,8 @@ struct Backend::Impl {
     }
 
     struct Boot {
-        json::Document team, channels, members, prefs;
-        int            left = 4;
+        json::Document team, channels, members, prefs, config;
+        int            left = 5;
         std::string    error;
         Done           done;
     };
@@ -616,15 +726,15 @@ struct Backend::Impl {
         auto boot              = std::make_shared<Boot>();
         boot->done             = std::move(done);
         const std::string t    = creds().teamId;
-        // Each answer is kept (copied out of the call's document); the
-        // workspace is built once all four are in.
+        // Each answer is kept (moved out of the call); the workspace is
+        // built once all four are in.
         const auto        keep = [this, boot](json::Document Boot::*field) {
-            return [this, boot, field](const json::Document &doc, const std::string &err) {
+            return [this, boot, field](json::Document &doc, const std::string &err) {
                 if (!err.empty()) {
                     if (boot->error.empty())
                         boot->error = err;
                 } else {
-                    (*boot).*field = copyDoc(doc);
+                    (*boot).*field = std::move(doc);
                 }
                 if (--boot->left == 0)
                     booted(*boot);
@@ -637,12 +747,17 @@ struct Backend::Impl {
             {},
             keep(&Boot::members));
         api("GET", "/users/me/preferences", {}, keep(&Boot::prefs));
-    }
-
-    static json::Document copyDoc(const json::Document &doc) {
-        json::Document d;
-        d.parse(json::write(doc.root()), nullptr);
-        return d;
+        // The server's settings for clients (the collapsed-threads mode). A
+        // failure is no failed boot: the mode then counts as unsaid.
+        api("GET",
+            "/config/client?format=old",
+            {},
+            [this, boot](json::Document &doc, const std::string &err) {
+                if (err.empty())
+                    boot->config = std::move(doc);
+                if (--boot->left == 0)
+                    booted(*boot);
+            });
     }
 
     void applyPrefs(json::Value list) {
@@ -654,6 +769,8 @@ struct Backend::Impl {
                 on ? (void)favorites.insert(name) : (void)favorites.erase(name);
             else if (cat == "direct_channel_show" || cat == "group_channel_show")
                 on ? (void)hiddenDms.erase(name) : (void)hiddenDms.insert(name);
+            else if (cat == "display_settings" && name == "collapsed_reply_threads")
+                crtPref = own(p["value"]);
         }
     }
 
@@ -669,28 +786,72 @@ struct Backend::Impl {
         store.workspaceName    = own(team["display_name"]);
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
+        crtMode                = own(boot.config.root()["CollapsedThreads"]);
+        // The team's picture, when it has one: its update time in the URL, so
+        // a new picture is a new download (Accounts caches it by URL). A
+        // removed one (0) drops the cached copy shown before connecting.
+        if (const int64_t at = team["last_team_icon_update"].integer(); at > 0)
+            store.workspaceIcon = str::concat(
+                {creds().server, "/api/v4/teams/", creds().teamId, "/image?_=", str::number(at)}
+            );
+        else
+            store.workspaceIcon.clear();
         applyPrefs(boot.prefs.root());
+        crtSync();
 
-        std::unordered_map<std::string_view, json::Value> memberOf;
-        for (json::Value m : boot.members.root())
-            memberOf.emplace(m["channel_id"].str(), m);
-        for (json::Value ch : boot.channels.root()) {
-            const auto it = memberOf.find(ch["id"].str());
-            addChannel(ch, it == memberOf.end() ? json::Value() : it->second);
-        }
+        addChannels(boot.channels.root(), boot.members.root(), false);
+        dropUnlisted(boot.channels.root());
         connected = true;
         if (done)
             done(true, {});
-        loadUsers(0);
-        loadEmoji(0);
+        // Lists under a day old (the cache's) stand in: only the people
+        // they lack, and everyone's status, which is never cached.
+        if (fresh(usersAt)) {
+            fetchMissingUsers();
+            loadStatuses();
+        } else if (!usersLoading) { // a reconnect while it still pages: it ends that
+            loadUsers(0);
+        }
+        if (!fresh(emojiAt) && !emojiLoading)
+            loadEmoji(0);
+        armListsRefresh();
         loadMyStatus();
         loadCommands();
+        refreshUnreadThreads();
         openSocket();
-        if (!pollTimer)
-            pollTimer = app.addTimer(kPollMs, true, [this] { poll(); });
+        if (!trimTimer)
+            trimTimer = app.addTimer(kTrimMs, true, [this] { trimHistory(); });
+    }
+
+    // Channels I'm in that my list no longer has (left or removed while
+    // msga was closed or the socket down: a cached sidebar would keep them).
+    void dropUnlisted(json::Value channels) {
+        std::unordered_set<std::string_view> listed;
+        for (json::Value ch : channels)
+            if (ch["delete_at"].integer() == 0)
+                listed.insert(ch["id"].str());
+        for (ConvRef c = 0; c < store.conversationCount(); ++c) {
+            const model::Conversation &x = store.conversation(c);
+            if (x.member && !listed.count(x.id))
+                store.updateConversation(c, [](model::Conversation &y) { y.member = false; });
+        }
+    }
+
+    // A run of days would keep every post that arrived for every channel:
+    // what no view shows goes back to the newest page, and so do the ids of
+    // the posts that went (a post seen again is mapped anew).
+    void trimHistory() {
+        std::vector<std::pair<ConvRef, Ts>> dropped;
+        store.trimIdleHistory(base::nowMicros() - kTrimQuietUs, &dropped);
+        for (const auto &d : dropped)
+            if (const auto it = idOf.find(d.second); it != idOf.end()) {
+                tsOf.erase(it->second);
+                idOf.erase(it);
+            }
     }
 
     void loadUsers(int page) {
+        usersLoading = true;
         api("GET",
             str::concat(
                 {"/users?in_team=",
@@ -702,16 +863,21 @@ struct Backend::Impl {
             ),
             {},
             [this, page](const json::Document &doc, const std::string &err) {
-                if (!err.empty())
+                if (!err.empty()) {
+                    usersLoading = false;
                     return;
+                }
                 size_t n = 0;
                 for (json::Value u : doc.root()) {
                     mergeUser(u);
                     ++n;
                 }
-                store.usersChanged();
+                store.usersTouched();
                 if (n == size_t(kUserPage) && page < 50)
                     return loadUsers(page + 1);
+                usersLoading = false;
+                usersAt      = base::nowSecs();
+                extrasChanged();
                 fetchMissingUsers();
                 loadStatuses();
             });
@@ -749,7 +915,7 @@ struct Backend::Impl {
                 if (err.empty()) {
                     for (json::Value u : doc.root())
                         mergeUser(u);
-                    store.usersChanged();
+                    store.usersTouched();
                 }
                 if (std::exchange(usersAgain, false))
                     fetchMissingUsers();
@@ -813,19 +979,27 @@ struct Backend::Impl {
     }
 
     void loadEmoji(int page) {
+        emojiLoading = true;
         api("GET",
             str::concat({"/emoji?per_page=200&sort=name&page=", str::number(page)}),
             {},
             [this, page](const json::Document &doc, const std::string &err) {
-                if (!err.empty())
+                if (!err.empty()) {
+                    emojiLoading = false;
                     return;
+                }
                 size_t n = 0;
                 for (json::Value e : doc.root()) {
                     addEmoji(e);
                     ++n;
                 }
+                if (cache)
+                    cache->emojiChanged();
                 if (n == 200 && page < 20)
-                    loadEmoji(page + 1);
+                    return loadEmoji(page + 1);
+                emojiLoading = false;
+                emojiAt      = base::nowSecs();
+                extrasChanged();
             });
     }
     void addEmoji(json::Value e) {
@@ -943,13 +1117,21 @@ struct Backend::Impl {
     // A page answer: roots only (CRT); replies of a server without
     // collapsed threads are left to their threads.
     std::vector<model::Message> pageOf(const json::Document &doc, bool rootsOnly) {
-        std::vector<model::Message> page;
-        const json::Value           posts = doc.root()["posts"];
+        std::vector<model::Message>                       page;
+        // Indexed once: Value's [i] and [key] walk from the first element.
+        std::unordered_map<std::string_view, json::Value> posts;
+        for (json::Value p : doc.root()["posts"])
+            posts.emplace(p.key(), p);
+        std::vector<json::Value> order;
+        for (json::Value id : doc.root()["order"])
+            order.push_back(id);
         // Oldest first, so a thread's root has its ts before its replies.
-        const json::Value           order = doc.root()["order"];
         for (size_t i = order.size(); i-- > 0;) {
-            const json::Value p = posts[order[i].str()];
-            if (!p.exists() || skipPost(p))
+            const auto it = posts.find(order[i].str());
+            if (it == posts.end())
+                continue;
+            const json::Value p = it->second;
+            if (skipPost(p))
                 continue;
             if (rootsOnly && !p["root_id"].str().empty())
                 continue;
@@ -1024,6 +1206,278 @@ struct Backend::Impl {
             });
     }
 
+    // ── Threads (collapsed reply threads) ───────────────────────────────────
+    // The server keeps which threads I follow and my read mark in each, per
+    // team; the team that carries DMs counts their threads too.
+    std::string threadsPath() const {
+        return str::concat({"/users/me/teams/", creds().teamId, "/threads"});
+    }
+    std::string threadPath(std::string_view rootId) const {
+        return str::concat({threadsPath(), "/", rootId});
+    }
+    const char *dmFilter() const { return creds().dms ? "" : "&excludeDirect=true"; }
+
+    // Collapsed threads on for me, as Mattermost's own clients decide it.
+    // Off, the workspace works as it did before the Threads page: no
+    // Threads entry, no thread read marks, following or unread total, and
+    // no call to the threads API. Replies still stay under their root (the
+    // channel's history is always asked for collapsed): Mattermost's off
+    // mode shows every reply in the channel too, which msga's Store, filing
+    // a reply only under its thread, doesn't do.
+    bool crtOn() const {
+        if (crtMode == "always_on")
+            return true;
+        if (crtMode == "disabled")
+            return false;
+        if (crtMode == "default_off")
+            return crtPref == "on";
+        return crtPref != "off"; // default_on, or a server that didn't say
+    }
+    // After the mode or my preference may have changed: the sidebar is
+    // rebuilt when it flips (its Threads entry comes or goes).
+    void crtSync() {
+        const bool on = crtOn();
+        if (on == crtShown)
+            return;
+        crtShown = on;
+        store.capabilitiesChanged();
+        if (on)
+            refreshUnreadThreads();
+        else
+            store.setUnreadThreads(0);
+    }
+
+    void noteFollowing(std::string_view rootId, bool on) {
+        if (rootId.empty())
+            return;
+        on ? (void)followed.emplace(rootId) : (void)followed.erase(std::string(rootId));
+    }
+    bool following(Ts root) const {
+        const std::string &id = postId(root);
+        return crtOn() && !id.empty() && followed.count(id);
+    }
+
+    // The Threads entry's unread state: the server's count of followed
+    // threads with unread replies, asked for again shortly after anything
+    // that may change it (several changes, one request).
+    void refreshUnreadThreads() {
+        if (threadsTimer || !crtOn())
+            return;
+        threadsTimer = app.addTimer(kThreadsTotalsDelayMs, false, [this] {
+            threadsTimer = 0;
+            api("GET",
+                str::concat({threadsPath(), "?totalsOnly=true&threadsOnly=true", dmFilter()}),
+                {},
+                [this](const json::Document &doc, const std::string &err) {
+                    if (err.empty() && crtOn()) // still on when it answered
+                        store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
+                });
+        });
+    }
+
+    // The socket's thread events (sent only to me, about my threads).
+    void onThreadEvent(std::string_view ev, json::Value data, std::string_view chId) {
+        if (ev == "thread_follow_changed") {
+            noteFollowing(data["thread_id"].str(), data["state"].boolean());
+        } else if (ev == "thread_read_changed") {
+            // Read elsewhere (another client): the panel and page follow.
+            const std::string_view id   = data["thread_id"].str();
+            const Ts               root = knownTs(id);
+            const int64_t          at   = data["timestamp"].integer();
+            // The server's mark, also one moved back ("Mark unread"
+            // elsewhere): a later read here is sent again.
+            if (!id.empty() && at > 0)
+                threadReadSent[std::string(id)] = at;
+            std::string_view ch = data["channel_id"].str();
+            if (ch.empty())
+                ch = chId;
+            const ConvRef c = store.findConversation(ch);
+            if (root && at > 0 && c != kNoConv)
+                store.threadRead(c, root, at * 1000 + 999);
+        } else if (ev == "thread_updated") {
+            json::Document t;
+            if (t.parse(std::string(data["thread"].str()), nullptr) && t.root().has("is_following"))
+                noteFollowing(t.root()["id"].str(), t.root()["is_following"].boolean());
+        }
+        refreshUnreadThreads();
+    }
+
+    // One page of the Threads page: the followed threads, newest activity
+    // first, then each one's last replies (a call per thread; the feed has
+    // none), in the feed's order.
+    void loadThreadsView(std::string cursor, ThreadsViewDone done) {
+        if (!crtOn()) { // no Threads entry then; a page left open gets nothing
+            app.post([done = std::move(done), a = std::weak_ptr<bool>(alive)] {
+                if (!a.expired() && done)
+                    done(false, {});
+            });
+            return;
+        }
+        std::string path = str::concat(
+            {threadsPath(),
+             "?per_page=",
+             str::number(kThreadsPageSize),
+             "&deleted=false",
+             dmFilter()}
+        );
+        if (!cursor.empty())
+            path += "&before=" + cursor;
+        api("GET",
+            std::move(path),
+            {},
+            [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+                if (!err.empty()) {
+                    ThreadsView failed;
+                    failed.error = err;
+                    if (done)
+                        done(false, std::move(failed));
+                    return;
+                }
+                struct Acc {
+                    ThreadsView     page;
+                    size_t          pending = 0;
+                    ThreadsViewDone done;
+                };
+                auto              acc  = std::make_shared<Acc>();
+                const json::Value list = doc.root()["threads"];
+                acc->done              = std::move(done);
+                acc->page.hasMore      = list.size() >= size_t(kThreadsPageSize);
+                std::vector<std::pair<std::string, int64_t>> wanted; // root id, last reply (ms)
+                for (json::Value t : list) {
+                    const std::string id(t["id"].str());
+                    acc->page.nextCursor = id;
+                    noteFollowing(id, true);
+                    const json::Value post = t["post"];
+                    const ConvRef     conv = convOfPost(post);
+                    if (conv == kNoConv || skipPost(post))
+                        continue;
+                    FollowedThread f;
+                    f.conv             = conv;
+                    f.root             = toMessage(post);
+                    // The thread's own counts are the live ones.
+                    f.root.replyCount  = uint32_t(std::max<int64_t>(0, t["reply_count"].integer()));
+                    f.root.latestReply = t["last_reply_at"].integer() * 1000;
+                    f.root.replyUsers.clear();
+                    for (json::Value u : t["participants"])
+                        if (const std::string_view uid = u.isString() ? u.str() : u["id"].str();
+                            !uid.empty() && f.root.replyUsers.size() < 5)
+                            f.root.replyUsers.push_back(store.internUser(uid));
+                    const int64_t viewed = t["last_viewed_at"].integer();
+                    f.lastRead           = viewed > 0 ? viewed * 1000 + 999 : 0;
+                    acc->page.totalUnreadReplies += int(t["unread_replies"].integer());
+                    acc->page.threads.push_back(std::move(f));
+                    wanted.emplace_back(id, t["last_reply_at"].integer());
+                }
+                if (wanted.empty()) {
+                    if (acc->done)
+                        acc->done(true, std::move(acc->page));
+                    return;
+                }
+                acc->pending = wanted.size();
+                for (size_t i = 0; i < wanted.size(); ++i)
+                    loadLatestReplies(
+                        wanted[i].first, wanted[i].second, [this, acc, i](auto replies) {
+                            acc->page.threads[i].latestReplies = std::move(replies);
+                            if (--acc->pending)
+                                return;
+                            fetchMissingUsers();
+                            if (acc->done)
+                                acc->done(true, std::move(acc->page));
+                        }
+                    );
+            });
+    }
+
+    // A thread's last few replies, oldest first (none if the call fails).
+    // Asked as the newest page before the last reply; a server that ignores
+    // the paging sends the whole thread, cut here the same way.
+    void loadLatestReplies(
+        const std::string                               &rootId,
+        int64_t                                          lastReplyMs,
+        std::function<void(std::vector<model::Message>)> done
+    ) {
+        api("GET",
+            str::concat(
+                {"/posts/",
+                 rootId,
+                 "/thread?collapsedThreads=true&direction=up&perPage=",
+                 str::number(kThreadCardReplies),
+                 "&fromCreateAt=",
+                 str::number(lastReplyMs + 1)}
+            ),
+            {},
+            [this,
+             rootId,
+             done = std::move(done)](const json::Document &doc, const std::string &err) {
+                std::vector<model::Message> replies;
+                if (err.empty()) {
+                    const Ts root = knownTs(rootId);
+                    for (model::Message &m : pageOf(doc, false))
+                        if (m.ts != root) {
+                            m.threadTs = root;
+                            replies.push_back(std::move(m));
+                        }
+                    std::sort(replies.begin(), replies.end(), [](const auto &a, const auto &b) {
+                        return a.ts < b.ts;
+                    });
+                    if (replies.size() > size_t(kThreadCardReplies))
+                        replies.erase(replies.begin(), replies.end() - kThreadCardReplies);
+                }
+                done(std::move(replies));
+            });
+    }
+
+    // My read mark in a thread moves up to ts (never back: that is
+    // markThreadUnread), and the server is told once per new mark.
+    void markThreadRead(ConvRef conv, Ts root, Ts ts) {
+        if (conv >= store.conversationCount() || !root || ts <= 0)
+            return;
+        store.threadRead(conv, root, ts);
+        const std::string &id = postId(root);
+        const int64_t      ms = ts / 1000;
+        if (!crtOn() || id.empty() || threadReadSent[id] >= ms)
+            return;
+        threadReadSent[id] = ms;
+        api("PUT",
+            str::concat({threadPath(id), "/read/", str::number(ms)}),
+            {},
+            [this](const json::Document &, const std::string &err) {
+                if (err.empty())
+                    refreshUnreadThreads();
+            });
+    }
+
+    void markThreadUnread(ConvRef conv, Ts root, Ts ts) {
+        const std::string &rootId = postId(root), &replyId = postId(ts);
+        if (conv >= store.conversationCount() || ts <= root || rootId.empty() || replyId.empty())
+            return;
+        threadReadSent.erase(rootId);
+        api("PUT",
+            str::concat({threadPath(rootId), "/set_unread/", replyId}),
+            {},
+            [this](const json::Document &, const std::string &err) {
+                if (err.empty())
+                    refreshUnreadThreads();
+            });
+    }
+
+    // At once here, then on the server; a refusal puts it back.
+    void setThreadFollowed(Ts root, bool follow) {
+        const std::string id = postId(root);
+        if (id.empty() || following(root) == follow)
+            return;
+        noteFollowing(id, follow);
+        api(follow ? "PUT" : "DELETE",
+            threadPath(id) + "/following",
+            {},
+            [this, id, follow](const json::Document &, const std::string &err) {
+                if (err.empty())
+                    refreshUnreadThreads();
+                else if (err != "cancelled")
+                    noteFollowing(id, !follow);
+            });
+    }
+
     // The open conversation's newest page again (a reconnect, a poll).
     void refreshActive() {
         if (active == kNoConv)
@@ -1040,25 +1494,17 @@ struct Backend::Impl {
         api("GET",
             str::concat({"/users/me/teams/", t, "/channels"}),
             {},
-            [this, t, chans](const json::Document &doc, const std::string &err) {
+            [this, t, chans](json::Document &doc, const std::string &err) {
                 if (!err.empty())
                     return;
-                *chans = copyDoc(doc);
+                *chans = std::move(doc);
                 api("GET",
                     str::concat({"/users/me/teams/", t, "/channels/members"}),
                     {},
                     [this, chans](const json::Document &doc, const std::string &err) {
                         if (!err.empty())
                             return;
-                        std::unordered_map<std::string_view, json::Value> memberOf;
-                        for (json::Value m : doc.root())
-                            memberOf.emplace(m["channel_id"].str(), m);
-                        for (json::Value ch : chans->root()) {
-                            const auto it = memberOf.find(ch["id"].str());
-                            if (it == memberOf.end())
-                                continue;
-                            addChannel(ch, it->second);
-                        }
+                        addChannels(chans->root(), doc.root(), true);
                     });
             });
     }
@@ -1068,6 +1514,19 @@ struct Backend::Impl {
             return;
         refreshCounts();
         refreshActive();
+    }
+
+    // The poll runs only while the socket is down (armed on its close,
+    // stopped by "hello"), slower while the window is hidden.
+    void armPoll() {
+        stopPoll();
+        if (!wsReady && !authLost)
+            pollTimer =
+                app.addTimer(b._visible ? kPollMs : kPollHiddenMs, true, [this] { poll(); });
+    }
+    void stopPoll() {
+        if (pollTimer)
+            app.cancelTimer(pollTimer), pollTimer = 0;
     }
 
     // ── The socket ──────────────────────────────────────────────────────────
@@ -1095,6 +1554,8 @@ struct Backend::Impl {
                 if (a.expired() || authLost)
                     return;
                 ws.reset();
+                if (!pollTimer)
+                    armPoll();
                 wsTimer   = app.addTimer(wsBackoff, false, [this] {
                     wsTimer = 0;
                     openSocket();
@@ -1120,10 +1581,12 @@ struct Backend::Impl {
                 const bool again = wsEver;
                 wsReady = wsEver = true;
                 wsReadyAt        = base::nowMicros();
+                stopPoll();
                 if (again) { // the gap: counts, the open chat, my status
                     refreshCounts();
                     refreshActive();
                     loadMyStatus();
+                    refreshUnreadThreads();
                 }
             }
             return;
@@ -1132,6 +1595,10 @@ struct Backend::Impl {
         const std::string_view chId = root["broadcast"]["channel_id"].str();
         if (ev == "posted")
             onPosted(data);
+        else if (
+            ev == "thread_updated" || ev == "thread_follow_changed" || ev == "thread_read_changed"
+        )
+            onThreadEvent(ev, data, chId);
         else if (ev == "post_edited")
             onEdited(data);
         else if (ev == "post_deleted")
@@ -1148,20 +1615,29 @@ struct Backend::Impl {
             for (json::Value t : data["channel_times"])
                 viewedElsewhere(t.key(), t.integer());
         } else if (ev == "user_updated") {
-            mergeUser(data["user"]);
-            store.usersChanged();
+            store.usersChanged(mergeUser(data["user"]));
         } else if (ev == "preferences_changed" || ev == "preferences_deleted") {
             json::Document p;
             if (p.parse(std::string(data["preferences"].str()), nullptr)) {
                 if (ev == "preferences_deleted")
-                    for (json::Value x : p.root()) // a deleted favorite: off
+                    for (json::Value x : p.root()) { // a deleted favorite: off
                         if (x["category"].str() == "favorite_channel")
                             favorites.erase(std::string(x["name"].str()));
+                        else if (
+                            x["category"].str() == "display_settings" &&
+                            x["name"].str() == "collapsed_reply_threads"
+                        )
+                            crtPref.clear(); // back to the server's default
+                    }
                 if (ev == "preferences_changed")
                     applyPrefs(p.root());
+                crtSync();
                 for (ConvRef c = 0; c < store.conversationCount(); ++c) {
-                    const bool star = favorites.count(store.conversation(c).id) > 0;
-                    const bool hide = hiddenDms.count(showKey(c)) > 0;
+                    const model::Conversation &now  = store.conversation(c);
+                    const bool                 star = favorites.count(now.id) > 0;
+                    const bool                 hide = hiddenDms.count(showKey(c)) > 0;
+                    if (now.starred == star && (!now.isDirect() || now.member == !hide))
+                        continue; // unchanged: no copy of its meta
                     store.updateConversation(c, [&](model::Conversation &x) {
                         x.starred = star;
                         if (x.isDirect())
@@ -1213,10 +1689,10 @@ struct Backend::Impl {
         api("GET",
             "/channels/" + id,
             {},
-            [this, id, then](const json::Document &doc, const std::string &err) {
+            [this, id, then](json::Document &doc, const std::string &err) {
                 if (!err.empty())
                     return then ? then(kNoConv) : void();
-                auto chan = std::make_shared<json::Document>(copyDoc(doc));
+                auto chan = std::make_shared<json::Document>(std::move(doc));
                 api("GET",
                     str::concat({"/channels/", id, "/members/me"}),
                     {},
@@ -1402,7 +1878,7 @@ struct Backend::Impl {
         m.text     = text;
         m.pending  = true;
         for (const std::string &f : files)
-            m.extras().files.push_back(localFile(f));
+            m.extras().files.push_back(model::fileFromPath(f));
         store.addMessage(c, std::move(m));
         sends.push_back(s);
         const std::string markdown = toMarkdown(text, names);
@@ -1412,33 +1888,41 @@ struct Backend::Impl {
     }
 
     void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
-        // Read off the UI thread, then one multipart request.
-        auto parts = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+        // Read and build the multipart body off the UI thread (each file is
+        // held once, in the body), then one request.
+        struct Form {
+            std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
+            bool        any      = false;
+        };
+        auto form = std::make_shared<Form>();
         model::runInBackground(
             app,
-            [files, parts] {
+            [files, form, channel = std::string(convId(s->conv))] {
+                net::Multipart mp(form->boundary);
+                mp.field("channel_id", channel);
                 for (const std::string &f : files) {
                     std::string data;
-                    if (file::readAll(f, &data))
-                        parts->push_back({std::string(file::baseName(f)), std::move(data)});
+                    if (!file::readAll(f, &data))
+                        continue;
+                    const std::string_view name = file::baseName(f);
+                    mp.file("files", name, mime::fromNameOr(name), data);
+                    form->any = true;
                 }
+                form->type = mp.contentType();
+                form->body = mp.body();
             },
-            [this, a = std::weak_ptr<bool>(alive), s, markdown, parts] {
+            [this, a = std::weak_ptr<bool>(alive), s, markdown, form] {
                 if (a.expired())
                     return;
-                if (parts->empty())
+                if (!form->any)
                     return fail(s, "file_unreadable");
-                net::Multipart mp("msga-" + str::number(base::nowMicros()));
-                mp.field("channel_id", convId(s->conv));
-                for (const auto &[name, data] : *parts)
-                    mp.file("files", name, mime::fromNameOr(name), data);
                 net::Request req;
                 req.method = "POST";
                 req.url    = creds().server + "/api/v4/files";
                 req.headers.push_back({"Authorization", "Bearer " + creds().token});
                 req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
-                req.headers.push_back({"Content-Type", mp.contentType()});
-                req.body      = mp.body();
+                req.headers.push_back({"Content-Type", form->type});
+                req.body      = std::move(form->body);
                 req.timeoutMs = kUploadTimeoutMs;
                 transferClient().send(std::move(req), [this, a, s, markdown](net::Response r) {
                     if (a.expired())
@@ -1494,6 +1978,10 @@ struct Backend::Impl {
         m.pending        = false;
         if (!m.threadTs)
             m.threadTs = s->thread;
+        // A reply of mine: the server follows its thread for me (until I
+        // unfollow it); the socket confirms it later.
+        if (m.threadTs)
+            noteFollowing(postId(m.threadTs), true);
         const Ts ts = m.ts;
         store.removeMessage(s->conv, s->local);
         if (!store.findMessage(s->conv, ts)) {
@@ -1597,6 +2085,34 @@ model::ConvRef Backend::lastConversation() const {
 
 Backend::~Backend() = default;
 
+bool Backend::openCache(std::string dir) {
+    Impl &m = *_impl;
+    if (m.cache)
+        return false;
+    m.cache             = std::make_unique<cache::WorkspaceCache>(m.app, _store, std::move(dir));
+    m.cache->saveExtras = [&m](json::Writer &w) {
+        w.key("users").value(m.usersAt);
+        w.key("emoji").value(m.emojiAt);
+    };
+    json::Document meta;
+    const bool     warm = m.cache->load(&meta);
+    if (warm) {
+        const json::Value x = meta.root()["x"];
+        m.usersAt           = x["users"].integer();
+        m.emojiAt           = x["emoji"].integer();
+        // @username → user: mergeUser keeps it for what the network brings.
+        for (model::UserRef u = 0; u < _store.userCount(); ++u)
+            if (const model::User &usr = _store.user(u); !usr.placeholder && !usr.name.empty())
+                m.byName[usr.name] = u;
+    }
+    return warm;
+}
+
+void Backend::closeCache(bool keep) {
+    if (_impl->cache)
+        _impl->cache->close(keep);
+}
+
 bool Backend::ownsUrl(std::string_view url) const {
     return !_creds.server.empty() && str::startsWith(url, _creds.server + "/api/v4/");
 }
@@ -1631,7 +2147,38 @@ Backend::Capabilities Backend::capabilities() const {
     c.groupDms       = true;
     c.profileContact = false;
     c.slashCommands  = true;
+    c.threadsView    = _impl->crtOn(); // collapsed threads on for me
     return c;
+}
+
+void Backend::loadThreadsView(std::string cursor, ThreadsViewDone done) {
+    _impl->loadThreadsView(std::move(cursor), std::move(done));
+}
+
+void Backend::markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) {
+    _impl->markThreadRead(conv, root, ts);
+}
+
+bool Backend::canMarkThreadUnread(model::ConvRef conv, model::Ts root) const {
+    return conv < _store.conversationCount() && _impl->following(root);
+}
+
+void Backend::markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) {
+    if (canMarkThreadUnread(conv, root))
+        _impl->markThreadUnread(conv, root, ts);
+}
+
+bool Backend::threadFollowed(model::ConvRef conv, model::Ts root) const {
+    return conv < _store.conversationCount() && _impl->following(root);
+}
+
+bool Backend::canFollowThread(model::ConvRef conv, model::Ts root) const {
+    return conv < _store.conversationCount() && _impl->crtOn() && !_impl->postId(root).empty();
+}
+
+void Backend::setThreadFollowed(model::ConvRef conv, model::Ts root, bool follow) {
+    if (canFollowThread(conv, root))
+        _impl->setThreadFollowed(root, follow);
 }
 
 Backend::SelfPresence Backend::selfPresence() const {
@@ -1903,32 +2450,12 @@ void Backend::downloadFile(const std::string &url, std::string toPath, Done done
     req.timeoutMs = kUploadTimeoutMs;
     if (ownsUrl(url))
         addAuthHeader(req.headers);
-    plat::App &app  = _impl->app;
-    auto       held = std::make_shared<Done>(std::move(done));
-    _impl->downloads.push_back(held);
-    _impl->transferClient().send(
-        std::move(req), [this, &app, held, toPath = std::move(toPath)](net::Response r) {
-            std::erase(_impl->downloads, held);
-            Done        done = std::exchange(*held, nullptr);
-            std::string err  = r.error;
-            if (err.empty() && !r.ok())
-                err = str::concat({"http ", str::number(r.status)});
-            if (!err.empty()) {
-                if (done)
-                    done(false, err);
-                return;
-            }
-            auto body = std::make_shared<std::string>(std::move(r.body));
-            auto ok   = std::make_shared<bool>(false);
-            model::runInBackground(
-                app,
-                [body, ok, toPath] { *ok = file::writeAtomic(toPath, *body); },
-                [ok, done] {
-                    if (done)
-                        done(*ok, *ok ? std::string() : std::string("write_failed"));
-                }
-            );
-        }
+    model::downloadToFile(
+        _impl->transferClient(),
+        std::move(req),
+        std::move(toPath),
+        _impl->downloads,
+        std::move(done)
     );
 }
 
@@ -2080,7 +2607,7 @@ void Backend::loadMembers(model::ConvRef conv, MembersDone done) {
                     if (const UserRef r = _impl->mergeUser(u); r != kNoUser)
                         out.push_back(r);
             if (err.empty())
-                _store.usersChanged();
+                _store.usersTouched();
             if (done)
                 done(std::move(out), err);
         }
@@ -2099,7 +2626,7 @@ void Backend::search(std::string query, std::function<void(std::vector<SearchHit
         "POST",
         str::concat({"/teams/", _creds.teamId, "/posts/search"}),
         w.take(),
-        [this, done](const json::Document &doc, const std::string &err) {
+        [this, done](json::Document &doc, const std::string &err) {
             if (!err.empty()) {
                 if (done)
                     done({});
@@ -2107,7 +2634,7 @@ void Backend::search(std::string query, std::function<void(std::vector<SearchHit
             }
             // Replies name their roots by id: those are looked up first, so
             // a hit opens in its thread.
-            auto                     kept = std::make_shared<json::Document>(Impl::copyDoc(doc));
+            auto                     kept = std::make_shared<json::Document>(std::move(doc));
             std::vector<std::string> roots;
             for (json::Value p : kept->root()["posts"])
                 roots.emplace_back(p["root_id"].str());
@@ -2146,20 +2673,28 @@ void Backend::loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) {
                 done(false, {});
         });
     _impl->api(
-        "GET", "/posts/" + id, {}, [this, done](const json::Document &doc, const std::string &err) {
+        "GET", "/posts/" + id, {}, [this, done](json::Document &doc, const std::string &err) {
             if (!err.empty()) {
                 if (done)
                     done(false, {});
                 return;
             }
             // A reply: its root's Ts first (threadTs), fetched when not known.
-            auto kept = std::make_shared<json::Document>(Impl::copyDoc(doc));
+            auto kept = std::make_shared<json::Document>(std::move(doc));
             _impl->ensureRoots({std::string(kept->root()["root_id"].str())}, [this, kept, done] {
                 if (done)
                     done(true, _impl->toMessage(kept->root()));
             });
         }
     );
+}
+
+void Backend::setWindowVisible(bool visible) {
+    if (visible == _visible)
+        return;
+    _visible = visible;
+    if (_impl->pollTimer) // the socket is down: the poll at the new pace
+        _impl->armPoll();
 }
 
 void Backend::resolveUser(model::UserRef u) {

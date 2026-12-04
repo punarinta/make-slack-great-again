@@ -31,6 +31,9 @@
 //  - opening a conversation lands on its first unread message (a third down
 //    the viewport), or where it was left when it was shown before;
 //  - Settings → Threads "Inline": a reply bar expands the thread under it;
+//  - "Hide thread" (Store::setThreadHidden): the message stays, without its
+//    reply bar and inline replies, until a newer reply comes or "Show
+//    thread" on it;
 //  - Block Kit headers, dividers, images and tables (tables: at most ten
 //    rows, "Open full table"), shared-message cards, canvas cards, PDF
 //    previews; link previews' "×" (Remove preview / Hide preview);
@@ -80,8 +83,8 @@ public:
 
     // The workspace's first load (no conversations yet) —
     // the loading state even with no conversation shown.
-    void setWaiting(bool on);
-    bool waiting() const { return _waiting; }
+    void setWaiting(bool on, bool connectionLost = false);
+    bool waiting() const { return _workspaceState != State::None; }
 
     // Settings → Threads changed (Context::threadsInline): inline threads
     // close; the rows are rebuilt.
@@ -104,6 +107,7 @@ public:
         bool     operator==(const TextPos &o) const { return ts == o.ts && offset == o.offset; }
     };
     bool        hasSelection() const;
+    bool        selectionCovers(Ts ts) const; // the selection reaches message ts
     std::string selectedText() const; // include author and time when copying multiple messages
     void        clearSelection();
     void        select(TextPos anchor, TextPos focus);
@@ -140,7 +144,7 @@ public:
     std::string              itemLabel(size_t i) const; // Day: "Today"; Divider: "3 replies"
     // What the empty list shows, and its text (the hint under the ring, or
     // "No messages yet").
-    enum class State : uint8_t { None, Loading, Empty };
+    enum class State : uint8_t { None, Loading, Reconnecting, Empty };
     State              state() const;
     std::string        stateText() const;
     const std::string &typingText() const;
@@ -165,7 +169,7 @@ public:
     // Tests: how many times a message row was (re)bound so far.
     int                   rowBinds() const { return _rowBinds; }
     bool                  flashing(Ts ts) const { return ts == _flashTs; }
-    void                  openMenu(Ts ts, ui::PointF windowPos);
+    bool                  openMenu(Ts ts, ui::PointF windowPos, const std::string &link = {});
     // The menus as data, and what their items do (tests drive these). Items,
     // order, wording and icons are in message_list.cpp.
     enum MenuId : int {
@@ -199,6 +203,10 @@ public:
         kDeleteFile, // "Delete image…" / "Delete file…"
         kAllowAsker, // agent thread links (Context::agentLink)
         kUnlinkAgent,
+        kAddReaction,
+        kCopySelection, // "Copy selected text": shown while text is selected
+        kHideThread,    // Store::setThreadHidden
+        kShowThread,
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };
@@ -239,6 +247,9 @@ public:
     // ── Internal (rows): state the rows read and the actions they take ─────
     void               applySelection(MessageRow &row) const;
     bool               threadOpen(Ts root) const; // its reply bar says "Close thread"
+    // The conversation's list (not the thread panel) leaves out this root's
+    // thread: hidden (Store::threadHidden).
+    bool               threadHiddenHere(Ts root) const;
     bool               inlineOpen(Ts root) const { return has(_inlineThreads, root); }
     void               replyBarClicked(Ts root);
     // Link previews off (Settings), or dismissed with the "×".
@@ -284,6 +295,8 @@ private:
     void toggleQuickReaction(const std::string &name);
     void placeFileBar();
     bool applyJump();
+    // Rows whose thread was hidden or shown since the last look are bound again.
+    void hiddenThreadsChanged();
 
 public:
     std::vector<Ts> threadRoots(Ts except) const; // for "Move to thread…"
@@ -359,7 +372,11 @@ private:
     int                        _rowBinds  = 0;
     uint32_t                   _bodyEpoch = 0;
     MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
-    bool                       _loadingOlder = false, _loadingThread = false, _waiting = false;
+    bool                       _loadingOlder = false, _loadingThread = false;
+    State                      _workspaceState = State::None;
+    // The hidden threads' roots as last drawn, at this Store local revision.
+    std::vector<Ts>            _hiddenRoots;
+    uint64_t                   _seenLocalRev = 0;
     // Selection.
     TextPos                    _selAnchor, _selFocus;
     bool                       _selDragging = false;

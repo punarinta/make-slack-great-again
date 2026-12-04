@@ -288,7 +288,7 @@ void SlackBackend::submitForm(
             {"view_id", form.id},
             {"state", mapjson::formState(form, answers)},
         }),
-        [this, form, done = std::move(done)](const json::Document &doc, const std::string &err) {
+        [form, done = std::move(done)](const json::Document &doc, const std::string &err) {
             if (err == "cancelled")
                 return;
             FormResult r;

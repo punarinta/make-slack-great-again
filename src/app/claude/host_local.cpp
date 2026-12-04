@@ -5,6 +5,8 @@
 #include "app/claude/progress.h"
 #include "app/claude/transcript.h"
 #include "app/model/jobs.h"
+#include "base/host.h"
+#include "base/time.h"
 #include "base/file.h"
 #include "base/i18n.h"
 
@@ -38,7 +40,50 @@ void LocalHost::useHook(const std::string &exe) {
 }
 
 std::vector<SessionInfo> LocalHost::scan(JobStateCache *cache) {
-    return scanSessions(_paths, nullptr, cache);
+    if (!base::host::sandboxed())
+        return scanSessions(_paths, nullptr, cache);
+    std::vector<SessionInfo> out = scanSessions(_paths, nullptr, cache, &_hostAlive);
+    probeAlive();
+    return out;
+}
+
+void LocalHost::probeAlive() {
+    // Asked again when the pid files changed, else at the idle sweep's pace.
+    constexpr int64_t kReaskMs = 10'000;
+    const int64_t     now      = base::monotonicMs();
+    if (_probing || (_hostAlive.wanted == _hostAlive.asked && now - _probedAtMs < kReaskMs))
+        return;
+    if (_hostAlive.wanted.empty() && _hostAlive.asked.empty())
+        return;
+    _probing  = true;
+    auto want = std::make_shared<std::vector<int64_t>>(_hostAlive.wanted);
+    auto got  = std::make_shared<std::vector<int64_t>>();
+    model::runInBackground(
+        _app,
+        [want, got] {
+            *got = aliveProcesses(*want);
+            std::sort(got->begin(), got->end());
+        },
+        [this, alive = std::weak_ptr<bool>(_alive), want, got] {
+            const std::shared_ptr<bool> a = alive.lock();
+            if (!a || !*a)
+                return;
+            _probing       = false;
+            _probedAtMs    = base::monotonicMs();
+            // What the scan took for alive before the answer, for these pids.
+            const auto has = [](const std::vector<int64_t> &v, int64_t p) {
+                return std::binary_search(v.begin(), v.end(), p);
+            };
+            std::vector<int64_t> before;
+            for (const int64_t p : *want)
+                if (has(_hostAlive.alive, p) || !has(_hostAlive.asked, p))
+                    before.push_back(p);
+            _hostAlive.asked = std::move(*want);
+            _hostAlive.alive = std::move(*got);
+            if (before != _hostAlive.alive && onChanged)
+                onChanged(); // a rescan with the answer
+        }
+    );
 }
 
 std::function<std::vector<SessionInfo>()> LocalHost::scanner() const {

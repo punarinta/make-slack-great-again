@@ -479,6 +479,56 @@ TEST("image: animations decode at the asked size, frame by frame") {
         CHECK(a.frame.width() == 80 && a.frame.height() == 60);
 }
 
+TEST("image: animation off paints a still and holds one frame, not all of them") {
+    Env e(false);
+    e.images.setAnimate(false);
+    auto *img = e.win->root().add<CachedImage>(
+        e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    img->setAnimated(true);
+    img->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    const float  s   = img->windowScale();
+    const size_t one = size_t(std::lround(80 * s)) * size_t(std::lround(60 * s)) * 4;
+    CHECK(e.images.bytes() == one);
+    uint32_t px = 0;
+    REQUIRE(app().platform().testHooks()->readPixel(e.win->native(), 40, 30, &px));
+    CHECK(px != ui::color(ui::C::Border)); // painted, not the placeholder
+    // On again: the frames are asked for.
+    e.images.setAnimate(true);
+    img->update();
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    CHECK(e.images.bytes() > one);
+}
+
+TEST("image: an animation no longer painted gives its frames back to the cache") {
+    Env   e(false);
+    auto *img = e.win->root().add<CachedImage>(
+        e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    img->setAnimated(true);
+    img->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    REQUIRE(e.images.bytes() > 0);
+    CHECK(e.images.cachedBytes() == 0); // in use: outside the budget
+    // Hidden (a pooled row, a window in the tray): after a few frame steps
+    // without a paint the frames count against the budget again.
+    img->setVisible(false);
+    CHECK(until([&] { return e.images.cachedBytes() == e.images.bytes(); }, 3000));
+    // Shown again: taken back from the cache, no new decode.
+    const size_t entries = e.images.entryCount();
+    img->setVisible(true);
+    pump();
+    CHECK(e.images.pending() == 0 && e.images.entryCount() == entries);
+    CHECK(until([&] { return e.images.cachedBytes() == 0; }, 1000));
+}
+
 TEST("image: a GIPHY .webp picture paints and animates where WebP is compiled in") {
     // Red for 100 ms, then blue for 150 ms, looping (tests/assets/webp).
     Env               e(false);
@@ -1300,6 +1350,50 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 } // namespace
 
+TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
+    Env                         e(false);
+    const int64_t               start = base::nowSecs() - 7200;
+    const Ts                    root  = start * 1000000;
+    std::vector<model::Message> channel;
+    channel.push_back(msg(0, start, "Thread root"));
+    for (int i = 1; i <= 60; ++i)
+        channel.push_back(msg(0, start + i, "Channel history"));
+    const ConvRef               conv = addConv(e.store, std::move(channel));
+    std::vector<model::Message> replies;
+    for (int i = 1; i <= 60; ++i) {
+        auto reply     = msg(1, start + 60 + i, "Thread reply");
+        reply.threadTs = root;
+        replies.push_back(std::move(reply));
+    }
+    e.store.addPage(conv, std::move(replies));
+
+    auto      &list      = e.list->list();
+    const auto pressHome = [&] {
+        list.focus();
+        auto &hooks = *app().platform().testHooks();
+        hooks.injectKey(e.win->native(), plat::Key::Home, true);
+        hooks.injectKey(e.win->native(), plat::Key::Home, false);
+        pump();
+    };
+    e.list->showThread(conv, root);
+    pump();
+    list.scrollToBottom();
+    pump();
+    REQUIRE(list.scrollOffset() > 0);
+    pressHome();
+    CHECK(list.scrollOffset() == 0);
+    CHECK(e.row(root) != nullptr);
+
+    e.list->showConversation(conv);
+    pump();
+    list.scrollToBottom();
+    pump();
+    const float channelEnd = list.scrollOffset();
+    REQUIRE(channelEnd > 0);
+    pressHome();
+    CHECK(list.scrollOffset() == channelEnd);
+}
+
 TEST("thread: download fetches the thread and writes it in the background, past the panel") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
@@ -1479,7 +1573,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
         menuLabels(e.list->menuItems(linked)),
         "Reply in thread|Get notified about new replies|-|Copy link|Copy link from message|"
         "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
-        "Summarize down"
+        "Summarize down|Add reaction"
     );
     const auto items = e.list->menuItems(linked);
     CHECK_STR(items[0].hint, "T");
@@ -1534,7 +1628,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
         menuLabels(e.list->menuItems(mine)),
         "Reply in thread|Turn off notifications for replies|-|Edit message|-|Copy link|"
         "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
-        "Move to thread…|Summarize down|-|Delete message…"
+        "Move to thread…|Summarize down|Add reaction|-|Delete message…"
     );
     e.list->runMenuAction(mine, M::kEdit);
     CHECK(editing == mine);
@@ -2056,7 +2150,7 @@ TEST("actions: a remote CSV's Preview downloads it to a temporary file, removed 
     CHECK_FALSE(file::exists(e.backend.asked.back().to));
 }
 
-TEST("actions: hovering an avatar asks for the profile card; right click on the row is nothing") {
+TEST("actions: right click on a message opens its menu, and R opens the reaction picker") {
     Env            e(true);
     const ConvRef  eng      = e.conv("C0ENG");
     model::UserRef hovered  = model::kNoUser;
@@ -2078,10 +2172,70 @@ TEST("actions: hovering an avatar asks for the profile card; right click on the 
     h->injectPointerMove(e.win->native(), {av.x + 400, av.y + 30});
     pump(2);
     CHECK(lastMode == 0);
+    auto openContext = [&](ui::PointF point) {
+        h->injectPointerMove(e.win->native(), {point.x, point.y});
+        pump(2);
+        h->injectButton(e.win->native(), plat::Button::Right, true);
+        h->injectButton(e.win->native(), plat::Button::Right, false);
+        pump(4);
+        return static_cast<ui::Menu *>(e.win->topPopup());
+    };
+    auto *menu = openContext({av.x + 5, av.y + 5});
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()) == menuLabels(e.list->menuItems(last.ts)));
+    menu->close();
+    menu = openContext({av.x + 400, av.y + 30});
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()) == menuLabels(e.list->menuItems(last.ts)));
+    h->injectKey(e.win->native(), plat::Key::R, true);
+    h->injectKey(e.win->native(), plat::Key::R, false);
+    pump(4);
+    REQUIRE(e.win->topPopup() && e.win->topPopup() != menu);
+    static_cast<EmojiPicker *>(e.win->topPopup())->pick("tada");
+    pump(4);
+    const auto &reactions = e.store.findMessage(eng, last.ts)->reactions;
+    CHECK(std::any_of(reactions.begin(), reactions.end(), [&](const model::Reaction &r) {
+        return r.name == "tada" && e.store.reactedByMe(r);
+    }));
+}
+
+TEST("actions: right clicking a link keeps the message menu and offers the clicked address") {
+    Env                         e(false);
+    const int64_t               t0 = base::nowSecs() - 3600;
+    const Ts                    ts = t0 * 1000000;
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "<https://first.test|First> and <https://second.test|Second>"));
+    const ConvRef ch = addConv(e.store, std::move(ms));
+    e.list->showConversation(ch);
+    pump(8);
+    auto *row = static_cast<MessageRow *>(e.row(ts));
+    REQUIRE(row && !row->selectionLabels().empty());
+    auto      *label = static_cast<RichLabel *>(row->selectionLabels().front());
+    auto      *h     = app().platform().testHooks();
+    const auto hit   = label->textLayout()->selectionRects(10, 11);
+    REQUIRE(!hit.empty());
+    const auto p = label->mapToWindow(
+        {label->textOrigin().x + hit[0].x + hit[0].w / 2,
+         label->textOrigin().y + hit[0].y + hit[0].h / 2}
+    );
+    h->injectPointerMove(e.win->native(), {p.x, p.y});
+    pump(2);
     h->injectButton(e.win->native(), plat::Button::Right, true);
     h->injectButton(e.win->native(), plat::Button::Right, false);
     pump(4);
-    CHECK(e.win->topPopup() == nullptr);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()).starts_with(menuLabels(e.list->menuItems(ts))));
+    const auto &items = menu->items();
+    const auto  copy  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kCopyLinkUrl;
+    });
+    REQUIRE(copy != items.end());
+    menu->setCurrent(int(copy - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK_STR(clipboard(), "https://second.test");
 }
 
 TEST("actions: the hover toolbar — react, reply, forward, save, more; save toggles") {
@@ -2209,7 +2363,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(menuLabels(e.list->menuItems(last.ts)).find("agent") == std::string::npos);
 }
 
-TEST("actions: the file bar on hovered files; right click on them does nothing") {
+TEST("actions: the file bar on hovered files; right click opens the message menu") {
     Env           e(true);
     const ConvRef general = e.conv("C0GENERAL");
     std::string   shared;
@@ -2277,7 +2431,9 @@ TEST("actions: the file bar on hovered files; right click on them does nothing")
     h->injectButton(e.win->native(), plat::Button::Right, true);
     h->injectButton(e.win->native(), plat::Button::Right, false);
     pump(2);
-    CHECK(e.win->topPopup() == nullptr);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    CHECK(menuLabels(menu->items()) == menuLabels(e.list->menuItems(csvTs)));
 }
 
 TEST("actions: the file bar reacts to an image thumbnail too") {
@@ -2510,6 +2666,16 @@ TEST("actions: the delete, move to thread and reminder dialogs and the CSV viewe
     CHECK_STR(rows[0][1], "b,c");
     CHECK_STR(rows[0][2], "d\"e");
     CHECK(parseCsv("x;y;z\n")[0].size() == 3);
+    // Past `keep`, rows are only counted, the same rows as a full parse.
+    {
+        const std::string big = "h1,h2\n\"q\n1\",2\n\n,\n3,4\n5,6";
+        size_t            n   = 0;
+        const auto        two = parseCsv(big, 2, &n);
+        CHECK(n == parseCsv(big).size());
+        CHECK(n == 5); // the "," line is a row of two empty cells
+        REQUIRE(two.size() == 2);
+        CHECK_STR(two[1][0], "q\n1");
+    }
     ui::Popup *v = showTableViewer(*e.win, readCsvFile(asset("files/signups-week-37.csv")));
     REQUIRE(v != nullptr);
     pump(2);
@@ -3136,12 +3302,20 @@ TEST("actions: Summarize down without an AI provider says so and links to the se
     const Ts ts = firstTs(e.store, eng, "search index");
     REQUIRE(ts != 0);
     // Not wired (no Context::ai): shown, disabled.
-    CHECK_FALSE(e.list->menuItems(ts).back().enabled);
-    e.ctx.ai         = &ai;
-    const auto items = e.list->menuItems(ts);
-    CHECK_STR(items.back().label, "Summarize down");
-    CHECK(items.back().icon == uint16_t(gfx::Icon::Sparkles));
-    CHECK(items.back().enabled); // always offered; the notice explains
+    const auto isSummary = [](const ui::MenuItem &item) {
+        return item.id == MessageList::kSummarize;
+    };
+    const auto disabledItems = e.list->menuItems(ts);
+    const auto disabled      = std::find_if(disabledItems.begin(), disabledItems.end(), isSummary);
+    REQUIRE(disabled != disabledItems.end());
+    CHECK_FALSE(disabled->enabled);
+    e.ctx.ai           = &ai;
+    const auto items   = e.list->menuItems(ts);
+    const auto summary = std::find_if(items.begin(), items.end(), isSummary);
+    REQUIRE(summary != items.end());
+    CHECK_STR(summary->label, "Summarize down");
+    CHECK(summary->icon == uint16_t(gfx::Icon::Sparkles));
+    CHECK(summary->enabled); // always offered; the notice explains
     e.list->runMenuAction(ts, MessageList::kSummarize);
     CHECK(model::jobs().count() == 0); // fails fast: no job, no fetches
     ui::Popup *dlg = e.win->topPopup();
@@ -3301,7 +3475,7 @@ ui::Event key(plat::Key k, uint32_t mods) {
 
 } // namespace
 
-TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears") {
+TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Escape clears") {
     Env                         e(false);
     const int64_t               t0 = base::nowSecs() - 3600;
     std::vector<model::Message> ms;
@@ -3345,12 +3519,35 @@ TEST("selection: drag positions, across messages, Ctrl+C copies, Escape clears")
     ui::Event locked = key(plat::Key::C, plat::primaryMod() | plat::ModNum | plat::ModCaps);
     CHECK(e.list->onEvent(locked));
     CHECK_STR(clipboard(), expected);
+    // The menu of a message the selection reaches offers to copy just the
+    // selection (it takes the Ctrl+C hint); one outside it doesn't.
+    auto hintOf = [](const std::vector<ui::MenuItem> &items, int id) {
+        for (const ui::MenuItem &it : items)
+            if (it.id == id)
+                return it.hint;
+        return std::string("?");
+    };
+    for (Ts ts : {a, b}) {
+        const auto items = e.list->menuItems(ts);
+        CHECK(menuLabels(items).find("Copy selected text|Copy message|") != std::string::npos);
+        CHECK_STR(hintOf(items, MessageList::kCopySelection), "Ctrl+C");
+        CHECK_STR(hintOf(items, MessageList::kCopyText), "");
+    }
+    {
+        const auto items = e.list->menuItems(d);
+        CHECK(menuLabels(items).find("Copy selected text") == std::string::npos);
+        CHECK_STR(hintOf(items, MessageList::kCopyText), "Ctrl+C");
+    }
+    app().platform().setClipboardText("before");
+    e.list->runMenuAction(b, MessageList::kCopySelection);
+    CHECK_STR(clipboard(), expected);
     ui::Event esc = key(plat::Key::Escape, 0);
     CHECK(e.list->onEvent(esc));
     CHECK_FALSE(e.list->hasSelection());
     CHECK(lab->selectionTo() == 0);
     ui::Event copy2 = key(plat::Key::C, plat::primaryMod());
     CHECK_FALSE(e.list->onEvent(copy2)); // nothing selected: not ours
+    CHECK(menuLabels(e.list->menuItems(a)).find("Copy selected text") == std::string::npos);
 }
 
 TEST("selection: bot alert text in a legacy attachment can be dragged and copied") {
@@ -4264,6 +4461,77 @@ TEST("blocks: a remove preview on my own message goes to the backend") {
     pump(4);
     CHECK(store.findMessage(c, ts)->attachments().empty());
     win.reset();
+}
+
+TEST("threads: Hide thread drops the reply bar, the message stays; Show thread brings it back") {
+    using M = MessageList;
+    Env                         e(false);
+    const int64_t               t0 = base::nowSecs() - 3 * 86400, t1 = base::nowSecs() - 3600;
+    std::vector<model::Message> ms;
+    ms.push_back(msg(1, t0, "the agent's long run"));
+    ms.push_back(msg(1, t1, "today"));
+    const ConvRef  c    = addConv(e.store, std::move(ms));
+    const Ts       root = t0 * 1000000;
+    model::Message r    = msg(1, t0 + 60, "a reply");
+    r.threadTs          = root;
+    e.store.addMessage(c, std::move(r));
+    e.list->showConversation(c);
+    pump();
+    e.list->scrollToMessage(root, false, false);
+    pump(6);
+    const size_t items = e.list->items().size();
+    const auto   bar   = [&] {
+        ui::View *row = e.row(root);
+        return row && findLeaf(row, "1 reply") != nullptr;
+    };
+    REQUIRE(bar());
+    // Only a thread with replies offers it, after Mute thread.
+    CHECK(
+        menuLabels(e.list->menuItems(root)).find("Mute thread|Hide thread|") != std::string::npos
+    );
+    CHECK(menuLabels(e.list->menuItems(t1 * 1000000)).find("Hide thread") == std::string::npos);
+
+    // Hidden: the message stays where it was, without its reply bar, and its
+    // menu says Show thread.
+    e.list->runMenuAction(root, M::kHideThread);
+    pump(4);
+    CHECK(e.store.threadHidden(c, root));
+    CHECK(e.list->items().size() == items);
+    CHECK(e.row(root) != nullptr);
+    CHECK_FALSE(bar());
+    CHECK(
+        menuLabels(e.list->menuItems(root)).find("Mute thread|Show thread|") != std::string::npos
+    );
+    // A reaction or an edit doesn't bring it back.
+    e.store.updateMessage(c, root, [](model::Message &m) { m.text = "edited"; });
+    pump(4);
+    CHECK_FALSE(bar());
+
+    // Show thread: the bar is back.
+    e.list->runMenuAction(root, M::kShowThread);
+    pump(4);
+    CHECK_FALSE(e.store.threadHidden(c, root));
+    CHECK(bar());
+
+    // Hidden again; a newer reply (mine too) brings it back by itself.
+    e.list->runMenuAction(root, M::kHideThread);
+    pump(4);
+    CHECK_FALSE(bar());
+    model::Message mine = msg(0, t1 + 20, "back to it");
+    mine.threadTs       = root;
+    e.store.addMessage(c, std::move(mine));
+    pump(4);
+    CHECK_FALSE(e.store.threadHidden(c, root));
+    CHECK(findLeaf(e.row(root), "2 replies") != nullptr);
+
+    // In the thread panel, any of its messages hides the thread.
+    e.list->showThread(c, root);
+    pump();
+    const Ts reply = (t0 + 60) * 1000000;
+    CHECK(menuLabels(e.list->menuItems(reply)).find("Hide thread") != std::string::npos);
+    e.list->runMenuAction(reply, M::kHideThread);
+    CHECK(e.store.threadHidden(c, root));
+    CHECK(menuLabels(e.list->menuItems(root)).find("Show thread") != std::string::npos);
 }
 
 TEST("threads: inline, the reply bar opens the replies under the message, and closes them") {

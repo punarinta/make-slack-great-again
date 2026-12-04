@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace plat {
@@ -468,6 +469,12 @@ public:
     // Same, with a token from an event (Wayland needs one to raise a window
     // on user request; elsewhere it is ignored).
     virtual void   activateWithToken(std::string_view token) { activate(); }
+    // Raise + focus without the Wayland re-map activate() does to recover a
+    // minimised window: the compositor opens the recreated toplevel on the
+    // current workspace, so that path moves the window. In-place cannot
+    // un-minimise, and whether it focuses is up to the compositor's
+    // xdg-activation policy. Identical to activate() everywhere else.
+    virtual void   activateInPlace() { activate(); }
 
     // Keep the window above other windows ("Pin window on top"): the X11
     // _NET_WM_STATE_ABOVE state, HWND_TOPMOST, NSFloatingWindowLevel.
@@ -658,6 +665,14 @@ struct FileDialogResult {
     enum class Status : uint8_t { Chosen, Cancelled, Unavailable };
     Status                   status = Status::Cancelled;
     std::vector<std::string> paths; // non-empty exactly when Chosen
+
+    // Chosen with these paths; none = Cancelled.
+    static FileDialogResult of(std::vector<std::string> paths) {
+        FileDialogResult r;
+        r.status = paths.empty() ? Status::Cancelled : Status::Chosen;
+        r.paths  = std::move(paths);
+        return r;
+    }
 };
 
 enum class StandardDir : uint8_t {

@@ -42,6 +42,43 @@ TEST("file: atomic write creates parents and replaces content") {
     CHECK(file::remove(dir));
 }
 
+TEST("file: a part writer puts the file in place whole, or leaves nothing") {
+    const std::string dir  = tempDir();
+    const std::string path = file::join(dir, "d/clip.bin");
+    {
+        file::PartWriter w(path);
+        REQUIRE(w.write("abc", 3));
+        REQUIRE(w.write("defg", 4));
+        CHECK(file::exists(path + ".part"));
+        CHECK_FALSE(file::exists(path)); // not before commit
+        REQUIRE(w.commit());
+        CHECK_FALSE(w.commit()); // once
+    }
+    std::string got;
+    REQUIRE(file::readAll(path, &got));
+    CHECK(got == "abcdefg");
+    CHECK_FALSE(file::exists(path + ".part"));
+    // Never committed (a cancel): the .part goes, the old file stays.
+    {
+        file::PartWriter w(path);
+        REQUIRE(w.write("new", 3));
+    }
+    CHECK_FALSE(file::exists(path + ".part"));
+    REQUIRE(file::readAll(path, &got));
+    CHECK(got == "abcdefg");
+    // Nothing written: an empty file.
+    const std::string empty = file::join(dir, "d/empty.bin");
+    {
+        file::PartWriter w(empty, 0600);
+        REQUIRE(w.commit(false));
+    }
+    CHECK(file::size(empty) == 0);
+    file::remove(path);
+    file::remove(empty);
+    file::remove(file::join(dir, "d"));
+    CHECK(file::remove(dir));
+}
+
 TEST("file: path strings") {
     CHECK(file::dirName("a/b/c.txt") == "a/b");
     CHECK(file::dirName("c.txt") == "");

@@ -5,6 +5,8 @@
 #include "base/str.h"
 #include "base/time.h"
 
+#include <functional>
+
 #ifdef MSGA_HOST_EXEC
 #include <cerrno>
 #include <csignal>
@@ -221,13 +223,16 @@ std::string selfCommand() {
 
 #endif
 
-bool hostAccessFrom(std::string_view flatpakInfo) {
-    // [Context] filesystems=…;host;… and [Session Bus Policy]
-    // org.freedesktop.Flatpak=talk; an override that takes either away
-    // leaves it out of the file.
+namespace {
+
+// Each key=value line of an ini file, with its "[section]" (brackets kept).
+void forEachIniEntry(
+    std::string_view text,
+    const std::function<
+        void(std::string_view section, std::string_view key, std::string_view value)> &fn
+) {
     std::string   section;
-    bool          files = false, spawn = false;
-    str::Splitter lines(flatpakInfo, '\n');
+    str::Splitter lines(text, '\n');
     for (std::string_view line; lines.next(&line);) {
         line = str::trim(line);
         if (!line.empty() && line.front() == '[') {
@@ -235,39 +240,43 @@ bool hostAccessFrom(std::string_view flatpakInfo) {
             continue;
         }
         const size_t eq = line.find('=');
-        if (eq == std::string_view::npos)
-            continue;
-        const std::string_view key = line.substr(0, eq), value = line.substr(eq + 1);
-        if (section == "[Context]" && key == "filesystems") {
-            str::Splitter fs(value, ';');
-            for (std::string_view f; fs.next(&f);)
-                files = files || f == "host" || f == "host:rw";
-        } else if (section == "[Session Bus Policy]" && key == "org.freedesktop.Flatpak") {
-            spawn = value == "talk" || value == "own";
-        }
+        if (eq != std::string_view::npos)
+            fn(section, line.substr(0, eq), line.substr(eq + 1));
     }
+}
+
+} // namespace
+
+bool hostAccessFrom(std::string_view flatpakInfo) {
+    // [Context] filesystems=…;host;… and [Session Bus Policy]
+    // org.freedesktop.Flatpak=talk; an override that takes either away
+    // leaves it out of the file.
+    bool files = false, spawn = false;
+    forEachIniEntry(
+        flatpakInfo, [&](std::string_view section, std::string_view key, std::string_view value) {
+            if (section == "[Context]" && key == "filesystems") {
+                str::Splitter fs(value, ';');
+                for (std::string_view f; fs.next(&f);)
+                    files = files || f == "host" || f == "host:rw";
+            } else if (section == "[Session Bus Policy]" && key == "org.freedesktop.Flatpak") {
+                spawn = value == "talk" || value == "own";
+            }
+        }
+    );
     return files && spawn;
 }
 
 std::string exportedLauncher(std::string_view flatpakInfo) {
     // An ini file: the keys looked for under their sections.
-    std::string   section, name, appPath;
-    str::Splitter lines(flatpakInfo, '\n');
-    for (std::string_view line; lines.next(&line);) {
-        line = str::trim(line);
-        if (!line.empty() && line.front() == '[') {
-            section = std::string(line);
-            continue;
+    std::string name, appPath;
+    forEachIniEntry(
+        flatpakInfo, [&](std::string_view section, std::string_view key, std::string_view value) {
+            if (section == "[Application]" && key == "name")
+                name = std::string(value);
+            else if (section == "[Instance]" && key == "app-path")
+                appPath = std::string(value);
         }
-        const size_t eq = line.find('=');
-        if (eq == std::string_view::npos)
-            continue;
-        const std::string_view key = line.substr(0, eq), value = line.substr(eq + 1);
-        if (section == "[Application]" && key == "name")
-            name = std::string(value);
-        else if (section == "[Instance]" && key == "app-path")
-            appPath = std::string(value);
-    }
+    );
     if (name.empty() || appPath.empty())
         return {};
     const size_t at = appPath.find(str::concat({"/app/", name, "/"}));

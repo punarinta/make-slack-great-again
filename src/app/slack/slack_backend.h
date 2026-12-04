@@ -55,6 +55,9 @@ public:
     // Fired (UI thread) when a later call finds the credentials dead.
     std::function<void(const std::string &error)> onAuthLost;
 
+    // Reachability of the requests the workspace loading screen is waiting for.
+    std::function<void(bool lost)> onConnectionLostChanged;
+
     // ── The workspace cache (slack_backend.cpp) ─────────────────────────────
     // Opens this workspace's disk cache (app/cache/workspace_cache.h: the
     // accounts controller does at activation; tests opt in) and fills the
@@ -269,6 +272,9 @@ public:
     RtmPresence                             *presenceLinkForTest() const; // null: OAuth
     // The wall clock nowSecs() reads (0: the real one).
     void setNowSecsForTest(int64_t secs) { _nowSecsForTest = secs; }
+    // How many of the open chat's polled head pages were mapped (tests: an
+    // unchanged one isn't).
+    int  headPagesMappedForTest() const;
     // readCall, for the tests of the lanes.
     void readCallForTest(std::string method, std::string form, ApiDone done, bool background) {
         readCall(std::move(method), std::move(form), std::move(done), background);

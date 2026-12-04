@@ -7,6 +7,7 @@ add_library(msga_app_core STATIC
     model/image_size.cpp
     model/backend.cpp
     model/jobs.cpp
+    model/download.cpp
     model/timers.cpp
     cache/workspace_cache.cpp
     auth/workspaces.cpp
@@ -56,7 +57,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_BUILD_TYPE STREQUAL "Debug" AND 
 endif()
 # Both "app/model/…" and "model/…" resolve (screens use the short form).
 target_include_directories(msga_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(msga_app_core PUBLIC msga_base plat msga_flags PRIVATE msga_stb)
+target_link_libraries(msga_app_core PUBLIC msga_base plat msga_flags PRIVATE msga_net msga_stb)
 
 # msga_app_slack — the Slack service: sign-in (session cookie via a driven
 # browser or a paste, OAuth app keys), the Web API, the workspace backend.

@@ -42,10 +42,6 @@ using model::UserRef;
 
 // ── Shared helpers (backend_internal.h) ─────────────────────────────────────
 
-int64_t nowMs() {
-    return base::nowMicros() / 1000;
-}
-
 std::string loginName() {
     std::string n = base::env("USER");
     if (n.empty())
@@ -261,6 +257,8 @@ void Backend::loadKnown() {
         t.lastRead        = model::parseTs(o["lastRead"].str());
         t.localName       = o["localName"].str();
         t.standalone      = o["standalone"].boolean();
+        t.forkOf          = o["forkOf"].str(); // a /btw's parent, as launched
+        t.forkPinned      = !t.forkOf.empty();
         t.role            = o["role"].str();
         t.starred         = o["starred"].boolean();
         t.muted           = o["muted"].boolean();
@@ -338,6 +336,8 @@ void Backend::saveKnown() {
             w.key("localName").value(t.localName);
         if (t.standalone)
             w.key("standalone").value(true); // a branch opened as a session
+        if (t.forkPinned && !t.forkOf.empty())
+            w.key("forkOf").value(t.forkOf); // a /btw: its parent, never guessed again
         if (const std::string role = roleOf(t); role != kGeneralist)
             w.key("role").value(role);
         if (t.starred)
@@ -1697,7 +1697,9 @@ void Backend::applyReactions(const std::string &convId, std::vector<Visible> &li
 // parent, so the family is read off the transcripts: sessions whose first
 // item is the same are one family, and each younger member is a fork of the
 // older one it shares the longest start with. The thread's root is the fork's
-// first prompt after that shared start.
+// first prompt after that shared start. A /btw msga launched needs no
+// family: its parent is known (forkPinned), which a compacted parent's fork —
+// a copy from the summary on — couldn't be told by.
 
 bool Backend::asThread(const Tracked &t) const {
     return !t.forkOf.empty() && !t.standalone && t.forkOf != t.convId && find(t.forkOf);
@@ -1768,7 +1770,20 @@ std::unordered_set<std::string> Backend::detectForks() {
         keyed.emplace_back(familyKey(items.front()), &t);
     }
     std::stable_sort(keyed.begin(), keyed.end(), byFirst);
-    std::unordered_set<std::string> changed; // parents whose threads changed
+    std::unordered_set<std::string>     changed; // parents whose threads changed
+    std::unordered_set<const Tracked *> placed;  // forks whose parent and root are set
+    const auto                          setFork = [&](Tracked &f, const Tracked &parent, int at) {
+        const Ts root = at >= 0 ? f.parser.items()[size_t(at)].ts : 0;
+        if (f.forkOf != parent.convId || f.forkAt != at || f.forkRoot != root) {
+            if (!f.forkOf.empty())
+                changed.insert(f.forkOf);
+            changed.insert(parent.convId);
+        }
+        f.forkOf   = parent.convId;
+        f.forkAt   = at;
+        f.forkRoot = root;
+        placed.insert(&f);
+    };
     for (size_t from = 0, to = 0; from < keyed.size(); from = to) {
         const TranscriptItem &first = keyed[from].second->parser.items().front();
         for (to = from + 1; to < keyed.size() && keyed[to].first == keyed[from].first; ++to) {
@@ -1795,6 +1810,8 @@ std::unordered_set<std::string> Backend::detectForks() {
                     best   = n;
                 }
             }
+            if (f.forkPinned && f.forkOf != parent->convId)
+                continue; // a /btw of another: its own parent's (below)
             const auto &items = f.parser.items();
             int         at    = -1;
             for (size_t k = best; k < items.size(); ++k)
@@ -1802,16 +1819,36 @@ std::unordered_set<std::string> Backend::detectForks() {
                     at = int(k);
                     break;
                 }
-            const Ts root = at >= 0 ? items[size_t(at)].ts : 0;
-            if (f.forkOf != parent->convId || f.forkAt != at || f.forkRoot != root) {
-                if (!f.forkOf.empty())
-                    changed.insert(f.forkOf);
-                changed.insert(parent->convId);
-            }
-            f.forkOf   = parent->convId;
-            f.forkAt   = at;
-            f.forkRoot = root;
+            setFork(f, *parent, at);
         }
+    }
+    // A /btw msga launched whose family the first items don't show: its
+    // parent was compacted, and the fork's copy starts at the summary, not
+    // at the parent's first prompt. Its parent is known all the same, and its
+    // root is its first prompt the parent hasn't got (copied ones keep their
+    // times).
+    for (auto &[id, tp] : _sessions) {
+        Tracked &f = *tp;
+        if (!f.forkPinned || placed.count(&f) || f.forkOf == f.convId)
+            continue;
+        Tracked *parent = find(f.forkOf);
+        if (!parent)
+            continue;
+        f.inFamily = parent->inFamily = true; // their changes are looked at (_forkSig)
+        const auto &items             = f.parser.items();
+        if (parent->parsing || f.parsing || items.empty() || parent->parser.items().empty())
+            continue; // not read yet: it's looked at again once it is
+        std::unordered_set<Ts> asked;
+        for (const TranscriptItem &item : parent->parser.items())
+            if (item.kind == TranscriptItem::Kind::UserPrompt)
+                asked.insert(item.ts);
+        int at = -1;
+        for (size_t k = 0; k < items.size(); ++k)
+            if (items[k].kind == TranscriptItem::Kind::UserPrompt && !asked.count(items[k].ts)) {
+                at = int(k);
+                break;
+            }
+        setFork(f, *parent, at);
     }
     return changed;
 }
@@ -2124,15 +2161,88 @@ void Backend::putUser(model::User u) {
 // ── Roster refresh ──────────────────────────────────────────────────────────
 
 void Backend::scheduleRefresh() {
+    _fullRefresh = true;
+    armRefresh();
+}
+
+void Backend::scheduleGrown(const std::string &transcript) {
+    _grown.insert(transcript);
+    armRefresh();
+}
+
+void Backend::armRefresh() {
     if (!_started || _debounce)
         return;
     // A write burst (a streamed reply) → one refresh.
     _debounce = _app.addTimer(150, false, [this, alive = _alive] {
         if (!*alive)
             return;
-        _debounce = 0;
-        refresh();
+        _debounce                                   = 0;
+        const std::unordered_set<std::string> grown = std::move(_grown);
+        _grown.clear();
+        if (std::exchange(_fullRefresh, false) || !refreshGrown(grown))
+            refresh();
     });
+}
+
+bool Backend::refreshGrown(const std::unordered_set<std::string> &transcripts) {
+    // Each one a session that is settled in: listed or on msga's own turn,
+    // its id known, its history announced, not being read, launched or
+    // resumed. Anything else (a session just starting, a /btw being forked,
+    // a copy taking over) needs the roster: the full pass.
+    std::vector<Tracked *> grown;
+    for (auto &[id, tp] : _sessions) {
+        Tracked &t = *tp;
+        if (t.transcriptPath.empty() || !transcripts.count(t.transcriptPath))
+            continue;
+        if (!t.announcedInit || !(t.listed || t.sending) || t.parsing || t.launching ||
+            t.resuming || t.info.sessionId.empty())
+            return false;
+        grown.push_back(&t);
+    }
+    if (grown.empty() || grown.size() < transcripts.size())
+        return false;
+    ++_batchUsers;
+    std::unordered_set<std::string> parents;
+    // A /btw thread's replies first, as in the full pass: its root's count
+    // (synced with the parent) must already include them.
+    std::stable_partition(grown.begin(), grown.end(), [this](Tracked *t) { return asThread(*t); });
+    for (Tracked *tp : grown) {
+        Tracked &t = *tp;
+        tail(t);
+        if (syncKey(t) != t.syncedKey) {
+            sync(t);
+            t.syncedKey = syncKey(t);
+            if (asThread(t))
+                parents.insert(t.forkOf);
+        }
+        if (t.parser.loginFailedAt() > _loginFailedSeen) {
+            _loginFailedSeen = t.parser.loginFailedAt();
+            _loginCheckedMs  = 0;
+        }
+        settleTurn(t);
+        if (t.watch)
+            watchTurn(t);
+        dispatch(t);
+        readApproval(t);
+        syncMeta(t);
+        if (!asThread(t))
+            t.lastBusy = busy(t);
+    }
+    for (const auto &id : parents)
+        if (Tracked *p = find(id)) {
+            sync(*p);
+            p->syncedKey = syncKey(*p);
+            syncMeta(*p);
+        }
+    for (Tracked *t : grown)
+        syncThreads(*t);
+    announceRoles();
+    scheduleSaveKnown();
+    pumpTyping(true);
+    if (--_batchUsers == 0 && std::exchange(_usersDirty, false))
+        _store.usersChanged();
+    return true;
 }
 
 void Backend::refresh() {
@@ -2901,8 +3011,18 @@ void Backend::dirChanged(const std::string &dir, const plat::DirChange &c) {
     // changed: whatever it was, a refresh finds.
     if (c.gone || c.name.empty() || dir == _paths.sessionsDir() ||
         (dir == _paths.jobsDir() && c.cameOrWent) ||
-        (dir == _approvalsDir && c.cameOrWent && str::endsWith(c.name, ".json")) ||
-        _watchFiles.count(str::concat({dir, "/", c.name})))
+        (dir == _approvalsDir && c.cameOrWent && str::endsWith(c.name, ".json"))) {
+        scheduleRefresh();
+        return;
+    }
+    std::string path = str::concat({dir, "/", c.name});
+    if (!_watchFiles.count(path))
+        return;
+    // A transcript grew: that session alone (refreshGrown); a job's
+    // state.json or anything else watched: the full pass.
+    if (!c.cameOrWent && str::endsWith(path, ".jsonl"))
+        scheduleGrown(path);
+    else
         scheduleRefresh();
 }
 

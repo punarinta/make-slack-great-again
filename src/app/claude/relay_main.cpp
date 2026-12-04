@@ -265,7 +265,7 @@ int runRelay(int, char **) {
     });
     server.onIdle = [&] { loop.quit(); };
 
-    std::string pending;
+    LineBuffer pending;
     ::fcntl(STDIN_FILENO, F_SETFL, ::fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
     loop.watchFd(STDIN_FILENO, plat::FdRead, [&](uint32_t) {
         char          buf[64 * 1024];
@@ -277,11 +277,9 @@ int runRelay(int, char **) {
             return;
         }
         pending.append(buf, size_t(n));
-        size_t at = 0;
-        for (size_t nl; (nl = pending.find('\n', at)) != std::string::npos; at = nl + 1)
-            server.receive(std::string_view(pending).substr(at, nl - at));
-        pending.erase(0, at);
-        if (pending.size() > relay::kMaxLine)
+        for (std::string_view line; pending.next(&line);)
+            server.receive(line);
+        if (pending.unfinished() > relay::kMaxLine)
             loop.quit();
     });
     server.start();

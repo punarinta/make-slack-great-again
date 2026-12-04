@@ -263,6 +263,10 @@ struct Backend::Tracked {
     bool        standalone = false;   // "Open as session": listed as a session of its own
     bool        inFamily   = false;   // others start as it does (detectForks' last look)
     bool        awaitingRoot = false; // msga launched it: its first prompt settles the send
+    // msga launched it off forkOf (a /btw): its parent is known, not read off
+    // the transcripts — which can't tell it once the parent was compacted, a
+    // fork then starting at the summary (detectForks).
+    bool        forkPinned   = false;
     // An agent branch's (startAgentBranch): the tools it was started without.
     // Each turn of msga's goes typed into its live worker, or else as a fork
     // of it passing them again (adopted as a copy): never a plain resume,

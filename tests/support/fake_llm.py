@@ -102,6 +102,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.handle_any('POST')
 
+    def do_PUT(self):
+        self.handle_any('PUT')
+
+    def do_DELETE(self):
+        self.handle_any('DELETE')
+
 
 def main():
     port = 0

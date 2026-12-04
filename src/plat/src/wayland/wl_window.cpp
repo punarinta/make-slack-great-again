@@ -329,6 +329,17 @@ void WlWindow::activate() {
         if (full)
             setFullscreen(true);
     }
+    requestActivationToken();
+}
+
+// activate() without the re-map: the compositor opens a recreated toplevel on
+// the current workspace, so skipping it keeps the window where it is
+// (Settings → Notifications: "keep the window in place").
+void WlWindow::activateInPlace() {
+    requestActivationToken();
+}
+
+void WlWindow::requestActivationToken() {
     if (!app->activation)
         return; // plain Wayland has no way to raise yourself
     auto *token = xdg_activation_v1_get_activation_token(app->activation);

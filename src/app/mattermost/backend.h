@@ -6,7 +6,8 @@
 // DMs); then the team's users, statuses and custom emoji, and the WebSocket.
 // Events (posted, edited, deleted, reactions, typing, statuses, channels
 // read elsewhere…) arrive over the socket; while it is down a poll every
-// 30 s keeps the counts and the open conversation fresh, and every
+// 30 s (2 min while the window is hidden) keeps the counts and the open
+// conversation fresh, and every
 // reconnect resyncs both.
 //
 // Ids: Mattermost names a post by a random id and gives it a millisecond
@@ -49,6 +50,16 @@ public:
     void         loadThread(model::ConvRef conv, model::Ts root, Done done) override;
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
+
+    // Collapsed threads: the sidebar's Threads page and entry, read marks
+    // and following, all kept by the server per team.
+    void loadThreadsView(std::string cursor, ThreadsViewDone done) override;
+    void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
+    void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    bool threadFollowed(model::ConvRef conv, model::Ts root) const override;
+    bool canFollowThread(model::ConvRef conv, model::Ts root) const override;
+    void setThreadFollowed(model::ConvRef conv, model::Ts root, bool follow) override;
 
     void send(model::ConvRef conv, std::string text, model::Ts threadTs, Done done) override;
     void sendWithFiles(
@@ -93,7 +104,8 @@ public:
     void loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
     void resolveUser(model::UserRef u) override;
     void requestPresence(model::UserRef u) override;
-    void setWindowVisible(bool visible) override { _visible = visible; }
+    // Hidden: the poll that stands in for a dropped socket slows down.
+    void setWindowVisible(bool visible) override;
     // My own status (users/me/status): the footer's dot and presence toggle.
     SelfPresence         selfPresence() const override;
     void                 noteUserActivity() override;
@@ -109,6 +121,17 @@ public:
     // none, or not listed yet): kept across restarts in
     // <cacheDir>/mattermost/<team>.last.
     model::ConvRef lastConversation() const;
+
+    // Opens this team's disk cache (app/cache/workspace_cache.h: the
+    // accounts controller does at activation) and fills the empty Store
+    // from it at once: channels, users, emoji. Messages are not kept.
+    // Before connect(), whose answers then merge in; a user or emoji list
+    // under a day old stands in (no /users, no /emoji at that boot). True
+    // if a snapshot was there.
+    bool openCache(std::string dir);
+    // Writes what is pending (keep) or drops it, and stops writing: before
+    // the Store is cleared (switch, sign-out) or the cache wiped.
+    void closeCache(bool keep);
 
     struct Impl; // backend.cpp
 

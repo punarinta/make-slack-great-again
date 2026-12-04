@@ -18,6 +18,7 @@
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
 #include "screens/shell/composer.h"
+#include "screens/shell/pick_field.h"
 #include "screens/shell/shell_text.h"
 #include "ui/controls.h"
 
@@ -53,86 +54,6 @@ struct Target {
     std::string role; // an agent workspace's teammate: a new session with it
 };
 
-class ConvSelector;
-
-// The drop-down under the field: the field's form colours (the theme's, as
-// the field), a divider.strong border, radius 4; rows padded 6/12, hover
-// surface.highlight, the current row accent.subtleBg with replyLink text; at
-// most 6 rows (200 px) tall.
-class PickerList final : public Popup {
-public:
-    PickerList(ConvSelector &owner, std::vector<Target> items)
-        : _owner(owner), _items(std::move(items)) {
-        setModal(false);
-        setCard(false);
-        setPaintOutset(0);
-    }
-    SizeF measureContent(float, float) override {
-        const float n = float(std::min<size_t>(_items.size(), 6));
-        return {_w, std::min(200.f, rowH() * n + 4)};
-    }
-    void  setWidth(float w) { _w = w; }
-    float rowH() const {
-        return std::ceil(ui::pxFont(15, text::Weight::Regular, 0).size * 1.4f) + 12;
-    }
-    void paint(gfx::Painter &p) override {
-        const RectF b = bounds();
-        p.fillRoundRect(b, 4, ui::color(C::FormBg));
-        p.save();
-        p.clipRoundRect(b, 4);
-        const float k = windowScale();
-        for (size_t i = 0; i < _items.size(); ++i) {
-            const float y = 2 + rowH() * float(i) - _scroll;
-            if (y + rowH() < 0 || y > b.h)
-                continue;
-            const bool cur = int(i) == _current;
-            if (cur)
-                p.fillRect({1, y, b.w - 2, rowH()}, ui::color(C::AccentSubtle));
-            else if (int(i) == _hover)
-                p.fillRect({1, y, b.w - 2, rowH()}, ui::color(C::FormHighlight));
-            // Shaped once per row (again for another width, scale or colour),
-            // not on every paint (each hover move repaints).
-            const Color fg = ui::color(cur ? C::ReplyLink : C::FormText);
-            if (_lines.size() != _items.size() || _linesW != b.w || _linesScale != k) {
-                _lines.clear();
-                _lines.resize(_items.size());
-                _lineFg.assign(_items.size(), 0);
-                _linesW     = b.w;
-                _linesScale = k;
-            }
-            if (!_lines[i] || _lineFg[i] != fg) {
-                _lines[i] = oneLineLayout(
-                    _items[i].label, ui::pxFont(15, text::Weight::Regular, fg), b.w - 24, k
-                );
-                _lineFg[i] = fg;
-            }
-            const text::Layout *l = _lines[i].get();
-            l->paint(p, snapPx({12, y + std::floor((rowH() - l->height()) / 2)}));
-        }
-        p.restore();
-        p.strokeRoundRect(b, 4, 1, ui::color(C::FormDividerStrong));
-    }
-    bool    onEvent(Event &e) override;
-    uint8_t cursorAt(PointF p) const override {
-        return rowAt(p.y) >= 0 ? uint8_t(plat::Cursor::Hand) : View::cursorAt(p);
-    }
-    const std::vector<Target> &items() const { return _items; }
-    int                        current() const { return _current; }
-
-private:
-    int rowAt(float y) const {
-        const int i = int((y - 2 + _scroll) / rowH());
-        return i >= 0 && i < int(_items.size()) ? i : -1;
-    }
-    ConvSelector                              &_owner;
-    std::vector<Target>                        _items;
-    std::vector<std::unique_ptr<text::Layout>> _lines; // by item, shaped as last painted
-    std::vector<Color>                         _lineFg;
-    float                                      _w = 300, _scroll = 0;
-    float                                      _linesW = -1, _linesScale = 0;
-    int                                        _hover = -1, _current = -1;
-};
-
 class ConvSelector final : public View {
 public:
     explicit ConvSelector(screens::Context &ctx) : _ctx(ctx) {
@@ -143,11 +64,12 @@ public:
         _edit->setPlaceholder(tr("Search channels and people\xE2\x80\xA6"));
         _edit->onChange = [this] { refresh(); };
         _edit->onSubmit = [this] {
-            if (_list && !_list->items().empty())
-                pick(_list->items()[size_t(std::max(0, _list->current()))]);
+            if (_list && _list->current() < _items.size())
+                pick(Target(_items[_list->current()]));
             return true;
         };
-        _chip = add<Clickable>();
+        _edit->onKey = [this](const Event &e) { return _list && _list->handleKey(e, nullptr); };
+        _chip        = add<Clickable>();
         _chip->setVisible(false);
         _chip->setLook({C::None, C::None, C::None, C::None, 0});
         _chip->style().row().spacing(4).items(Align::Center);
@@ -288,21 +210,20 @@ private:
                     hits.push_back({rankOf(true, r.name), {kNoConv, kNoUser, r.name, r.id}});
         if (!chans) { // people without a DM (up to 50): prefix matches first
             struct Person {
-                bool        prefix;
-                std::string folded; // the label, folded: the order
-                Target      target;
+                bool             prefix;
+                std::string_view folded; // the label, folded (the shared index's): the order
+                Target           target;
             };
             std::vector<Person> ppl;
             for (UserRef u = 0; u < st.userCount(); ++u) {
                 const model::User &us = st.user(u);
                 if (us.bot || us.placeholder || u == st.me || hasDm[u])
                     continue;
-                const std::string_view label = us.label();
-                if (!match(label))
+                const std::string_view folded = _ctx.people.folded(st, u).label();
+                if (!fq.empty() && !utf8::containsPrefolded(folded, fq))
                     continue;
-                std::string folded = utf8::foldCase(label);
-                const bool  prefix = str::startsWith(folded, fq);
-                ppl.push_back({prefix, std::move(folded), {kNoConv, u, std::string(label)}});
+                const bool prefix = str::startsWith(folded, fq);
+                ppl.push_back({prefix, folded, {kNoConv, u, std::string(us.label())}});
             }
             const auto top = ppl.begin() + long(std::min<size_t>(ppl.size(), 50));
             std::partial_sort(ppl.begin(), top, ppl.end(), [](const Person &a, const Person &b) {
@@ -320,48 +241,30 @@ private:
             out.push_back(std::move(h.target));
         if (out.empty())
             return;
-        auto l = std::make_unique<PickerList>(*this, std::move(out));
+        std::vector<std::string> labels;
+        labels.reserve(out.size());
+        for (const Target &t : out)
+            labels.push_back(t.label);
+        _items = std::move(out);
+        auto l = std::make_unique<PickerList>(std::move(labels), [this](size_t i) {
+            if (i < _items.size())
+                pick(Target(_items[i])); // closes this list (deferred)
+        });
         l->setWidth(width());
         l->setAnchor(windowRect(), Popup::Place::Below);
         _list = l.get();
         window()->showPopup(std::move(l));
     }
 
-    screens::Context &_ctx;
-    TextEdit         *_edit;
-    Clickable        *_chip, *_x;
-    Label            *_chipLabel;
-    PickerList       *_list = nullptr;
-    Target            _target;
-    bool              _picked = false;
+    screens::Context   &_ctx;
+    TextEdit           *_edit;
+    Clickable          *_chip, *_x;
+    Label              *_chipLabel;
+    PickerList         *_list = nullptr;
+    std::vector<Target> _items; // the list's rows
+    Target              _target;
+    bool                _picked = false;
 };
-
-bool PickerList::onEvent(Event &e) {
-    switch (e.type) {
-    case EventType::PointerMove: {
-        const int i = rowAt(e.pos.y);
-        if (i != _hover) {
-            _hover = i;
-            update();
-        }
-        return true;
-    }
-    case EventType::PointerDown:
-        if (const int i = rowAt(e.pos.y); i >= 0) {
-            const Target t = _items[size_t(i)];
-            _owner.pick(t); // closes this list (deferred)
-        }
-        return true;
-    case EventType::Scroll: {
-        const float max = std::max(0.f, rowH() * float(_items.size()) + 4 - height());
-        _scroll         = std::clamp(_scroll - e.dy * (e.precise ? 1.f : 30.f), 0.f, max);
-        update();
-        return true;
-    }
-    default:
-        return false;
-    }
-}
 
 // ── Forward ─────────────────────────────────────────────────────────────────
 

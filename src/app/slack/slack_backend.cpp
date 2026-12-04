@@ -65,6 +65,10 @@ constexpr int64_t     kScheduledSentSlackMs   = 15'000;     // re-list this long
 constexpr int64_t     kUsersRefreshGapMs      = 24 * 60 * 60'000;
 // Ended statuses (status_expiration): no request, only the Store's clock.
 constexpr int64_t     kStatusSweepGapMs       = 30'000;
+// History no view shows is cut back (Store::trimIdleHistory) this often;
+// threads go once quiet this long.
+constexpr int64_t     kTrimGapMs              = 10 * 60'000;
+constexpr int64_t     kTrimQuietMs            = 60 * 60'000;
 // A VIP list edited in another client (no realtime event reaches a session
 // workspace): rarely changed, so slower than stars and sections.
 constexpr int64_t     kVipsGapMs              = 15 * 60'000;
@@ -230,6 +234,9 @@ struct SlackBackend::Read {
     bool        threadsRefused(const std::string &err, bool sentTeam, bool sentSubs);
     void        applyApiBase(std::string_view workspaceUrl);
 
+    // Both halves of a Grid roster can be retrying independently.
+    std::unordered_set<std::string> unreachableBootMethods;
+
     // ── Connect and the roster ──────────────────────────────────────────────
     Backend::Done connectDone;
     int           connectPending = 0;
@@ -364,9 +371,9 @@ struct SlackBackend::Read {
     Ts              openThread = 0;
     int64_t         lastRoster = 0, lastCounts = 0, lastThreads = 0, lastFg = 0, lastBg = 0;
     int64_t         lastPresence = 0, lastSelf = 0, lastStarred = 0, lastSaved = 0, lastUsers = 0;
-    int64_t         lastStatusSweep = 0;
-    bool            visible         = true; // the window shows (setWindowVisible)
-    int64_t         reprobeSlot     = -1;   // the half hour of the last partner re-probe
+    int64_t         lastStatusSweep = 0, lastTrim = 0;
+    bool            visible     = true; // the window shows (setWindowVisible)
+    int64_t         reprobeSlot = -1;   // the half hour of the last partner re-probe
     // By ConvRef (0: none yet): the newest ts a poll saw (baselineOf), and
     // the revision of the last poll that landed.
     std::vector<Ts> pollBaseline;
@@ -421,6 +428,14 @@ struct SlackBackend::Read {
     // fromCounts: a client.counts snapshot (else the roster's own numbers).
     void applyActivity(const std::vector<mapjson::Counts> &snapshot, bool fromCounts);
     void pollConversation(ConvRef c, bool foreground, Ts hint = 0);
+    int  headPagesMapped = 0; // the open chat's, mapped (headPagesMappedForTest)
+    // The open chat's last applied head page: its body's hash and the
+    // conversation's messagesRevision() right after. The same answer over the
+    // same messages would change nothing, so it isn't mapped again.
+    struct AppliedPage {
+        ConvRef  conv = model::kNoConv;
+        uint64_t hash = 0, messages = 0;
+    } lastHead;
     void pollThreadReplies();
     void pollThreadSubs();
     bool feedThread(
@@ -571,6 +586,20 @@ void SlackBackend::Read::issue(Call c) {
         method,
         form,
         [this, c = std::move(c)](const json::Document &doc, const std::string &err) mutable {
+            // Only the account and roster gate the workspace loading screen.
+            if (b.onConnectionLostChanged &&
+                (c.method == "auth.test" ||
+                 (connectDone && (c.method == "users.conversations" ||
+                                  c.method == "client.userBoot" || c.method == "im.list")))) {
+                const bool wasLost = !unreachableBootMethods.empty();
+                if (isConnectionError(err))
+                    unreachableBootMethods.insert(c.method);
+                else if (doc.root().has("ok"))
+                    unreachableBootMethods.erase(c.method);
+                const bool lost = !unreachableBootMethods.empty();
+                if (lost != wasLost)
+                    b.onConnectionLostChanged(lost);
+            }
             if (err == "ratelimited") {
                 const int64_t secs = std::max<int64_t>(doc.root()["retry_after"].integer(1), 1);
                 LOG_INFO(
@@ -919,7 +948,7 @@ void SlackBackend::Read::mergeUsers(std::vector<model::User> users) {
         // Presence may already have answered for a user only interned so far.
         b.mergeUser(std::move(u));
     }
-    s.usersChanged();
+    s.usersTouched();
 }
 
 // The whole users.list is in: known users it never named are off the roster.
@@ -2772,6 +2801,14 @@ void SlackBackend::Read::tick() {
         lastStatusSweep = t;
         s.clearEndedStatuses(b.nowSecs());
     }
+    // (2c') A run of days would keep every message that arrived for every
+    // conversation: what no view shows goes back to the newest page.
+    if (!lastTrim)
+        lastTrim = t;
+    if (t - lastTrim >= kTrimGapMs) {
+        lastTrim = t;
+        s.trimIdleHistory(base::nowMicros() - kTrimQuietMs * 1000);
+    }
     // (2d) Calendar statuses switch on the hour and half hour, and Slack
     // Connect partners' never reach us: a minute past, their profiles are
     // read again. Not at launch (the first slot only marks the time), and
@@ -2973,6 +3010,10 @@ Ts &SlackBackend::Read::baselineOf(ConvRef c) {
 // newer than the baseline arrives as live messages. Foreground (the open
 // chat) also merges the whole page (edits, reactions, reply counts, a buried
 // gap), detects deletions and refreshes an open thread whose root moved.
+int SlackBackend::headPagesMappedForTest() const {
+    return _read ? _read->headPagesMapped : 0;
+}
+
 void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
     if (c >= s.conversationCount())
         return;
@@ -3006,7 +3047,17 @@ void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
                 completedPoll.resize(c + 1, 0);
             if (revision < completedPoll[c])
                 return;
-            completedPoll[c]                 = revision;
+            completedPoll[c]    = revision;
+            // Unchanged on both sides: nothing to do. Not with a thread open:
+            // its catch-up re-reads and root checks run from this answer.
+            const uint64_t hash = doc.sourceHash();
+            if (foreground && !openThread && hash && lastHead.conv == c && lastHead.hash == hash &&
+                lastHead.messages == s.messagesRevision(c))
+                return;
+            if (foreground) {
+                lastHead = {};
+                ++headPagesMapped;
+            }
             std::vector<model::Message> page = mapPage(c, doc.root()["messages"], true);
             applyHuddleRoom(c, doc.root()["messages"]);
             if (!page.empty())
@@ -3065,6 +3116,8 @@ void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
                     loadThreadPages(c, openThread, true, nullptr);
             }
             s.addPage(c, std::move(page));
+            if (!openThread)
+                lastHead = {c, hash, s.messagesRevision(c)};
         }
     );
 }

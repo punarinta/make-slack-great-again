@@ -29,6 +29,7 @@ MessageStandIn::~MessageStandIn() {
 void MessageStandIn::setTarget(model::ConvRef conv, model::Ts thread) {
     _conv   = conv;
     _thread = thread;
+    setHomeKeyEnabled(thread != 0);
     rebuild();
 }
 
@@ -74,11 +75,8 @@ void MessageStandIn::rebuild() {
             col->setEnabled(false);
         col->add<Label>(std::move(body), Font::Body, m->pending ? C::TextMuted : C::Text);
         if (!_thread && m->replyCount) {
-            auto *replies = col->add<Button>(
-                m->replyCount == 1 ? std::string(tr("1 reply"))
-                                   : i18n::arg(tr("%1 replies"), str::number(m->replyCount)),
-                Button::Kind::Ghost
-            );
+            auto *replies =
+                col->add<Button>(screens::repliesText(m->replyCount), Button::Kind::Ghost);
             replies->setTextColor(C::Link);
             replies->style().alignSelf(Align::Start);
             const model::Ts root = m->ts;

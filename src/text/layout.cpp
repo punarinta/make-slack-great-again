@@ -172,6 +172,7 @@ public:
     uint32_t                      wordStart(uint32_t offset) const override;
     uint32_t                      wordEnd(uint32_t offset) const override;
     const std::vector<InlineBox> &boxes() const override { return _boxes; }
+    void                          rewrap(float maxWidth) override;
 
     // The layout's own copy of the text, when it is not borrowed.
     void adopt(std::string text) {
@@ -184,6 +185,9 @@ public:
     );
 
 private:
+    // build()'s second half: break units, line filling, placement (all the
+    // width changes). Reads _runs/_glyphs as shaped, _text, _styles, _opts.
+    void lines();
     void paintImpl(gfx::Painter &p, gfx::PointF origin, const gfx::Color *tint) const;
     void shapeRun(Run &r, const char *utf8, int len, int itemOff, int itemLen, uint32_t script);
     void makeLine(uint32_t u0, uint32_t u1, bool ellipsis, bool soft);
@@ -212,6 +216,10 @@ private:
     // (caret moves, double-click words), so stepping back is no rescan.
     mutable std::vector<uint64_t> _graphemeStarts;
     float                         _scale = 1, _width = 0, _height = 0, _maxW = 1e9f;
+    LayoutOptions                 _opts; // as built (rewrap changes maxWidth)
+    // _runs/_glyphs as shaped: lines() appends an ellipsis run and its
+    // glyphs past these, which a rewrap drops before breaking again.
+    uint32_t                      _shapedRuns = 0, _shapedGlyphs = 0;
     uint32_t                      _underlinedLink = 0; // setUnderlinedLink()
     bool                          _truncated      = false;
 
@@ -277,6 +285,7 @@ void LayoutImpl::build(
     Scratch &sc               = scratch();
     _scale                    = scale > 0 ? scale : 1;
     _text                     = text;
+    _opts                     = o;
     _maxW                     = o.maxWidth * _scale;
     const std::string_view &s = _text;
 
@@ -481,6 +490,23 @@ void LayoutImpl::build(
         _runs.push_back(r);
         i = j;
     }
+    _shapedRuns   = uint32_t(_runs.size());
+    _shapedGlyphs = uint32_t(_glyphs.size());
+    lines();
+}
+
+void LayoutImpl::rewrap(float maxWidth) {
+    _opts.maxWidth = maxWidth;
+    _maxW          = maxWidth * _scale;
+    _runs.resize(_shapedRuns); // an ellipsis made for the old width goes
+    _glyphs.resize(_shapedGlyphs);
+    lines();
+}
+
+void LayoutImpl::lines() {
+    Scratch                &sc = scratch();
+    const std::string_view &s  = _text;
+    const LayoutOptions    &o  = _opts;
 
     // Units (shaped clusters in logical order) with break opportunities.
     auto &units = sc.units;

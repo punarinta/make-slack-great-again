@@ -2,6 +2,8 @@
 // against a throwaway Claude Code home (never the user's ~/.claude).
 #include "app/claude/roster.h"
 #include "app/claude/common.h"
+#include "app/claude/host.h"
+#include "plat/plat.h"
 
 #include "base/file.h"
 #include "base/host.h"
@@ -12,6 +14,7 @@
 #include "support/test.h"
 
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <csignal>
 #include <fcntl.h>
@@ -198,6 +201,59 @@ TEST("roster (sandbox): a background worker is paired with its job, looked for o
     base::test::FakeSandbox box;
     checkWorkerPairing();
     CHECK(box.spawns() > 0);
+}
+
+TEST("roster (sandbox): the host scan asks about pids on a worker, never inside the scan") {
+    base::test::FakeSandbox    box;
+    std::unique_ptr<plat::App> app = plat::App::create();
+    REQUIRE(app != nullptr);
+    Paths paths;
+    paths.home = tempDir();
+    REQUIRE(
+        file::writeAtomic(
+            paths.sessionsDir() + "/1.json",
+            str::concat(
+                {R"({"pid":)",
+                 str::number(int64_t(getpid())),
+                 R"(,"sessionId":"live","kind":"interactive","status":"idle"})"}
+            )
+        )
+    );
+    REQUIRE(
+        file::writeAtomic(
+            paths.sessionsDir() + "/2.json",
+            R"({"pid":999999999,"sessionId":"dead","kind":"interactive","status":"idle"})"
+        )
+    );
+    const auto has = [](const std::vector<SessionInfo> &v, const char *id) {
+        for (const SessionInfo &s : v)
+            if (s.sessionId == id)
+                return true;
+        return false;
+    };
+    {
+        LocalHost host(*app, "", paths, "");
+        int       changed = 0;
+        host.onChanged    = [&] { ++changed; };
+        JobStateCache cache;
+        const int     before = box.spawns();
+        // Not asked yet: both taken for alive, the host asked off the UI thread.
+        const auto    first  = host.scan(&cache);
+        CHECK(box.spawns() == before);
+        CHECK(has(first, "live") && has(first, "dead"));
+        const int64_t end = base::monotonicMs() + 10000;
+        while (!changed && base::monotonicMs() < end)
+            app->pump(10);
+        CHECK(changed == 1);
+        CHECK(box.spawns() > before);
+        // Answered: the dead one goes, with no further look on the host.
+        const int  asked = box.spawns();
+        const auto again = host.scan(&cache);
+        CHECK(has(again, "live") && !has(again, "dead"));
+        CHECK(box.spawns() == asked);
+        app->pump(50);
+        CHECK(changed == 1);
+    }
 }
 #endif
 

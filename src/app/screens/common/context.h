@@ -10,6 +10,7 @@
 #include "model/backend.h"
 #include "model/backend_slot.h"
 #include "model/store.h"
+#include "app/screens/common/user_search.h"
 #include "model/store_slot.h"
 #include "ui/ui.h"
 
@@ -130,7 +131,12 @@ struct Context {
         Ts      root = 0;
     };
     std::vector<UnreadHold> unreadHolds;
-    bool                    unreadHeld(ConvRef conv, Ts root) const {
+
+    // The open Store's users folded for the people pickers, one copy for
+    // all of them.
+    PeopleIndex people;
+
+    bool unreadHeld(ConvRef conv, Ts root) const {
         for (const UnreadHold &h : unreadHolds)
             if (h.conv == conv && h.root == root)
                 return true;
