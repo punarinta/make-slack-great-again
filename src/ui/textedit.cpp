@@ -1346,8 +1346,9 @@ bool TextEdit::onEvent(Event &e) {
         }
         uint32_t from = std::min(_caret, _anchor);
         uint32_t to   = std::max(_caret, _anchor);
-        for (int i = 0; i < delBefore && from > 0; ++i)
-            from = prevChar(from);
+        if (from == to) // a selection is what a backspace takes first
+            for (int i = 0; i < delBefore && from > 0; ++i)
+                from = prevChar(from);
         if (t.empty() && from == to) {
             if (hadPreedit)
                 contentChanged();

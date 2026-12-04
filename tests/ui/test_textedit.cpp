@@ -250,6 +250,17 @@ TEST("textedit: TextInput deleteBefore replaces preceding code points") {
     t.text("á", 2);
     CHECK_STR(t.edit->text(), "á");
 
+    // A selection is what the deletion takes, like Backspace.
+    t.edit->clear();
+    t.type("abc");
+    t.edit->selectAll();
+    t.text("", 1);
+    CHECK_STR(t.edit->text(), "");
+    t.type("abc");
+    t.edit->selectAll();
+    t.text("x", 1);
+    CHECK_STR(t.edit->text(), "x");
+
     // Respects maxLength without truncating a 1-for-1 replacement at the cap.
     t.edit->clear();
     t.edit->setMaxLength(3);

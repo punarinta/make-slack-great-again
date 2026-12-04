@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 using plat::Button;
 using plat::Event;
@@ -461,10 +462,16 @@ bool isCaretNavKey(Key k) {
             _keyDownSent[vk] = true;
         _owner->emit([self keyEvent:ev type:EventType::KeyDown]);
     }
+    [self flushPendingText];
+}
+
+// Emits the text committed during the key, in order, then any deletion the
+// IME asked for after the last commit.
+- (void)flushPendingText {
     auto pending = std::move(_pendingText);
     _pendingText.clear();
-    const int strayDel   = _pendingDeleteBefore;
-    _pendingDeleteBefore = 0;
+    if (_pendingDeleteBefore > 0)
+        pending.push_back({{}, std::exchange(_pendingDeleteBefore, 0)});
     for (auto &p : pending)
         if (_owner)
             _owner->emit(
@@ -472,8 +479,6 @@ bool isCaretNavKey(Key k) {
                  .text         = std::move(p.text),
                  .deleteBefore = p.deleteBefore}
             );
-    if (strayDel > 0 && _owner)
-        _owner->emit({.type = EventType::TextInput, .deleteBefore = strayDel});
 }
 
 - (void)keyUp:(NSEvent *)ev {
@@ -579,19 +584,28 @@ bool isCaretNavKey(Key k) {
         [_recentText deleteCharactersInRange:NSMakeRange(0, _recentText.length - kMaxRecent)];
 }
 
-// How many committed UTF-16 units outside any active marked text a replacement
-// range asks to replace. When an IME replaces its own marked range, the
-// overlap is already cleared with _marked and returns 0.
-- (int)deleteCountForReplacement:(NSRange)replacementRange {
-    if (replacementRange.location == NSNotFound || replacementRange.length == 0)
+// How many committed UTF-16 units before the caret (outside any marked text)
+// a replacement range asks to replace. When an IME replaces its own marked
+// range the overlap is cleared with _marked, so that part counts 0. Only a
+// range that runs up to the caret or into the marked text is honoured: the
+// rest of the document is not ours to edit blind.
+- (NSUInteger)replacedUnits:(NSRange)r {
+    if (r.location == NSNotFound || r.location >= _cursor || NSMaxRange(r) < _cursor ||
+        NSMaxRange(r) > _cursor + _marked.length)
         return 0;
-    NSUInteger len = replacementRange.length;
-    if (_marked) {
-        const NSRange marked  = NSMakeRange(_cursor, _marked.length);
-        const NSRange overlap = NSIntersectionRange(replacementRange, marked);
-        len -= overlap.length;
-    }
-    return int(len);
+    return _cursor - r.location;
+}
+
+// The code points in the last `units` UTF-16 units before the caret (what
+// Event::deleteBefore counts); units older than the recent tail count one each.
+- (int)codePointsBefore:(NSUInteger)units {
+    const NSUInteger n = _recentText.length, k = std::min(units, n);
+    NSUInteger       cps = units;
+    for (NSUInteger i = n - k + 1; i < n; ++i) // a pair in range is one code point
+        if (CFStringIsSurrogateLowCharacter([_recentText characterAtIndex:i]) &&
+            CFStringIsSurrogateHighCharacter([_recentText characterAtIndex:i - 1]))
+            --cps;
+    return int(cps);
 }
 
 - (void)emitPreedit {
@@ -611,14 +625,13 @@ bool isCaretNavKey(Key k) {
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
     if (!_owner)
         return;
-    const int rangeDel = [self deleteCountForReplacement:replacementRange];
+    const NSUInteger units = [self replacedUnits:replacementRange];
+    int              del   = [self codePointsBefore:units];
     if (_marked) { // a commit ends the composition
         _marked = nil;
         [self emitPreedit];
     }
-    if (rangeDel > 0)
-        [self applyRecentDelete:rangeDel];
-    int del = rangeDel;
+    [self applyRecentDelete:int(units)];
     if (_inKeyDown) {
         del += _pendingDeleteBefore;
         _pendingDeleteBefore = 0;
@@ -639,11 +652,12 @@ bool isCaretNavKey(Key k) {
 - (void)setMarkedText:(id)string
         selectedRange:(NSRange)selectedRange
      replacementRange:(NSRange)replacementRange {
-    const int del = [self deleteCountForReplacement:replacementRange];
-    if (del > 0) {
-        [self applyRecentDelete:del];
-        if (_owner)
-            _owner->emit({.type = EventType::TextInput, .deleteBefore = del});
+    // Delete the replaced committed text now, after whatever this key already
+    // committed and before the new preedit shows.
+    if (const NSUInteger units = [self replacedUnits:replacementRange]) {
+        _pendingDeleteBefore += [self codePointsBefore:units];
+        [self applyRecentDelete:int(units)];
+        [self flushPendingText];
     }
     NSString *s = plainString(string);
     _imeTouched = true;
