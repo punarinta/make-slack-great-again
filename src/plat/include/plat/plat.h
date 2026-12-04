@@ -371,7 +371,8 @@ struct Event {
     uint32_t    scancode = 0;
     uint32_t    mods     = 0;
     bool        repeat   = false;
-    std::string text; // TextInput / TextPreedit / Drop(text) — UTF-8
+    std::string text;                   // TextInput / TextPreedit / Drop(text) — UTF-8
+    int         deleteBefore       = 0; // TextInput: code points to delete before the caret first
     int         preeditCursorBegin = -1, preeditCursorEnd = -1; // byte offsets, -1 = hidden
     std::vector<std::string> uris; // Drop: file:// URIs (local files) or other URIs
 

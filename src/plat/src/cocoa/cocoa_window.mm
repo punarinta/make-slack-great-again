@@ -54,6 +54,34 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
                                kDevLCmd = 0x0008, kDevRCmd = 0x0010, kDevLAlt = 0x0020,
                                kDevRAlt = 0x0040, kDevRCtrl = 0x2000;
 
+struct PendingText {
+    std::string text;
+    int         deleteBefore = 0;
+};
+
+// Keys that move the caret or edit without going through insertText:, so our
+// small local recent-text tail is no longer right before the caret.
+bool isCaretNavKey(Key k) {
+    switch (k) {
+    case Key::Left:
+    case Key::Right:
+    case Key::Up:
+    case Key::Down:
+    case Key::Home:
+    case Key::End:
+    case Key::PageUp:
+    case Key::PageDown:
+    case Key::Tab:
+    case Key::Delete:
+    case Key::Escape:
+    case Key::Enter:
+    case Key::KpEnter:
+        return true;
+    default:
+        return false;
+    }
+}
+
 } // namespace
 
 // ── Frame clock target (CADisplayLink retains its target) ──────────────────
@@ -73,10 +101,18 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
     NSTrackingArea          *_tracking;
     NSMutableString         *_marked; // current preedit, nil when none
     NSRange                  _markedSel;
+    // Small local cursor + tail of recently committed UTF-16 text so AppKit's
+    // Press-and-Hold accent menu sees a non-zero selectedRange and can replace
+    // the provisional base character via replacementRange.
+    NSUInteger               _cursor;
+    NSMutableString         *_recentText;
     // State of the key event being run through interpretKeyEvents:
     bool                     _inKeyDown;
     bool                     _imeTouched;
-    std::vector<std::string> _pendingText;
+    bool                     _keyDownIsBackspace;
+    bool                     _keyDownHasCtrl;
+    int                      _pendingDeleteBefore;
+    std::vector<PendingText> _pendingText;
     bool                     _keyDownSent[128];
     // The offered MIME types of the drag over us, kept for the moves that
     // follow: valid while the drag (sequence number) and the pasteboard
@@ -95,6 +131,7 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
         // A live-resize frame shows the old image pinned to the top-left
         // until the synchronous repaint lands, instead of stretching it.
         self.layerContentsPlacement    = NSViewLayerContentsPlacementTopLeft;
+        _recentText                    = [NSMutableString string];
         [self registerForDraggedTypes:[PlatView dropTypes]];
     }
     return self;
@@ -287,12 +324,14 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
 }
 
 - (void)mouseDown:(NSEvent *)ev {
+    [self resetRecentText];
     [self button:Button::Left down:true event:ev];
 }
 - (void)mouseUp:(NSEvent *)ev {
     [self button:Button::Left down:false event:ev];
 }
 - (void)rightMouseDown:(NSEvent *)ev {
+    [self resetRecentText];
     [self button:Button::Right down:true event:ev];
 }
 - (void)rightMouseUp:(NSEvent *)ev {
@@ -389,10 +428,12 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
     if (!_owner)
         return;
     const uint16_t vk = ev.keyCode;
+    const Key      k  = plat::cocoa::keyFromKeyCode(vk);
     // Command chords never produce text (Cmd+C is a shortcut, not 'c').
     const bool     wantText =
         _owner->textInput.enabled && !(ev.modifierFlags & NSEventModifierFlagCommand);
     if (!wantText) {
+        [self resetRecentText];
         if (vk < 128)
             _keyDownSent[vk] = true;
         _owner->emit([self keyEvent:ev type:EventType::KeyDown]);
@@ -405,19 +446,34 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
     const bool hadMarked = _marked != nil;
     _inKeyDown           = true;
     _imeTouched          = false;
+    _keyDownIsBackspace  = k == Key::Backspace;
+    _keyDownHasCtrl      = (ev.modifierFlags & NSEventModifierFlagControl) != 0;
+    _pendingDeleteBefore = 0;
     _pendingText.clear();
     [self interpretKeyEvents:@[ ev ]];
     _inKeyDown = false;
     if (!hadMarked && !_imeTouched && _marked == nil) {
+        if (k == Key::Backspace)
+            [self applyRecentDelete:1];
+        else if (isCaretNavKey(k))
+            [self resetRecentText];
         if (vk < 128)
             _keyDownSent[vk] = true;
         _owner->emit([self keyEvent:ev type:EventType::KeyDown]);
     }
     auto pending = std::move(_pendingText);
     _pendingText.clear();
-    for (auto &t : pending)
+    const int strayDel   = _pendingDeleteBefore;
+    _pendingDeleteBefore = 0;
+    for (auto &p : pending)
         if (_owner)
-            _owner->emit({.type = EventType::TextInput, .text = std::move(t)});
+            _owner->emit(
+                {.type         = EventType::TextInput,
+                 .text         = std::move(p.text),
+                 .deleteBefore = p.deleteBefore}
+            );
+    if (strayDel > 0 && _owner)
+        _owner->emit({.type = EventType::TextInput, .deleteBefore = strayDel});
 }
 
 - (void)keyUp:(NSEvent *)ev {
@@ -497,6 +553,47 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
 
 // ── NSTextInputClient ───────────────────────────────────────────────────────
 
+- (void)resetRecentText {
+    _cursor = 0;
+    [_recentText setString:@""];
+}
+
+- (void)applyRecentDelete:(int)count {
+    if (count <= 0)
+        return;
+    const NSUInteger n = NSUInteger(count);
+    _cursor            = _cursor > n ? _cursor - n : 0;
+    if (_recentText.length > n)
+        [_recentText deleteCharactersInRange:NSMakeRange(_recentText.length - n, n)];
+    else
+        [_recentText setString:@""];
+}
+
+- (void)appendRecentText:(NSString *)s {
+    if (!s.length)
+        return;
+    _cursor += s.length;
+    [_recentText appendString:s];
+    constexpr NSUInteger kMaxRecent = 16;
+    if (_recentText.length > kMaxRecent)
+        [_recentText deleteCharactersInRange:NSMakeRange(0, _recentText.length - kMaxRecent)];
+}
+
+// How many committed UTF-16 units outside any active marked text a replacement
+// range asks to replace. When an IME replaces its own marked range, the
+// overlap is already cleared with _marked and returns 0.
+- (int)deleteCountForReplacement:(NSRange)replacementRange {
+    if (replacementRange.location == NSNotFound || replacementRange.length == 0)
+        return 0;
+    NSUInteger len = replacementRange.length;
+    if (_marked) {
+        const NSRange marked  = NSMakeRange(_cursor, _marked.length);
+        const NSRange overlap = NSIntersectionRange(replacementRange, marked);
+        len -= overlap.length;
+    }
+    return int(len);
+}
+
 - (void)emitPreedit {
     if (!_owner)
         return;
@@ -514,22 +611,40 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
     if (!_owner)
         return;
+    const int rangeDel = [self deleteCountForReplacement:replacementRange];
     if (_marked) { // a commit ends the composition
         _marked = nil;
         [self emitPreedit];
     }
+    if (rangeDel > 0)
+        [self applyRecentDelete:rangeDel];
+    int del = rangeDel;
+    if (_inKeyDown) {
+        del += _pendingDeleteBefore;
+        _pendingDeleteBefore = 0;
+        if (del > 0)
+            _imeTouched = true;
+    }
     std::string t = filteredText(plainString(string));
-    if (t.empty())
+    if (!t.empty())
+        [self appendRecentText:plat::cocoa::nsString(t)];
+    if (t.empty() && del == 0)
         return;
     if (_inKeyDown)
-        _pendingText.push_back(std::move(t));
-    else // character palette, dictation, …
-        _owner->emit({.type = EventType::TextInput, .text = std::move(t)});
+        _pendingText.push_back({std::move(t), del});
+    else // character palette, dictation, Press-and-Hold click, …
+        _owner->emit({.type = EventType::TextInput, .text = std::move(t), .deleteBefore = del});
 }
 
 - (void)setMarkedText:(id)string
         selectedRange:(NSRange)selectedRange
      replacementRange:(NSRange)replacementRange {
+    const int del = [self deleteCountForReplacement:replacementRange];
+    if (del > 0) {
+        [self applyRecentDelete:del];
+        if (_owner)
+            _owner->emit({.type = EventType::TextInput, .deleteBefore = del});
+    }
     NSString *s = plainString(string);
     _imeTouched = true;
     _marked     = s.length ? [s mutableCopy] : nil;
@@ -547,6 +662,7 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
 }
 
 - (void)discardComposition {
+    [self resetRecentText];
     if (!_marked)
         return;
     [self.inputContext discardMarkedText];
@@ -558,18 +674,49 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
     return _marked != nil;
 }
 - (NSRange)markedRange {
-    return _marked ? NSMakeRange(0, _marked.length) : NSMakeRange(NSNotFound, 0);
+    return _marked ? NSMakeRange(_cursor, _marked.length) : NSMakeRange(NSNotFound, 0);
 }
-// plat does not expose the document to the IME (no reconversion); the
-// selection is an empty range at the end of the composition.
+// plat does not expose the full document to the IME (no reconversion), but
+// tracks a local cursor offset so Press-and-Hold sees a non-zero insertion
+// point and passes a valid replacementRange for the base character.
 - (NSRange)selectedRange {
-    return _marked ? _markedSel : NSMakeRange(0, 0);
+    if (!_marked)
+        return NSMakeRange(_cursor, 0);
+    const NSUInteger loc = _markedSel.location == NSNotFound ? _marked.length : _markedSel.location;
+    return NSMakeRange(_cursor + loc, _markedSel.length);
 }
 - (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText {
     return @[];
 }
 - (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range
                                                 actualRange:(NSRangePointer)actualRange {
+    if (range.location == NSNotFound || range.length == 0)
+        return nil;
+    if (_marked) {
+        const NSRange marked = NSMakeRange(_cursor, _marked.length);
+        const NSRange hit    = NSIntersectionRange(range, marked);
+        if (hit.length > 0) {
+            if (actualRange)
+                *actualRange = hit;
+            return [[NSAttributedString alloc]
+                initWithString:[_marked substringWithRange:NSMakeRange(
+                                                               hit.location - _cursor, hit.length
+                                                           )]];
+        }
+    }
+    if (_recentText.length > 0 && _cursor >= _recentText.length) {
+        const NSUInteger base   = _cursor - _recentText.length;
+        const NSRange    recent = NSMakeRange(base, _recentText.length);
+        const NSRange    hit    = NSIntersectionRange(range, recent);
+        if (hit.length > 0) {
+            if (actualRange)
+                *actualRange = hit;
+            return [[NSAttributedString alloc]
+                initWithString:[_recentText substringWithRange:NSMakeRange(
+                                                                   hit.location - base, hit.length
+                                                               )]];
+        }
+    }
     return nil;
 }
 - (NSUInteger)characterIndexForPoint:(NSPoint)point {
@@ -588,9 +735,24 @@ constexpr NSEventModifierFlags kDevLCtrl = 0x0001, kDevLShift = 0x0002, kDevRShi
 }
 
 // Keys that map to editing commands (insertNewline:, deleteBackward:, …)
-// already reached the app as KeyDown; swallowing the selector also stops
-// NSResponder's default from beeping.
+// normally reach the app as KeyDown; swallowing the selector also stops
+// NSResponder's default from beeping. An IME or Press-and-Hold can also
+// issue deleteBackward: out-of-band (mouse click in the accent popup,
+// dictation) or while handling a non-Backspace key (digit/Enter picking an
+// accent), in which case no Backspace KeyDown is coming and we forward it.
 - (void)doCommandBySelector:(SEL)selector {
+    if (!_owner || selector != @selector(deleteBackward:))
+        return;
+    if (_inKeyDown) {
+        if (_keyDownIsBackspace || _keyDownHasCtrl)
+            return;
+        _imeTouched = true;
+        ++_pendingDeleteBefore;
+        [self applyRecentDelete:1];
+        return;
+    }
+    [self applyRecentDelete:1];
+    _owner->emit({.type = EventType::TextInput, .deleteBefore = 1});
 }
 
 // ── drag and drop: target ───────────────────────────────────────────────────
