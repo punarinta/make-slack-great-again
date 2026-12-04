@@ -30,9 +30,17 @@ std::optional<Reply> help(const Args &args) {
                "Each reply contains the command's exit code and result. EOF ends the session.\n"
                "Example: [\"workspaces\"]\n";
     else if (action == "read")
-        text = "Usage: msga-slack read TARGET [--workspace TEAM] [--thread TS] [--limit N]\n"
-               "       [--allow-stale] [--live] [--since DATE] [--page] [--cursor CURSOR]\n"
-               "       [--include-activity] [--timeout SECONDS] [--start-app]\n";
+        text = "Usage: msga-slack read TARGET [--since 90d|YYYY-MM-DD] [--limit N] [--thread TS]\n"
+               "TARGET is '#channel', a channel ID or a message link (reads its thread).\n"
+               "Prints the newest N messages (default 20) since yesterday or --since, one per\n"
+               "line. The cache answers when it holds the conversation, Slack otherwise.\n"
+               "  --thread TS      the whole thread under the message with that ts\n"
+               "  --limit N        more messages; a closing '# older messages' line marks a cut\n"
+               "  --live           ask Slack even when the cache could answer\n"
+               "  --allow-stale    cache only; also works with MSGA closed\n"
+               "  --json           full records: IDs, permalinks, reactions, file details\n"
+               "  --page [--cursor CURSOR]  page a window 100 at a time; --limit 30d pages a span\n"
+               "  --include-activity  --workspace TEAM  --timeout SECONDS  --start-app\n";
     else if (action == "find")
         text = "Usage: msga-slack find QUERY [--workspace TEAM] [--allow-stale]\n";
     else if (action == "open")
@@ -48,6 +56,10 @@ std::optional<Reply> help(const Args &args) {
                "       msga-slack workspaces [--timeout SECONDS]\n";
     if (text.empty())
         text = "Usage: msga-slack COMMAND [OPTIONS]\n"
+               "  msga-slack read '#channel' [--since 7d] [--limit N] [--thread TS]\n"
+               "  msga-slack search 'words' [--in '#channel'] [--from-user @handle] [--after DATE]\n"
+               "  msga-slack files download --file-id FILE_ID --out PATH\n"
+               "No setup is needed with one signed-in workspace.\n"
                "Commands: status, workspaces, capabilities, find, read, search, confirm, open,\n"
                "          draft, send, directory, channels, users, unreads, saved, groups,\n"
                "          files, reaction, channel, session\n"

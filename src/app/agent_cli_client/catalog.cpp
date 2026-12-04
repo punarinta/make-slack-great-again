@@ -691,7 +691,7 @@ std::string catalogHelp(View action) {
         return {};
     std::string usage = "Usage: msga-slack " + std::string(action);
     if (definition->positionalQuery)
-        usage += action == "search" ? " [QUERY] --live" : " QUERY";
+        usage += action == "search" ? " [QUERY]" : " QUERY";
     usage += " [--workspace TEAM] [--timeout SECONDS] [--start-app]\n";
     for (auto field : str::split(definition->fields, ' ')) {
         if (field.empty() || (field == "query" && definition->positionalQuery))
@@ -735,6 +735,12 @@ std::string catalogHelp(View action) {
         usage += "  --format json|csv\n";
     if (action == "files download")
         usage += "  --out PATH (or - for base64 JSON)\n";
+    if (action == "search")
+        usage += "  --live (ask Slack even when the cache has matches)\n"
+                 "  --allow-stale (cache only)\n"
+                 "  --json (full records)\n"
+                 "Prints one line per message. Dates are YYYY-MM-DD. --in takes '#channel'\n"
+                 "or a channel ID.\n";
     return usage;
 }
 
