@@ -54,6 +54,11 @@ float       callAvatarAlpha(const model::Call &c);
 
 // The texts in MessageRow::selectionLabels, also for rows not on screen.
 std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m);
+// Byte offsets are measured on the rendered text. An inquiry quotes the full
+// body of each app card whose text intersects the range.
+std::string              messageTextInRange(
+    const MessageList &list, const model::Message &m, size_t from, size_t to, bool fullAppCards
+);
 
 // A canvas card: its title as shown, and the start of the document as text — headings larger, list
 // markers, inline formats, member mentions as chips with names, emoji (custom

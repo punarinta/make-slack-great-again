@@ -64,7 +64,7 @@ msgstr "表示"
 msgid "Hide"
 msgstr "非表示"
 
-#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/inquiry_dialog.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -132,7 +132,7 @@ msgstr "「%1」はすでに存在します。置き換えますか？"
 msgid "Cut"
 msgstr "切り取り"
 
-#: src/ui/textedit.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/rich.cpp src/app/screens/messages/summary.cpp
+#: src/ui/textedit.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/inquiry_dialog.cpp src/app/screens/messages/rich.cpp src/app/screens/messages/summary.cpp
 msgid "Copy"
 msgstr "コピー"
 
@@ -910,6 +910,54 @@ msgstr "よく使う絵文字"
 msgid "Custom"
 msgstr "カスタム"
 
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "Explain why we're seeing this, why it matters, and what you need from me."
+msgstr "これが起きている理由、なぜ重要なのか、私に何をしてほしいのかを説明してください。"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "I agree with the quoted proposal. Go ahead with it and tell me the result."
+msgstr "引用した提案に賛成です。進めて、結果を教えてください。"
+
+#: src/app/screens/messages/inquiry_dialog.cpp src/app/screens/messages/message_list.cpp
+msgid "Tell agent about..."
+msgstr "エージェントに伝える…"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "Set Agentic Inquiry Handler in Settings → AI assistance."
+msgstr "設定 → AIアシスタンスで「エージェントへの問い合わせハンドラー」を設定してください。"
+
+#: src/app/screens/messages/inquiry_dialog.cpp src/app/screens/messages/message_list.cpp
+msgid "Why?"
+msgstr "なぜ？"
+
+#: src/app/screens/messages/inquiry_dialog.cpp src/app/screens/messages/message_list.cpp
+msgid "Sure"
+msgstr "了解"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "Send"
+msgstr "送信"
+
+#: src/app/screens/messages/inquiry_dialog.cpp src/app/screens/messages/rich.cpp src/app/screens/shell/profile_card.cpp
+msgid "Copied"
+msgstr "コピーしました"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "Sending…"
+msgstr "送信中…"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "The inquiry handler timed out."
+msgstr "問い合わせハンドラーがタイムアウトしました。"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "Could not start Bash."
+msgstr "Bashを起動できませんでした。"
+
+#: src/app/screens/messages/inquiry_dialog.cpp
+msgid "The inquiry handler exited with code %1."
+msgstr "問い合わせハンドラーが終了コード %1 で終了しました。"
+
 #: src/app/screens/messages/message_dialogs.cpp
 msgid "Delete message"
 msgstr "メッセージを削除"
@@ -1247,6 +1295,10 @@ msgid "Copying %1"
 msgstr "%1をコピー中"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "In %1, message from %2 at %3"
+msgstr "%1 での %2 からのメッセージ（%3）"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Couldn't remove the preview (%1)."
 msgstr "プレビューを削除できませんでした（%1）。"
 
@@ -1265,10 +1317,6 @@ msgstr "GIF"
 #: src/app/screens/messages/rich.cpp src/app/screens/messages/thread_export.cpp
 msgid "(edited)"
 msgstr "（編集済み）"
-
-#: src/app/screens/messages/rich.cpp src/app/screens/shell/profile_card.cpp
-msgid "Copied"
-msgstr "コピーしました"
 
 #: src/app/screens/messages/rich.cpp
 msgid "No email app — address copied"
@@ -2044,6 +2092,18 @@ msgstr "参加"
 #: src/app/screens/settings/settings_pages.cpp
 msgid "key"
 msgstr "キー"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Agentic Inquiry Handler"
+msgstr "エージェントへの問い合わせハンドラー"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Bash command"
+msgstr "Bashコマンド"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Runs when you send an inquiry to the agent. The command reads the prompt from standard input."
+msgstr "エージェントへ問い合わせを送信すると実行されます。コマンドは標準入力からプロンプトを読み取ります。"
 
 #: src/app/screens/settings/settings_pages.cpp
 msgid "AI provider"

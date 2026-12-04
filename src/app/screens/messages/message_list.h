@@ -207,6 +207,9 @@ public:
         kCopySelection, // "Copy selected text": shown while text is selected
         kHideThread,    // Store::setThreadHidden
         kShowThread,
+#ifdef MSGA_AGENT_INQUIRY
+        kAgentInquiry,
+#endif
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };
@@ -312,6 +315,11 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
+    std::string selectedText(bool fullAppCards) const;
+#ifdef MSGA_AGENT_INQUIRY
+    void showInquiryActions(ui::PointF windowPos);
+    void openInquiry(Ts ts, const std::string &text, std::string_view question = {});
+#endif
     // A drag's end: the nearest message text to a window point (a header,
     // a gap, a picture or past the list's edge too).
     TextPos     dragPosAt(ui::PointF windowPos) const;
@@ -351,6 +359,9 @@ private:
     ListState                 *_state   = nullptr;
     float                      _typingH = 22; // 0: no typing row (setTypingRow)
     ui::View                  *_toolbar = nullptr, *_tbQuick = nullptr;
+#ifdef MSGA_AGENT_INQUIRY
+    ui::View *_inquiryActions = nullptr;
+#endif
     std::vector<std::string>   _quickNames;  // what _tbQuick's buttons are for
     std::vector<std::string>   _quickImages; // and their pictures (Store::EmojiGlyph::image)
     ui::Clickable             *_tbEmoji = nullptr, *_tbForward = nullptr, *_tbMore = nullptr;
