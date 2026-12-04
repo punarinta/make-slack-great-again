@@ -60,6 +60,7 @@ const struct {
     {"slackSession", &Settings::slackSession},
     {"trayMonochrome", &Settings::trayMonochrome},
     {"mcpEnabled", &Settings::mcpEnabled},
+    {"mcpCompactSchemas", &Settings::mcpCompactSchemas},
 };
 
 // Integers, clamped: a corrupt or hand-edited file must not produce nonsense.

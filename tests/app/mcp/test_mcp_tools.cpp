@@ -447,6 +447,93 @@ TEST("mcp_tools: every tool schema is valid JSON with a workspace property") {
     CHECK(mcp::tools::find("nope") == nullptr);
 }
 
+TEST("mcp_tools: compact schemas drop the prose but keep the argument shape") {
+    mcp::Gates full            = allGates();
+    mcp::Gates tiny            = full;
+    tiny.compactSchemas        = true;
+    const std::string fullJson = mcp::tools::schemaJson(full);
+    const std::string compact  = mcp::tools::schemaJson(tiny);
+
+    json::Document fullDoc, doc;
+    REQUIRE(fullDoc.parse(fullJson));
+    REQUIRE(doc.parse(compact)); // still valid JSON after dropping keys
+    const json::Value fullTools = fullDoc.root()["tools"];
+    const json::Value tools     = doc.root()["tools"];
+    CHECK(tools.size() == fullTools.size());     // same surface as the full schemas
+    CHECK(compact.size() * 2 < fullJson.size()); // dramatically smaller
+
+    bool sawRequired = false, sawWorkspace = false, sawDescriptionProperty = false,
+         sawDeliveryEnum = false;
+    for (size_t i = 0; i < tools.size(); ++i) {
+        const json::Value ft   = fullTools[i];
+        const json::Value t    = tools[i];
+        const std::string name(t["name"].str());
+        CHECK_STR(name, std::string(ft["name"].str()));
+        CHECK(t["inputSchema"].isObject());
+        CHECK(t["annotations"].isObject());
+        CHECK_FALSE(t.has("title")); // prose is gone
+        CHECK_FALSE(t.has("description"));
+
+        // Required array matches the full schema per tool.
+        CHECK(t["inputSchema"].has("required") == ft["inputSchema"].has("required"));
+        if (t["inputSchema"].has("required")) {
+            sawRequired = true;
+            REQUIRE(t["inputSchema"]["required"].isArray());
+            CHECK(t["inputSchema"]["required"].size() == ft["inputSchema"]["required"].size());
+            for (size_t r = 0; r < t["inputSchema"]["required"].size(); ++r)
+                CHECK_STR(
+                    std::string(t["inputSchema"]["required"][r].str()),
+                    std::string(ft["inputSchema"]["required"][r].str())
+                );
+        }
+
+        const json::Value fullProps = ft["inputSchema"]["properties"];
+        const json::Value props     = t["inputSchema"]["properties"];
+        CHECK(props.size() == fullProps.size());
+        for (json::Value p : props) {
+            const std::string key(p.key());
+            CHECK(fullProps.has(key));
+            CHECK_FALSE(p.has("description")); // every property's prose is gone
+            if (key == "workspace") {
+                sawWorkspace = true;
+                CHECK_STR(p["type"].str(), "string");
+            }
+            if (name == "attachment_get_data" && key == "delivery") {
+                sawDeliveryEnum = true;
+                REQUIRE(p["enum"].isArray());
+                CHECK(p["enum"].size() == 2);
+                CHECK_STR(p["enum"][0].str(), "file");
+                CHECK_STR(p["enum"][1].str(), "base64");
+            }
+            // A real argument named "description" (usergroups_create) must
+            // survive: only the description annotations are stripped.
+            if (name == "usergroups_create" && key == "description") {
+                sawDescriptionProperty = true;
+                CHECK_STR(p["type"].str(), "string");
+            }
+        }
+        if (name == "list_workspaces")
+            CHECK_FALSE(props.has("workspace"));
+    }
+    CHECK(sawRequired);
+    CHECK(sawWorkspace);
+    CHECK(sawDescriptionProperty);
+    CHECK(sawDeliveryEnum);
+    // The full form is untouched: title, tool description and property prose.
+    CHECK(fullJson.find(R"("title":"Get Conversation History")") != std::string::npos);
+    CHECK(fullJson.find(R"("description":"Get messages from a channel)") != std::string::npos);
+    CHECK(compact.find(R"("title")") == std::string::npos);
+    CHECK(compact.find(R"("description":")") == std::string::npos);
+
+    // Compact mode still respects write gates and drops disabled tools.
+    mcp::Gates gated;
+    gated.compactSchemas = true;
+    const std::string gatedCompact = mcp::tools::schemaJson(gated);
+    CHECK(gatedCompact.find("attachment_get_data") == std::string::npos);
+    CHECK(gatedCompact.find("reactions_add") == std::string::npos);
+    CHECK(gatedCompact.find("conversations_history") != std::string::npos);
+}
+
 TEST("mcp_tools: result envelopes") {
     const std::string ok = mcp::tools::successResult("a,b");
     CHECK(ok.find(R"("type":"text")") != std::string::npos);
@@ -658,7 +745,7 @@ TEST("mcp_tools: usergroups_list renders groups") {
     CHECK(resultText(out).find("S1,Design,design,d,2,false,\"U1,U2\"") != std::string::npos);
 }
 
-TEST("mcp_tools: attachment_get_data base64s a file") {
+TEST("mcp_tools: attachment_get_data base64s a file when asked") {
     if (!haveServer())
         return;
     ctl("POST", "/_ctl/reset");
@@ -668,13 +755,13 @@ TEST("mcp_tools: attachment_get_data base64s a file") {
     ctx.app            = &app();
     ctx.client         = &client;
     ctx.workspace.auth = &auth;
-    const size_t before = mcpDownloadCount();
-    std::string  out;
-    bool         done = false;
-    ctx.done          = [&](std::string s) {
+    std::string out;
+    bool        done = false;
+    ctx.done         = [&](std::string s) {
         out  = std::move(s);
         done = true;
     };
+    const size_t before = mcpDownloadCount();
     json::Document d;
     d.parse(R"({"file_id":"F1","delivery":"base64"})");
     mcp::tools::call(ctx, "attachment_get_data", d.root());
@@ -2013,3 +2100,132 @@ TEST("mcp_tools: API tools fail cleanly when the ctx has no app") {
         CHECK(out.find("live Slack session") != std::string::npos);
     }
 }
+
+TEST("mcp_tools: message tools support fields projection and compact preset") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"conversations.history","responses":[
+        {"ok":true,"messages":[{"ts":"1700000000.000100","user":"U1","text":"hi <@U1>",
+          "reactions":[{"name":"thumbsup","count":2}]}],
+         "response_metadata":{"next_cursor":"n1"}},
+        {"ok":true,"messages":[{"ts":"1700000000.000200","user":"U1","text":"second"}],
+         "response_metadata":{"next_cursor":"n2"}},
+        {"ok":true,"messages":[{"ts":"1700000000.000300","subtype":"channel_join","text":"joined"}],
+         "response_metadata":{"next_cursor":"n3"}}]})");
+
+    model::Store store;
+    fillStore(store);
+    store.workspaceUrl = "https://acme.slack.com";
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app              = &app();
+    ctx.client           = &client;
+    ctx.workspace.auth   = &auth;
+    ctx.workspace.store  = &store;
+    ctx.workspace.teamId = "T1";
+
+    auto callAsync = [&](const char *tool, const char *args) -> std::string {
+        std::string out;
+        bool        done = false;
+        ctx.done         = [&](std::string s) {
+            out  = std::move(s);
+            done = true;
+        };
+        json::Document d;
+        d.parse(args);
+        mcp::tools::call(ctx, tool, d.root());
+        const bool ok = pumpUntil([&] { return done; });
+        CHECK(ok);
+        return ok ? out : std::string();
+    };
+
+    // 1. fields="compact" omits permalink and duplicate columns, keeps cursor.
+    const std::string compactOut =
+        resultText(callAsync("conversations_history", R"({"channel_id":"C1","fields":"compact"})"));
+    CHECK(compactOut.find(
+              "msgID,userID,userUser,ThreadTs,text,time,reactions,botName,attachmentIDs,cursor"
+          ) == 0);
+    CHECK(compactOut.find("https://acme.slack.com") == std::string::npos);
+    CHECK(compactOut.find("Alice A") == std::string::npos);
+    CHECK(compactOut.find("thumbsup:2") != std::string::npos);
+    CHECK(compactOut.find(",n1") != std::string::npos);
+
+    // 2. Custom field subset automatically appends cursor when next_cursor is present.
+    const std::string customOut = resultText(
+        callAsync("conversations_history", R"({"channel_id":"C1","fields":"msgID,userUser,text"})")
+    );
+    CHECK(customOut.find("msgID,userUser,text,cursor\n") == 0);
+    CHECK(customOut.find("1700000000.000200,alice,second,n2") != std::string::npos);
+
+    // 3. All-activity page with fields + next_cursor still delivers the cursor.
+    const std::string activityOut = resultText(
+        callAsync("conversations_history", R"({"channel_id":"C1","fields":"msgID,text"})")
+    );
+    CHECK(activityOut.find("msgID,text,cursor\n,,n3") != std::string::npos);
+
+    // 4. conversations_search_messages rejects bad fields before any Slack call.
+    const std::string badOut = callAsync(
+        "conversations_search_messages", R"({"search_query":"hi","fields":"msgID,bogus"})"
+    );
+    CHECK(badOut.find(R"("isError":true)") != std::string::npos);
+    CHECK(badOut.find("invalid field 'bogus'") != std::string::npos);
+    CHECK(Log().count("search.messages") == 0);
+}
+
+TEST("mcp_tools: channels_list and channels_me respect include_purpose=false") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+
+    auto callSync = [&](const char *tool, const char *args) {
+        std::string out;
+        bool        done = false;
+        ctx.done         = [&](std::string s) {
+            out  = std::move(s);
+            done = true;
+        };
+        json::Document d;
+        d.parse(args);
+        mcp::tools::call(ctx, tool, d.root());
+        CHECK(done); // include_purpose=false completes synchronously
+        return out;
+    };
+
+    const std::string listCsv = resultText(
+        callSync("channels_list", R"({"channel_types":"public_channel","include_purpose":false})")
+    );
+    CHECK(listCsv.find("C1,#general,deploy,,10,") != std::string::npos);
+    CHECK(Log().count("conversations.info") == 0);
+
+    const std::string meCsv =
+        resultText(callSync("channels_me", R"({"include_purpose":false})"));
+    CHECK(meCsv.find("C1,#general,deploy,,10,") != std::string::npos);
+    CHECK(Log().count("conversations.info") == 0);
+
+    const std::string conflict = callSync(
+        "channels_list",
+        R"({"channel_types":"public_channel","query":"x","query_targets":"purpose","include_purpose":false})"
+    );
+    CHECK(conflict.find(R"("isError":true)") != std::string::npos);
+    CHECK(conflict.find("include_purpose cannot be false") != std::string::npos);
+
+    const std::string nonBool = callSync(
+        "channels_list", R"({"channel_types":"public_channel","include_purpose":"false"})"
+    );
+    CHECK(nonBool.find(R"("isError":true)") != std::string::npos);
+    CHECK(nonBool.find("include_purpose must be a boolean") != std::string::npos);
+}
+

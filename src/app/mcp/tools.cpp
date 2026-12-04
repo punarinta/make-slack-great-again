@@ -40,42 +40,42 @@ const Row kTools[] = {
         "conversations_history",
         "Get Conversation History",
         "Get messages from a channel or DM by channel_id, #name, or @username",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @ (e.g. #general, @alice)"},"include_activity_messages":{"type":"boolean","description":"Include activity messages such as channel_join or channel_leave (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 7d, 1w, 30d, 1m, 90d) or message count (e.g. 50). Must be empty when cursor is provided."}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @ (e.g. #general, @alice)"},"include_activity_messages":{"type":"boolean","description":"Include activity messages such as channel_join or channel_leave (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 7d, 1w, 30d, 1m, 90d) or message count (e.g. 50). Must be empty when cursor is provided."},"fields":{"type":"string","description":"Comma-separated message columns to return (e.g. msgID,userUser,text,time) or 'compact' to omit permalink and redundant columns (default: all)"}},"required":["channel_id"]})J",
         "",
     },
     {
         "conversations_replies",
         "Get Thread Replies",
         "Get the replies of a message thread by channel_id and thread_ts",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Parent message timestamp in format 1234567890.123456"},"include_activity_messages":{"type":"boolean","description":"Include activity messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 30d, 90d) or message count (e.g. 50). Must be empty when cursor is provided."}},"required":["channel_id","thread_ts"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Parent message timestamp in format 1234567890.123456"},"include_activity_messages":{"type":"boolean","description":"Include activity messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from the last row of the previous response"},"limit":{"type":"string","description":"Time range (1d, 30d, 90d) or message count (e.g. 50). Must be empty when cursor is provided."},"fields":{"type":"string","description":"Comma-separated message columns to return (e.g. msgID,userUser,text,time) or 'compact' to omit permalink and redundant columns (default: all)"}},"required":["channel_id","thread_ts"]})J",
         "",
     },
     {
         "conversations_search_messages",
         "Search Messages",
         "Search Slack messages by query, filters, or a full Slack message URL",
-        R"J({"type":"object","properties":{"search_query":{"type":"string","description":"Search query or full Slack message URL"},"filter_in_channel":{"type":"string","description":"Filter to a public/private channel ID or #name"},"filter_in_im_or_mpim":{"type":"string","description":"Filter to a DM/MPIM ID or @username"},"filter_users_with":{"type":"string","description":"Filter threads/DMs with a specific user ID or @username"},"filter_users_from":{"type":"string","description":"Filter messages from a specific user ID or @username"},"filter_date_before":{"type":"string","description":"Filter messages sent before date (YYYY-MM-DD, month, Today, Yesterday)"},"filter_date_after":{"type":"string","description":"Filter messages sent after date"},"filter_date_on":{"type":"string","description":"Filter messages sent on date"},"filter_date_during":{"type":"string","description":"Filter messages sent during period"},"filter_threads_only":{"type":"boolean","description":"Include only thread messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from previous search response"},"limit":{"type":"integer","description":"Max results per page (1-100, default: 20)"}}})J",
+        R"J({"type":"object","properties":{"search_query":{"type":"string","description":"Search query or full Slack message URL"},"filter_in_channel":{"type":"string","description":"Filter to a public/private channel ID or #name"},"filter_in_im_or_mpim":{"type":"string","description":"Filter to a DM/MPIM ID or @username"},"filter_users_with":{"type":"string","description":"Filter threads/DMs with a specific user ID or @username"},"filter_users_from":{"type":"string","description":"Filter messages from a specific user ID or @username"},"filter_date_before":{"type":"string","description":"Filter messages sent before date (YYYY-MM-DD, month, Today, Yesterday)"},"filter_date_after":{"type":"string","description":"Filter messages sent after date"},"filter_date_on":{"type":"string","description":"Filter messages sent on date"},"filter_date_during":{"type":"string","description":"Filter messages sent during period"},"filter_threads_only":{"type":"boolean","description":"Include only thread messages (default: false)"},"cursor":{"type":"string","description":"Pagination cursor from previous search response"},"limit":{"type":"integer","description":"Max results per page (1-100, default: 20)"},"fields":{"type":"string","description":"Comma-separated message columns to return (e.g. msgID,userUser,text,time) or 'compact' to omit permalink and redundant columns (default: all)"}}})J",
         "",
     },
     {
         "conversations_unreads",
         "Get Unread Messages",
         "List channels and DMs with unread messages, sorted by priority",
-        R"J({"type":"object","properties":{"include_messages":{"type":"boolean","description":"If true (default), fetch unread messages; if false, return summary only"},"channel_types":{"type":"string","description":"Channel filter: 'all' (default), 'dm', 'group_dm', 'partner', 'internal'"},"max_channels":{"type":"integer","description":"Max channels to process (1-50, default: 50)"},"max_messages_per_channel":{"type":"integer","description":"Max messages per channel (default: 10)"},"mentions_only":{"type":"boolean","description":"If true, only return channels with @mentions (default: false)"},"include_muted":{"type":"boolean","description":"If true, include muted channels (default: false)"}}})J",
+        R"J({"type":"object","properties":{"include_messages":{"type":"boolean","description":"If true (default), fetch unread messages; if false, return summary only"},"channel_types":{"type":"string","enum":["all","dm","group_dm","partner","internal"],"description":"Channel filter: 'all' (default), 'dm', 'group_dm', 'partner', 'internal'"},"max_channels":{"type":"integer","description":"Max channels to process (1-50, default: 50)"},"max_messages_per_channel":{"type":"integer","description":"Max messages per channel (default: 10)"},"mentions_only":{"type":"boolean","description":"If true, only return channels with @mentions (default: false)"},"include_muted":{"type":"boolean","description":"If true, include muted channels (default: false)"}}})J",
         "",
     },
     {
         "channels_list",
         "List Channels",
         "List channels the workspace exposes, with optional type and text filters",
-        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types: public_channel, private_channel, im, mpim"},"sort":{"type":"string","description":"Optional sort: 'popularity'"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"},"query":{"type":"string","description":"Optional case-insensitive substring query"},"query_targets":{"type":"string","description":"Comma-separated fields to match query against: name, topic, purpose (default: name)"}},"required":["channel_types"]})J",
+        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types: public_channel, private_channel, im, mpim"},"sort":{"type":"string","description":"Optional sort: 'popularity'"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"},"query":{"type":"string","description":"Optional case-insensitive substring query"},"query_targets":{"type":"string","description":"Comma-separated fields to match query against: name, topic, purpose (default: name)"},"include_purpose":{"type":"boolean","description":"Hydrate each channel's purpose via conversations.info (default: true; set false for instant local directory results without Slack API calls)"}},"required":["channel_types"]})J",
         "",
     },
     {
         "channels_me",
         "List My Channels",
         "List channels the authenticated user is a member of",
-        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types (default: public_channel,private_channel)"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"}}})J",
+        R"J({"type":"object","properties":{"channel_types":{"type":"string","description":"Comma-separated channel types (default: public_channel,private_channel)"},"limit":{"type":"integer","description":"Max channels to return (1-999, default: 100)"},"cursor":{"type":"string","description":"Pagination cursor"},"include_purpose":{"type":"boolean","description":"Hydrate each channel's purpose via conversations.info (default: true; set false for instant local directory results without Slack API calls)"}}})J",
         "",
     },
     {
@@ -89,7 +89,7 @@ const Row kTools[] = {
         "saved_list",
         "List Saved Items",
         "List items saved for later, optionally hydrated with their messages",
-        R"J({"type":"object","properties":{"filter":{"type":"string","description":"Filter: 'saved' (default), 'completed', or 'archived'"},"limit":{"type":"integer","description":"Max items to return (1-50, default: 50)"},"include_messages":{"type":"boolean","description":"Fetch message content for each saved item (default: true)"},"max_messages_per_item":{"type":"integer","description":"Max messages per saved item for thread replies (default: 5)"}}})J",
+        R"J({"type":"object","properties":{"filter":{"type":"string","enum":["saved","completed","archived"],"description":"Filter: 'saved' (default), 'completed', or 'archived'"},"limit":{"type":"integer","description":"Max items to return (1-50, default: 50)"},"include_messages":{"type":"boolean","description":"Fetch message content for each saved item (default: true)"},"max_messages_per_item":{"type":"integer","description":"Max messages per saved item for thread replies (default: 5)"}}})J",
         "",
     },
     {
@@ -110,14 +110,14 @@ const Row kTools[] = {
         "usergroups_me",
         "My User Groups",
         "List the authenticated user's user groups, or join/leave a user group",
-        R"J({"type":"object","properties":{"action":{"type":"string","description":"Action: 'list', 'join', or 'leave'"},"usergroup_id":{"type":"string","description":"User group ID (e.g. S0123456789), required for 'join' and 'leave'"}},"required":["action"]})J",
+        R"J({"type":"object","properties":{"action":{"type":"string","enum":["list","join","leave"],"description":"Action: 'list', 'join', or 'leave'"},"usergroup_id":{"type":"string","description":"User group ID (e.g. S0123456789), required for 'join' and 'leave'"}},"required":["action"]})J",
         "",
     },
     {
         "conversations_add_message",
         "Post Message",
         "Post a message to a channel or DM, optionally as a thread reply",
-        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Optional thread timestamp (1234567890.123456) to reply in a thread"},"text":{"type":"string","description":"Message text in the format specified by content_type"},"content_type":{"type":"string","description":"Content type: 'text/markdown' (default) or 'text/plain'"},"blocks":{"type":"string","description":"Optional raw Slack Block Kit JSON array string"}},"required":["channel_id"]})J",
+        R"J({"type":"object","properties":{"channel_id":{"type":"string","description":"Channel ID (C.../D.../G...) or name starting with # or @"},"thread_ts":{"type":"string","description":"Optional thread timestamp (1234567890.123456) to reply in a thread"},"text":{"type":"string","description":"Message text in the format specified by content_type"},"content_type":{"type":"string","enum":["text/markdown","text/plain"],"description":"Content type: 'text/markdown' (default) or 'text/plain'"},"blocks":{"type":"string","description":"Optional raw Slack Block Kit JSON array string"}},"required":["channel_id"]})J",
         "add-message",
     },
     {
@@ -497,6 +497,141 @@ std::vector<std::string> messageRow(
     };
 }
 
+constexpr const char *kMessageCols[] = {
+    "msgID",
+    "userID",
+    "userUser",
+    "realName",
+    "channelID",
+    "ThreadTs",
+    "text",
+    "time",
+    "permalink",
+    "reactions",
+    "botName",
+    "fileCount",
+    "attachmentIDs",
+    "hasMedia",
+    "cursor",
+};
+constexpr size_t kMessageColCount = sizeof(kMessageCols) / sizeof(kMessageCols[0]);
+constexpr size_t kCursorColIndex  = kMessageColCount - 1;
+
+// Compact preset: keeps identifiers, handles, thread parent, decoded text,
+// time, reactions, bots, attachment IDs, and pagination cursor; drops the
+// long per-row permalink plus duplicate realName/channelID/fileCount/hasMedia.
+constexpr size_t kCompactMessageCols[] = {0, 1, 2, 5, 6, 7, 9, 10, 12, 14};
+
+// Empty `cols` means emit all 15 columns (kMessageHeader, default).
+bool parseMessageFields(const json::Value &arg, std::vector<size_t> *cols, std::string *err) {
+    cols->clear();
+    if (!arg.exists() || arg.isNull())
+        return true;
+    if (!arg.isString()) {
+        *err = "fields must be a string (comma-separated column names or 'compact')";
+        return false;
+    }
+    const std::string raw = trimStr(arg.str());
+    if (raw.empty())
+        return true;
+    if (str::iequals(raw, "compact")) {
+        cols->assign(std::begin(kCompactMessageCols), std::end(kCompactMessageCols));
+        return true;
+    }
+    for (std::string_view part : str::split(raw, ',')) {
+        const std::string tok = trimStr(part);
+        if (tok.empty())
+            continue;
+        size_t found = kMessageColCount;
+        for (size_t i = 0; i < kMessageColCount; ++i) {
+            if (str::iequals(tok, kMessageCols[i])) {
+                found = i;
+                break;
+            }
+        }
+        if (found == kMessageColCount) {
+            *err = str::concat(
+                {"invalid field '", tok, "' (expected 'compact' or message column names)"}
+            );
+            cols->clear();
+            return false;
+        }
+        if (std::find(cols->begin(), cols->end(), found) == cols->end())
+            cols->push_back(found);
+    }
+    if (cols->empty()) {
+        *err = "fields must name at least one column or 'compact'";
+        return false;
+    }
+    return true;
+}
+
+std::vector<size_t>
+effectiveMessageCols(const std::vector<size_t> &cols, bool hasNextCursor) {
+    if (cols.empty())
+        return {};
+    std::vector<size_t> out = cols;
+    if (hasNextCursor && std::find(out.begin(), out.end(), kCursorColIndex) == out.end())
+        out.push_back(kCursorColIndex);
+    return out;
+}
+
+std::string messageCsvHeader(const std::vector<size_t> &cols) {
+    if (cols.empty())
+        return kMessageHeader;
+    std::string out;
+    for (size_t i = 0; i < cols.size(); ++i) {
+        if (i > 0)
+            out += ',';
+        out += kMessageCols[cols[i]];
+    }
+    return out;
+}
+
+std::vector<std::string>
+projectMessageRow(std::vector<std::string> &&full, const std::vector<size_t> &cols) {
+    if (cols.empty())
+        return std::move(full);
+    std::vector<std::string> out;
+    out.reserve(cols.size());
+    for (size_t idx : cols)
+        out.push_back(idx < full.size() ? full[idx] : std::string());
+    return out;
+}
+
+std::vector<std::string>
+emptyMessageRowWithCursor(const std::vector<size_t> &cols, std::string_view nextCursor) {
+    const size_t             n = cols.empty() ? kMessageColCount : cols.size();
+    std::vector<std::string> out(n);
+    if (cols.empty()) {
+        out.back() = std::string(nextCursor);
+        return out;
+    }
+    for (size_t i = 0; i < cols.size(); ++i) {
+        if (cols[i] == kCursorColIndex)
+            out[i] = std::string(nextCursor);
+    }
+    return out;
+}
+
+void setRowCursor(
+    std::vector<std::string>  &row,
+    const std::vector<size_t> &cols,
+    std::string_view           nextCursor
+) {
+    if (nextCursor.empty())
+        return;
+    if (cols.empty()) {
+        if (!row.empty())
+            row.back() = std::string(nextCursor);
+        return;
+    }
+    for (size_t i = 0; i < cols.size() && i < row.size(); ++i) {
+        if (cols[i] == kCursorColIndex)
+            row[i] = std::string(nextCursor);
+    }
+}
+
 // The Slack subtypes that are channel activity, not conversation.
 bool isActivitySubtype(std::string_view subtype) {
     static const char *kActivity[] = {
@@ -759,6 +894,7 @@ void runChannelQuery(
     size_t                   offset,
     int                      limit,
     bool                     popularity,
+    bool                     includePurpose,
     Done                     done
 ) {
     const bool        hasQuery = !query.empty();
@@ -790,9 +926,9 @@ void runChannelQuery(
         return std::make_pair(std::move(page), end);
     };
 
-    // No live session: best effort, purpose stays empty (a purpose query then
-    // matches nothing, as it would have before hydration existed).
-    if (!hasClient) {
+    // No live session or purpose hydration disabled: answer straight from the
+    // local Store with zero conversations.info calls.
+    if (!hasClient || !includePurpose) {
         if (hasQuery) {
             std::vector<ConvView> kept;
             for (ConvView &c : convs)
@@ -881,6 +1017,19 @@ void runChannelQuery(
     infoNext(st);
 }
 
+bool parseIncludePurpose(const json::Value &arg, bool *out, std::string *err) {
+    if (!arg.exists() || arg.isNull()) {
+        *out = true;
+        return true;
+    }
+    if (!arg.isBool()) {
+        *err = "include_purpose must be a boolean";
+        return false;
+    }
+    *out = arg.boolean();
+    return true;
+}
+
 void handleChannelsList(Ctx &ctx, const json::Value &args, Done done) {
     const model::Store *store = ctx.workspace.store;
     if (!store) {
@@ -890,6 +1039,11 @@ void handleChannelsList(Ctx &ctx, const json::Value &args, Done done) {
     std::vector<CType> types;
     std::string        err;
     if (!parseChannelTypes(paramStr(args, "channel_types"), &types, &err)) {
+        fail(done, err);
+        return;
+    }
+    bool includePurpose = true;
+    if (!parseIncludePurpose(args["include_purpose"], &includePurpose, &err)) {
         fail(done, err);
         return;
     }
@@ -916,6 +1070,11 @@ void handleChannelsList(Ctx &ctx, const json::Value &args, Done done) {
         }
         if (targets.empty())
             targets.push_back("name");
+        if (!includePurpose &&
+            std::find(targets.begin(), targets.end(), "purpose") != targets.end()) {
+            fail(done, "include_purpose cannot be false when query_targets includes 'purpose'");
+            return;
+        }
     }
 
     const std::string sort       = trimStr(paramStr(args, "sort"));
@@ -945,6 +1104,7 @@ void handleChannelsList(Ctx &ctx, const json::Value &args, Done done) {
         offset,
         limit,
         popularity,
+        includePurpose,
         [done = std::move(done)](std::string csv) { ok(done, std::move(csv)); }
     );
 }
@@ -964,6 +1124,11 @@ void handleChannelsMe(Ctx &ctx, const json::Value &args, Done done) {
         fail(done, err);
         return;
     }
+    bool includePurpose = true;
+    if (!parseIncludePurpose(args["include_purpose"], &includePurpose, &err)) {
+        fail(done, err);
+        return;
+    }
     int limit     = args["limit"].isNumber() ? int(args["limit"].integer()) : 100;
     limit         = std::clamp(limit, 1, 999);
     size_t offset = 0;
@@ -979,6 +1144,7 @@ void handleChannelsMe(Ctx &ctx, const json::Value &args, Done done) {
         offset,
         limit,
         false,
+        includePurpose,
         [done = std::move(done)](std::string csv) { ok(done, std::move(csv)); }
     );
 }
@@ -1132,6 +1298,12 @@ void handleHistory(Ctx &ctx, const json::Value &args, bool replies, Done done) {
         fail(done, "limit must be empty when cursor is provided");
         return;
     }
+    std::vector<size_t> fields;
+    std::string         fieldsErr;
+    if (!parseMessageFields(args["fields"], &fields, &fieldsErr)) {
+        fail(done, fieldsErr);
+        return;
+    }
 
     std::string form;
     slack::addParam(form, "channel", channel);
@@ -1166,25 +1338,28 @@ void handleHistory(Ctx &ctx, const json::Value &args, bool replies, Done done) {
         ctx,
         replies ? "conversations.replies" : "conversations.history",
         std::move(form),
-        [ctx, done, channel, includeActivity](const json::Document &doc, const std::string &err) {
+        [ctx, done, channel, includeActivity, fields = std::move(fields)](
+            const json::Document &doc, const std::string &err
+        ) {
             if (!ctx.alive())
                 return;
             if (!err.empty()) {
                 fail(done, err);
                 return;
             }
-            const model::Store      &store = *ctx.workspace.store;
-            const json::Value        root  = doc.root();
-            const std::string        nextCursor(root["response_metadata"]["next_cursor"].str());
+            const model::Store       &store = *ctx.workspace.store;
+            const json::Value         root  = doc.root();
+            const std::string         nextCursor(root["response_metadata"]["next_cursor"].str());
+            const std::vector<size_t> cols = effectiveMessageCols(fields, !nextCursor.empty());
             // Built in place. The last row is held back until the cursor is
-            // known: the cursor is the last column, so it has to go through
-            // csvRow (quoting) rather than be appended raw.
+            // known: the cursor is in the `cursor` column and goes through
+            // csvRow (quoting) rather than being appended raw.
             std::string              csv;
             std::vector<std::string> pending;
             bool                     havePending = false;
             auto                     flush       = [&] {
                 if (csv.empty())
-                    csv = kMessageHeader;
+                    csv = messageCsvHeader(cols);
                 csv += '\n';
                 format::csvRow(csv, pending);
                 havePending = false;
@@ -1194,20 +1369,20 @@ void handleHistory(Ctx &ctx, const json::Value &args, bool replies, Done done) {
                     continue;
                 if (havePending)
                     flush();
-                pending     = messageRow(m, store, channel, ctx.workspace.teamId, "");
+                pending = projectMessageRow(
+                    messageRow(m, store, channel, ctx.workspace.teamId, ""), cols
+                );
                 havePending = true;
             }
             if (!nextCursor.empty()) {
                 // The cursor must ride the last row even when no message
                 // survived (an all-activity page); a row of empty fields
                 // carries it, so the agent knows the channel is not finished.
-                if (!havePending) {
-                    pending = splitStrings(kMessageHeader, ',');
-                    for (std::string &f : pending)
-                        f.clear();
-                }
-                havePending    = true;
-                pending.back() = nextCursor;
+                if (!havePending)
+                    pending = emptyMessageRowWithCursor(cols, nextCursor);
+                else
+                    setRowCursor(pending, cols, nextCursor);
+                havePending = true;
             }
             if (havePending)
                 flush();
@@ -1340,20 +1515,22 @@ bool searchPage(std::string_view raw, int *page) {
 
 // Builds the message CSV from a search.matches array.
 std::string searchRowsCsv(
-    const json::Value  &matches,
-    const model::Store &store,
-    std::string_view    fallbackChannel,
-    std::string_view    teamId,
-    std::string_view    nextCursor
+    const json::Value         &matches,
+    const model::Store        &store,
+    std::string_view           fallbackChannel,
+    std::string_view           teamId,
+    std::string_view           nextCursor,
+    const std::vector<size_t> &fields
 ) {
     // Built in place, the last row held back until the cursor is known (it is
-    // the last column and goes through csvRow's quoting).
-    std::string              csv;
-    std::vector<std::string> pending;
-    bool                     havePending = false;
-    auto                     flush       = [&] {
+    // in the `cursor` column and goes through csvRow's quoting).
+    const std::vector<size_t> cols = effectiveMessageCols(fields, !nextCursor.empty());
+    std::string               csv;
+    std::vector<std::string>  pending;
+    bool                      havePending = false;
+    auto                      flush       = [&] {
         if (csv.empty())
-            csv = kMessageHeader;
+            csv = messageCsvHeader(cols);
         csv += '\n';
         format::csvRow(csv, pending);
         havePending = false;
@@ -1364,17 +1541,19 @@ std::string searchRowsCsv(
             channel = std::string(fallbackChannel);
         if (havePending)
             flush();
-        pending     = messageRow(m, store, channel, teamId, "");
+        pending     = projectMessageRow(messageRow(m, store, channel, teamId, ""), cols);
         havePending = true;
     }
     if (havePending && !nextCursor.empty())
-        pending.back() = std::string(nextCursor);
+        setRowCursor(pending, cols, nextCursor);
     if (havePending)
         flush();
     return csv;
 }
 
-void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
+void searchByQuery(
+    Ctx &ctx, const json::Value &args, std::vector<size_t> fields, Done done
+) {
     const model::Store *store = ctx.workspace.store;
 
     std::vector<std::string> parts;
@@ -1474,7 +1653,9 @@ void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
         ctx,
         "search.messages",
         std::move(form),
-        [ctx, done, fallbackChannel](const json::Document &doc, const std::string &err) {
+        [ctx, done, fallbackChannel, fields = std::move(fields)](
+            const json::Document &doc, const std::string &err
+        ) {
             if (!ctx.alive())
                 return;
             if (!err.empty()) {
@@ -1493,14 +1674,15 @@ void searchByQuery(Ctx &ctx, const json::Value &args, Done done) {
                    *ctx.workspace.store,
                    fallbackChannel,
                    ctx.workspace.teamId,
-                   nextCursor
+                   nextCursor,
+                   fields
                ));
         }
     );
 }
 
 // A Slack URL: read the one message (or its thread) directly.
-void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
+void searchByUrl(Ctx &ctx, const ParsedUrl &url, std::vector<size_t> fields, Done done) {
     const std::string channel = url.channel;
 
     if (!url.threadTs.empty()) {
@@ -1512,7 +1694,9 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
             ctx,
             "conversations.replies",
             std::move(form),
-            [ctx, done, channel](const json::Document &doc, const std::string &err) {
+            [ctx, done, channel, fields = std::move(fields)](
+                const json::Document &doc, const std::string &err
+            ) {
                 if (!ctx.alive())
                     return;
                 if (!err.empty()) {
@@ -1522,10 +1706,14 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
                 std::string csv;
                 for (json::Value m : doc.root()["messages"]) {
                     if (csv.empty())
-                        csv = kMessageHeader;
+                        csv = messageCsvHeader(fields);
                     csv += '\n';
                     format::csvRow(
-                        csv, messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                        csv,
+                        projectMessageRow(
+                            messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, ""),
+                            fields
+                        )
                     );
                 }
                 ok(done, std::move(csv));
@@ -1544,7 +1732,7 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
         ctx,
         "conversations.history",
         std::move(form),
-        [ctx, done, channel, ts = url.messageTs](
+        [ctx, done, channel, ts = url.messageTs, fields = std::move(fields)](
             const json::Document &doc, const std::string &err
         ) {
             if (!ctx.alive())
@@ -1556,10 +1744,14 @@ void searchByUrl(Ctx &ctx, const ParsedUrl &url, Done done) {
             std::string csv;
             auto        addRow = [&](const json::Value &m) {
                 if (csv.empty())
-                    csv = kMessageHeader;
+                    csv = messageCsvHeader(fields);
                 csv += '\n';
                 format::csvRow(
-                    csv, messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, "")
+                    csv,
+                    projectMessageRow(
+                        messageRow(m, *ctx.workspace.store, channel, ctx.workspace.teamId, ""),
+                        fields
+                    )
                 );
             };
             bool matched = false;
@@ -1584,11 +1776,17 @@ void handleSearch(Ctx &ctx, const json::Value &args, Done done) {
         fail(done, "workspace is not running; this tool needs a live Slack session");
         return;
     }
+    std::vector<size_t> fields;
+    std::string         fieldsErr;
+    if (!parseMessageFields(args["fields"], &fields, &fieldsErr)) {
+        fail(done, fieldsErr);
+        return;
+    }
     const ParsedUrl url = parseSlackUrl(paramStr(args, "search_query"));
     if (url.ok)
-        searchByUrl(ctx, url, done);
+        searchByUrl(ctx, url, std::move(fields), done);
     else
-        searchByQuery(ctx, args, done);
+        searchByQuery(ctx, args, std::move(fields), done);
 }
 
 // ── conversations_unreads (API + Store) ────────────────────────────────────
@@ -3429,6 +3627,106 @@ void handleSavedClearCompleted(Ctx &ctx, Done done) {
     );
 }
 
+// Writes a parsed schema value back out, recursively copying it: used for the
+// members around `properties` (type, required, …) and for property schemas
+// whose own "description" is handled by compactSchema.
+void writeSchemaValue(json::Writer &w, const json::Value &v) {
+    switch (v.type()) {
+    case json::Type::Object:
+        w.beginObject();
+        for (json::Value m : v) {
+            w.key(m.key());
+            writeSchemaValue(w, m);
+        }
+        w.endObject();
+        break;
+    case json::Type::Array:
+        w.beginArray();
+        for (json::Value e : v)
+            writeSchemaValue(w, e);
+        w.endArray();
+        break;
+    case json::Type::String:
+        w.value(v.str());
+        break;
+    case json::Type::Bool:
+        w.value(v.boolean());
+        break;
+    case json::Type::Int:
+        w.value(v.integer());
+        break;
+    case json::Type::Double:
+        w.value(v.number());
+        break;
+    default:
+        w.null();
+        break;
+    }
+}
+
+// The compact form of one row's schema: the `workspace` selector first, then
+// each property by name with its type and other constraints, but without the
+// prose `description` members. A property that is itself named "description"
+// (usergroups_create) keeps its name and type; only the description annotations
+// go. Parsing and rewriting through the writer keeps the result valid JSON
+// where dropping keys from the raw literal by hand would be error-prone.
+std::string compactSchema(std::string_view schema, std::string_view name, bool includeWorkspace) {
+    json::Document doc;
+    if (!doc.parse(std::string(schema), nullptr))
+        return std::string(schema); // the literals are valid; keep the surface valid
+    json::Writer w;
+    w.beginObject();
+    for (json::Value m : doc.root()) {
+        if (m.key() == "properties") {
+            w.key("properties").beginObject();
+            if (includeWorkspace && name != "list_workspaces")
+                w.key("workspace").beginObject().key("type").value("string").endObject();
+            for (json::Value p : m) {
+                w.key(p.key());
+                if (!p.isObject()) {
+                    writeSchemaValue(w, p);
+                    continue;
+                }
+                w.beginObject();
+                for (json::Value f : p) {
+                    if (f.key() == "description")
+                        continue; // the only prose a compact schema drops
+                    w.key(f.key());
+                    writeSchemaValue(w, f);
+                }
+                w.endObject();
+            }
+            w.endObject();
+            continue;
+        }
+        if (m.key() == "description")
+            continue;
+        w.key(m.key());
+        writeSchemaValue(w, m);
+    }
+    w.endObject();
+    return w.take();
+}
+
+// Cache each row's compact schema once per workspace-inclusion mode: `kTools`
+// is static, so `tools/list` in compact mode builds the list with plain string
+// appends instead of re-parsing 23 literals on every call.
+const std::vector<std::string> &compactSchemasCache(bool includeWorkspace) {
+    auto build = [](bool withWs) {
+        auto *v = new std::vector<std::string>();
+        v->reserve(kToolCount);
+        for (const Row &r : kTools)
+            v->push_back(compactSchema(r.schema, r.name, withWs));
+        return v;
+    };
+    if (includeWorkspace) {
+        static const std::vector<std::string> *withWs = build(true);
+        return *withWs;
+    }
+    static const std::vector<std::string> *withoutWs = build(false);
+    return *withoutWs;
+}
+
 } // namespace
 
 // ── Public accessors ────────────────────────────────────────────────────────
@@ -3454,10 +3752,14 @@ std::vector<std::string> readToolNames() {
     return names;
 }
 
-std::string schemaJson(const Gates &gates) {
+std::string schemaJson(const Gates &gates, bool includeWorkspace) {
+    const bool                     compact = gates.compactSchemas;
+    const std::vector<std::string> *compactRows =
+        compact ? &compactSchemasCache(includeWorkspace) : nullptr;
     std::string out   = R"({"tools":[)";
     bool        first = true;
-    for (const Row &r : kTools) {
+    for (size_t i = 0; i < kToolCount; ++i) {
+        const Row &r = kTools[i];
         // A disabled tool is absent from tools/list as well as refused when
         // called, so the advertised surface is what the server will run.
         if (!gates.toolEnabled(r.name))
@@ -3467,19 +3769,27 @@ std::string schemaJson(const Gates &gates) {
         first = false;
         out += R"({"name":)";
         json::escapeString(out, r.name);
+        if (compact) {
+            // Names and argument shapes only: a harness that loads every schema
+            // up front pairs this with a skill for the prose (docs/skills).
+            out += R"(,"inputSchema":)";
+            out += (*compactRows)[i];
+            out += R"(,"annotations":)";
+            out += annotationsFor(r);
+            out += '}';
+            continue;
+        }
         out += R"(,"title":)";
         json::escapeString(out, r.title);
         out += R"(,"description":)";
         json::escapeString(out, r.description);
         out += R"(,"inputSchema":)";
-        // Every literal opens its properties with this; workspace goes first.
-        // A row without it would splice into the wrong place, so emit it
-        // unchanged instead (the schema test then reports the missing selector
-        // rather than the endpoint serving broken JSON).
+        // Every literal opens its properties with this; workspace goes first
+        // when not pinned to /mcp/<workspace>.
         constexpr std::string_view kProps = R"("properties":{)";
         const std::string_view     schema(r.schema);
         const size_t               props = schema.find(kProps);
-        if (props == std::string_view::npos) {
+        if (props == std::string_view::npos || !includeWorkspace) {
             out += r.schema;
         } else {
             const size_t at = props + kProps.size();
@@ -3595,6 +3905,7 @@ void resourceRead(
             0,
             100000,
             false,
+            true,
             [done](std::string csv) { done(std::move(csv), {}); }
         );
         return;

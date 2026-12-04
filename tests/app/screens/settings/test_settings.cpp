@@ -1511,6 +1511,7 @@ TEST("settings: MCP fields round-trip; the bearer token stays out of the file") 
     shell::Settings s;
     s.mcpEnabled           = true;
     s.mcpPort              = 9001;
+    s.mcpCompactSchemas    = true;
     s.mcpAddMessage        = "C1,C2";
     s.mcpReaction          = "true";
     s.mcpMark              = "!C3";
@@ -1523,6 +1524,7 @@ TEST("settings: MCP fields round-trip; the bearer token stays out of the file") 
     const shell::Settings back = shell::Settings::load(path);
     CHECK(back.mcpEnabled);
     CHECK(back.mcpPort == 9001);
+    CHECK(back.mcpCompactSchemas);
     CHECK_STR(back.mcpAddMessage, "C1,C2");
     CHECK_STR(back.mcpReaction, "true");
     CHECK_STR(back.mcpMark, "!C3");
@@ -1534,6 +1536,7 @@ TEST("settings: MCP fields round-trip; the bearer token stays out of the file") 
     // Defaults: off, the conventional port, every gate off, nothing pinned.
     const shell::Settings def = shell::Settings();
     CHECK_FALSE(def.mcpEnabled);
+    CHECK_FALSE(def.mcpCompactSchemas);
     CHECK(def.mcpPort == 8765);
     CHECK(def.mcpAddMessage.empty() && def.mcpEnabledTools.empty());
     // The token is a secret: the store holds it, settings.json never does.
@@ -1587,6 +1590,13 @@ TEST("settings: the MCP server group round-trips and copies its command") {
     h.key(plat::Key::Up);
     CHECK(port->value() == 8766);
     CHECK(h.settings.mcpPort == 8766);
+
+    // Compact schemas: a live checkbox, off by default, applied at once.
+    ui::View *compact = d.find("Compact tool schemas");
+    REQUIRE(compact != nullptr);
+    CHECK_FALSE(h.settings.mcpCompactSchemas);
+    h.click(compact);
+    CHECK(h.settings.mcpCompactSchemas);
 
     // Token: masked, with a reveal eye; Regenerate fills a fresh one.
     CHECK(token->masked());
@@ -1653,11 +1663,13 @@ TEST("settings: the MCP server group round-trips and copies its command") {
     // Persisted: the plain fields are in the file, the token never is.
     const shell::Settings r = h.saved();
     CHECK(r.mcpEnabled && r.mcpPort == 8766);
+    CHECK(r.mcpCompactSchemas);
     CHECK_STR(r.mcpAddMessage, "C1,C2");
     CHECK_STR(r.mcpEnabledTools, "conversations_history");
     std::string text;
     REQUIRE(file::readAll(path, &text));
     CHECK(text.find(tok) == std::string::npos);
+    CHECK(text.find("mcpCompactSchemas") != std::string::npos);
     h.settings.setMcpToken(app().platform(), ""); // leave no token for later cases
     file::remove(path);
 }

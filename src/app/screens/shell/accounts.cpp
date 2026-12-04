@@ -1094,6 +1094,7 @@ void Accounts::applyMcpSettings() {
     gates.usergroupsWrite   = _settings.mcpUsergroupsWrite;
     gates.savedWrite        = _settings.mcpSavedWrite;
     gates.enabledTools      = _settings.mcpEnabledTools;
+    gates.compactSchemas    = _settings.mcpCompactSchemas;
 
     // The token is generated once and kept in the secret store; an empty one
     // (never generated, or the CSPRNG failed) is fatal: an endpoint with no

@@ -361,7 +361,7 @@ void Server::handleWithWorkspaceAsync(
     if (method == "tools/list") {
         const Gates   &gates = _impl->opts.gates ? *_impl->opts.gates : allGates();
         http::Response r;
-        r.body = jsonrpc::success(id, tools::schemaJson(gates));
+        r.body = jsonrpc::success(id, tools::schemaJson(gates, bound.empty()));
         reply(std::move(r));
         return;
     }

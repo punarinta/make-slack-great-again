@@ -1057,6 +1057,13 @@ void SettingsDialog::buildMcp() {
             _ctx.app.cancelTimer(_mcpPortTimer);
             _mcpPortTimer = _ctx.app.addTimer(500, false, [this] { changed(); });
         };
+        check(g, tr("Compact tool schemas"), &_s.mcpCompactSchemas, false);
+        caption(
+            g,
+            tr("Drops the prose descriptions from tools/list, so a harness that loads every "
+               "tool up front spends fewer prompt tokens. Pair it with the msga-mcp skill, "
+               "which explains the tools instead.")
+        );
     }
     {
         auto *g = group(_content);

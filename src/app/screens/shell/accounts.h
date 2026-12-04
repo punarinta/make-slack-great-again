@@ -113,6 +113,9 @@ public:
     void applyMcpSettings();
     // The port the server is listening on (0 when it isn't running); tests.
     int  mcpPort() const;
+    // The gates the live server reads; tests check that a settings change
+    // reached them without a restart.
+    const mcp::Gates &mcpGates() const { return _gates; }
 #endif
 
     auth::WorkspaceStore &store() { return _store; }

@@ -138,6 +138,9 @@ struct Settings {
     // ── MCP server (Settings → System → MCP server) ─────────────────────────
     bool        mcpEnabled = false;
     int         mcpPort    = 8765;
+    // Drop the long prose from tools/list, for harnesses that load every schema
+    // up front (docs/skills/msga-mcp/SKILL.md explains the tools instead).
+    bool        mcpCompactSchemas = false;
     // Gate strings: ""/off, "true"/"1"/"yes", allowlist "C1,C2", denylist "!C3".
     std::string mcpAddMessage, mcpReaction, mcpMark, mcpAttachment, mcpChannelMembership,
         mcpUsergroupsWrite, mcpSavedWrite;

@@ -529,3 +529,100 @@ TEST("mcp_server: start/stop/restart cycles free their ports") {
     CHECK(s.port() == first);
     s.stop();
 }
+
+TEST("mcp_server: tools/list reflects compactSchemas and gates end-to-end") {
+    if (fakeslack::server().empty())
+        return;
+    net::Client  client(fakeslack::app());
+    NoWorkspaces ws;
+
+    mcp::Gates gates;
+    gates.compactSchemas = true;
+    mcp::ServerOptions opt;
+    opt.port  = 0;
+    opt.token = "secret";
+    opt.gates = &gates;
+    mcp::Server s(&fakeslack::app(), &client, ws, opt);
+    std::string err;
+    REQUIRE(s.start(&err));
+
+    const auto listTools = [&]() -> std::string {
+        net::Request req;
+        req.method = "POST";
+        req.url    = "http://127.0.0.1:" + std::to_string(s.port()) + "/mcp";
+        req.headers.push_back({"Authorization", "Bearer secret"});
+        req.headers.push_back({"Content-Type", "application/json"});
+        req.body = R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})";
+        net::Response resp;
+        bool          done = false;
+        client.send(std::move(req), [&](net::Response r) {
+            resp = std::move(r);
+            done = true;
+        });
+        const bool ok = fakeslack::pumpUntil([&] { return done; });
+        CHECK(ok);
+        if (!ok)
+            return {};
+        CHECK(resp.status == 200);
+        return resp.body;
+    };
+
+    const std::string compactBody = listTools();
+    json::Document    d;
+    REQUIRE(d.parse(compactBody));
+    const json::Value tools = d.root()["result"]["tools"];
+    REQUIRE(tools.isArray());
+    CHECK(tools.size() > 0);
+    for (json::Value t : tools) {
+        CHECK_FALSE(t.has("title"));
+        CHECK_FALSE(t.has("description"));
+        CHECK_FALSE(std::string(t["name"].str()) == "attachment_get_data");
+    }
+
+    // Live gate flip takes effect on the next tools/list without restarting.
+    gates.compactSchemas = false;
+    gates.attachment     = "true";
+    const std::string fullBody = listTools();
+    CHECK(fullBody.find(R"("title":"Get Conversation History")") != std::string::npos);
+    CHECK(fullBody.find("attachment_get_data") != std::string::npos);
+    s.stop();
+}
+
+TEST("mcp_server: /mcp/<workspace> omits workspace from tools/list") {
+    mcp::Workspace w;
+    w.key    = "slack:T1";
+    w.teamId = "T1";
+    w.slug   = "acme";
+    w.name   = "Acme";
+    w.active = true;
+    OneWorkspace ws;
+    ws.all.push_back(w);
+
+    for (const bool compact : {false, true}) {
+        mcp::Gates gates;
+        gates.compactSchemas = compact;
+        mcp::ServerOptions opt;
+        opt.gates = &gates;
+        mcp::Server s(nullptr, nullptr, ws, opt);
+
+        auto hasWorkspaceProp = [&](const std::string &path) -> bool {
+            mcp::http::Request req;
+            req.method                  = "POST";
+            req.path                    = path;
+            req.body                    = rpcBody("tools/list");
+            const mcp::http::Response r = s.handleHttp(req);
+            CHECK(r.status == 200);
+            json::Document d;
+            if (!d.parse(r.body))
+                return false;
+            for (json::Value t : d.root()["result"]["tools"])
+                if (t["name"].str() == "conversations_history")
+                    return t["inputSchema"]["properties"].has("workspace");
+            return false;
+        };
+
+        CHECK(hasWorkspaceProp("/mcp"));
+        CHECK_FALSE(hasWorkspaceProp("/mcp/acme"));
+    }
+}
+

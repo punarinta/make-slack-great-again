@@ -5790,6 +5790,12 @@ TEST("shell: the MCP server starts only when enabled") {
     h.settings.mcpAddMessage = "true";
     accounts.applyMcpSettings();
     CHECK(accounts.mcpPort() == port);
+    // Compact schemas is also read live, without restarting the server.
+    CHECK_FALSE(accounts.mcpGates().compactSchemas);
+    h.settings.mcpCompactSchemas = true;
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpGates().compactSchemas);
+    CHECK(accounts.mcpPort() == port);
     // The list carries each workspace's liveness guard (null only in tests
     // with a synthetic host); a real running workspace's guard is alive.
     for (const mcp::Workspace &w : accounts.list()) {

@@ -25,6 +25,10 @@ public:
     std::string savedWrite;        // "saved-write"
     // Optional explicit tool allowlist (comma separated); "" = no pinning.
     std::string enabledTools;
+    // Advertise schemas without their prose descriptions (see tools::schemaJson):
+    // a harness that loads every schema up front can pair this with a skill
+    // that explains the tools instead, and spend far fewer prompt tokens.
+    bool        compactSchemas = false;
 
     // True when `toolName` may be advertised and run: a read-only tool is
     // always enabled, a gated tool needs its group on, and a non-empty

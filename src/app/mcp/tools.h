@@ -52,7 +52,9 @@ std::vector<std::string> readToolNames();
 // The tools/list result: {"tools":[…]} with each row's name, title,
 // description, inputSchema and annotations. Rows whose gate is off are
 // dropped, so the advertised surface matches what the server will run.
-std::string schemaJson(const Gates &gates);
+// When `includeWorkspace` is false (pinned /mcp/<workspace> routes), the
+// redundant `workspace` selector is omitted from every tool's properties.
+std::string schemaJson(const Gates &gates, bool includeWorkspace = true);
 
 // The tools/call result envelopes.
 std::string successResult(std::string_view text);

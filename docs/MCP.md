@@ -93,6 +93,38 @@ control characters removed and overly long names clamped, so a name such as
 `"delivery": "base64"` only for a client that cannot read files from the machine
 running msga. Both deliveries are capped at 5 MB.
 
+## Compact tool schemas and slimmer payloads
+
+Harnesses that load every `tools/list` schema into context eagerly pay for all
+of the prose in those schemas. Turn on **Settings → System → MCP server →
+Compact tool schemas** to cut it:
+
+- every tool loses its `title` and `description`;
+- every property keeps its name, `type`, `enum`, `required` membership and
+  constraints, but loses its `description`;
+- `name`, `inputSchema`, `annotations` and the `workspace` selector stay (or on
+  `/mcp/<workspace>`, `workspace` is omitted altogether), and the result is still
+  valid MCP JSON Schema.
+
+The option is off by default, so the full descriptions remain unchanged unless
+you ask for the compact form. It takes effect on the next `tools/list` request,
+without restarting the server. Pair it with the [`msga-mcp` skill](skills/msga-mcp/SKILL.md),
+which documents the tools, CSV columns, workspace selection and gates for the
+agent.
+
+Two read-side options also cut per-call payload and API round-trips when you do
+not need every field:
+
+- `fields` on `conversations_history`, `conversations_replies` and
+  `conversations_search_messages`: pass a comma-separated list of message
+  columns (such as `msgID,userUser,text,time`) or `"compact"`
+  (`msgID,userID,userUser,ThreadTs,text,time,reactions,botName,attachmentIDs,cursor`)
+  to drop per-row `permalink` URLs and duplicate columns. When a page returns a
+  `next_cursor`, `cursor` is kept automatically even if omitted from `fields`.
+- `include_purpose: false` on `channels_list` and `channels_me`: skips the
+  per-channel `conversations.info` hydration calls and answers directly from the
+  local directory with no Slack API round-trips.
+
 ## Routes
 
 | Method | Path                | Purpose                                                       |
@@ -102,9 +134,11 @@ running msga. Both deliveries are capped at 5 MB.
 | `GET`  | `/health`           | Liveness only: `{"status":"ok","workspaces":N}`. No token.    |
 
 `<workspace>` is a slug (`acme`), a team id (`T0123`) or the display name.
-Every other tool also takes an optional `workspace` string; without one, the
-active workspace is used. An unknown selector is an error naming the known
-workspaces, never a silent fallback.
+On `/mcp`, every tool other than `list_workspaces` takes an optional
+`workspace` string; without one, the active workspace is used. On
+`/mcp/<workspace>`, `tools/list` omits the `workspace` parameter from every tool
+because the URL already pins the account. An unknown selector is an error
+naming the known workspaces, never a silent fallback.
 
 Requests go to `127.0.0.1:<port>`; any method other than `POST` on `/mcp*`
 (for example `GET` or `DELETE`) returns `405`, because the server offers no

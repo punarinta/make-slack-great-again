@@ -2540,6 +2540,14 @@ msgid "Port"
 msgstr ""
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Compact tool schemas"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Drops the prose descriptions from tools/list, so a harness that loads every tool up front spends fewer prompt tokens. Pair it with the msga-mcp skill, which explains the tools instead."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Bearer token"
 msgstr ""
 
