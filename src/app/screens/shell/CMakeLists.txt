@@ -136,6 +136,18 @@ if(MSGA_DEMO)
         set_tests_properties(demo_tests PROPERTIES ENVIRONMENT "PLAT_BACKEND=headless;TZ=Europe/Stockholm")
     endif()
 endif()
+# A dynamically linked msga pays the dynamic loader for the desktop's
+# libraries on every start, the Slack command line included
+# (../../../tools/lazy_libs.cmake). Opt-in; nothing to do in a static build.
+option(MSGA_LAZY_DESKTOP_LIBS
+    "Dynamic Linux x86-64 builds: load the desktop's shared libraries at first use" OFF)
+if(MSGA_LAZY_DESKTOP_LIBS AND NOT MSGA_STATIC AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/lazy_libs.cmake)
+    msga_lazy_libraries(msga freetype2 harfbuzz dbus-1 xkbcommon xkbcommon-x11
+        wayland-client wayland-cursor
+        xcb xcb-xkb xcb-shm xcb-randr xcb-cursor xcb-xfixes xcb-xinput)
+endif()
 set_target_properties(msga PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 msga_size_map(msga)
 
