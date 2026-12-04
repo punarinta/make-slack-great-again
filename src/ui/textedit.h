@@ -74,6 +74,7 @@ public:
     void setPlaceholder(std::string s);
     void setMinLines(int n);
     void setMaxLines(int n); // 0 = grow without limit
+    int  maxLines() const { return _maxLines; }
     void setFont(Font f);
     // Links drawn as pills on this background (C::None: plain link colour).
     void setLinkBackground(C c);

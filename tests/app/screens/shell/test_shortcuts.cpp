@@ -247,6 +247,35 @@ TEST("shortcuts: Ctrl+K opens the switcher once, Enter opens the pick, Ctrl+W cl
     CHECK(h.closeRequests == 0); // the dialog went, not the window
 }
 
+TEST("switcher: after the wheel scrolls its results, Down still moves the pick") {
+    Harness h;
+    h.chord(kCtrl, K::K);
+    auto *sw = h.sh->quickSwitcher();
+    REQUIRE(sw != nullptr);
+    pump();
+    REQUIRE(sw->results().size() > 2);
+    const ui::RectF  r  = sw->windowRect();
+    const ui::PointF at = {r.x + r.w / 2, r.y + r.h / 2};
+    ui::View        *v  = h.win->viewAt(at);
+    while (v && v->role() != ui::Role::List)
+        v = v->parent();
+    REQUIRE(v != nullptr);
+    auto &list = *static_cast<ui::ScrollArea *>(v);
+    REQUIRE(list.canScroll());
+    hooks().injectPointerMove(h.win->native(), {at.x, at.y});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    for (int i = 0; i < 100 && list.scrollOffset() < 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(list.scrollOffset() >= 4);
+    REQUIRE(sw->field().focused());
+    h.key(K::Down);
+    const ConvRef want = sw->results()[1];
+    h.key(K::Enter);
+    pump();
+    CHECK(h.sh->current() == want);
+}
+
 TEST("shortcuts: Ctrl+, opens Settings, Ctrl+W closes it, then the window") {
     Harness h;
     h.chord(kCtrl, K::Comma);
@@ -328,6 +357,89 @@ TEST("search: Enter searches, the arrows pick a result, Enter opens it and close
         pump(5);
     CHECK_FALSE(s->visible());
     CHECK(h.edit().focused());
+}
+
+TEST("search: wheel, touchpad and paging keep arrows and Enter on the exact result") {
+    Harness              h;
+    const ConvRef        conv   = h.conv("C0DESIGN");
+    const Ts             latest = h.store.conversation(conv).messages.back().ts;
+    const std::string    query  = "scrollable search fixture";
+    std::vector<Message> history;
+    for (int i = 1; i <= 135; ++i) {
+        Message m;
+        m.ts   = latest + i * 1000000;
+        m.user = h.store.me;
+        m.text = i <= 80 ? query + " " + std::to_string(i) : "More recent channel history";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    h.chord(kCtrl, K::F);
+    auto &search = *h.sh->messageSearch();
+    auto &list   = *static_cast<ui::ScrollView *>(search.list());
+    REQUIRE(search.field().focused());
+    search.field().setText(query);
+    h.key(K::Enter);
+    const auto waitFor = [](auto condition) {
+        const int64_t end = base::monotonicMs() + 2500;
+        while (!condition() && base::monotonicMs() < end)
+            app().pump(8);
+        return condition();
+    };
+    REQUIRE(waitFor([&] { return search.results().size() == 80 && list.canScroll(); }));
+    h.key(K::Down);
+    REQUIRE(search.selected() == 0);
+    const ui::RectF area = list.windowRect();
+    hooks().injectPointerMove(h.win->native(), {area.x + area.w / 2, area.y + 50});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 4; }));
+    list.stopScrolling();
+    h.key(K::Down);
+    REQUIRE(search.selected() == 1);
+    REQUIRE(search.field().focused());
+
+    list.scrollTo(0);
+    using Phase = plat::ScrollPhase;
+    hooks().injectPhasedScroll(h.win->native(), 0, 0, Phase::Begin);
+    hooks().injectPhasedScroll(h.win->native(), 0, 42, Phase::Update);
+    hooks().injectPhasedScroll(h.win->native(), 0, 0, Phase::End);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 4; }));
+    list.stopScrolling();
+    h.key(K::Down);
+    REQUIRE(search.selected() == 2);
+
+    list.scrollTo(0);
+    h.key(K::PageDown);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 50; }));
+    list.stopScrolling();
+    const float paged = list.scrollOffset();
+    h.key(K::PageUp);
+    REQUIRE(waitFor([&] { return list.scrollOffset() < paged - 30; }));
+    list.stopScrolling();
+    CHECK(search.selected() == 2);
+
+    search.field().setSelection(2, 2);
+    h.key(K::End);
+    CHECK(search.field().caret() == query.size());
+    h.key(K::Home);
+    CHECK(search.field().caret() == 0);
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts   selected      = search.results()[2].ts;
+    auto      &messages      = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    const auto messageInView = [&] {
+        for (int i = messages.list().firstVisible(); i >= 0 && i <= messages.list().lastVisible();
+             ++i)
+            if (size_t(i) < messages.items().size() && messages.items()[size_t(i)].ts == selected)
+                return true;
+        return false;
+    };
+    CHECK_FALSE(messageInView());
+#endif
+    h.key(K::Enter);
+    REQUIRE(!search.shown());
+    CHECK(h.sh->current() == conv);
+#ifdef MSGA_HAVE_MESSAGES
+    REQUIRE(waitFor([&] { return messages.flashing(selected) && messageInView(); }));
+#endif
 }
 
 TEST("search: a user resolving later renames the rows in place; the pick stays") {
@@ -512,6 +624,45 @@ TEST("shortcuts: Activity scrolls on opening and after wheel focus without a cli
     h.key(K::Up);
     CHECK(!scroll.atEnd());
 }
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("composer: after the wheel scrolls the timeline, Down still moves the @ pick") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Wheel and mention fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(list.canScroll());
+    h.edit().focus();
+    h.edit().insertText("@");
+    pump();
+    shell::PickList *pick = h.composer().pickList();
+    REQUIRE(pick != nullptr);
+    REQUIRE(pick->count() > 2);
+    const int       before = pick->selected();
+    const float     offset = list.scrollOffset();
+    const ui::RectF r      = list.windowRect();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w / 2, r.y + 20});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    for (int i = 0; i < 100 && list.scrollOffset() > offset - 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(list.scrollOffset() <= offset - 4);
+    REQUIRE(h.composer().pickList() == pick);
+    h.key(K::Down);
+    CHECK(pick->selected() == before + 1);
+    CHECK(h.edit().focused());
+}
+#endif
 
 TEST("typing: a click on the message list, then typing, goes on in the composer") {
     Harness h;

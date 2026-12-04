@@ -228,6 +228,13 @@ bool MessageSearch::key(const Event &e) {
     case plat::Key::Down:
         navigateBy(1);
         return true;
+    case plat::Key::PageUp:
+    case plat::Key::PageDown: {
+        if (!_list->visible() || !_list->canScroll())
+            return false;
+        Event page = e;
+        return _list->onEvent(page);
+    }
     case plat::Key::Enter:
     case plat::Key::KpEnter:
         if (_sel >= 0)
