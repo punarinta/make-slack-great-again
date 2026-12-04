@@ -193,12 +193,7 @@ enum ExitCode {
     Changed
 };
 
-bool id(std::string_view text, std::string_view prefixes) {
-    return text.size() >= 2 && text.size() <= 32 && prefixes.find(text.front()) != prefixes.npos &&
-           std::ranges::all_of(text, [](char c) {
-               return ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9');
-           });
-}
+using detail::validId;
 
 bool draftId(std::string_view text) {
     return text.starts_with("Dr") && text.size() >= 3 && text.size() <= 64 &&
@@ -210,11 +205,7 @@ bool draftId(std::string_view text) {
 // Slack message IDs use six fractional digits. History bounds also accept
 // the beginning of the Unix epoch (for --since / --after).
 bool timestamp(std::string_view text) {
-    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
-    const auto dot   = text.find('.');
-    return dot != text.npos && dot >= 1 && dot <= 12 && text.size() == dot + 7 &&
-           std::ranges::all_of(text.substr(0, dot), digit) &&
-           std::ranges::all_of(text.substr(dot + 1), digit);
+    return detail::decimalTs(text, 12);
 }
 
 struct Options {
@@ -250,9 +241,7 @@ private:
     int64_t     _until = 0;
 };
 
-bool slackHost(std::string_view host) {
-    return host == "slack.com" || host.ends_with(".slack.com");
-}
+using detail::slackHost;
 using slack::addParam;
 
 bool asciiLetter(char c) {
@@ -401,8 +390,8 @@ std::string literal(const Options &opts, std::string_view body, Literal &out) {
         if (value[end] == '<')
             continue;
         const auto token     = value.substr(start + 1, end - start - 1);
-        const bool person    = token.starts_with('@') && id(token.substr(1), "UW");
-        const bool group     = token.starts_with("!subteam^") && id(token.substr(8), "S");
+        const bool person    = token.starts_with('@') && validId(token.substr(1), "UW");
+        const bool group     = token.starts_with("!subteam^") && validId(token.substr(8), "S");
         const bool broadcast = token == "!here" || token == "!channel" || token == "!everyone";
         if (!person && !group && !broadcast)
             continue;
@@ -448,11 +437,11 @@ bool markupMentions(std::string_view text, Literal &out) {
         auto tag = text.substr(start + 1, end - start - 1);
         tag      = tag.substr(0, tag.find('|'));
         if (tag.starts_with('@')) {
-            if (!id(tag.substr(1), "UW"))
+            if (!validId(tag.substr(1), "UW"))
                 return false;
             out.people.emplace(tag.substr(1));
         } else if (tag.starts_with("!subteam^")) {
-            if (!id(tag.substr(8), "S"))
+            if (!validId(tag.substr(8), "S"))
                 return false;
             out.groups.emplace(tag.substr(8));
         } else if (tag == "!here" || tag == "!channel" || tag == "!everyone") {
@@ -474,11 +463,11 @@ bool blockMentions(json::Value node, Literal &out) {
     }
     const auto type = node["type"].str();
     if (type == "user") {
-        if (!id(node["user_id"].str(), "UW"))
+        if (!validId(node["user_id"].str(), "UW"))
             return false;
         out.people.emplace(node["user_id"].str());
     } else if (type == "usergroup") {
-        if (!id(node["usergroup_id"].str(), "S"))
+        if (!validId(node["usergroup_id"].str(), "S"))
             return false;
         out.groups.emplace(node["usergroup_id"].str());
     } else if (type == "broadcast") {
@@ -629,11 +618,11 @@ std::optional<std::string> plainText(json::Value blocks) {
             if (kind == "link" && e["url"].isString() &&
                 (e["text"].str().empty() || e["text"].str() == e["url"].str())) {
                 text.append(e["url"].str());
-            } else if (kind == "user" && id(e["user_id"].str(), "UW")) {
+            } else if (kind == "user" && validId(e["user_id"].str(), "UW")) {
                 text += "<@";
                 text.append(e["user_id"].str());
                 text += '>';
-            } else if (kind == "usergroup" && id(e["usergroup_id"].str(), "S")) {
+            } else if (kind == "usergroup" && validId(e["usergroup_id"].str(), "S")) {
                 text += "<!subteam^";
                 text.append(e["usergroup_id"].str());
                 text += '>';
@@ -723,7 +712,7 @@ std::string_view destinationChannel(json::Value destination, const Options &opts
     if (!users.isArray() || users.size() != 1)
         return {};
     const auto peer = users[0].str();
-    if (!id(peer, "UW"))
+    if (!validId(peer, "UW"))
         return {};
     if (peer == opts.peer && opts.channel.starts_with("D"))
         return opts.channel;
@@ -773,7 +762,7 @@ void draftSummary(
             if (destination["user_ids"].isArray()) {
                 out.key("user_ids").beginArray();
                 for (auto user : destination["user_ids"])
-                    if (id(user.str(), "UW"))
+                    if (validId(user.str(), "UW"))
                         out.value(user.str());
                 out.endArray();
             }
@@ -1354,14 +1343,14 @@ Result execute(
                          action == "draft create" || action == "draft update" ||
                          action == "draft delete";
     const bool catalog = isCatalogAction(action);
-    if (!id(opts.workspace, "TE"))
+    if (!validId(opts.workspace, "TE"))
         return finish(out, Usage, "invalid_arguments");
     if (!catalog &&
         ((!drafts && !reading && action != "send") || !validFields(request, opts) ||
-         (!opts.peer.empty() && !id(opts.peer, "UW")) ||
+         (!opts.peer.empty() && !validId(opts.peer, "UW")) ||
          (!opts.thread.empty() && !timestamp(opts.thread)) ||
          (opts.channel.empty() ? !(opts.verb == "show" || opts.verb == "list" || action == "status")
-                               : !id(opts.channel, "CDG")) ||
+                               : !validId(opts.channel, "CDG")) ||
          ((opts.verb == "show" || opts.versioned()) && !draftId(opts.draft)) ||
          (opts.versioned() && !versionTimestamp(opts.version))))
         return finish(out, Usage, "invalid_arguments");
@@ -1406,7 +1395,7 @@ Result execute(
         );
     const auto sender = auth.root()["user_id"].str();
     opts.sender       = sender;
-    if (auth.root()["team_id"].str() != workspace || !id(sender, "UW"))
+    if (auth.root()["team_id"].str() != workspace || !validId(sender, "UW"))
         return finish(out, NotSignedIn, "workspace_sign_in_mismatch");
     net::Url   url;
     const auto host = url.parse(auth.root()["url"].str()) && url.scheme == "https" &&
@@ -1425,7 +1414,7 @@ Result execute(
             sender,
             catalogAccess ? *catalogAccess : empty,
             host,
-            id(auth.root()["enterprise_id"].str(), "E")
+            validId(auth.root()["enterprise_id"].str(), "E")
         );
     }
     out.key("workspace")
