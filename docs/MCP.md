@@ -71,6 +71,28 @@ surface down; when it is empty, every tool the gates allow is exposed. A gated
 tool that is off is left out of `tools/list` and refused if it is called
 anyway.
 
+## Downloading attachments
+
+`attachment_get_data` downloads a Slack file, after applying the **Attachments**
+channel policy and the trusted-host check. It takes a `delivery` argument:
+
+| Value            | Result                                                               |
+|------------------|----------------------------------------------------------------------|
+| `file` (default) | Writes the bytes to a private file in the user cache and returns `path`. |
+| `base64`         | Returns the bytes inline as `data_base64`.                           |
+
+File delivery writes a `0600` file inside a `0700` directory under
+`<Cache>/msga/mcp-downloads/<random>/<file name>` (`~/.cache` on Linux,
+`~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows) and returns the file's
+`file_id`, `name`, `mimetype`, `filetype`, `size` and local `path`. Nothing
+large goes over the JSON-RPC response, so an agent can open or process the
+attachment directly. File names are sanitized to their last path component with
+control characters removed and overly long names clamped, so a name such as
+`../../evil.txt` cannot escape the random directory. Cached downloads older than
+24 hours are swept when the server starts or downloads a new attachment. Pass
+`"delivery": "base64"` only for a client that cannot read files from the machine
+running msga. Both deliveries are capped at 5 MB.
+
 ## Routes
 
 | Method | Path                | Purpose                                                       |

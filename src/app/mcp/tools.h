@@ -58,6 +58,9 @@ std::string schemaJson(const Gates &gates);
 std::string successResult(std::string_view text);
 std::string errorResult(std::string_view msg);
 
+// Removes expired download directories under <Cache>/msga/mcp-downloads.
+void sweepAttachmentDownloads(plat::App &app, int64_t maxAgeSecs = 24 * 60 * 60);
+
 // Everything a handler needs. Async callbacks and multi-step chains must check
 // `alive()` before touching `workspace.store`, `workspace.auth`, `app` or
 // `client`. `done` receives the tools/call `result` object at most once,

@@ -9,8 +9,10 @@
 #include "app/model/store.h"
 #include "app/slack/web_api.h"
 #include "base/crypto.h"
+#include "base/file.h"
 #include "base/str.h"
 #include "base/time.h"
+#include "plat/plat.h"
 
 #include <algorithm>
 #include <cctype>
@@ -100,8 +102,8 @@ const Row kTools[] = {
     {
         "attachment_get_data",
         "Get Attachment Data",
-        "Download a Slack file attachment as base64 data (max 5 MB)",
-        R"J({"type":"object","properties":{"file_id":{"type":"string","description":"Slack file ID (e.g. F0123456789)"}},"required":["file_id"]})J",
+        "Download a Slack file attachment to a local file or as base64 (max 5 MB)",
+        R"J({"type":"object","properties":{"file_id":{"type":"string","description":"Slack file ID (e.g. F0123456789)"},"delivery":{"type":"string","enum":["file","base64"],"description":"How to return the bytes: 'file' (default) writes them to a private file in the user cache and returns its local path; 'base64' returns them inline in data_base64. Files are capped at 5 MB either way."}},"required":["file_id"]})J",
         "attachment",
     },
     {
@@ -2126,9 +2128,146 @@ void handleUsergroupsList(Ctx &ctx, const json::Value &args, Done done) {
     );
 }
 
-// ── attachment_get_data (API, base64, 5 MB cap) ─────────────────────────────
+// ── attachment_get_data (API, disk or base64, 5 MB cap) ─────────────────────
 
 constexpr int64_t kMaxAttachmentBytes = 5 * 1024 * 1024;
+constexpr size_t  kMaxAttachmentName  = 180; // leaves room for .tmp<pid> under NAME_MAX
+
+// How attachment_get_data hands the bytes back: a private file on this machine
+// (the default, so a multi-megabyte download never rides a JSON-RPC response)
+// or base64 in the reply (for an MCP client that cannot read local files).
+enum class Delivery : uint8_t { File, Base64 };
+
+bool parseDelivery(const json::Value &arg, Delivery *out, std::string *err) {
+    if (!arg.exists() || arg.isNull()) {
+        *out = Delivery::File;
+        return true;
+    }
+    if (!arg.isString()) {
+        *err = "delivery must be a string ('file' or 'base64')";
+        return false;
+    }
+    const std::string value = trimStr(arg.str());
+    if (value.empty() || value == "file") {
+        *out = Delivery::File;
+        return true;
+    }
+    if (value == "base64") {
+        *out = Delivery::Base64;
+        return true;
+    }
+    *err = str::concat({"invalid delivery '", value, "' (expected 'file' or 'base64')"});
+    return false;
+}
+
+bool isWindowsReservedStem(std::string_view stem) {
+    const std::string upper = str::asciiUpper(stem);
+    if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL")
+        return true;
+    if (upper.size() == 4 &&
+        (str::startsWith(upper, "COM") || str::startsWith(upper, "LPT")) &&
+        upper[3] >= '1' && upper[3] <= '9')
+        return true;
+    return false;
+}
+
+// Clamps a UTF-8 string to at most `maxBytes` without splitting a multi-byte sequence.
+std::string_view utf8Prefix(std::string_view s, size_t maxBytes) {
+    if (s.size() <= maxBytes)
+        return s;
+    size_t n = maxBytes;
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80)
+        --n;
+    return s.substr(0, n);
+}
+
+std::string sanitizeAttachmentName(std::string_view name) {
+    std::string base(file::baseName(name));
+    for (char &c : base) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc < 0x20 || uc == 0x7f || c == ':')
+            c = '_';
+    }
+    while (!base.empty() && (base.back() == ' ' || base.back() == '.'))
+        base.pop_back();
+    if (base.empty() || base == "." || base == "..")
+        return "file";
+
+    const size_t dot  = base.find('.');
+    const size_t stemEnd = dot == std::string::npos ? base.size() : dot;
+    if (isWindowsReservedStem(std::string_view(base).substr(0, stemEnd)))
+        base.insert(base.begin(), '_');
+
+    if (base.size() > kMaxAttachmentName) {
+        const size_t lastDot = base.rfind('.');
+        if (lastDot != std::string::npos && lastDot > 0 && base.size() - lastDot <= 32) {
+            const std::string ext     = base.substr(lastDot);
+            const size_t      stemMax = kMaxAttachmentName - ext.size();
+            const auto        stem    = utf8Prefix(std::string_view(base).substr(0, lastDot), stemMax);
+            base = stem.empty() ? std::string("file") + ext : str::concat({stem, ext});
+        } else {
+            const auto head = utf8Prefix(base, kMaxAttachmentName);
+            base            = head.empty() ? std::string("file") : std::string(head);
+        }
+    }
+    if (base.empty() || base == "." || base == "..")
+        return "file";
+    return base;
+}
+
+std::string attachmentDownloadsRoot(plat::App &app) {
+    const std::string cache = app.standardDir(plat::StandardDir::Cache);
+    if (cache.empty())
+        return {};
+    return file::join(cache, "msga/mcp-downloads");
+}
+
+bool ensurePrivateDir(std::string_view path) {
+#ifdef _WIN32
+    return file::makeDirs(path);
+#else
+    if (file::exists(path))
+        return file::isRealDir(path);
+    return file::makeDir(path, 0700);
+#endif
+}
+
+// A fresh path for a downloaded copy of `name` under the user-owned Cache
+// directory (<Cache>/msga/mcp-downloads/<random>/<sanitized basename>), with
+// private 0700 directories on POSIX. "" when there is no cache directory or
+// the private directory cannot be made.
+std::string attachmentTempPath(plat::App &app, std::string_view name) {
+    const std::string cache = app.standardDir(plat::StandardDir::Cache);
+    if (cache.empty())
+        return {};
+    const std::string msgaDir = file::join(cache, "msga");
+    const std::string root    = file::join(msgaDir, "mcp-downloads");
+    if (!file::makeDirs(cache) || !ensurePrivateDir(msgaDir) || !ensurePrivateDir(root))
+        return {};
+
+    sweepAttachmentDownloads(app);
+
+    const std::string rnd = crypto::randomHex(8);
+    if (rnd.empty())
+        return {};
+    const std::string dir = file::join(root, rnd);
+#ifdef _WIN32
+    if (file::exists(dir) || !file::makeDirs(dir))
+        return {};
+#else
+    if (!file::makeDir(dir, 0700))
+        return {};
+#endif
+    return file::join(dir, sanitizeAttachmentName(name));
+}
+
+// Removes a copy attachmentTempPath made, and the random directory around it.
+void removeTempAttachment(const std::string &path) {
+    if (path.empty())
+        return;
+    file::remove(path);
+    file::remove(file::dirName(path));
+}
 
 // The channel ids a file's metadata says it is shared in: the legacy
 // channels/groups/ims arrays, else the shares.public / shares.private maps.
@@ -2208,12 +2347,18 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
         fail(done, "file_id must not be empty");
         return;
     }
+    Delivery    delivery;
+    std::string deliveryErr;
+    if (!parseDelivery(args["delivery"], &delivery, &deliveryErr)) {
+        fail(done, deliveryErr);
+        return;
+    }
     slack_api::filesInfo(
         *ctx.app,
         *ctx.client,
         *ctx.workspace.auth,
         fileId,
-        [ctx, done, fileId](const json::Document &doc, const std::string &err) {
+        [ctx, done, fileId, delivery](const json::Document &doc, const std::string &err) {
             if (!ctx.alive())
                 return;
             if (!err.empty()) {
@@ -2272,13 +2417,36 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
             const std::string fileName(file["name"].str());
             const std::string fileMime(file["mimetype"].str());
             const std::string fileType(file["filetype"].str());
+            // Pick the destination before the download, so no bytes are held
+            // while the temp directory is made and a failure can still clean
+            // up. The RAII guard cleans up the directory even if `alive()`
+            // drops the download callback before it invokes `done`.
+            struct TempAttachmentGuard {
+                std::string path;
+                bool        keep = false;
+                ~TempAttachmentGuard() {
+                    if (!keep && !path.empty())
+                        removeTempAttachment(path);
+                }
+            };
+            std::shared_ptr<TempAttachmentGuard> tempGuard;
+            std::string                          path;
+            if (delivery == Delivery::File) {
+                path = attachmentTempPath(*ctx.app, fileName);
+                if (path.empty()) {
+                    fail(done, "could not create a temporary file for the attachment");
+                    return;
+                }
+                tempGuard       = std::make_shared<TempAttachmentGuard>();
+                tempGuard->path = path;
+            }
             // ctx is copied above so app/client/auth outlive the download.
             slack_api::downloadFile(
                 *ctx.app,
                 *ctx.client,
                 *ctx.workspace.auth,
                 std::move(url),
-                [ctx, done, fileIdOut, fileName, fileMime, fileType](
+                [ctx, done, fileIdOut, fileName, fileMime, fileType, delivery, path, tempGuard](
                     std::string body, const std::string &dlErr
                 ) {
                     if (!ctx.alive())
@@ -2288,7 +2456,7 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                         return;
                     }
                     // The metadata's size can lie (or be omitted), so cap the
-                    // bytes we actually got before base64-encoding them.
+                    // bytes we actually got before returning or writing them.
                     if (int64_t(body.size()) > kMaxAttachmentBytes) {
                         fail(
                             done,
@@ -2302,10 +2470,40 @@ void handleAttachment(Ctx &ctx, const json::Value &args, Done done) {
                         );
                         return;
                     }
+                    const int64_t bytes = int64_t(body.size());
+                    if (delivery == Delivery::File) {
+                        // 0600: the copy is private to this user. Not durable:
+                        // a download can be fetched again.
+                        if (!file::writeAtomic(path, body, 0600, false)) {
+                            fail(
+                                done,
+                                str::concat({"could not write attachment to ", path})
+                            );
+                            return;
+                        }
+                        tempGuard->keep = true;
+                        std::string().swap(body);
+                        json::Writer w;
+                        w.beginObject()
+                            .key("file_id")
+                            .value(fileIdOut)
+                            .key("name")
+                            .value(fileName)
+                            .key("mimetype")
+                            .value(fileMime)
+                            .key("filetype")
+                            .value(fileType)
+                            .key("size")
+                            .value(bytes)
+                            .key("path")
+                            .value(path);
+                        w.endObject();
+                        done(successResult(w.take()));
+                        return;
+                    }
                     // Free each stage as soon as the next is built: a 5 MB body
                     // otherwise lives on beside its base64, the JSON and the envelope.
-                    const int64_t bytes = int64_t(body.size());
-                    std::string   data  = crypto::base64(body);
+                    std::string data = crypto::base64(body);
                     std::string().swap(body);
                     json::Writer w;
                     w.beginObject()
@@ -3317,6 +3515,24 @@ std::string errorResult(std::string_view msg) {
     w.key("text").value(msg);
     w.endObject().endArray().key("isError").value(true).endObject();
     return w.take();
+}
+
+void sweepAttachmentDownloads(plat::App &app, int64_t maxAgeSecs) {
+    if (maxAgeSecs < 0)
+        return;
+    const std::string root = attachmentDownloadsRoot(app);
+    if (root.empty())
+        return;
+    std::vector<file::DirEntry> entries;
+    if (!file::listDir(root, &entries))
+        return;
+    const int64_t now = base::nowSecs();
+    for (const file::DirEntry &e : entries) {
+        if (e.name == "." || e.name == "..")
+            continue;
+        if (e.mtime > 0 && now - e.mtime >= maxAgeSecs)
+            file::removeTree(file::join(root, e.name));
+    }
 }
 
 std::string workspacesCsv(const std::vector<Workspace> &all) {

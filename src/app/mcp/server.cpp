@@ -168,7 +168,11 @@ Server::~Server() {
 bool Server::start(std::string *error) {
     if (!_impl->listener)
         return true; // tests construct without an app and call handle() directly
-    return _impl->listener->start(_impl->opts.port, error);
+    if (!_impl->listener->start(_impl->opts.port, error))
+        return false;
+    if (_impl->app)
+        tools::sweepAttachmentDownloads(*_impl->app);
+    return true;
 }
 
 void Server::stop() {

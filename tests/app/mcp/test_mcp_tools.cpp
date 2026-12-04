@@ -8,6 +8,7 @@
 #include "app/model/store.h"
 #include "app/slack/web_api.h"
 #include "base/crypto.h"
+#include "base/file.h"
 #include "base/json.h"
 #include "net/net.h"
 #include "support/fake_slack_server.h"
@@ -19,6 +20,9 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace {
 
@@ -318,6 +322,36 @@ std::string resultText(const std::string &resultJson) {
     json::Document d;
     d.parse(resultJson, nullptr);
     return std::string(d.root()["content"][0]["text"].str());
+}
+
+// The local path a file-delivery attachment_get_data returned; "" otherwise.
+std::string attachmentPath(const std::string &resultJson) {
+    json::Document d;
+    if (!d.parse(resultText(resultJson), nullptr))
+        return {};
+    return std::string(d.root()["path"].str());
+}
+
+// Removes a copy attachment_get_data wrote, and the random directory around it.
+void removeTempAttachment(const std::string &path) {
+    if (path.empty())
+        return;
+    file::remove(path);
+    file::remove(file::dirName(path));
+}
+
+// Count entries currently in <Cache>/msga/mcp-downloads (0 when missing).
+size_t mcpDownloadCount() {
+    const std::string cache = app().standardDir(plat::StandardDir::Cache);
+    const std::string root  = file::join(cache, "msga/mcp-downloads");
+    std::vector<file::DirEntry> entries;
+    if (!file::listDir(root, &entries))
+        return 0;
+    size_t n = 0;
+    for (const file::DirEntry &e : entries)
+        if (e.name != "." && e.name != "..")
+            ++n;
+    return n;
 }
 
 // ── Gating fixtures ─────────────────────────────────────────────────────────
@@ -634,19 +668,22 @@ TEST("mcp_tools: attachment_get_data base64s a file") {
     ctx.app            = &app();
     ctx.client         = &client;
     ctx.workspace.auth = &auth;
-    std::string out;
-    bool        done = false;
-    ctx.done         = [&](std::string s) {
+    const size_t before = mcpDownloadCount();
+    std::string  out;
+    bool         done = false;
+    ctx.done          = [&](std::string s) {
         out  = std::move(s);
         done = true;
     };
     json::Document d;
-    d.parse(R"({"file_id":"F1"})");
+    d.parse(R"({"file_id":"F1","delivery":"base64"})");
     mcp::tools::call(ctx, "attachment_get_data", d.root());
     REQUIRE(pumpUntil([&] { return done; }));
     CHECK(resultText(out).find(R"("file_id":"F1")") != std::string::npos);
     CHECK(resultText(out).find(R"("size":)") != std::string::npos);
     CHECK(resultText(out).find(R"("data_base64":)") != std::string::npos);
+    CHECK(resultText(out).find(R"("path":)") == std::string::npos);
+    CHECK(mcpDownloadCount() == before);
 }
 
 TEST("mcp_tools: an unknown tool is a tool error") {
@@ -1640,6 +1677,183 @@ TEST("mcp_tools: conversations_search_messages rejects a bad cursor") {
     CHECK(Log().count("search.messages") == 0); // nothing went out
 }
 
+TEST("mcp_tools: attachment_get_data writes to a private cache path by default") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    const std::string url = server() + "/files-pri/T1-F1/file.txt";
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"F1",
+        "name":"../../evil.txt","mimetype":"text/plain","filetype":"txt",
+        "url_private":")" +
+            url + R"("}}]})");
+    WriteCtx w; // delivery omitted: file is the default
+    w.run("attachment_get_data", R"({"file_id":"F1"})");
+    REQUIRE(pumpUntil([&] { return w.done; }));
+    CHECK(w.out.find(R"("isError":true)") == std::string::npos);
+    const std::string text = resultText(w.out);
+    CHECK(text.find(R"("data_base64":)") == std::string::npos);
+    CHECK(text.find(R"("path":)") != std::string::npos);
+    CHECK(text.find(R"("name":"../../evil.txt")") != std::string::npos);
+    CHECK(text.find(R"("mimetype":"text/plain")") != std::string::npos);
+
+    json::Document d;
+    REQUIRE(d.parse(text));
+    const std::string path(d.root()["path"].str());
+    CHECK(path.find("/msga/mcp-downloads/") != std::string::npos);
+    CHECK_STR(std::string(file::baseName(path)), "evil.txt"); // traversal stripped
+    CHECK(path.find("..") == std::string::npos);
+
+#ifndef _WIN32
+    struct stat st{};
+    REQUIRE(::lstat(path.c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0600);
+    const std::string dir(file::dirName(path));
+    REQUIRE(::lstat(dir.c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0700);
+    const std::string root(file::dirName(dir));
+    REQUIRE(::lstat(root.c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0700);
+#endif
+
+    std::string bytes;
+    REQUIRE(file::readAll(path, &bytes));
+    CHECK_STR(bytes, "bytes of file.txt"); // the fake's plain-file body
+    removeTempAttachment(path);
+}
+
+TEST("mcp_tools: attachment_get_data sanitizes edge-case filenames and sweeps old files") {
+    if (!haveServer())
+        return;
+    const std::string url = server() + "/files-pri/T1-F1/file.txt";
+    auto downloadNamed    = [&](const std::string &jsonName) -> std::string {
+        ctl("POST", "/_ctl/reset");
+        ctl("POST",
+            "/_ctl/script",
+            R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"F1",
+            "name":)" +
+                jsonName + R"(,"mimetype":"text/plain","filetype":"txt",
+            "url_private":")" +
+                url + R"("}}]})");
+        WriteCtx w;
+        w.run("attachment_get_data", R"({"file_id":"F1"})");
+        const bool ok = pumpUntil([&] { return w.done; });
+        CHECK(ok);
+        if (!ok)
+            return {};
+        CHECK(w.out.find(R"("isError":true)") == std::string::npos);
+        return attachmentPath(w.out);
+    };
+
+    for (const char *bad : {R"("")", R"(".")", R"("..")"}) {
+        const std::string p = downloadNamed(bad);
+        CHECK_STR(std::string(file::baseName(p)), "file");
+        removeTempAttachment(p);
+    }
+
+    {
+        const std::string p = downloadNamed(R"("a\u0000b:stream.txt.")");
+        CHECK_STR(std::string(file::baseName(p)), "a_b_stream.txt");
+        removeTempAttachment(p);
+    }
+    {
+        const std::string p = downloadNamed(R"("CON.txt")");
+        CHECK_STR(std::string(file::baseName(p)), "_CON.txt");
+        removeTempAttachment(p);
+    }
+    {
+        const std::string longName = "\"" + std::string(240, 'x') + ".txt\"";
+        const std::string p        = downloadNamed(longName);
+        const std::string base(file::baseName(p));
+        CHECK(base.size() <= 180);
+        CHECK(base.size() >= 4 && base.substr(base.size() - 4) == ".txt");
+        removeTempAttachment(p);
+    }
+
+    // sweepAttachmentDownloads with maxAgeSecs=0 drops existing entries.
+    const std::string kept = downloadNamed(R"("sweep.txt")");
+    CHECK(mcpDownloadCount() >= 1);
+    mcp::tools::sweepAttachmentDownloads(app(), 0);
+    CHECK(mcpDownloadCount() == 0);
+    CHECK_FALSE(file::exists(kept));
+}
+
+TEST("mcp_tools: attachment_get_data rejects unknown or non-string delivery") {
+    if (!haveServer())
+        return;
+    ctl("POST", "/_ctl/reset");
+    WriteCtx w;
+    w.run("attachment_get_data", R"({"file_id":"F1","delivery":"inline"})");
+    CHECK(w.done); // refused before any API call
+    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(w.out.find("invalid delivery 'inline'") != std::string::npos);
+    CHECK(Log().count("files.info") == 0);
+
+    for (const char *nonStr : {R"({"file_id":"F1","delivery":1})",
+                               R"({"file_id":"F1","delivery":true})"}) {
+        WriteCtx bad;
+        bad.run("attachment_get_data", nonStr);
+        CHECK(bad.done);
+        CHECK(bad.out.find(R"("isError":true)") != std::string::npos);
+        CHECK(bad.out.find("delivery must be a string") != std::string::npos);
+    }
+    CHECK(Log().count("files.info") == 0);
+}
+
+TEST("mcp_tools: attachment_get_data cleans up temp dir on failure or cancellation") {
+    if (!haveServer())
+        return;
+    mcp::tools::sweepAttachmentDownloads(app(), 0);
+    CHECK(mcpDownloadCount() == 0);
+
+    // Download HTTP error leaves no temp directory.
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"FE","name":"err.txt",
+        "url_private":")" +
+            server() + R"(/_ctl/status/404"}}]})");
+    WriteCtx failDl;
+    failDl.run("attachment_get_data", R"({"file_id":"FE"})");
+    REQUIRE(pumpUntil([&] { return failDl.done; }));
+    CHECK(failDl.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(mcpDownloadCount() == 0);
+
+    // Cancelled / dead ctx during download leaves no temp directory.
+    ctl("POST", "/_ctl/reset");
+    ctl("POST",
+        "/_ctl/script",
+        R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"FC","name":"cancel.txt",
+        "url_private":")" +
+            server() + R"(/files-pri/T1-F1/file.txt?delay=0.25"}}]})");
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    model::Store store;
+    fillStore(store);
+    net::Client     client(app());
+    slack::Auth     auth = sessionAuth();
+    mcp::Gates      gates = allGates();
+    mcp::tools::Ctx ctx;
+    ctx.app             = &app();
+    ctx.client          = &client;
+    ctx.workspace.auth  = &auth;
+    ctx.workspace.store = &store;
+    ctx.gates           = &gates;
+    ctx.cancelled       = cancelled;
+    bool called         = false;
+    ctx.done            = [&](std::string) { called = true; };
+    json::Document d;
+    d.parse(R"({"file_id":"FC"})");
+    mcp::tools::call(ctx, "attachment_get_data", d.root());
+    // Wait until the download request has reached fake_slack (while its 250ms
+    // delay holds the response open and the pre-allocated temp dir exists).
+    REQUIRE(pumpUntil([&] { return Log().count("download") == 1; }));
+    CHECK(mcpDownloadCount() == 1);
+    cancelled->store(true, std::memory_order_release);
+    REQUIRE(pumpUntil([&] { return mcpDownloadCount() == 0; }));
+    CHECK_FALSE(called);
+}
+
 TEST("mcp_tools: attachment_get_data enforces the attachment channel policy") {
     if (!haveServer())
         return;
@@ -1664,6 +1878,7 @@ TEST("mcp_tools: attachment_get_data enforces the attachment channel policy") {
     REQUIRE(pumpUntil([&] { return allow.done; }));
     CHECK(allow.out.find(R"("isError":true)") == std::string::npos);
     CHECK(resultText(allow.out).find(R"("file_id":"F1")") != std::string::npos);
+    removeTempAttachment(attachmentPath(allow.out));
 
     WriteCtx outside;
     outside.gates.attachment = "C1";
@@ -1683,6 +1898,7 @@ TEST("mcp_tools: attachment_get_data enforces the attachment channel policy") {
     blocked.run("attachment_get_data", R"({"file_id":"F1"})");
     REQUIRE(pumpUntil([&] { return blocked.done; }));
     CHECK(blocked.out.find(R"("isError":true)") == std::string::npos);
+    removeTempAttachment(attachmentPath(blocked.out));
 }
 
 TEST("mcp_tools: attachment_get_data refuses a non-Slack download host") {
@@ -1719,16 +1935,28 @@ TEST("mcp_tools: attachment_get_data caps the bytes it actually downloaded") {
         client.send(std::move(req), [&](net::Response) { sent = true; });
         REQUIRE(pumpUntil([&] { return sent; }));
     }
-    ctl("POST",
-        "/_ctl/script",
-        R"({"method":"files.info","responses":[{"ok":true,"file":{"id":"FB","name":"big.bin",
-        "url_private":")" +
-            server() + R"(/_ctl/log"}}]})");
-    WriteCtx w;
-    w.run("attachment_get_data", R"({"file_id":"FB"})");
-    REQUIRE(pumpUntil([&] { return w.done; }));
-    CHECK(w.out.find(R"("isError":true)") != std::string::npos);
-    CHECK(w.out.find("byte cap") != std::string::npos);
+    const std::string bigFile =
+        R"({"ok":true,"file":{"id":"FB","name":"big.bin","url_private":")" + server() +
+        R"(/_ctl/log"}})";
+    auto scriptBig = [&] {
+        ctl("POST", "/_ctl/script", R"({"method":"files.info","responses":[)" + bigFile + "]}");
+    };
+
+    mcp::tools::sweepAttachmentDownloads(app(), 0);
+    scriptBig();
+    WriteCtx fileMode; // the default delivery
+    fileMode.run("attachment_get_data", R"({"file_id":"FB"})");
+    REQUIRE(pumpUntil([&] { return fileMode.done; }));
+    CHECK(fileMode.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(fileMode.out.find("byte cap") != std::string::npos);
+    CHECK(mcpDownloadCount() == 0); // temp dir cleaned up on cap trip
+
+    scriptBig();
+    WriteCtx inlineMode;
+    inlineMode.run("attachment_get_data", R"({"file_id":"FB","delivery":"base64"})");
+    REQUIRE(pumpUntil([&] { return inlineMode.done; }));
+    CHECK(inlineMode.out.find(R"("isError":true)") != std::string::npos);
+    CHECK(inlineMode.out.find("byte cap") != std::string::npos);
     ctl("POST", "/_ctl/reset"); // drop the inflated log for the tests after this
 }
 
