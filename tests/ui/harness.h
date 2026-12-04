@@ -137,11 +137,12 @@ struct Win {
         }
     }
     // Committed text straight in (what an IME or a non-US layout delivers).
-    void text(std::string s) {
+    void text(std::string s, int deleteBefore = 0) {
         plat::Event e;
-        e.type   = plat::EventType::TextInput;
-        e.window = &native();
-        e.text   = std::move(s);
+        e.type         = plat::EventType::TextInput;
+        e.window       = &native();
+        e.text         = std::move(s);
+        e.deleteBefore = deleteBefore;
         w->handle(e);
         frame(1);
     }

@@ -57,11 +57,12 @@ void sortByTs(std::vector<Message> &v);
 
 class Store {
 public:
-    struct Mark { // a flag or time attached to a message (reminders, muted threads)
+    struct Mark { // a flag or time attached to a message (reminders, muted/hidden threads)
         ConvRef conv;
         Ts      ts;
-        int64_t value; // reminders: due; muted threads: 1
+        int64_t value; // reminders: due; muted threads: 1; hidden: newest reply then
     };
+    static constexpr size_t kMaxHiddenThreads = 500; // the oldest hidden goes first
     // A transcript the user's AI made of an audio file: it replaces Slack's
     // transcript line under the player, `by` naming the provider. The
     // workspace cache keeps them.
@@ -239,9 +240,19 @@ public:
     void                     markRead(ConvRef c, Ts ts);
     // A thread's read cursor moved (backends call it): fires ThreadRead.
     void                     threadRead(ConvRef c, Ts root, Ts ts);
+    // A backend's capabilities changed (a service setting it follows):
+    // views that gate on them rebuild. Fires Roster.
+    void                     capabilitiesChanged();
     // Muted threads get no notifications ("Mute thread"; app-local).
     bool                     threadMuted(ConvRef c, Ts root) const;
     void                     setThreadMuted(ConvRef c, Ts root, bool on); // fires Meta
+    // Hidden threads ("Hide thread"; app-local): out of the conversation's
+    // list until a reply newer than its newest when hidden comes (one of
+    // mine too). `upTo`: that newest reply (-1: the loaded root's). Fires
+    // Meta.
+    bool                     threadHidden(ConvRef c, Ts root) const;
+    void                     setThreadHidden(ConvRef c, Ts root, bool on, Ts upTo = -1);
+    std::vector<Ts>          hiddenThreads(ConvRef c) const; // c's roots hidden now
     // Message reminders ("Remind me"): due time in epoch seconds, 0 = none.
     // Backends keep it here (a reminder is a saved item with a due date).
     int64_t                  reminderAt(ConvRef c, Ts ts) const;
@@ -432,6 +443,7 @@ public:
     const std::unordered_map<std::string, std::string> &customEmoji() const { return _customEmoji; }
     // The marks as kept (the workspace cache saves them).
     const std::vector<Mark> &mutedThreads() const { return _mutedThreads; }
+    const std::vector<Mark> &hiddenThreadMarks() const { return _hiddenThreads; }
     const std::vector<Mark> &reminders() const { return _reminders; }
     struct EmojiGlyph {
         std::string unicode; // non-empty: draw these code points
@@ -484,6 +496,7 @@ private:
     void                                                         customEmojiChanged();
     void                                                         sortCustomEmoji() const;
     std::vector<Mark>                            _mutedThreads, _reminders; // few: linear is fine
+    std::vector<Mark>                            _hiddenThreads;            // few: linear is fine
     std::vector<Draft>                           _drafts;                   // few: linear is fine
     std::vector<SavedItem>                       _saved;
     std::vector<ScheduledItem>                   _scheduled;

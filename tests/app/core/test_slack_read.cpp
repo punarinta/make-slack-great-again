@@ -1080,6 +1080,40 @@ TEST("slack read: a gateway page or a lost connection is retried, not the end") 
     CHECK(Log().count("conversations.history") == 5);
 }
 
+TEST("slack read: the workspace reports a dropped boot request until its retry answers") {
+    if (!haveServer())
+        return;
+    Env               e;
+    std::vector<bool> changes;
+    e.be->onConnectionLostChanged = [&](bool lost) { changes.push_back(lost); };
+    script("auth.test", R"([{"__partial": true}])");
+    script("users.conversations", R"([
+      {"__status": 429, "__headers": {"Retry-After": "1"}},
+      {"__partial": true},
+      {"ok": false, "error": "internal_error"}
+    ])");
+    REQUIRE(e.connect());
+    CHECK(changes == std::vector<bool>({true, false, true, false}));
+    CHECK(Log().count("auth.test") == 2);
+    CHECK(e.store.conversationCount() > 0);
+}
+
+TEST("slack read: slow, rate limited and refused boot requests keep their own meaning") {
+    if (!haveServer())
+        return;
+    Env  e;
+    bool lost                     = false;
+    e.be->onConnectionLostChanged = [&](bool down) { lost = lost || down; };
+    script("auth.test", R"([
+      {"__status": 429, "__headers": {"Retry-After": "1"}},
+      {"__delay": 0.2, "ok": false, "error": "invalid_auth"}
+    ])");
+    std::string error;
+    CHECK_FALSE(e.connect(&error));
+    CHECK_STR(error, "invalid_auth");
+    CHECK_FALSE(lost);
+}
+
 TEST("slack read: dead credentials fail connect and report the loss") {
     if (!haveServer())
         return;

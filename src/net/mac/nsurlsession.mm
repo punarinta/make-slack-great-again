@@ -147,6 +147,10 @@ std::string reason(NSError *e) {
             return "cancelled";
         case NSURLErrorTimedOut:
             return "timeout";
+        case NSURLErrorCannotParseResponse:
+            // What an answer cut off mid-head gives (the peer closed): the
+            // posix client's name for it, so both platforms treat it alike.
+            return "protocol: truncated head";
         case NSURLErrorCannotFindHost:
         case NSURLErrorDNSLookupFailed:
             why = "dns";

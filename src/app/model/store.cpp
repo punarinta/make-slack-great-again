@@ -174,6 +174,7 @@ void Store::clear() {
     workspaceIcon.clear();
     workspaceUrl.clear();
     _mutedThreads.clear();
+    _hiddenThreads.clear();
     _aiTranscripts.clear();
     _reminders.clear();
     _saved.clear();
@@ -1027,6 +1028,45 @@ void Store::setThreadMuted(ConvRef c, Ts root, bool on) {
     emit({ChangeKind::Meta, c}); // app-local state: the workspace cache keeps it
 }
 
+bool Store::threadHidden(ConvRef c, Ts root) const {
+    const auto it = findMark(_hiddenThreads, c, root);
+    if (it == _hiddenThreads.end())
+        return false;
+    const Message *m = findMessage(c, root);
+    return !m || m->latestReply <= it->value;
+}
+
+void Store::setThreadHidden(ConvRef c, Ts root, bool on, Ts upTo) {
+    auto it = findMark(_hiddenThreads, c, root);
+    if (on) {
+        const Message *m     = findMessage(c, root);
+        const Ts       until = upTo >= 0 ? upTo : m ? m->latestReply : 0;
+        if (it == _hiddenThreads.end()) {
+            if (_hiddenThreads.size() >= kMaxHiddenThreads)
+                _hiddenThreads.erase(_hiddenThreads.begin());
+            _hiddenThreads.push_back({c, root, until});
+        } else if (it->value != until) {
+            it->value = until; // hidden again after a reply brought it back
+        } else {
+            return;
+        }
+    } else if (it != _hiddenThreads.end()) {
+        _hiddenThreads.erase(it);
+    } else {
+        return;
+    }
+    ++_localRev;
+    emit({ChangeKind::Meta, c}); // app-local state: the workspace cache keeps it
+}
+
+std::vector<Ts> Store::hiddenThreads(ConvRef c) const {
+    std::vector<Ts> roots;
+    for (const Mark &k : _hiddenThreads)
+        if (k.conv == c && threadHidden(c, k.ts))
+            roots.push_back(k.ts);
+    return roots;
+}
+
 const Store::Draft *Store::draft(ConvRef c, Ts thread) const {
     const auto it = findDraft(_drafts, c, thread);
     return it == _drafts.end() ? nullptr : &*it;
@@ -1350,6 +1390,10 @@ void Store::announceReply(ConvRef c, const Message &m) {
     _arrived           = &m;
     emit({ChangeKind::Arrived, c, m.threadTs, m.ts});
     _arrived = was;
+}
+
+void Store::capabilitiesChanged() {
+    emit({ChangeKind::Roster});
 }
 
 void Store::setUnreadThreads(int n) {

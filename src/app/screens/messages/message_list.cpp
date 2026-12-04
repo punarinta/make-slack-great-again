@@ -402,23 +402,21 @@ public:
     void set(State s) {
         if (s == _s)
             return;
-        const bool was = _s == State::Loading;
-        _s             = s;
-        if (s == State::Loading && !was) {
+        const bool wasSpinning = spinning();
+        _s                     = s;
+        if (s == State::Loading)
             _since = ui::app()->nowMs();
+        if (spinning() && !wasSpinning)
             _ring.start();
-        } else if (s != State::Loading) {
+        else if (!spinning() && wasSpinning)
             _ring.stop();
-        }
         _empty->setVisible(s == State::Empty);
         setVisible(s != State::None);
         refresh();
     }
     State       state() const { return _s; }
     std::string text() const {
-        return _s == State::Empty     ? std::string(tr("No messages yet"))
-               : _s == State::Loading ? _hintText
-                                      : std::string();
+        return _s == State::Empty ? std::string(tr("No messages yet")) : _hintText;
     }
     void layout() override {
         const float w = width(), h = height();
@@ -435,7 +433,7 @@ public:
     }
     void paint(gfx::Painter &p) override {
         View::paint(p);
-        if (_s == State::Loading)
+        if (spinning())
             _ring.paint(p, bounds());
     }
 
@@ -443,10 +441,12 @@ private:
     static text::Style font(float k) {
         return ui::pxFont(15 * k, text::Weight::Regular, ui::themed(C::TextMuted));
     }
-    // Every ring step: the hint for how long it has been.
+    bool spinning() const { return _s == State::Loading || _s == State::Reconnecting; }
     void refresh() {
         const char *hint = nullptr;
-        if (_s == State::Loading) {
+        if (_s == State::Reconnecting) {
+            hint = tr("Lost connection to the servers, attempting to reconnect...");
+        } else if (_s == State::Loading) {
             const double ms = ui::app()->nowMs() - _since;
             if (ms >= 15000)
                 hint =
@@ -864,6 +864,9 @@ private:
 
 void MessageList::rebuild(bool notify) {
     std::vector<Item> items;
+    _seenLocalRev = _ctx.store().localRevision();
+    _hiddenRoots  = _root == 0 && _conv != model::kNoConv ? _ctx.store().hiddenThreads(_conv)
+                                                          : std::vector<Ts>();
     if (_conv != model::kNoConv) {
         const model::Conversation &c = _ctx.store().conversation(_conv);
         DayOf                      dayOf;
@@ -936,26 +939,48 @@ void MessageList::rebuild(bool notify) {
     updateState();
 }
 
+bool MessageList::threadHiddenHere(Ts root) const {
+    // Asked of the Store each time: a newer reply ends it with only an
+    // Update of the root, which _hiddenRoots (the Meta diff) doesn't see.
+    return _root == 0 && _conv != model::kNoConv && _ctx.store().threadHidden(_conv, root);
+}
+
+void MessageList::hiddenThreadsChanged() {
+    _seenLocalRev = _ctx.store().localRevision();
+    if (_root != 0 || _conv == model::kNoConv)
+        return;
+    std::vector<Ts> now = _ctx.store().hiddenThreads(_conv);
+    std::swap(now, _hiddenRoots);
+    for (Ts ts : now) // no longer hidden
+        if (!has(_hiddenRoots, ts))
+            rowChanged(ts);
+    for (Ts ts : _hiddenRoots) // newly hidden
+        if (!has(now, ts)) {
+            std::erase(_inlineThreads, ts);
+            rowChanged(ts);
+        }
+}
+
 void MessageList::updateState() {
     State s = State::None;
     if (_items.empty()) {
-        bool loading = _waiting;
-        if (_conv != model::kNoConv) {
+        if (waiting()) {
+            s = _workspaceState;
+        } else if (_conv != model::kNoConv) {
             const model::Conversation &c = _ctx.store().conversation(_conv);
             // Never loaded: no messages yet, but more before them.
-            loading = loading || (_root ? _loadingThread : c.messages.empty() && c.hasMoreBefore);
-            s       = loading ? State::Loading : State::Empty;
-        } else if (loading) {
-            s = State::Loading;
+            const bool loading = _root ? _loadingThread : c.messages.empty() && c.hasMoreBefore;
+            s                  = loading ? State::Loading : State::Empty;
         }
     }
     _state->set(s);
 }
 
-void MessageList::setWaiting(bool on) {
-    if (on == _waiting)
+void MessageList::setWaiting(bool on, bool connectionLost) {
+    const State state = !on ? State::None : connectionLost ? State::Reconnecting : State::Loading;
+    if (state == _workspaceState)
         return;
-    _waiting = on;
+    _workspaceState = state;
     updateState();
 }
 
@@ -989,6 +1014,11 @@ void MessageList::onChange(const model::Change &ch) {
         updateTyping();
         return;
     case CK::Meta:
+        // A thread hidden or shown (an app-local mark: muted threads and
+        // reminders move the revision too, and leave the items as they are).
+        if (_root == 0 && ch.conv == _conv && _ctx.store().localRevision() != _seenLocalRev)
+            hiddenThreadsChanged();
+        return;
     case CK::Roster:
     case CK::ThreadRead:
         return;
@@ -1769,6 +1799,8 @@ constexpr ui::MenuDef kItemDefs[] = {
      "T"},
     {MessageList::kMuteThread, uint16_t(gfx::Icon::BellOff), N_("Mute thread"), nullptr, nullptr},
     {MessageList::kUnmuteThread, uint16_t(gfx::Icon::Bell), N_("Unmute thread"), nullptr, nullptr},
+    {MessageList::kHideThread, uint16_t(gfx::Icon::EyeOff), N_("Hide thread"), nullptr, nullptr},
+    {MessageList::kShowThread, uint16_t(gfx::Icon::Eye), N_("Show thread"), nullptr, nullptr},
     {MessageList::kFollowThread,
      uint16_t(gfx::Icon::Bell),
      N_("Get notified about new replies"),
@@ -1906,6 +1938,13 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (_root == 0 && (m->replyCount > 0 || m->isReply())) {
         const Ts root = m->isReply() ? m->threadTs : m->ts;
         addItem(items, st.threadMuted(_conv, root) ? kUnmuteThread : kMuteThread);
+    }
+    // Hide a thread (its root here, or in the thread panel any of its
+    // messages) that has replies; Show thread while hidden ones are listed.
+    if (const Ts root = _root ? _root : m->isReply() ? 0 : m->ts; root) {
+        const model::Message *r = _root ? message(_root) : m;
+        if (r && r->replyCount > 0)
+            addItem(items, st.threadHidden(_conv, root) ? kShowThread : kHideThread);
     }
     // Follow the thread in the service (any message: one without replies
     // yet too), or stop following it — in the thread panel as well.
@@ -2107,6 +2146,10 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
     case kMuteThread:
     case kUnmuteThread:
         _ctx.store().setThreadMuted(conv, msg->isReply() ? msg->threadTs : ts, id == kMuteThread);
+        break;
+    case kHideThread:
+    case kShowThread:
+        _ctx.store().setThreadHidden(conv, _root ? _root : ts, id == kHideThread);
         break;
     case kFollowThread:
     case kUnfollowThread:

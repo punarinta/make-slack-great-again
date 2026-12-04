@@ -1382,7 +1382,9 @@ void MessageRow::buildMessage(const model::Message &m, bool grouped) {
 void MessageRow::buildTail(ui::View *col, const model::Message &m) {
     if (!m.reactions.empty())
         buildReactions(col, m);
-    if (m.replyCount > 0 && !(_list.threadMode() && m.ts == _list.threadRoot())) {
+    // A hidden thread (Hide thread) keeps its message, without the thread.
+    if (m.replyCount > 0 && !(_list.threadMode() && m.ts == _list.threadRoot()) &&
+        !_list.threadHiddenHere(m.ts)) {
         buildThreadSummary(col, m);
         if (_list.inlineOpen(m.ts))
             buildInlineThread(col, m);

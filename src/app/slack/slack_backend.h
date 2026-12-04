@@ -55,6 +55,9 @@ public:
     // Fired (UI thread) when a later call finds the credentials dead.
     std::function<void(const std::string &error)> onAuthLost;
 
+    // Reachability of the requests the workspace loading screen is waiting for.
+    std::function<void(bool lost)> onConnectionLostChanged;
+
     // ── The workspace cache (slack_backend.cpp) ─────────────────────────────
     // Opens this workspace's disk cache (app/cache/workspace_cache.h: the
     // accounts controller does at activation; tests opt in) and fills the

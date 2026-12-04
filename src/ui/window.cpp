@@ -3,6 +3,8 @@
 // owns the plat app and the theme.
 #include "base/str.h"
 #include "base/time.h"
+#include "ui/scroll.h"
+#include "ui/textedit.h"
 #include "ui/view.h"
 #include "ui/widgets.h"
 
@@ -187,6 +189,8 @@ void Window::forget(View *v) {
         _dropView = nullptr;
     if (_scrollLatch && v->isAncestorOf(_scrollLatch))
         _scrollLatch = nullptr;
+    if (_scrollKeys && v->isAncestorOf(_scrollKeys))
+        _scrollKeys = nullptr;
     if (_handled == v)
         _handled = nullptr;
     if (_tooltipFor && v->isAncestorOf(_tooltipFor))
@@ -214,6 +218,7 @@ void Window::setFocus(View *v, bool visible) {
     if (v == _focus || (v && !v->enabled()))
         return;
     _focusVisible = visible;
+    _scrollKeys   = nullptr;
     View *old     = _focus;
     _focus        = v;
     if (old) {
@@ -520,6 +525,7 @@ void Window::pointerMove(PointF pos, const plat::Event &pe) {
 }
 
 void Window::pointerDown(const plat::Event &pe) {
+    _scrollKeys = nullptr;
     _pointer    = {float(pe.pos.x), float(pe.pos.y)};
     _buttonHeld = true;
     for (View *v : std::vector<View *>(_ticking))
@@ -636,16 +642,23 @@ void Window::scroll(const plat::Event &pe) {
         latched ? (e.pos = t->mapFromWindow(_pointer), t->onEvent(e)) : dispatch(t, e);
     if (!latched)
         _scrollLatch = handled && pe.phase == plat::ScrollPhase::Begin ? _handled : nullptr;
-    // Give keyboard navigation to the pane that took the vertical scroll.
-    // Momentum is left over from an earlier gesture, and editing keeps focus.
+    // The pane that handles a vertical gesture takes the navigation keys.
+    // Keep the editor focused so it can still handle text and caret movement.
+    if (!handled || e.dy == 0 || e.phase == plat::ScrollPhase::End ||
+        e.phase == plat::ScrollPhase::Momentum)
+        return;
     View *receiver = latched ? _scrollLatch : _handled;
-    if (handled && receiver && receiver->window() == this && receiver->flag(View::FocusOnClick) &&
-        e.dy != 0 && e.phase != plat::ScrollPhase::End && e.phase != plat::ScrollPhase::Momentum &&
-        (!_focus || _focus->role() != Role::TextInput)) {
-        Popup *popup = topPopup();
-        if (!popup || !popup->modal() || popup->isAncestorOf(receiver))
-            setFocus(receiver);
+    if (!receiver || receiver->window() != this || !receiver->flag(View::ScrollKeys)) {
+        _scrollKeys = nullptr;
+        return;
     }
+    auto *pane = static_cast<ScrollArea *>(receiver);
+    if (Popup *popup = topPopup(); popup && popup->modal() && !popup->isAncestorOf(pane))
+        return;
+    if (_focus && _focus->role() == Role::TextInput)
+        _scrollKeys = pane;
+    else
+        setFocus(pane);
 }
 
 void Window::key(const plat::Event &pe) {
@@ -673,9 +686,28 @@ void Window::key(const plat::Event &pe) {
         // view that should get it, text and all (typing on into a field).
         focusBefore = _focus;
     }
+    const uint32_t mods = pe.mods & kModMask;
+    if (_scrollKeys) {
+        using K = plat::Key;
+        const bool navigation =
+            e.key == K::Up || e.key == K::Down || e.key == K::PageUp || e.key == K::PageDown;
+        const auto  *editor = _focus && _focus->flag(View::TextEditor)
+                                  ? static_cast<const TextEdit *>(_focus)
+                                  : nullptr;
+        // A one-line field keeps Up/Down for the list it drives (a switcher,
+        // a picker, search results), and an open popup (the composer's @ list)
+        // keeps its keys.
+        const bool   arrow  = e.key == K::Up || e.key == K::Down;
+        const Popup *popup  = topPopup();
+        if (navigation && !mods && _scrollKeys->enabled() && _scrollKeys->canScroll() &&
+            (!editor || (editor->preedit().empty() && !(arrow && editor->maxLines() == 1))) &&
+            (!popup || popup->isAncestorOf(_scrollKeys)) && dispatch(_scrollKeys, e))
+            return taken();
+        if (e.key != K::Home && e.key != K::End)
+            _scrollKeys = nullptr;
+    }
     if (_focus && dispatch(_focus, e))
         return taken();
-    const uint32_t mods = pe.mods & kModMask;
     for (const Shortcut &s : _shortcuts) {
         uint32_t want = s.mods & ~kPrimary;
         if (s.mods & kPrimary)
@@ -803,6 +835,7 @@ void Window::handle(const plat::Event &e) {
         _active = e.type == T::FocusIn;
         if (!_active) {
             hideTooltip();
+            _scrollKeys = nullptr;
             _capture    = nullptr;
             _buttonHeld = false;
         }
@@ -848,6 +881,7 @@ void Window::handle(const plat::Event &e) {
     case T::TextPreedit:
         if (e.type == T::TextInput && dropText)
             break; // the text of a key press that was taken (see key())
+        _scrollKeys = nullptr;
         if (_focus && _focus->enabled()) {
             Event te{e.type == T::TextInput ? EventType::TextInput : EventType::TextPreedit};
             te.raw = &e;

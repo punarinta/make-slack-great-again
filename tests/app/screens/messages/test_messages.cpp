@@ -4507,6 +4507,77 @@ TEST("blocks: a remove preview on my own message goes to the backend") {
     win.reset();
 }
 
+TEST("threads: Hide thread drops the reply bar, the message stays; Show thread brings it back") {
+    using M = MessageList;
+    Env                         e(false);
+    const int64_t               t0 = base::nowSecs() - 3 * 86400, t1 = base::nowSecs() - 3600;
+    std::vector<model::Message> ms;
+    ms.push_back(msg(1, t0, "the agent's long run"));
+    ms.push_back(msg(1, t1, "today"));
+    const ConvRef  c    = addConv(e.store, std::move(ms));
+    const Ts       root = t0 * 1000000;
+    model::Message r    = msg(1, t0 + 60, "a reply");
+    r.threadTs          = root;
+    e.store.addMessage(c, std::move(r));
+    e.list->showConversation(c);
+    pump();
+    e.list->scrollToMessage(root, false, false);
+    pump(6);
+    const size_t items = e.list->items().size();
+    const auto   bar   = [&] {
+        ui::View *row = e.row(root);
+        return row && findLeaf(row, "1 reply") != nullptr;
+    };
+    REQUIRE(bar());
+    // Only a thread with replies offers it, after Mute thread.
+    CHECK(
+        menuLabels(e.list->menuItems(root)).find("Mute thread|Hide thread|") != std::string::npos
+    );
+    CHECK(menuLabels(e.list->menuItems(t1 * 1000000)).find("Hide thread") == std::string::npos);
+
+    // Hidden: the message stays where it was, without its reply bar, and its
+    // menu says Show thread.
+    e.list->runMenuAction(root, M::kHideThread);
+    pump(4);
+    CHECK(e.store.threadHidden(c, root));
+    CHECK(e.list->items().size() == items);
+    CHECK(e.row(root) != nullptr);
+    CHECK_FALSE(bar());
+    CHECK(
+        menuLabels(e.list->menuItems(root)).find("Mute thread|Show thread|") != std::string::npos
+    );
+    // A reaction or an edit doesn't bring it back.
+    e.store.updateMessage(c, root, [](model::Message &m) { m.text = "edited"; });
+    pump(4);
+    CHECK_FALSE(bar());
+
+    // Show thread: the bar is back.
+    e.list->runMenuAction(root, M::kShowThread);
+    pump(4);
+    CHECK_FALSE(e.store.threadHidden(c, root));
+    CHECK(bar());
+
+    // Hidden again; a newer reply (mine too) brings it back by itself.
+    e.list->runMenuAction(root, M::kHideThread);
+    pump(4);
+    CHECK_FALSE(bar());
+    model::Message mine = msg(0, t1 + 20, "back to it");
+    mine.threadTs       = root;
+    e.store.addMessage(c, std::move(mine));
+    pump(4);
+    CHECK_FALSE(e.store.threadHidden(c, root));
+    CHECK(findLeaf(e.row(root), "2 replies") != nullptr);
+
+    // In the thread panel, any of its messages hides the thread.
+    e.list->showThread(c, root);
+    pump();
+    const Ts reply = (t0 + 60) * 1000000;
+    CHECK(menuLabels(e.list->menuItems(reply)).find("Hide thread") != std::string::npos);
+    e.list->runMenuAction(reply, M::kHideThread);
+    CHECK(e.store.threadHidden(c, root));
+    CHECK(menuLabels(e.list->menuItems(root)).find("Show thread") != std::string::npos);
+}
+
 TEST("threads: inline, the reply bar opens the replies under the message, and closes them") {
     Env e(true);
     e.ctx.threadsInline = true;

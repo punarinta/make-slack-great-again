@@ -175,7 +175,8 @@ class Menu::Scroller final : public ScrollArea {
 public:
     explicit Scroller(Menu &m) : _menu(m) {
         setRole(Role::None);
-        setHitTransparent(true); // off the scrollbar, presses reach the menu's rows
+        setFlag(ScrollKeys, false); // the menu keeps the focus and its keys
+        setHitTransparent(true);    // off the scrollbar, presses reach the menu's rows
     }
 
     float extent = 0; // the rows' total height

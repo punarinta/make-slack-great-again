@@ -1821,6 +1821,12 @@ void Shell::setLive(bool on) {
         setWaiting(false); // connected: whatever arrived is all there is
 }
 
+void Shell::setWorkspaceConnectionLost(bool lost) {
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->setWaiting(_waiting, lost);
+#endif
+}
+
 // A workspace opening with no cache, until the conversations' first arrival:
 // the conversation column (sidebar, its resize handle) hidden, header, tabs
 // and composer hidden, and the message list in its loading state; then the

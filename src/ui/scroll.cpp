@@ -45,6 +45,7 @@ ScrollArea::ScrollArea() {
     setClipChildren(true);
     setLayoutBoundary(true);
     setRole(Role::ScrollArea);
+    setFlag(ScrollKeys, true);
 }
 
 void ScrollArea::setThinThumb(C color) {

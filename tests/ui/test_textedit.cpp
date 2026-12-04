@@ -219,6 +219,56 @@ TEST("textedit: IME preedit shows inline, commit replaces it") {
     CHECK(c.h > 0);
 }
 
+TEST("textedit: TextInput deleteBefore replaces preceding code points") {
+    EditWin t;
+    // macOS Press-and-Hold flow: base letter arrives first, then the chosen
+    // accented letter replaces it via deleteBefore = 1.
+    t.type("precaucio");
+    t.text("ó", 1);
+    t.type("n");
+    CHECK_STR(t.edit->text(), "precaución");
+
+    t.edit->clear();
+    t.type("la");
+    t.text("á", 1);
+    t.type("mpara");
+    CHECK_STR(t.edit->text(), "lámpara");
+
+    // Multi-byte UTF-8 code point before the caret is deleted as one code point.
+    t.edit->clear();
+    t.text("ó");
+    t.text("ò", 1);
+    CHECK_STR(t.edit->text(), "ò");
+
+    // Out-of-band deleteBackward: empty text with deleteBefore = 1.
+    t.text("", 1);
+    CHECK_STR(t.edit->text(), "");
+
+    // Clamped safely at the start of an empty field.
+    t.text("", 3);
+    CHECK_STR(t.edit->text(), "");
+    t.text("á", 2);
+    CHECK_STR(t.edit->text(), "á");
+
+    // A selection is what the deletion takes, like Backspace.
+    t.edit->clear();
+    t.type("abc");
+    t.edit->selectAll();
+    t.text("", 1);
+    CHECK_STR(t.edit->text(), "");
+    t.type("abc");
+    t.edit->selectAll();
+    t.text("x", 1);
+    CHECK_STR(t.edit->text(), "x");
+
+    // Respects maxLength without truncating a 1-for-1 replacement at the cap.
+    t.edit->clear();
+    t.edit->setMaxLength(3);
+    t.type("lao");
+    t.text("ó", 1);
+    CHECK_STR(t.edit->text(), "laó");
+}
+
 TEST("textedit: Enter submits, Shift+Enter inserts a newline") {
     EditWin t;
     int     sent     = 0;
