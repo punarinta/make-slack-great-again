@@ -315,7 +315,7 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
-    std::string selectedText(bool fullAppCards) const;
+    std::string selectedText(bool inquiry) const;
 #ifdef MSGA_AGENT_INQUIRY
     void showInquiryActions(ui::PointF windowPos);
     void openInquiry(Ts ts, const std::string &text, std::string_view question = {});

@@ -2663,7 +2663,7 @@ std::string MessageList::selectedText() const {
     return selectedText(false);
 }
 
-std::string MessageList::selectedText(bool fullAppCards) const {
+std::string MessageList::selectedText(bool inquiry) const {
     if (!hasSelection())
         return {};
     TextPos a = _selAnchor, f = _selFocus;
@@ -2685,7 +2685,7 @@ std::string MessageList::selectedText(bool fullAppCards) const {
             continue;
         const size_t      from = it.ts == a.ts ? a.offset : 0;
         const size_t      to   = it.ts == f.ts ? f.offset : SIZE_MAX;
-        const std::string text = messageTextInRange(*this, *m, from, to, fullAppCards);
+        const std::string text = messageTextInRange(*this, *m, from, to, inquiry);
         if (text.empty())
             continue;
         if (first) {
@@ -2735,9 +2735,11 @@ void MessageList::openInquiry(Ts ts, const std::string &text, std::string_view q
     if (!window() || !msg)
         return;
     std::string prompt;
-    if (!str::trim(text).empty())
+    if (!str::trim(text).empty()) {
         for (const auto line : str::split(text, '\n'))
-            prompt += str::concat({"> ", line, "\n"});
+            prompt += line.empty() ? ">\n" : str::concat({"> ", line, "\n"});
+        prompt += '\n';
+    }
     const Store &store = _ctx.store;
     prompt +=
         arg(tr("In %1, message from %2 at %3"),

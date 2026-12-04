@@ -623,13 +623,13 @@ uint32_t previewCut(std::string_view s, int *maxChars, int *maxLines) {
 // buildBody and bodyTexts in one: with a column, the labels are made; with
 // none, only their texts are collected (the same ones, in the same order).
 uint32_t walkBody(
-    Context                  &ctx,
-    ui::View                 *column,
-    std::string_view          text,
-    const RichOptions        &o,
-    ui::View                 *waiter,
-    std::vector<std::string> *texts,
-    MessageMenuTarget         message = {}
+    Context               &ctx,
+    ui::View              *column,
+    std::string_view       text,
+    const RichOptions     &o,
+    ui::View              *waiter,
+    std::vector<BodyText> *texts,
+    MessageMenuTarget      message = {}
 ) {
     const mrkdwn::Rich               r      = mrkdwn::parse(text);
     const std::vector<mrkdwn::Block> blocks = mrkdwn::blocks(r);
@@ -649,21 +649,26 @@ uint32_t walkBody(
         }
         return l;
     };
-    auto finish = [&](RichLabel *l, text::AttributedText &t, bool last) {
-        if (last && o.edited)
-            appendEdited(t);
-        if (texts)
-            texts->push_back(t.text);
-        if (l)
-            l->setContent(std::move(t), std::move(b.targets), std::move(b.images));
-        b.targets = {};
-        b.images  = {};
-    };
+    auto finish =
+        [&](RichLabel *l, text::AttributedText &t, bool last, const mrkdwn::Block *item = nullptr) {
+            if (last && o.edited)
+                appendEdited(t);
+            if (texts) {
+                if (item)
+                    texts->push_back({t.text, true, item->indent, item->ordinal});
+                else
+                    texts->push_back({t.text});
+            }
+            if (l)
+                l->setContent(std::move(t), std::move(b.targets), std::move(b.images));
+            b.targets = {};
+            b.images  = {};
+        };
     auto edited = [&] {
         text::AttributedText e;
         appendEdited(e);
         if (texts)
-            texts->push_back(e.text);
+            texts->push_back({e.text});
         if (RichLabel *l = label(column))
             l->setContent(std::move(e), {}, {});
     };
@@ -717,7 +722,7 @@ uint32_t walkBody(
             b.append(t, std::min(bl.markerEnd, bl.end), bl.end);
             if (cutHere)
                 t.append("\xE2\x80\xA6", b.base);
-            finish(l, t, last);
+            finish(l, t, last, &bl);
             break;
         }
         case mrkdwn::BlockKind::Code: {
@@ -791,10 +796,10 @@ text::AttributedText richText(
     return t;
 }
 
-std::vector<std::string> bodyTexts(Context &ctx, std::string_view text, const RichOptions &o) {
-    std::vector<std::string> out;
-    RichOptions              x = o;
-    x.labels                   = nullptr;
+std::vector<BodyText> bodyTexts(Context &ctx, std::string_view text, const RichOptions &o) {
+    std::vector<BodyText> out;
+    RichOptions           x = o;
+    x.labels                = nullptr;
     walkBody(ctx, nullptr, text, x, nullptr, &out);
     return out;
 }

@@ -3600,7 +3600,8 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     Env            e(false);
     model::Message alert = msg(0, base::nowSecs() - 3600, "Alert summary");
     alert.extras().attachments.emplace_back().text =
-        "line one\nline two\nline three\nline four\nline five\nfull diagnostics";
+        "line one\nline two\nline three\nline four\nline five\nfull diagnostics\n"
+        "\xE2\x80\xA2 Check service\n    \xE2\x97\xA6 Check logs";
     const Ts                    ts = alert.ts;
     std::vector<model::Message> messages;
     messages.push_back(std::move(alert));
@@ -3647,6 +3648,7 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
     CHECK(edit->text().starts_with("> line one\n> line two"));
     CHECK(edit->text().find("> full diagnostics") != std::string::npos);
+    CHECK(edit->text().find("> - Check service\n>   - Check logs\n") != std::string::npos);
     e.win->topPopup()->close();
 
     // The message menu includes the collapsed content too, plus the summary.
@@ -3655,6 +3657,7 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     edit = static_cast<ui::TextEdit *>(e.win->focusView());
     CHECK(edit->text().starts_with("> Alert summary\n> line one"));
     CHECK(edit->text().find("> full diagnostics") != std::string::npos);
+    CHECK(edit->text().find("> - Check service\n>   - Check logs\n") != std::string::npos);
     e.win->topPopup()->close();
     CHECK(findLeaf(e.row(ts), "Show more") != nullptr);
 #else
@@ -3668,7 +3671,8 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     e.list->select({ts, 0}, {ts, UINT32_MAX});
     CHECK_STR(
         e.list->selectedText(),
-        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics"
+        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics\n"
+        "Check service\nCheck logs"
     );
 }
 
@@ -3723,7 +3727,7 @@ TEST("selection: inquiry quick actions and a message menu open an editable quote
     const int64_t               t0 = base::nowSecs() - 3600;
     const Ts                    ts = t0 * 1000000;
     std::vector<model::Message> messages;
-    messages.push_back(msg(0, t0, "First inquiry line\nSecond inquiry line"));
+    messages.push_back(msg(0, t0, "- First inquiry line\n- Second inquiry line"));
     const ConvRef ch = addConv(e.store, std::move(messages));
     e.list->showConversation(ch);
     pump(8);
@@ -3752,7 +3756,7 @@ TEST("selection: inquiry quick actions and a message menu open an editable quote
     auto *modal = e.win->topPopup();
     REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
     auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
-    CHECK(edit->text().starts_with("> " + selected + "\nIn "));
+    CHECK(edit->text().starts_with("> - " + selected + "\n\nIn "));
     CHECK(edit->text().ends_with("what you need from me."));
     CHECK(!findNamed(modal, "Send")->enabled());
     auto *copy = static_cast<ui::Button *>(findNamed(modal, "Copy"));
@@ -3786,7 +3790,7 @@ TEST("selection: inquiry quick actions and a message menu open an editable quote
     modal = e.win->topPopup();
     REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
     edit = static_cast<ui::TextEdit *>(e.win->focusView());
-    CHECK(edit->text().starts_with("> First inquiry line\n> Second inquiry line\nIn "));
+    CHECK(edit->text().starts_with("> - First inquiry line\n> - Second inquiry line\n\nIn "));
     CHECK(edit->text().find(e.store.permalink(ch, ts, 0)) != std::string::npos);
     edit->insertText("My own question.");
     why = static_cast<ui::Button *>(findNamed(modal, "Why?"));
@@ -3809,6 +3813,35 @@ TEST("selection: inquiry quick actions and a message menu open an editable quote
         REQUIRE(edit->onEvent(submit));
         CHECK(until([&] { return e.win->topPopup() == nullptr; }));
     }
+}
+
+TEST("selection: an inquiry preserves list ordinals, nesting and partial text") {
+    Env            e(false);
+    model::Message m =
+        msg(0,
+            base::nowSecs() - 3600,
+            "Steps\n99. Review\n    \xE2\x97\xA6 Read notes\n        ii. Verify\n"
+            "100. Finish\nDone");
+    const Ts                    ts = m.ts;
+    std::vector<model::Message> messages;
+    messages.push_back(std::move(m));
+    const ConvRef ch = addConv(e.store, std::move(messages));
+    e.list->showConversation(ch);
+    pump(8);
+    const auto *message = e.store.findMessage(ch, ts);
+    REQUIRE(message != nullptr);
+    const std::string plain = "Steps\nReview\nRead notes\nVerify\nFinish\nDone";
+    CHECK_STR(messageTextInRange(*e.list, *message, 0, SIZE_MAX, false), plain);
+    const auto start = plain.find("notes");
+    CHECK_STR(messageTextInRange(*e.list, *message, start, start + 5, true), "- notes");
+    e.list->runMenuAction(ts, MessageList::kAgentInquiry);
+    REQUIRE(e.win->topPopup() != nullptr);
+    const auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    REQUIRE(edit != nullptr);
+    CHECK(edit->text().starts_with(
+        "> Steps\n>\n> 99. Review\n>     - Read notes\n>\n>       2. Verify\n"
+        "> 100. Finish\n>\n> Done\n\nIn "
+    ));
 }
 #endif
 
