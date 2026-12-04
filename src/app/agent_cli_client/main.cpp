@@ -170,6 +170,36 @@ std::optional<std::string> messageLines(std::string_view json) {
     }
     return out;
 }
+// The same read or search asked of Slack: `--live` added where the caller left the
+// choice open. Empty when the caller chose (--live, --allow-stale) or Slack cannot answer.
+Args liveForm(const Args &args) {
+    if (args.empty() || (args[0] != "read" && args[0] != "search"))
+        return {};
+    auto end = args.begin() + 1;
+    for (; end != args.end() && *end != "--"; ++end)
+        if (*end == "--live" || *end == "--allow-stale")
+            return {};
+    Args live(args.begin(), end);
+    live.emplace_back("--live");
+    live.insert(live.end(), end, args.end());
+    return catalogCommand(live) ? live : Args{};
+}
+// The cache holds only conversations the desktop has shown. Such an answer says that
+// the cache cannot tell, not that Slack has nothing.
+bool cacheCannotAnswer(const Args &args, const Reply &reply) {
+    json::Document doc;
+    if (reply.raw || !doc.parse(reply.result))
+        return false;
+    if (args[0] == "search")
+        return reply.code == 0 && doc.root()["count"].isInt() &&
+               doc.root()["count"].exactInteger() == 0;
+    const auto reason = doc.root()["error"].str();
+    return (reply.code == 12 && reason == "no-workspaces") ||
+           (reply.code == 13 &&
+            (reason == "no-cached-messages" || reason == "message-not-cached" ||
+             reason == "not-cached" || reason == "roster-not-cached" || reason == "not-found" ||
+             reason == "workspace-not-found"));
+}
 Reply route(
     Desktop                   &desktop,
     Remote                    &remote,
@@ -178,6 +208,19 @@ Reply route(
     const std::string         &host,
     std::optional<std::string> input
 ) {
+    // read and search answer from the cache while it can and from Slack otherwise.
+    if (auto live = liveForm(args); !live.empty()) {
+        std::optional<Reply> cached;
+        if (cacheCommand(args)) {
+            cached = runFast(desktop, remote, args, host);
+            if (cached && !cacheCannotAnswer(args, *cached))
+                return std::move(*cached);
+        }
+        if (!cached || start || !host.empty() || desktopRunning())
+            args = std::move(live);
+        else
+            return std::move(*cached);
+    }
     if (start && (catalogCommand(args) || fastCommand(args))) {
         const auto catalog = catalogCommand(args);
         const auto command = catalog ? catalog : fastCommand(args);

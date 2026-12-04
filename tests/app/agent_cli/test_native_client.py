@@ -275,6 +275,79 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(history["messages"][0]["channel_id"], "CROOM")
         self.assertEqual([r["cursor"] for r in self.jobs if r["action"] == "read"], ["", "page2"])
 
+    def test_read_and_search_ask_slack_when_the_cache_cannot_answer(self):
+        from test_skill import ROOM, write_cache
+
+        import shutil
+        import time
+
+        today = int(time.time()) // 86400
+        sent = (today - 1) * 86400 + 22 * 3600 + 13 * 60
+        first, second = f"{sent}.000000", f"{sent + 1}.000000"
+        shown = time.strftime("%Y-%m-%d 22:13", time.gmtime(sent))
+
+        def rows(request):
+            result = {"status": "done", "workspace": TEAM}
+            if request["action"] == "read":
+                return dict(result, self_id="USELF", has_more=False, next_cursor="", messages=[{
+                    "ts": first, "thread_ts": "", "user_id": "URIVER",
+                    "real_name": "River West", "reply_count": 2, "text": "two\nlines\there",
+                    "files": [{"id": "FATTACH", "name": "notes.md"}], "reactions": [],
+                    "permalink": "https://example.slack.com/archives/CROOM/p1700000002000000",
+                }])
+            if request["action"] == "search":
+                return dict(result, next_cursor="p:2", messages=[{
+                    "ts": second, "channel": ROOM, "user": "URIVER",
+                    "user_id": "URIVER", "username": "river", "text": "hit",
+                }])
+            raise AssertionError(request)
+
+        self.live_job = rows
+        run = lambda *args: subprocess.run(
+            [BINARY, *args], env=self.env, text=True, capture_output=True, timeout=10)
+        # The desktop lists the channel but has shown none of its messages.
+        write_cache(self.cache, team=TEAM, host="example.slack.com", messages=0)
+        proc = run("read", "#engineering", "--since", "90d")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        # One request: the cached roster named the channel, and --since took a span.
+        self.assertEqual([job["action"] for job in self.jobs], ["read"])
+        self.assertEqual(self.jobs[0]["channel"], ROOM)
+        self.assertIn(self.jobs[0]["oldest"],
+                      [f"{(day - 90) * 86400}.000000" for day in (today, today + 1)])
+        head, columns, row = proc.stdout.splitlines()
+        self.assertTrue(head.startswith(f"# workspace={TEAM} source=live channel={ROOM} name=engineering"))
+        self.assertEqual(columns.split("\t"), ["ts", "time_utc", "author", "notes", "text"])
+        self.assertEqual(row.split("\t"), [
+            first, shown, "River West",
+            "replies=2 file=FATTACH:notes.md", "two\\nlines here",
+        ])
+        self.assertNotIn("permalink", proc.stdout)
+        # --json keeps every field, and an explicit --allow-stale never leaves the cache.
+        full = self.assert_ok(run("read", "#engineering", "--json"))
+        self.assertEqual(full["messages"][0]["text"], "two\nlines\there")
+        self.assertIn("permalink", full["messages"][0])
+        count = len(self.jobs)
+        self.assertEqual(run("read", "#engineering", "--allow-stale").returncode, 13)
+        self.assertEqual(len(self.jobs), count)
+        # A cached search without matches is not Slack's answer either.
+        found = run("search", "hit")
+        self.assertEqual(found.returncode, 0, found.stderr)
+        self.assertEqual(self.jobs[-1]["action"], "search")
+        lines = found.stdout.splitlines()
+        self.assertEqual(lines[1].split("\t"), ["ts", "time_utc", "author", "channel", "notes", "text"])
+        self.assertEqual(lines[2].split("\t"),
+                         [second, shown, "river", ROOM, "", "hit"])
+        self.assertEqual(lines[3], "# more: repeat with --cursor p:2")
+        # With nothing cached at all, a name still resolves through the desktop.
+        shutil.rmtree(self.cache / "workspaces")
+        self.jobs.clear()
+        self.live_job = lambda request: (
+            dict(status="done", workspace=TEAM, channels=[{"id": ROOM, "name": "engineering"}],
+                 next_cursor="")
+            if request["action"] == "channels list" else rows(request))
+        self.assertEqual(run("read", "#engineering").returncode, 0)
+        self.assertEqual([job["action"] for job in self.jobs], ["channels list", "read"])
+
     def test_status_fetches_real_identity_and_reuses_socket(self):
         self.teams = LIST + [{"id": "TSECOND", "name": "Second"}]
         row = self.assert_ok(self.call("status", "--live"))
