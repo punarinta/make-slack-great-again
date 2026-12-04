@@ -364,6 +364,17 @@ class ClientTest(unittest.TestCase):
         ])
         self.assertEqual(self.assert_ok(run("search", "hit", "--json"))["messages"][0]["text"], marked)
         self.assertEqual(lines[3], "# more: repeat with --cursor p:2")
+        # search takes the same --since as read: Slack's after: is the day before the first day.
+        import datetime
+        for value, first_day in (("30d", None), ("1y", None), ("2026-09-05", datetime.date(2026, 9, 5))):
+            self.assertEqual(run("search", "hit", "--since", value).returncode, 0, value)
+            span = {"30d": 30, "1y": 365}.get(value)
+            expected = [str(first_day - datetime.timedelta(days=1))] if first_day else [
+                str(datetime.date.fromtimestamp((day - span - 1) * 86400)) for day in (today, today + 1)]
+            self.assertIn(self.jobs[-1]["filter_date_after"], expected)
+        self.assertEqual(run("search", "hit", "--since=2026-09-05").returncode, 0)
+        self.assertEqual(self.jobs[-1]["filter_date_after"], "2026-09-04")
+        self.assertEqual(run("search", "hit", "--since", "soon").returncode, 2)
         # A window cut at --limit says so.
         self.live_job = lambda request: dict(rows(request), messages=[
             dict(rows(request)["messages"][0], ts=ts) for ts in (first, second)])

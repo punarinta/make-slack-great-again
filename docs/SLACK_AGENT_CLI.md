@@ -108,7 +108,7 @@ Other live commands cover the workspace directory and day-to-day Slack actions. 
 | --- | --- |
 | `channels list`, `channels mine`, `users search` | Browse the Slack directory and your channel memberships. |
 | `directory channels`, `directory users` | Export the whole directory, including remaining pages. Add `--format csv` for CSV or `--limit N` for a single page. |
-| `search --live 'query'`, `unreads` | Use Slack search operators such as `from:` and `after:`, or list unread conversations and mentions. |
+| `search --live 'query'`, `unreads` | Use Slack search operators such as `from:` and `after:`, or list unread conversations and mentions. `search --since 30d` (or a date; `d`, `w`, `m` = 30 days, `y` = 365 days) starts on that day like `read --since`: it is sent as `after:` the day before. |
 | `saved list`, `saved update`, `saved clear-completed` | Inspect saved items, change completion or due dates, or clear completed items. |
 | `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB. |
 | `reaction add/remove`, `channel mark/join/leave` | Change a reaction, read position, or your channel membership. |

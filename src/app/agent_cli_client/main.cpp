@@ -3,6 +3,7 @@
 #include "app/agent_cli_client/catalog.h"
 #include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/help.h"
+#include "app/agent_cli_client/history.h"
 #include "base/process.h"
 
 #include "app/agent_cli_client/mode.h"
@@ -469,6 +470,7 @@ Reply route(
     const std::string         &host,
     std::optional<std::string> input
 ) {
+    searchSince(args);
     // read and search answer from the cache while it can and from Slack otherwise.
     if (auto live = liveForm(args); !live.empty()) {
         std::optional<Reply> cached;

@@ -44,14 +44,14 @@ std::optional<sys_days> date(View text) {
     return day.ok() ? std::optional<sys_days>(sys_days(day)) : std::nullopt;
 }
 
-// A span such as 90d, 2w or 3m (30 days each), in days. Zero when it is not one.
+// A span such as 90d, 2w, 3m (30 days each) or 1y (365 days), in days. Zero when it is not one.
 int64_t spanDays(View text) {
     int64_t count = 0;
     if (text.size() < 2 || text.size() > 7 || text[0] == '0' ||
         !number(text.substr(0, text.size() - 1), count) || count < 1)
         return 0;
     const char unit = text.back();
-    return count * (unit == 'd' ? 1 : unit == 'w' ? 7 : unit == 'm' ? 30 : 0);
+    return count * (unit == 'd' ? 1 : unit == 'w' ? 7 : unit == 'm' ? 30 : unit == 'y' ? 365 : 0);
 }
 
 std::optional<ReadOptions> parse(const Args &args) {
@@ -673,4 +673,34 @@ std::optional<Reply> runHistory(Desktop &desktop, const Command &command, Deadli
     return Reply(0, out.endObject().take());
 }
 
+// `search --since 30d` or `--since 2026-09-05` is Slack's `after:` the day before, so the
+// first day is included as it is for `read --since`. Other words are left as they are.
+void searchSince(Args &args) {
+    if (args.empty() || args[0] != "search")
+        return;
+    for (size_t i = 1; i < args.size() && args[i] != "--"; ++i) {
+        const View word  = args[i];
+        const bool split = word == "--since";
+        if (!split && !word.starts_with("--since="))
+            continue;
+        if (split && i + 1 == args.size())
+            return;
+        const View value = split ? View(args[i + 1]) : word.substr(8);
+        auto       first = date(value);
+        if (const auto span = spanDays(value); !first && span)
+            first = floor<days>(system_clock::now()) - days(span);
+        if (!first)
+            return;
+        const year_month_day before{*first - days(1)};
+        char                 text[16];
+        std::snprintf(
+            text, sizeof text, "%04d-%02u-%02u", int(before.year()), unsigned(before.month()),
+            unsigned(before.day())
+        );
+        if (split)
+            args.erase(args.begin() + long(i) + 1);
+        args[i] = std::string("--after=") + text;
+        return;
+    }
+}
 } // namespace cli

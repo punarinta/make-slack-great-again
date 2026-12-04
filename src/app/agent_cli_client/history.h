@@ -14,6 +14,7 @@ std::optional<Reply> resolveLiveTarget(
     bool             userOnly = false
 );
 
+void                   searchSince(Args &args);
 std::optional<Command> historyCommand(const Args &args);
 std::optional<Reply>   runHistory(Desktop &desktop, const Command &command, Deadline deadline);
 
