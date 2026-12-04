@@ -6,18 +6,19 @@
 
 #include "freedesktop/services.h"
 #include "posix/posix_loop.h"
+#include "prim/fn.h"
 
 namespace plat::linux_services {
 
 class PosixServicesApp : public ServicesApp {
 public:
     void    quit() override { _loop.quit(); }
-    void    post(std::function<void()> fn) override { _loop.core.post(std::move(fn)); }
-    TimerId addTimer(int ms, bool repeat, std::function<void()> fn) override {
+    void    post(prim::Fn<void()> fn) override { _loop.core.post(std::move(fn)); }
+    TimerId addTimer(int ms, bool repeat, prim::Fn<void()> fn) override {
         return _loop.core.addTimer(ms, repeat, std::move(fn));
     }
     void     cancelTimer(TimerId id) override { _loop.core.cancelTimer(id); }
-    uint64_t watchFd(int fd, uint32_t ev, std::function<void(uint32_t)> fn) override {
+    uint64_t watchFd(int fd, uint32_t ev, prim::Fn<void(uint32_t)> fn) override {
         return _loop.watch(fd, ev, std::move(fn));
     }
     void unwatchFd(uint64_t id) override { _loop.unwatch(id); }

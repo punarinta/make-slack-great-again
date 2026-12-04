@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 namespace claude {
 class Links;
@@ -38,14 +39,14 @@ struct Settings;
 class Accounts {
 public:
     Accounts(
-        screens::Context     &ctx,
-        Shell                &shell,
-        ui::Window           &win,
-        Settings             &settings,
-        std::function<void()> saveSettings,
-        model::Backend       &none, // the screens' backend while signed out
-        net::Client          &client,
-        std::string           storePath
+        screens::Context &ctx,
+        Shell            &shell,
+        ui::Window       &win,
+        Settings         &settings,
+        prim::Fn<void()>  saveSettings,
+        model::Backend   &none, // the screens' backend while signed out
+        net::Client      &client,
+        std::string       storePath
     );
     ~Accounts();
 
@@ -143,7 +144,7 @@ private:
     Shell                                &_shell;
     ui::Window                           &_win;
     Settings                             &_settings;
-    std::function<void()>                 _saveSettings;
+    prim::Fn<void()>                      _saveSettings;
     net::Client                          &_client;
     auth::WorkspaceStore                  _store;
     model::Backend                       &_none;  // main's: outlives the shell

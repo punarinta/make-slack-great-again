@@ -28,6 +28,7 @@
 #include <utility>
 #if defined(__GLIBC__) && !defined(MSGA_PORT) // a port build reaches no libc extension
 #include <malloc.h>
+#include "prim/fn.h"
 #endif
 
 namespace claude {
@@ -207,11 +208,11 @@ void Backend::close() {
     }
 }
 
-void Backend::post(std::function<void()> fn) {
+void Backend::post(prim::Fn<void()> fn) {
     model::postWhileAlive(_app, _alive, std::move(fn));
 }
 
-void Backend::after(int ms, std::function<void()> fn) {
+void Backend::after(int ms, prim::Fn<void()> fn) {
     _oneShots.after(ms, std::move(fn)); // close() cancels the pending ones
 }
 
@@ -868,7 +869,7 @@ void Backend::Tracked::restart(TranscriptParser &&p, int64_t from) {
     rendered.clear();
 }
 
-void Backend::whenParsed(Tracked &t, std::function<void()> then) {
+void Backend::whenParsed(Tracked &t, prim::Fn<void()> then) {
     if (t.parsing)
         t.afterParse.push_back(std::move(then));
     else

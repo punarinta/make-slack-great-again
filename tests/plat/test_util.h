@@ -3,7 +3,7 @@
 #pragma once
 
 #include <cstdio>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace plat_test {
@@ -30,7 +30,7 @@ inline void skip(std::string why) {
     g_skipWhy = std::move(why);
 }
 
-inline void runCase(const char *name, const std::function<void()> &fn) {
+inline void runCase(const char *name, const prim::Fn<void()> &fn) {
     g_caseFailed = false;
     g_skipped    = false;
     fn();

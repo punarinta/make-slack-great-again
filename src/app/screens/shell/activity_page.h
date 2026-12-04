@@ -15,7 +15,7 @@
 
 #include "screens/shell/overview_page.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -38,7 +38,7 @@ public:
     void clear() override;
 
     // Open the item's message, inside its thread for a reply or thread item.
-    std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
+    prim::Fn<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
 
     // The tabs and the checkbox (a click does the same).
     void      setFilter(Filter f);

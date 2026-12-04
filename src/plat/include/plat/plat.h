@@ -16,7 +16,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -508,12 +508,12 @@ public:
     // whole title bar.
     virtual double titleBarHeight() const { return 0; }
 
-    virtual void setCursor(Cursor c)                          = 0;
-    virtual void setHitTest(std::function<HitArea(Point)> fn) = 0;
+    virtual void setCursor(Cursor c)                     = 0;
+    virtual void setHitTest(prim::Fn<HitArea(Point)> fn) = 0;
     // Only meaningful for Decorations::System on Wayland: false when the
     // compositor refused server-side decorations (GNOME), in which case the
     // app has to draw its own — the backend never draws any.
-    virtual bool hasSystemDecorations() const                 = 0;
+    virtual bool hasSystemDecorations() const            = 0;
 
     virtual void setTextInput(const TextInputState &s) = 0;
 
@@ -728,7 +728,7 @@ public:
     // nothing.
     virtual bool hasWindows() const { return true; }
 
-    void setEventHandler(std::function<void(const Event &)> fn) { _handler = std::move(fn); }
+    void setEventHandler(prim::Fn<void(const Event &)> fn) { _handler = std::move(fn); }
 
     virtual std::unique_ptr<Window> createWindow(const WindowDesc &desc) = 0;
 
@@ -741,16 +741,16 @@ public:
     virtual void pump(int timeoutMs) = 0;
 
     // Thread-safe: queue fn to run on the loop thread and wake the loop.
-    virtual void post(std::function<void()> fn) = 0;
+    virtual void post(prim::Fn<void()> fn) = 0;
 
-    virtual TimerId addTimer(int intervalMs, bool repeat, std::function<void()> fn) = 0;
-    virtual void    cancelTimer(TimerId id)                                         = 0;
+    virtual TimerId addTimer(int intervalMs, bool repeat, prim::Fn<void()> fn) = 0;
+    virtual void    cancelTimer(TimerId id)                                    = 0;
 
     // POSIX backends only (returns 0 elsewhere): call fn with the ready
     // FdEvents whenever fd becomes readable/writable. The seam the socket
     // layer plugs into.
-    virtual uint64_t watchFd(int fd, uint32_t events, std::function<void(uint32_t)> fn) = 0;
-    virtual void     unwatchFd(uint64_t id)                                             = 0;
+    virtual uint64_t watchFd(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn) = 0;
+    virtual void     unwatchFd(uint64_t id)                                        = 0;
 
     // Calls fn on the loop thread soon after something in the directory
     // `path` changes: an entry added, removed, renamed or written to (not in
@@ -759,9 +759,8 @@ public:
     // watchFd, or on a timer of its own where watchFd has no fds), nothing
     // elsewhere; a port build asks the port (port_watch_dir), which may merge
     // changes and not name them. Unwatching an ended watch does nothing.
-    virtual uint64_t
-                 watchDirectory(std::string_view path, std::function<void(const DirChange &)> fn);
-    virtual void unwatchDirectory(uint64_t id);
+    virtual uint64_t watchDirectory(std::string_view path, prim::Fn<void(const DirChange &)> fn);
+    virtual void     unwatchDirectory(uint64_t id);
 
     // Clipboard. Setting is synchronous; reading is asynchronous because on
     // Wayland and X11 the data lives in another process. The callback always
@@ -771,14 +770,14 @@ public:
     virtual void
     setClipboard(std::vector<DataItem> items, Selection sel = Selection::Clipboard) = 0;
     virtual void requestClipboard(
-        std::string_view                                mime,
-        std::function<void(std::optional<std::string>)> cb,
-        Selection                                       sel = Selection::Clipboard
+        std::string_view                           mime,
+        prim::Fn<void(std::optional<std::string>)> cb,
+        Selection                                  sel = Selection::Clipboard
     ) = 0;
     // The MIME types currently offered, normalised to the standard names
     // above where a native format maps to one.
     virtual void requestClipboardMimes(
-        std::function<void(std::vector<std::string>)> cb, Selection sel = Selection::Clipboard
+        prim::Fn<void(std::vector<std::string>)> cb, Selection sel = Selection::Clipboard
     ) {
         post([cb = std::move(cb)] { cb({}); });
     }
@@ -859,7 +858,7 @@ public:
     // On Linux without a FileChooser portal this runs zenity/kdialog when
     // installed ($PLAT_FILE_DIALOG_FALLBACK, see freedesktop/file_dialog.h).
     virtual void
-    showFileDialog(const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb) {
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) {
         post([cb = std::move(cb)] { cb({}); });
     }
     // The same dialog, telling "cancelled" from "no dialog here". For apps
@@ -867,8 +866,7 @@ public:
     // answers Unavailable at once instead of trying helper programs, unless
     // $PLAT_FILE_DIALOG_FALLBACK names one. Same threading contract as above.
     // Default: showFileDialog(), empty = Cancelled.
-    virtual void
-    showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb);
+    virtual void showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb);
     // Paths leaving plat (standardDir, file dialogs, drops) use '/' on every
     // OS (C:/Users/… on Windows); paths passed in may use either separator.
     virtual std::string standardDir(StandardDir d) const {
@@ -899,9 +897,9 @@ protected:
 private:
     struct DirWatches; // the default watchDirectory's (core/dir_watch.cpp)
 
-    std::function<void(const Event &)> _handler;
-    AppInfo                            _info;
-    std::unique_ptr<DirWatches>        _dirWatchState;
+    prim::Fn<void(const Event &)> _handler;
+    AppInfo                       _info;
+    std::unique_ptr<DirWatches>   _dirWatchState;
 };
 
 } // namespace plat

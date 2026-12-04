@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -128,8 +129,8 @@ public:
         setCursor(plat::Cursor::Arrow);
         setRole(Role::Image);
     }
-    std::function<void(bool on)> onHover;
-    void                         run() {
+    prim::Fn<void(bool on)> onHover;
+    void                    run() {
         if (!_running)
             _last = -1;
         _running = true;

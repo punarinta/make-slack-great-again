@@ -13,7 +13,7 @@
 #include "base/json.h"
 
 #include <atomic>
-#include <functional>
+#include "prim/fn.h"
 #include <map>
 #include <memory>
 #include <set>
@@ -25,7 +25,7 @@ namespace claude {
 
 class RemoteHost final : public Host {
 public:
-    using Connect = std::function<std::unique_ptr<Channel>()>;
+    using Connect = prim::Fn<std::unique_ptr<Channel>()>;
     // `name`: the SSH destination as the user gave it (messages, the files'
     // key). `connect` makes the channel for each attempt.
     RemoteHost(plat::App &app, std::string name, std::string mirrorDir, Connect connect);
@@ -43,8 +43,8 @@ public:
     HostState    state() const override { return _state; }
     bool         settled() const override { return _state.link == HostState::Link::Up && _settled; }
 
-    std::vector<SessionInfo>                  scan(JobStateCache *cache) override;
-    std::function<std::vector<SessionInfo>()> scanner() const override;
+    std::vector<SessionInfo>             scan(JobStateCache *cache) override;
+    prim::Fn<std::vector<SessionInfo>()> scanner() const override;
     void    follow(const std::vector<std::string> &sessionIds) override;
     int64_t bornMicros(const std::string &path) const override;
 
@@ -71,17 +71,16 @@ public:
         Launcher::Done                  done,
         const std::vector<std::string> &deniedTools
     ) override;
-    void
-    stop(const std::string &sessionId, const std::string &cwd, std::function<void()> done) override;
+    void stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done) override;
     void remove(
-        const std::string                       &sessionId,
-        const std::string                       &jobId,
-        const std::string                       &cwd,
-        std::function<void(std::string refusal)> done
+        const std::string                  &sessionId,
+        const std::string                  &jobId,
+        const std::string                  &cwd,
+        prim::Fn<void(std::string refusal)> done
     ) override;
-    void checkLogin(std::function<void(Login)> done) override;
+    void checkLogin(prim::Fn<void(Login)> done) override;
     void listCommands(
-        const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account)> done
+        const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account)> done
     ) override;
     std::shared_ptr<HostTask> sendLive(
         const std::string &sessionId,
@@ -105,26 +104,24 @@ public:
     bool    readTail(const std::string &path, int64_t size, size_t max, std::string *out) override;
     bool    canStopCommands() const override;
     void    stopCommand(
-        const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+        const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
     ) override;
     void commandGone(
-        const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+        const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
     ) override;
     void deleteRecord(
-        const std::string                     &path,
-        const std::string                     &uuid,
-        std::function<void(bool, std::string)> done
+        const std::string &path, const std::string &uuid, prim::Fn<void(bool, std::string)> done
     ) override;
     void reapWorktrees(
-        std::vector<WorktreeRef> refs, std::function<void(std::vector<std::string>)> done
+        std::vector<WorktreeRef> refs, prim::Fn<void(std::vector<std::string>)> done
     ) override;
     bool        isDir(const std::string &dir) const override;
     std::string folderProblem(const std::string &dir) const override;
     void        upload(
-        std::vector<std::string>                                                 files,
-        std::function<void(std::vector<std::string> copies, std::string failed)> then
+        std::vector<std::string>                                            files,
+        prim::Fn<void(std::vector<std::string> copies, std::string failed)> then
     ) override;
-    void catalog(std::function<void(std::vector<CatalogEntry>)> done) override;
+    void catalog(prim::Fn<void(std::vector<CatalogEntry>)> done) override;
     bool catalogEntry(const std::string &sessionId, CatalogEntry *out) override;
 
     // Connects now (tests: no backoff wait); also what the timers call.
@@ -135,7 +132,7 @@ public:
 private:
     struct Shared; // what the channel's thread and the loop share
     struct Task;   // a request's HostTask
-    using Reply = std::function<void(const json::Value *)>; // null: no answer (link lost)
+    using Reply = prim::Fn<void(const json::Value *)>; // null: no answer (link lost)
     json::Writer begin(std::string_view type, int64_t *id);
     void         call(json::Writer &w, int64_t id, Reply reply);
     void         onLoopLine(const std::string &line);

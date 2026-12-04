@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <utility>
+#include "prim/fn.h"
 
 namespace mattermost {
 
@@ -367,7 +368,7 @@ struct Backend::Impl {
     }
     // The roots of these posts known (fetched when not), then `then`: a
     // reply found alone (search, loadMessage) gets its thread's Ts. Bounded.
-    void ensureRoots(std::vector<std::string> roots, std::function<void()> then) {
+    void ensureRoots(std::vector<std::string> roots, prim::Fn<void()> then) {
         std::erase_if(roots, [this](const std::string &r) { return r.empty() || knownTs(r); });
         std::sort(roots.begin(), roots.end());
         roots.erase(std::unique(roots.begin(), roots.end()), roots.end());
@@ -1392,9 +1393,9 @@ struct Backend::Impl {
     // Asked as the newest page before the last reply; a server that ignores
     // the paging sends the whole thread, cut here the same way.
     void loadLatestReplies(
-        const std::string                               &rootId,
-        int64_t                                          lastReplyMs,
-        std::function<void(std::vector<model::Message>)> done
+        const std::string                          &rootId,
+        int64_t                                     lastReplyMs,
+        prim::Fn<void(std::vector<model::Message>)> done
     ) {
         api("GET",
             str::concat(
@@ -1683,7 +1684,7 @@ struct Backend::Impl {
         }
     }
 
-    void reloadChannel(const std::string &id, std::function<void(ConvRef)> then = nullptr) {
+    void reloadChannel(const std::string &id, prim::Fn<void(ConvRef)> then = nullptr) {
         if (id.empty())
             return then ? then(kNoConv) : void();
         api("GET",
@@ -2381,12 +2382,12 @@ void Backend::leave(model::ConvRef conv) {
     _store.updateConversation(conv, [](model::Conversation &x) { x.member = false; });
 }
 
-void Backend::openDm(model::UserRef user, std::function<void(model::ConvRef)> done) {
+void Backend::openDm(model::UserRef user, prim::Fn<void(model::ConvRef)> done) {
     openDmGroup({user}, std::move(done));
 }
 
 void Backend::openDmGroup(
-    const std::vector<model::UserRef> &users, std::function<void(model::ConvRef)> done
+    const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
 ) {
     json::Writer w;
     w.beginArray();
@@ -2614,7 +2615,7 @@ void Backend::loadMembers(model::ConvRef conv, MembersDone done) {
     );
 }
 
-void Backend::search(std::string query, std::function<void(std::vector<SearchHit>)> done) {
+void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
     json::Writer w;
     w.beginObject();
     w.key("terms").value(query);

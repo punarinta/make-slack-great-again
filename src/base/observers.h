@@ -3,7 +3,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -12,7 +12,7 @@ namespace base {
 class Observers {
 public:
     using Id = uint32_t;
-    using Fn = std::function<void(const std::string &)>;
+    using Fn = prim::Fn<void(const std::string &)>;
 
     Id   add(Fn fn);
     void remove(Id id); // an unknown id is ignored

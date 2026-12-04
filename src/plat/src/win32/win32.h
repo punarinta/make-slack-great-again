@@ -39,7 +39,7 @@
 
 #include <atomic>
 #include <climits>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -171,7 +171,7 @@ struct OsData {
     std::string bytes;
 };
 std::optional<OsData>
-readFromOs(std::string_view mime, const std::function<std::optional<std::string>(UINT)> &get);
+readFromOs(std::string_view mime, prim::FnRef<std::optional<std::string>(UINT)> get);
 std::optional<std::string> finishDecode(std::string_view mime, OsData raw);
 // Whether finishDecode is slow for this: a DIB to PNG through WIC (tens to
 // hundreds of ms for a large screenshot), done off the loop thread.
@@ -287,7 +287,7 @@ public:
     bool                 setPosition(Point logical) override;
     uint64_t             monitor() const override;
     void                 setCursor(Cursor c) override;
-    void   setHitTest(std::function<HitArea(Point)> fn) override { _hitTest = std::move(fn); }
+    void   setHitTest(prim::Fn<HitArea(Point)> fn) override { _hitTest = std::move(fn); }
     bool   hasSystemDecorations() const override { return !_custom; }
     void   setTextInput(const TextInputState &s) override;
     void   requestFrame() override;
@@ -376,7 +376,7 @@ private:
     core::Clock::time_point _lastFrame{};
 
     // Pointer.
-    std::function<HitArea(Point)> _hitTest;
+    prim::Fn<HitArea(Point)> _hitTest;
     bool               _pointerInside = false, _trackingClient = false, _trackingNonClient = false;
     POINT              _lastMove{INT_MIN, INT_MIN};
     uint32_t           _buttons      = 0;     // bit per Button held (captured)
@@ -428,8 +428,8 @@ public:
     void                    run() override;
     void                    quit() override;
     void                    pump(int timeoutMs) override;
-    void                    post(std::function<void()> fn) override { _core.post(std::move(fn)); }
-    TimerId                 addTimer(int ms, bool repeat, std::function<void()> fn) override {
+    void                    post(prim::Fn<void()> fn) override { _core.post(std::move(fn)); }
+    TimerId                 addTimer(int ms, bool repeat, prim::Fn<void()> fn) override {
         const TimerId id = _core.addTimer(ms, repeat, std::move(fn));
         if (_modalDepth) // added from a window proc inside an OS modal loop
             armModal();
@@ -441,15 +441,14 @@ public:
     // handles fit in the MsgWaitForMultipleObjectsEx array this loop already
     // blocks in (WSAEventSelect turns a socket into one); beyond that,
     // RegisterWaitForSingleObject on the thread pool + post().
-    uint64_t watchFd(int, uint32_t, std::function<void(uint32_t)>) override { return 0; }
+    uint64_t watchFd(int, uint32_t, prim::Fn<void(uint32_t)>) override { return 0; }
     void     unwatchFd(uint64_t) override {}
 
     void setClipboard(std::vector<DataItem> items, Selection sel) override;
     void requestClipboard(
-        std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+        std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
     ) override;
-    void
-    requestClipboardMimes(std::function<void(std::vector<std::string>)> cb, Selection sel) override;
+    void requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) override;
     bool startDrag(Window &source, const DragDesc &drag) override;
 
     std::unique_ptr<Tray> createTray() override;
@@ -469,11 +468,9 @@ public:
     bool claimSingleInstance(std::string_view key, const std::vector<std::string> &args) override;
     bool registerUrlScheme(std::string_view scheme) override;
     std::optional<bool> networkOnline() const override;
-    void                showFileDialog(
-        const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
-    ) override;
     void
-    showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb) override;
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) override;
+    void showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb) override;
     std::string              standardDir(StandardDir d) const override;
     SystemSettings           systemSettings() const override;
     std::vector<std::string> preferredLanguages() const override;
@@ -545,7 +542,7 @@ public:
 
     // finishDecode(mime, raw) on a worker thread; `done` gets the result
     // later, on the loop thread, and is never called once the App is gone.
-    using DecodeDone = std::function<void(std::optional<std::string>)>;
+    using DecodeDone = prim::Fn<void(std::optional<std::string>)>;
     void decodeOffThread(std::string mime, OsData raw, DecodeDone done);
     void decodeFinished(uint64_t id, std::optional<std::string> result);
     void detachDecoders(); // workers still running then report to nobody
@@ -553,7 +550,7 @@ public:
     // Waitable handles in the loop's MsgWaitForMultipleObjectsEx (at most
     // 60). fn runs on the loop thread whenever h is signalled, inside OS
     // modal loops too, and must reset it: manual-reset events stay signalled.
-    uint64_t watchHandle(HANDLE h, std::function<void()> fn);
+    uint64_t watchHandle(HANDLE h, prim::Fn<void()> fn);
     void     unwatchHandle(uint64_t id);
     // Re-read the monitors / theme + settings and emit MonitorsChanged /
     // ThemeChanged only when something really changed: one broadcast reaches
@@ -598,9 +595,9 @@ private:
     std::vector<Win32Window *>           _windows;
 
     struct HandleWatch {
-        uint64_t              id;
-        HANDLE                h;
-        std::function<void()> fn;
+        uint64_t         id;
+        HANDLE           h;
+        prim::Fn<void()> fn;
     };
     std::vector<HandleWatch>   _handleWatches;
     uint64_t                   _nextHandleWatch = 1;
@@ -635,9 +632,9 @@ private:
     struct Network;
     mutable Network *_network = nullptr; // COM sink; created on first use
     struct DialogRequest {
-        FileDialogDesc                        desc;
-        HWND                                  owner = nullptr;
-        std::function<void(FileDialogResult)> cb;
+        FileDialogDesc                   desc;
+        HWND                             owner = nullptr;
+        prim::Fn<void(FileDialogResult)> cb;
     };
     std::vector<DialogRequest> _dialogQueue;
     bool                       _dialogActive = false;

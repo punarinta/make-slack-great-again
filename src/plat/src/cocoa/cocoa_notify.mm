@@ -20,6 +20,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include "prim/fn.h"
 
 using plat::cocoa::CocoaApp;
 using plat::cocoa::nsString;
@@ -29,7 +30,7 @@ namespace {
 using Alive = CocoaApp::Alive;
 
 // Run fn on the loop thread if the app still exists.
-void toLoop(const std::shared_ptr<Alive> &alive, std::function<void(CocoaApp *)> fn) {
+void toLoop(const std::shared_ptr<Alive> &alive, prim::Fn<void(CocoaApp *)> fn) {
     std::lock_guard lock(alive->mutex);
     if (CocoaApp *app = alive->app)
         app->post([app, fn = std::move(fn)] { fn(app); });

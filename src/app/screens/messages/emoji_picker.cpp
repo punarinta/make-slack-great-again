@@ -14,6 +14,7 @@
 #include <memory>
 #include <tuple>
 #include <vector>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -165,8 +166,8 @@ public:
     }
     const std::vector<Section> &sections() const { return _sections; }
 
-    std::function<void(const std::string &)> onPick;
-    ScrollView                              *scroll = nullptr;
+    prim::Fn<void(const std::string &)> onPick;
+    ScrollView                         *scroll = nullptr;
 
     SizeF measureContent(float availW, float) override { return {availW, _contentH}; }
     bool  onEvent(Event &e) override {

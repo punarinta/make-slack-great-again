@@ -13,6 +13,7 @@
 #endif
 
 #include <optional>
+#include "prim/fn.h"
 
 namespace plat::linux_services {
 
@@ -31,7 +32,7 @@ public:
     virtual std::optional<bool>   darkMode() const                           = 0;
     // Called when the portal reports a colour-scheme change; the backend
     // emits ThemeChanged to its windows.
-    std::function<void()>         onThemeChanged;
+    prim::Fn<void()>              onThemeChanged;
 
 #ifdef PLAT_TEST_HOOKS
     // TestHooks halves that belong here (the backend forwards).
@@ -49,10 +50,10 @@ public:
     // tools: may fall back to zenity/kdialog (showFileDialog) or not
     // (showFileDialogEx, see file_dialog.h).
     virtual void showFileDialog(
-        const FileDialogDesc                 &d,
-        std::string                           parentHandle,
-        bool                                  tools,
-        std::function<void(FileDialogResult)> cb
+        const FileDialogDesc            &d,
+        std::string                      parentHandle,
+        bool                             tools,
+        prim::Fn<void(FileDialogResult)> cb
     ) {
         _host.post([cb = std::move(cb)] { cb({.status = FileDialogResult::Status::Unavailable}); });
     }
@@ -101,15 +102,13 @@ public:
     int badgeCount() override { return services().badgeCount(); }
 #endif
 
-    void showFileDialog(
-        const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
-    ) override {
+    void
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) override {
         services().showFileDialog(d, parentHandle(d.parent), true, [cb = std::move(cb)](auto r) {
             cb(std::move(r.paths));
         });
     }
-    void
-    showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb) override {
+    void showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb) override {
         services().showFileDialog(d, parentHandle(d.parent), false, std::move(cb));
     }
     std::optional<bool> networkOnline() const override { return services().networkOnline(); }

@@ -20,6 +20,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -183,7 +184,7 @@ struct Settings {
     // The three one-click reactions the toolbar shows (none when off), topped
     // up with :white_check_mark: :eyes: :raised_hands:. With `usable`, only
     // the names it accepts (the open workspace's emoji) are taken.
-    using EmojiFilter = std::function<bool(std::string_view)>;
+    using EmojiFilter = prim::Fn<bool(std::string_view)>;
     std::vector<std::string> oneClickReactions(const EmojiFilter &usable = {}) const;
     // Keeps each of `before`'s names that `names` still has in its place, the
     // rest filling the freed places in order: the toolbar's buttons don't

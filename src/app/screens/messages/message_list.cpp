@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstring>
 #include <utility>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -107,7 +108,7 @@ public:
             return onMenu(e.windowPos);
         return e.type == ui::EventType::PointerDown && e.button == plat::Button::Left;
     }
-    std::function<bool(ui::PointF)> onMenu;
+    prim::Fn<bool(ui::PointF)> onMenu;
 };
 
 // Click anywhere or Escape to close.
@@ -2375,7 +2376,7 @@ void MessageList::openCsvPreview(const model::File &f) {
     });
 }
 
-void MessageList::jumpTo(Ts ts, std::function<void()> onMissing) {
+void MessageList::jumpTo(Ts ts, prim::Fn<void()> onMissing) {
     _jumpTs      = ts;
     _jumpMissing = std::move(onMissing);
     if (applyJump() || _conv == model::kNoConv || itemIndex(ts) >= 0)

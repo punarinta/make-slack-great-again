@@ -50,7 +50,7 @@
 #endif
 #include <cstdlib>
 #include <random>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 
 using namespace screens;
@@ -108,7 +108,7 @@ ui::App &app() {
     return *a;
 }
 
-bool until(const std::function<bool()> &done, int ms = 3000) {
+bool until(const prim::Fn<bool()> &done, int ms = 3000) {
     const double end = app().nowMs() + ms;
     while (!done()) {
         if (app().nowMs() > end)
@@ -1329,7 +1329,7 @@ TEST("thread: day dividers, the root and its replies; the summary opens the thre
     pump(8);
     ui::View *row = e.row(root);
     REQUIRE(row != nullptr);
-    std::function<ui::View *(ui::View *)> findReplies = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> findReplies = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName().find("replies") != std::string::npos && v->parent() &&
             v->parent()->role() == ui::Role::Button)
             return v->parent();
@@ -1956,7 +1956,7 @@ TEST("image: two or more pictures are a gallery of equal 180-px tiles") {
     e.list->showConversation(c);
     pump(10);
     // Find the gallery: a view whose children are four 180-px tiles, 2×2.
-    std::function<ui::View *(ui::View *)> find = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> find = [&](ui::View *v) -> ui::View * {
         if (v->childCount() == 4 && v->child(0)->height() == 180 && v->child(3)->height() == 180)
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2402,8 +2402,8 @@ TEST("actions: the file bar on hovered files; right click opens the message menu
     ui::View *row = e.row(csvTs);
     REQUIRE(row != nullptr);
     // The chip: the column's last child; hover it.
-    ui::View                       *chip = nullptr;
-    std::function<void(ui::View *)> find = [&](ui::View *v) {
+    ui::View                  *chip = nullptr;
+    prim::Fn<void(ui::View *)> find = [&](ui::View *v) {
         for (size_t i = 0; i < v->childCount(); ++i) {
             if (v->child(i)->frame().h == 60 && v->child(i)->childCount() == 0)
                 chip = v->child(i);
@@ -2477,8 +2477,8 @@ TEST("actions: the file bar reacts to an image thumbnail too") {
     ui::View *row = e.row(ts);
     REQUIRE(row != nullptr);
     // The thumbnail: the image leaf (256 px), not the 36-px avatar.
-    ui::View                       *thumb = nullptr;
-    std::function<void(ui::View *)> find  = [&](ui::View *v) {
+    ui::View                  *thumb = nullptr;
+    prim::Fn<void(ui::View *)> find  = [&](ui::View *v) {
         for (size_t i = 0; i < v->childCount(); ++i) {
             ui::View *c = v->child(i);
             if (c->childCount() == 0 && c->frame().h > 100)
@@ -2537,8 +2537,8 @@ TEST("actions: the file bar on a file narrower than it stays inside the list") {
     ui::View *row = e.row(t0 * 1000000);
     REQUIRE(row != nullptr);
     // The 16-px image, far narrower than the bar.
-    ui::View                       *thumb = nullptr;
-    std::function<void(ui::View *)> find  = [&](ui::View *v) {
+    ui::View                  *thumb = nullptr;
+    prim::Fn<void(ui::View *)> find  = [&](ui::View *v) {
         for (size_t i = 0; i < v->childCount(); ++i) {
             ui::View *c = v->child(i);
             if (c->childCount() == 0 && near(c->frame().w, 16) && near(c->frame().h, 16))
@@ -2584,8 +2584,8 @@ TEST("actions: the file bar goes with its file: a message deleted under the poin
     const Ts  ts  = t0 * 1000000;
     ui::View *row = e.row(ts);
     REQUIRE(row != nullptr);
-    ui::View                       *thumb = nullptr;
-    std::function<void(ui::View *)> find  = [&](ui::View *v) {
+    ui::View                  *thumb = nullptr;
+    prim::Fn<void(ui::View *)> find  = [&](ui::View *v) {
         for (size_t i = 0; i < v->childCount(); ++i) {
             ui::View *c = v->child(i);
             if (c->childCount() == 0 && c->frame().h > 100)
@@ -2735,7 +2735,7 @@ void wipe(const std::string &dir) {
 struct FakeNet {
     std::vector<net::Request> asked;
     void                      install(RemoteImages &r) {
-        r.setFetch([this](net::Request q, std::function<void(net::Response)> done) {
+        r.setFetch([this](net::Request q, prim::Fn<void(net::Response)> done) {
             asked.push_back(q);
             net::Response     resp;
             const size_t      at  = q.url.find(".test/");
@@ -4445,8 +4445,8 @@ TEST("blocks: a bot card's mrkdwn title, Show more and its own buttons (MSGA_TES
     }());
     list->showConversation(c);
     pump(10);
-    std::string                           shown;
-    const std::function<void(ui::View *)> walk = [&](ui::View *v) {
+    std::string                      shown;
+    const prim::Fn<void(ui::View *)> walk = [&](ui::View *v) {
         shown += v->accessibleName() + "\n";
         for (size_t i = 0; i < v->childCount(); ++i)
             walk(v->child(i));

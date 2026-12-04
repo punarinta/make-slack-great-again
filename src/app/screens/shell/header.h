@@ -19,7 +19,7 @@
 #include "screens/shell/avatars.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -52,9 +52,9 @@ public:
     // SEARCH HOOK: the search button (toggling the message search). Shell
     // routes it to Shell::openSearch, where the message
     // search lands; the header itself does nothing more.
-    std::function<void()> onSearch;
+    prim::Fn<void()> onSearch;
     // The member list: shown under `anchor` (window rect).
-    void                  openMembers(ui::RectF anchor);
+    void             openMembers(ui::RectF anchor);
 
     void layout() override;
 
@@ -95,7 +95,7 @@ public:
     // hover box as far from the strip's top as from the underline.
     void           setAccentLook();
 
-    std::function<void(int tab)> onSelect;
+    prim::Fn<void(int tab)> onSelect;
 
     void paint(gfx::Painter &p) override;
     void paintOver(gfx::Painter &p) override;
@@ -116,20 +116,20 @@ public:
     ConvTabs();
     // hasCanvas: the second tab names the canvas (title, "Untitled"), else
     // offers "Add canvas"; visible = false hides it.
-    void                  setCanvas(bool visible, bool hasCanvas, std::string title);
+    void             setCanvas(bool visible, bool hasCanvas, std::string title);
     // The files shared in the conversation (where the service lists them).
-    void                  setFiles(bool visible);
+    void             setFiles(bool visible);
     // Shown while the conversation has bookmarks. A click doesn't switch
     // tabs: it calls onBookmarks (the shell's menu of them under the tab).
-    void                  setBookmarks(bool visible);
-    std::function<void()> onBookmarks;
+    void             setBookmarks(bool visible);
+    prim::Fn<void()> onBookmarks;
     // Shown while the conversation offers workflows (featured or
     // bookmarked). A click calls onWorkflows (the shell's menu of them).
-    void                  setWorkflows(bool visible);
-    std::function<void()> onWorkflows;
+    void             setWorkflows(bool visible);
+    prim::Fn<void()> onWorkflows;
     // Files, Bookmarks and Workflows as icons alone (the strip is too
     // narrow for all).
-    bool                  compact() const;
+    bool             compact() const;
 
     void layout() override;
 };

@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "prim/fn.h"
 
 namespace model {
 class Store;
@@ -42,7 +43,7 @@ using Usage = std::map<std::string, int, std::less<>>;
 void                    restoreUsage(Usage usage);
 const Usage            &usage();
 void                    notePick(std::string_view userId);
-void                    setUsageObserver(std::function<void(const Usage &)> fn);
+void                    setUsageObserver(prim::Fn<void(const Usage &)> fn);
 // Kept to the most picked when it grows past this many people.
 inline constexpr size_t kUsageMax = 400;
 

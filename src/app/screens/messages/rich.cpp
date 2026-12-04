@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -401,12 +402,12 @@ std::string messageLinkUrl(const std::string &token) {
 } // namespace
 
 bool TargetHover::move(
-    Context                            &ctx,
-    const std::vector<LinkTarget>      &targets,
-    uint32_t                            id,
-    ui::PointF                          at,
-    ui::RectF                           card,
-    const std::function<std::string()> &shown
+    Context                       &ctx,
+    const std::vector<LinkTarget> &targets,
+    uint32_t                       id,
+    ui::PointF                     at,
+    ui::RectF                      card,
+    prim::FnRef<std::string()>     shown
 ) {
     _at                       = at;
     const bool           same = id && id == _link;

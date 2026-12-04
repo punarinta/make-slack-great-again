@@ -14,7 +14,7 @@
 #include "screens/shell/sidebar.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -36,9 +36,9 @@ public:
     // What the accounts controller does (unset: the items show disabled).
     // `key` is the workspace's; "" = the active one.
     struct Hooks {
-        std::function<void(const std::string &key)>             changeWorkspaceIcon;
-        std::function<void(const std::string &key)>             signOut;
-        std::function<void(const std::string &key, bool muted)> muteWorkspace; // saved
+        prim::Fn<void(const std::string &key)>             changeWorkspaceIcon;
+        prim::Fn<void(const std::string &key)>             signOut;
+        prim::Fn<void(const std::string &key, bool muted)> muteWorkspace; // saved
     };
 
     enum Id : int {
@@ -113,10 +113,10 @@ public:
     void showTeammate(const std::string &role, ui::PointF at);
     // onSort: a sort item was picked (the new sort).
     void showSection(
-        const std::string               &section,
-        SectionSort                      sort,
-        ui::PointF                       at,
-        std::function<void(SectionSort)> onSort
+        const std::string          &section,
+        SectionSort                 sort,
+        ui::PointF                  at,
+        prim::Fn<void(SectionSort)> onSort
     );
 
 private:

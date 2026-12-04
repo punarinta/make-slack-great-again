@@ -9,6 +9,7 @@
 #include "plat/plat.h"
 
 #include <memory>
+#include "prim/fn.h"
 
 using i18n::tr;
 
@@ -49,7 +50,7 @@ std::vector<Entry> bundled() {
     return {{kDefaultId, tr("msga chime")}};
 }
 
-void systemSounds(plat::App &app, std::function<void(std::vector<Entry>)> done) {
+void systemSounds(plat::App &app, prim::Fn<void(std::vector<Entry>)> done) {
     auto list = std::make_shared<std::vector<Entry>>();
     model::runInBackground(
         app,

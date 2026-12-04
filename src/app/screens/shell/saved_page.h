@@ -11,7 +11,7 @@
 
 #include "screens/shell/overview_page.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -28,8 +28,8 @@ public:
 
     // A message row: jump to the message (in its thread, for a reply). The
     // conversation name on a card: the conversation.
-    std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
-    std::function<void(model::ConvRef)>                                 onOpenChannel;
+    prim::Fn<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
+    prim::Fn<void(model::ConvRef)>                                 onOpenChannel;
 
     // Tests: what the page shows.
     size_t      cardCount() const { return _cards.size(); }

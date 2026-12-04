@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include "prim/fn.h"
 
 namespace claude {
 namespace {
@@ -82,9 +83,7 @@ const std::string &gitExe() {
 }
 
 void runGit(
-    plat::App                                        &app,
-    std::vector<std::string>                          args,
-    std::function<void(int code, std::string output)> done
+    plat::App &app, std::vector<std::string> args, prim::Fn<void(int code, std::string output)> done
 ) {
     base::RunOptions opts;
     opts.mergeStderr = false; // unread
@@ -95,12 +94,12 @@ void runGit(
 }
 
 struct Reap {
-    plat::App                                    *app = nullptr;
-    std::vector<WorktreeRef>                      refs;
-    size_t                                        next = 0;
-    std::function<bool(const std::string &)>      inUse;
-    std::function<void(std::vector<std::string>)> done;
-    std::vector<std::string>                      notDeleted;
+    plat::App                               *app = nullptr;
+    std::vector<WorktreeRef>                 refs;
+    size_t                                   next = 0;
+    prim::Fn<bool(const std::string &)>      inUse;
+    prim::Fn<void(std::vector<std::string>)> done;
+    std::vector<std::string>                 notDeleted;
 };
 using ReapPtr = std::shared_ptr<Reap>;
 using List    = std::vector<WorktreeEntry>;
@@ -326,10 +325,10 @@ std::vector<WorktreeEntry> parseWorktreeList(std::string_view porcelain) {
 }
 
 void reapWorktrees(
-    plat::App                                               &app,
-    std::vector<WorktreeRef>                                 refs,
-    std::function<bool(const std::string &path)>             inUse,
-    std::function<void(std::vector<std::string> notDeleted)> done
+    plat::App                                          &app,
+    std::vector<WorktreeRef>                            refs,
+    prim::Fn<bool(const std::string &path)>             inUse,
+    prim::Fn<void(std::vector<std::string> notDeleted)> done
 ) {
     auto r   = std::make_shared<Reap>();
     r->app   = &app;

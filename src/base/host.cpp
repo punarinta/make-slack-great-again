@@ -5,7 +5,7 @@
 #include "base/str.h"
 #include "base/time.h"
 
-#include <functional>
+#include "prim/fn.h"
 
 #ifdef MSGA_HOST_EXEC
 #include <cerrno>
@@ -227,9 +227,8 @@ namespace {
 
 // Each key=value line of an ini file, with its "[section]" (brackets kept).
 void forEachIniEntry(
-    std::string_view text,
-    const std::function<
-        void(std::string_view section, std::string_view key, std::string_view value)> &fn
+    std::string_view                                                                          text,
+    prim::FnRef<void(std::string_view section, std::string_view key, std::string_view value)> fn
 ) {
     std::string   section;
     str::Splitter lines(text, '\n');

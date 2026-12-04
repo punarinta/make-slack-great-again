@@ -12,7 +12,7 @@
 
 #include "app/model/types.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -177,7 +177,7 @@ public:
     std::string         displayName(ConvRef c) const;
     // Changes conversation fields, then fires Meta if any changed (the
     // loaded messages and threads aren't fields here).
-    void updateConversation(ConvRef c, const std::function<void(Conversation &)> &fn);
+    void                updateConversation(ConvRef c, prim::FnRef<void(Conversation &)> fn);
 
     // ── Messages ────────────────────────────────────────────────────────────
     // A message by ts, top-level, in any loaded thread or a thread's detached
@@ -207,7 +207,7 @@ public:
     // the thread view can show it. Fires Update.
     void setThreadRoot(ConvRef c, Message root);
     // Edits a message in place (top-level or reply), then fires Update.
-    bool updateMessage(ConvRef c, Ts ts, const std::function<void(Message &)> &fn);
+    bool updateMessage(ConvRef c, Ts ts, prim::FnRef<void(Message &)> fn);
     bool removeMessage(ConvRef c, Ts ts); // a removed reply also decrements its root
 
     // ── Bounding history over a long run ────────────────────────────────────
@@ -456,7 +456,7 @@ public:
     EmojiGlyph emojiFor(std::string_view name) const;
 
     // ── Observers ───────────────────────────────────────────────────────────
-    using Observer                    = std::function<void(const Change &)>;
+    using Observer                    = prim::Fn<void(const Change &)>;
     using ObserverId                  = uint32_t;
     static constexpr ConvRef kAnyConv = kNoConv - 1;
     // conv = one conversation's changes (+ Roster/Users, which concern all),

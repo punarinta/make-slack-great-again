@@ -14,6 +14,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include "prim/fn.h"
 
 using i18n::arg;
 using i18n::tr;
@@ -34,17 +35,17 @@ struct Raw { // what a transcript entry needs, copied out of the Store
 };
 
 struct Export {
-    Context                  &ctx;
-    ConvRef                   conv;
-    Ts                        root;
-    std::string               convId, title, path;
-    std::function<void(bool)> done;
-    int                       job      = 0;
-    model::Store::ObserverId  observer = 0;
-    bool                      over     = false; // failed, or handed to the worker
-    std::vector<Raw>          raw;
-    std::vector<std::string>  entries; // resolved transcript blocks, oldest first
-    size_t                    next = 0;
+    Context                 &ctx;
+    ConvRef                  conv;
+    Ts                       root;
+    std::string              convId, title, path;
+    prim::Fn<void(bool)>     done;
+    int                      job      = 0;
+    model::Store::ObserverId observer = 0;
+    bool                     over     = false; // failed, or handed to the worker
+    std::vector<Raw>         raw;
+    std::vector<std::string> entries; // resolved transcript blocks, oldest first
+    size_t                   next = 0;
 
     Export(Context &c, ConvRef cv, Ts r) : ctx(c), conv(cv), root(r) {}
     // The backend dropped its callback (its workspace closed, or the app is
@@ -195,12 +196,12 @@ std::string threadExportTitle(const Store &st, ConvRef conv) {
 }
 
 void exportThread(
-    Context                  &ctx,
-    ConvRef                   conv,
-    Ts                        root,
-    std::string               title,
-    std::string               path,
-    std::function<void(bool)> done
+    Context             &ctx,
+    ConvRef              conv,
+    Ts                   root,
+    std::string          title,
+    std::string          path,
+    prim::Fn<void(bool)> done
 ) {
     if (conv >= ctx.store().conversationCount() || !root || path.empty()) {
         if (done)

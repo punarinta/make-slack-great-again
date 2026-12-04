@@ -39,7 +39,7 @@
 #include "net/net.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -53,11 +53,11 @@ namespace screens {
 
 class RemoteImages {
 public:
-    using Done     = std::function<void(const std::string &path)>; // "" on failure
-    using AuthHook = std::function<void(const std::string &url, std::vector<net::Header> &)>;
+    using Done     = prim::Fn<void(const std::string &path)>; // "" on failure
+    using AuthHook = prim::Fn<void(const std::string &url, std::vector<net::Header> &)>;
     // Tests replace the network (net::Client otherwise). Like Client::send,
     // it must answer later, never inside the call.
-    using Fetch    = std::function<void(net::Request, std::function<void(net::Response)>)>;
+    using Fetch    = prim::Fn<void(net::Request, prim::Fn<void(net::Response)>)>;
 
     static constexpr int kMaxParallel = 2;
     static constexpr int kCooldownMs  = 60000;
@@ -98,7 +98,7 @@ public:
     // Downloads running or waiting (tests pump until this is 0).
     size_t  pending() const;
     // The next sweep, now (tests); `done` runs on the UI thread after it.
-    void    sweepNow(std::function<void()> done = {});
+    void    sweepNow(prim::Fn<void()> done = {});
 
     struct Impl;
 

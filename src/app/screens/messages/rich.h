@@ -9,7 +9,7 @@
 #include "app/screens/messages/context_fwd.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -67,12 +67,12 @@ public:
     // anchors (window coordinates). True when the link changed: the view
     // underlines underlined() and rearms its tooltip.
     bool move(
-        Context                            &ctx,
-        const std::vector<LinkTarget>      &targets,
-        uint32_t                            id,
-        ui::PointF                          windowPos,
-        ui::RectF                           card,
-        const std::function<std::string()> &shown
+        Context                       &ctx,
+        const std::vector<LinkTarget> &targets,
+        uint32_t                       id,
+        ui::PointF                     windowPos,
+        ui::RectF                      card,
+        prim::FnRef<std::string()>     shown
     );
     // New content: no link hovered (a profile card shown stays).
     void clear() {

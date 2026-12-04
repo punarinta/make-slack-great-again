@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <limits>
 #include <tuple>
+#include "prim/fn.h"
 
 namespace screens::mention {
 
@@ -66,8 +67,8 @@ Usage &picks() {
     static Usage u;
     return u;
 }
-std::function<void(const Usage &)> &observer() {
-    static std::function<void(const Usage &)> fn;
+prim::Fn<void(const Usage &)> &observer() {
+    static prim::Fn<void(const Usage &)> fn;
     return fn;
 }
 
@@ -190,7 +191,7 @@ void notePick(std::string_view userId) {
         observer()(u);
 }
 
-void setUsageObserver(std::function<void(const Usage &)> fn) {
+void setUsageObserver(prim::Fn<void(const Usage &)> fn) {
     observer() = std::move(fn);
 }
 

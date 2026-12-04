@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include "prim/fn.h"
 
 using namespace ui;
 using i18n::arg;
@@ -264,10 +265,7 @@ void ThreadsPage::Card::onChange(const model::Change &ch) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 ThreadsPage::ThreadsPage(
-    screens::Context               &ctx,
-    Avatars                        &avatars,
-    DraftStash                     &drafts,
-    std::function<void(Composer &)> setup
+    screens::Context &ctx, Avatars &avatars, DraftStash &drafts, prim::Fn<void(Composer &)> setup
 )
     : OverviewPage(ctx, avatars, tr("Threads")), _drafts(drafts), _setupComposer(std::move(setup)) {
     // A card's reply box keeps its caret when one of its buttons is pressed.

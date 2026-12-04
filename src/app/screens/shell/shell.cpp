@@ -70,6 +70,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -219,8 +220,8 @@ public:
     }
 
     std::string                        key;
-    std::function<bool(Event &)>       filter; // the rail's drag handling, first
-    std::function<void(PointF)>        onMenu; // window position
+    prim::Fn<bool(Event &)>            filter; // the rail's drag handling, first
+    prim::Fn<void(PointF)>             onMenu; // window position
     std::shared_ptr<const gfx::Bitmap> bitmap;
     std::shared_ptr<gfx::Bitmap>       scaled;
     int                                dot    = 0;
@@ -241,9 +242,9 @@ public:
     static constexpr float kLiftScale  = 1.06f; // the picked-up bubble's scale
     static constexpr float kAnimFactor = 0.35f; // per 16 ms: ~95% of the way in ~130 ms
 
-    std::function<void(const std::string &key)>               onClick;
-    std::function<void(const std::string &key, PointF)>       onMenu;
-    std::function<void(const std::vector<std::string> &keys)> onReorder;
+    prim::Fn<void(const std::string &key)>               onClick;
+    prim::Fn<void(const std::string &key, PointF)>       onMenu;
+    prim::Fn<void(const std::vector<std::string> &keys)> onReorder;
 
     WorkspaceStack() { style().width(kRailW).noShrink(); }
 
@@ -548,8 +549,7 @@ private:
 class Splitter final : public View {
 public:
     static constexpr float kW = 7;
-    explicit Splitter(std::function<void(float dx, bool pressed)> onDrag)
-        : _onDrag(std::move(onDrag)) {
+    explicit Splitter(prim::Fn<void(float dx, bool pressed)> onDrag) : _onDrag(std::move(onDrag)) {
         style().width(kW).noShrink();
         setCursor(plat::Cursor::ResizeH);
         setHoverRepaint(true);
@@ -578,8 +578,8 @@ public:
     }
 
 private:
-    std::function<void(float, bool)> _onDrag;
-    float                            _from = 0;
+    prim::Fn<void(float, bool)> _onDrag;
+    float                       _from = 0;
 };
 
 // The messages and the thread panel side by side. The panel keeps its saved
@@ -618,8 +618,8 @@ public:
         return thread && thread->visible() && width() < kMessagesW + kPaneMinW + Splitter::kW;
     }
     // The panel over the messages (full or narrow), as last laid out.
-    bool                      covering() const { return _covering; }
-    std::function<void(bool)> onCoveringChanged;
+    bool                 covering() const { return _covering; }
+    prim::Fn<void(bool)> onCoveringChanged;
 
     void layout() override {
         bool cover = false;
@@ -1454,8 +1454,8 @@ public:
         if (onStyleChanged)
             onStyleChanged();
     }
-    std::function<void(PointF)> onContextMenu;
-    std::function<void()>       onStyleChanged; // a theme or palette switch
+    prim::Fn<void(PointF)> onContextMenu;
+    prim::Fn<void()>       onStyleChanged; // a theme or palette switch
 };
 
 void Shell::buildTitleBar(View *parent) {
@@ -1934,7 +1934,7 @@ void Shell::noteActivity() {
     eachBackend([](model::Backend &b) { b.noteUserActivity(); });
 }
 
-void Shell::eachBackend(const std::function<void(model::Backend &)> &fn) {
+void Shell::eachBackend(prim::FnRef<void(model::Backend &)> fn) {
     if (_running.empty())
         fn(_ctx.backend());
     for (const auto &r : _running)
@@ -1956,7 +1956,7 @@ void Shell::syncWindowVisible() {
 // The Settings dialog's sample notification with the workspace
 // icon (illustrative only); the outcome goes back to the dialog.
 void Shell::showSampleNotification(
-    plat::Notification n, std::function<void(const std::string &)> result
+    plat::Notification n, prim::Fn<void(const std::string &)> result
 ) {
 #ifdef __APPLE__
     result(tr("Submitting notification to macOS\xE2\x80\xA6"));
@@ -2016,7 +2016,7 @@ void Shell::workspaceChanged() {
     loadCollapsed();
 }
 
-std::function<void(ConvRef)> Shell::opener() {
+prim::Fn<void(ConvRef)> Shell::opener() {
     return [this, alive = std::weak_ptr<int>(_agentAlive)](ConvRef c) {
         if (!alive.expired() && c != kNoConv)
             open(c);
@@ -3675,12 +3675,11 @@ void Shell::openSettingsAt(uint8_t page) {
 #ifdef MSGA_SELF_UPDATE
     hooks.updater = _updater;
 #endif
-    hooks.restart = [this] { restart(); };
-    hooks.testNotification =
-        [this](plat::Notification n, std::function<void(const std::string &)> result) {
-            showSampleNotification(std::move(n), std::move(result));
-        };
-    hooks.pickTrayIcon = [this](std::function<void()> after) {
+    hooks.restart          = [this] { restart(); };
+    hooks.testNotification = [this](
+                                 plat::Notification n, prim::Fn<void(const std::string &)> result
+                             ) { showSampleNotification(std::move(n), std::move(result)); };
+    hooks.pickTrayIcon     = [this](prim::Fn<void()> after) {
         Popup *d = showTrayIconDialog(
             _ctx,
             _win,
@@ -4068,7 +4067,7 @@ void Shell::openBrowseDialog(int tab) {
         // Several people: conversations.open makes (or finds) the mpdm. A
         // backend without group DMs gets no "New group DM" button.
         _ctx.backend().capabilities().groupDms
-            ? std::function<void(const std::vector<model::UserRef> &)>(
+            ? prim::Fn<void(const std::vector<model::UserRef> &)>(
                   [this](const std::vector<model::UserRef> &people) {
                       _ctx.backend().openDmGroup(people, opener());
                   }

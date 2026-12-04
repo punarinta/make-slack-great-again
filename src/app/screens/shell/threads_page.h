@@ -13,7 +13,7 @@
 #include "screens/shell/composer.h"
 #include "screens/shell/overview_page.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,10 +31,10 @@ public:
     // setupComposer readies a card's reply box (avatars, GIF key) like the
     // shell's own composers.
     ThreadsPage(
-        screens::Context               &ctx,
-        Avatars                        &avatars,
-        DraftStash                     &drafts,
-        std::function<void(Composer &)> setupComposer
+        screens::Context          &ctx,
+        Avatars                   &avatars,
+        DraftStash                &drafts,
+        prim::Fn<void(Composer &)> setupComposer
     );
 
     // (Re)loads the first page. Every time the page is brought to front.
@@ -43,8 +43,8 @@ public:
     void clear() override;
 
     // Open the thread and reveal the clicked message, if any.
-    std::function<void(model::ConvRef, model::Ts root, model::Ts message)> onOpenThread;
-    std::function<void(model::ConvRef)>                                    onOpenChannel;
+    prim::Fn<void(model::ConvRef, model::Ts root, model::Ts message)> onOpenThread;
+    prim::Fn<void(model::ConvRef)>                                    onOpenChannel;
 
     // Tests: what the page shows.
     size_t cardCount() const { return _cards.size(); }
@@ -57,13 +57,13 @@ private:
     // sends and their confirmations.
     void onChange(const model::Change &ch) override;
 
-    DraftStash                     &_drafts;
-    std::function<void(Composer &)> _setupComposer;
-    ui::Button                     *_more = nullptr;
-    std::vector<Card *>             _cards;
-    std::string                     _nextCursor;
-    bool                            _loading    = false;
-    uint32_t                        _generation = 0; // the load an answer belongs to
+    DraftStash                &_drafts;
+    prim::Fn<void(Composer &)> _setupComposer;
+    ui::Button                *_more = nullptr;
+    std::vector<Card *>        _cards;
+    std::string                _nextCursor;
+    bool                       _loading    = false;
+    uint32_t                   _generation = 0; // the load an answer belongs to
 };
 
 // One followed thread.

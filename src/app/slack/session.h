@@ -11,7 +11,7 @@
 #include "app/slack/credentials.h"
 #include "net/net.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,7 +32,7 @@ struct TeamSession {
 // "network", or another auth.test error.
 class TokenDeriver {
 public:
-    using Done = std::function<void(std::vector<Credentials> valid, std::string lastError)>;
+    using Done = prim::Fn<void(std::vector<Credentials> valid, std::string lastError)>;
     explicit TokenDeriver(net::Client &client) : _client(client) {}
     ~TokenDeriver(); // cancels; done never runs afterwards
     TokenDeriver(const TokenDeriver &)            = delete;

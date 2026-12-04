@@ -16,6 +16,7 @@
 #include "app/screens/messages/message_list.h"
 
 #include <memory>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -54,7 +55,7 @@ public:
     void      toggleMuted();
     void      downloadThread();
 
-    std::function<void(ConvRef, Ts)> onOpenAsSession; // the external-link button
+    prim::Fn<void(ConvRef, Ts)> onOpenAsSession; // the external-link button
 
     // The chip of an agent's thread that answers a Slack thread (Context::
     // agentLinkSource): where the questions come from; a click opens it.

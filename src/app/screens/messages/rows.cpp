@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -110,8 +111,8 @@ public:
     }
     // A file's preview: the viewer opens on the file (with its actions),
     // the file bar names it by `key` (its path; a PDF shows its thumb).
-    std::function<void()> onOpen;
-    std::string           key;
+    prim::Fn<void()> onOpen;
+    std::string      key;
 
     bool onEvent(ui::Event &e) override {
         if (e.type == ui::EventType::PointerDown && e.button == plat::Button::Left)

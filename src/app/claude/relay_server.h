@@ -15,7 +15,7 @@
 #include "base/json.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <map>
 #include <memory>
 #include <set>
@@ -32,7 +32,7 @@ namespace claude {
 
 class RelayServer {
 public:
-    using Write = std::function<void(std::string line)>;
+    using Write = prim::Fn<void(std::string line)>;
     // `host` runs the sessions; `uploadsDir` takes the files msga attaches.
     RelayServer(plat::App &app, LocalHost &host, std::string uploadsDir, Write write);
     ~RelayServer();
@@ -40,11 +40,11 @@ public:
     RelayServer &operator=(const RelayServer &) = delete;
 
     // Says hello and starts looking (a tick every kTickMs).
-    void                  start();
+    void             start();
     // One line from msga.
-    void                  receive(std::string_view line);
+    void             receive(std::string_view line);
     // msga has said nothing for kRelayIdleMs: it's gone (the caller quits).
-    std::function<void()> onIdle;
+    prim::Fn<void()> onIdle;
 
     // Looks now (tests: no waiting for the tick).
     void tick();

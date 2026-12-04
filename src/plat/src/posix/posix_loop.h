@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <poll.h>
+#include "prim/fn.h"
 
 namespace plat::posix {
 
@@ -22,14 +23,14 @@ public:
     core::LoopCore core;
 
     // Return false to skip the blocking poll this iteration (work pending).
-    std::function<bool()>         beforeWait;
+    prim::Fn<bool()>         beforeWait;
     // Right after the poll, before any watch callback: what it found on the
     // watch `waitWatch` names (FdRead / FdWrite; 0 = nothing or no poll), so
     // the display connection is read without polling it again.
-    std::function<void(uint32_t)> afterWait;
-    uint64_t                      waitWatch = 0;
+    prim::Fn<void(uint32_t)> afterWait;
+    uint64_t                 waitWatch = 0;
 
-    uint64_t watch(int fd, uint32_t events, std::function<void(uint32_t)> fn);
+    uint64_t watch(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn);
     void     unwatch(uint64_t id);
 
     // One iteration: wait up to timeoutMs, then fds → posted → timers.
@@ -44,10 +45,10 @@ public:
 
 private:
     struct Watch {
-        uint64_t                      id;
-        int                           fd;
-        uint32_t                      events;
-        std::function<void(uint32_t)> fn;
+        uint64_t                 id;
+        int                      fd;
+        uint32_t                 events;
+        prim::Fn<void(uint32_t)> fn;
     };
     std::vector<Watch>    _watches; // a few, in id order
     uint64_t              _nextWatch = 1;

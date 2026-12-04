@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -168,7 +169,7 @@ Launcher::~Launcher() {
     *_alive = false;
 }
 
-void Launcher::later(int ms, std::function<void()> fn) {
+void Launcher::later(int ms, prim::Fn<void()> fn) {
     _app.addTimer(ms, false, [alive = _alive, fn = std::move(fn)] {
         if (*alive)
             fn();
@@ -190,7 +191,7 @@ void Launcher::commandFor(std::string &program, std::vector<std::string> &argv) 
 }
 
 void Launcher::spawn(
-    std::vector<std::string> args, base::RunOptions o, std::function<void(base::RunResult)> done
+    std::vector<std::string> args, base::RunOptions o, prim::Fn<void(base::RunResult)> done
 ) {
     // A background session refuses a folder Claude Code doesn't trust: the
     // user picked it in msga, which says as much as its trust prompt would.
@@ -213,9 +214,7 @@ void Launcher::spawn(
 }
 
 void Launcher::run(
-    std::vector<std::string>              args,
-    const std::string                    &cwd,
-    std::function<void(int, std::string)> done
+    std::vector<std::string> args, const std::string &cwd, prim::Fn<void(int, std::string)> done
 ) {
     base::RunOptions o;
     o.cwd         = cwd;
@@ -238,7 +237,7 @@ void Launcher::run(
 }
 
 void Launcher::listCommands(
-    const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account)> done
+    const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account)> done
 ) {
     base::RunOptions o;
     o.cwd         = cwd;
@@ -264,7 +263,7 @@ void Launcher::listCommands(
     );
 }
 
-void Launcher::checkLogin(std::function<void(Login)> done) {
+void Launcher::checkLogin(prim::Fn<void(Login)> done) {
     base::RunOptions o;
     o.mergeStderr = false; // unread, it could fill up
     o.timeoutMs   = 15'000;
@@ -281,10 +280,7 @@ std::string Launcher::sessionIdForShort(std::string_view shortId) const {
 }
 
 void Launcher::waitStopped(
-    const std::string    &sessionId,
-    std::vector<int64_t>  pids,
-    int                   attemptsLeft,
-    std::function<void()> then
+    const std::string &sessionId, std::vector<int64_t> pids, int attemptsLeft, prim::Fn<void()> then
 ) {
     // The worker's pid file goes when it exits. The job's state is no help: a
     // worker stopped while idle leaves it reading "done" (verified 2026-09-25).
@@ -303,7 +299,7 @@ void Launcher::waitStopped(
 }
 
 void Launcher::reapLeftovers(
-    const std::string &sessionId, std::function<void()> done, const std::string &jobId
+    const std::string &sessionId, prim::Fn<void()> done, const std::string &jobId
 ) {
     // Looked for on a worker: that reads every process's environment (/proc).
     const std::string shortId(jobIdOr(sessionId, jobId));
@@ -343,9 +339,7 @@ void Launcher::reapLeftovers(
     );
 }
 
-void Launcher::stop(
-    const std::string &sessionId, const std::string &cwd, std::function<void()> done
-) {
+void Launcher::stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done) {
     const std::string shortId = sessionId.substr(0, 8);
     auto              pids    = liveWorkerPids(_paths, sessionId);
     run({"stop", shortId},
@@ -359,10 +353,10 @@ void Launcher::stop(
 }
 
 void Launcher::remove(
-    const std::string                       &sessionId,
-    const std::string                       &jobId,
-    const std::string                       &cwd,
-    std::function<void(std::string refusal)> done
+    const std::string                  &sessionId,
+    const std::string                  &jobId,
+    const std::string                  &cwd,
+    prim::Fn<void(std::string refusal)> done
 ) {
     const std::string shortId(jobIdOr(sessionId, jobId));
     auto              pids = liveWorkerPids(_paths, sessionId, shortId);

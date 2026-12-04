@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <unordered_set>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -391,11 +392,11 @@ Popup *framedPopup() {
 } // namespace
 
 Popup *showLinkPopup(
-    Window                                                       &w,
-    RectF                                                         anchor,
-    std::string                                                   selected,
-    std::function<void(const std::string &, const std::string &)> done,
-    std::string                                                   url0
+    Window                                                  &w,
+    RectF                                                    anchor,
+    std::string                                              selected,
+    prim::Fn<void(const std::string &, const std::string &)> done,
+    std::string                                              url0
 ) {
     Popup *p = framedPopup();
     p->style().width(12 + 280 + 12); // the fields' 280 px minimum, the margins
@@ -450,11 +451,11 @@ std::string chipUrl(std::string url) {
 } // namespace
 
 LinkChip::LinkChip(
-    std::string           url,
-    std::function<void()> onEdit,
-    std::function<void()> onUnlink,
-    std::function<void()> onEnter,
-    std::function<void()> onLeave
+    std::string      url,
+    prim::Fn<void()> onEdit,
+    prim::Fn<void()> onUnlink,
+    prim::Fn<void()> onEnter,
+    prim::Fn<void()> onLeave
 )
     : _enter(std::move(onEnter)), _leave(std::move(onLeave)) {
     setModal(false); // the editor keeps the keyboard
@@ -488,13 +489,13 @@ bool LinkChip::onEvent(Event &e) {
 }
 
 LinkChip *showLinkChip(
-    Window               &w,
-    RectF                 anchor,
-    std::string           url,
-    std::function<void()> onEdit,
-    std::function<void()> onUnlink,
-    std::function<void()> onEnter,
-    std::function<void()> onLeave
+    Window          &w,
+    RectF            anchor,
+    std::string      url,
+    prim::Fn<void()> onEdit,
+    prim::Fn<void()> onUnlink,
+    prim::Fn<void()> onEnter,
+    prim::Fn<void()> onLeave
 ) {
     auto *c = new LinkChip(
         std::move(url),
@@ -510,7 +511,7 @@ LinkChip *showLinkChip(
 
 // ── Schedule popup ──────────────────────────────────────────────────────────
 
-Popup *showSchedulePopup(Window &w, RectF anchor, std::function<void(int64_t)> done) {
+Popup *showSchedulePopup(Window &w, RectF anchor, prim::Fn<void(int64_t)> done) {
     Popup *p = framedPopup();
     p->style().width(12 + 240 + 12);
     p->add<Label>(tr("Send at"), Font::Small, C::FormTextMuted);
@@ -578,7 +579,7 @@ public:
         _sel = i;
         update();
     }
-    std::function<void(int)> onPick;
+    prim::Fn<void(int)> onPick;
 
     SizeF measureContent(float availW, float) override {
         place(availW);
@@ -877,7 +878,7 @@ std::vector<std::string> queryWords(std::string_view q) {
 // closes the panel like Esc.
 class HistoryShade final : public Popup {
 public:
-    explicit HistoryShade(std::function<void()> onClick) : _onClick(std::move(onClick)) {
+    explicit HistoryShade(prim::Fn<void()> onClick) : _onClick(std::move(onClick)) {
         setModal(false);
         setCard(false);
         startTicking();
@@ -905,9 +906,9 @@ public:
     }
 
 private:
-    std::function<void()> _onClick;
-    double                _start = -1;
-    float                 _t     = 0;
+    prim::Fn<void()> _onClick;
+    double           _start = -1;
+    float            _t     = 0;
 };
 
 // A match row: the prompt in two lines at most, the query's words semibold

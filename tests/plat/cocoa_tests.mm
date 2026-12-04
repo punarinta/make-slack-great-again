@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include "prim/fn.h"
 
 using namespace plat;
 using namespace plat_test;
@@ -313,7 +314,7 @@ void caseDropTargetEvents() {
     }
 }
 
-bool waitUntil(const std::function<bool()> &done, double seconds) {
+bool waitUntil(const prim::Fn<bool()> &done, double seconds) {
     const CFAbsoluteTime end = CFAbsoluteTimeGetCurrent() + seconds;
     while (!done() && CFAbsoluteTimeGetCurrent() < end)
         pumpRunLoop(0.02);

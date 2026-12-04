@@ -46,7 +46,7 @@
 #include "app/screens/messages/context_fwd.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <utility>
@@ -121,14 +121,14 @@ public:
     void scrollToMessage(Ts ts, bool animated = true, bool flash = true);
     // Reveal an exact timestamp after layout and any pending load. If an
     // adjacent history page or the thread refresh lacks it, call onMissing.
-    void jumpTo(Ts ts, std::function<void()> onMissing = {});
+    void jumpTo(Ts ts, prim::Fn<void()> onMissing = {});
     void cancelJump();
 
     // "Reply in thread" from the toolbar or menu (default: Context::openThread).
-    std::function<void(ConvRef, Ts)> onReply;
+    prim::Fn<void(ConvRef, Ts)> onReply;
     // "Edit message" on one's own message; unset = no Edit item. The shell's
     // composer handles the editing itself.
-    std::function<void(ConvRef, Ts)> onEdit;
+    prim::Fn<void(ConvRef, Ts)> onEdit;
 
     ui::VirtualList &list() { return *_list; }
 
@@ -365,7 +365,7 @@ private:
     std::shared_ptr<char>      _alive; // guards timers and backend callbacks
     ConvRef                    _conv = model::kNoConv;
     Ts                         _root = 0, _markedTs = 0, _flashTs = 0, _jumpTs = 0;
-    std::function<void()>      _jumpMissing;
+    prim::Fn<void()>           _jumpMissing;
     uint32_t                   _observer  = 0;
     plat::TimerId              _edgeTimer = 0, _flashTimer = 0, _usersTimer = 0;
     // The Store revisions the rows were last bound against (usersChanged).

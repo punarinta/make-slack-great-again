@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "prim/fn.h"
 
 namespace ui {
 
@@ -215,7 +216,7 @@ namespace {
 
 // A choice made: the callback copied first, so it may replace or drop
 // itself (a dialog closing on the pick) while it runs.
-void notifyChosen(const std::function<void(int)> &onChange, int i) {
+void notifyChosen(const prim::Fn<void(int)> &onChange, int i) {
     if (onChange) {
         auto cb = onChange;
         cb(i);
@@ -926,12 +927,12 @@ Button *Dialog::makeButton(std::string label, Button::Kind k) {
 }
 
 std::unique_ptr<Dialog> Dialog::confirm(
-    std::string                               title,
-    std::string                               text,
-    std::string                               confirmLabel,
-    Button::Kind                              kind,
-    Color                                     textColor,
-    const std::function<void(View *content)> &extra
+    std::string                          title,
+    std::string                          text,
+    std::string                          confirmLabel,
+    Button::Kind                         kind,
+    Color                                textColor,
+    const prim::Fn<void(View *content)> &extra
 ) {
     auto d = std::make_unique<Dialog>(std::move(title));
     styledLabel(d->content(), std::move(text), pxFont(15, text::Weight::Regular, textColor));

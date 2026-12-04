@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -765,7 +766,7 @@ void Links::buildTurn(
             Ws   *w = l ? wsOf(*l) : nullptr;
             if (!w)
                 return;
-            auto   after = std::make_shared<std::function<void()>>(std::move(go));
+            auto   after = std::make_shared<prim::Fn<void()>>(std::move(go));
             size_t n     = 0;
             for (const model::File &f : files) {
                 const std::string to = file::join(

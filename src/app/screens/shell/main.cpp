@@ -97,6 +97,7 @@
 #if (defined(__SANITIZE_ADDRESS__) || defined(MSGA_DEV_DIAG)) && !defined(_WIN32) &&               \
     !defined(MSGA_PORT) // a port OS has no signals
 #include <csignal>
+#include "prim/fn.h"
 #endif
 
 namespace {
@@ -746,7 +747,7 @@ int main(int argc, char **argv) {
 #endif
             if (browseAll) {
                 // Every conversation in turn (a frame or two each), then back.
-                auto step = std::make_shared<std::function<void(model::ConvRef)>>();
+                auto step = std::make_shared<prim::Fn<void(model::ConvRef)>>();
                 *step     = [&, step, start](model::ConvRef c) {
                     if (c >= store.conversationCount()) {
                         sh.open(start);

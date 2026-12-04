@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include "prim/fn.h"
 
 using plat::cocoa::CocoaApp;
 
@@ -380,7 +381,7 @@ void CocoaApp::dispatch(NSEvent *ev) {
     [NSApp sendEvent:ev];
 }
 
-TimerId CocoaApp::addTimer(int ms, bool repeat, std::function<void()> fn) {
+TimerId CocoaApp::addTimer(int ms, bool repeat, prim::Fn<void()> fn) {
     const TimerId id = _core.addTimer(ms, repeat, std::move(fn));
     rescheduleTimer();
     return id;
@@ -443,7 +444,7 @@ void CocoaApp::onFrameFallback() {
 
 // ── fd watches ──────────────────────────────────────────────────────────────
 
-uint64_t CocoaApp::watchFd(int fd, uint32_t events, std::function<void(uint32_t)> fn) {
+uint64_t CocoaApp::watchFd(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn) {
     const uint64_t          id   = _nextFd++;
     auto                    info = std::make_unique<FdInfo>(FdInfo{this, id});
     CFFileDescriptorContext ctx{0, info.get(), nullptr, nullptr, nullptr};
@@ -505,7 +506,7 @@ void CocoaApp::setClipboard(std::vector<DataItem> items, Selection sel) {
 }
 
 void CocoaApp::requestClipboard(
-    std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+    std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
 ) {
     std::optional<std::string> v;
     if (sel == Selection::Clipboard) {
@@ -515,9 +516,8 @@ void CocoaApp::requestClipboard(
                 // A screenshot's TIFF → PNG takes tens of ms or more: convert
                 // the copied bytes on a worker and answer from there.
                 auto alive = _alive;
-                auto done  = std::make_shared<std::function<void(std::optional<std::string>)>>(
-                    std::move(cb)
-                );
+                auto done =
+                    std::make_shared<prim::Fn<void(std::optional<std::string>)>>(std::move(cb));
                 dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
                   std::optional<std::string> png = pngFromTiff(tiff);
                   std::lock_guard            lock(alive->mutex);
@@ -532,9 +532,7 @@ void CocoaApp::requestClipboard(
     post([cb = std::move(cb), v = std::move(v)] { cb(v); });
 }
 
-void CocoaApp::requestClipboardMimes(
-    std::function<void(std::vector<std::string>)> cb, Selection sel
-) {
+void CocoaApp::requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) {
     std::vector<std::string> m;
     if (sel == Selection::Clipboard) {
         @autoreleasepool {

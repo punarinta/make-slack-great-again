@@ -13,7 +13,7 @@
 #include "base/observers.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -37,12 +37,12 @@ public:
     // (synchronously); an in-flight request just gains another listener.
     // Listeners run as long as the Service lives: one that may be gone by
     // then guards itself (a weak alive flag).
-    using Done = std::function<void(const TranscriptionResult &)>;
+    using Done = prim::Fn<void(const TranscriptionResult &)>;
     void transcribe(const std::string &fileId, TranscriptionInput in, Done done);
 
     // `fileId` started or finished (either way): repaint its cards.
     using ObserverId = base::Observers::Id;
-    ObserverId observe(std::function<void(const std::string &fileId)> fn) {
+    ObserverId observe(prim::Fn<void(const std::string &fileId)> fn) {
         return _observers.add(std::move(fn));
     }
     void unobserve(ObserverId id) { _observers.remove(id); }

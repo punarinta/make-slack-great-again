@@ -4,18 +4,19 @@
 
 #include <cmath>
 #include <memory>
+#include "prim/fn.h"
 
 namespace ui::debug {
 
 namespace {
 
 struct Tour {
-    Window               *w;
-    RectF                 area;
-    int                   events, i = 0, gesture = -1;
-    plat::TimerId         timer = 0;
-    std::function<void()> done;
-    bool                  phasedHook = true;
+    Window          *w;
+    RectF            area;
+    int              events, i = 0, gesture = -1;
+    plat::TimerId    timer = 0;
+    prim::Fn<void()> done;
+    bool             phasedHook = true;
 };
 
 void phased(Tour &t, double dy, plat::ScrollPhase ph) {
@@ -78,7 +79,7 @@ static void schedule(const std::shared_ptr<Tour> &t) {
     });
 }
 
-bool scrollTour(Window &w, RectF area, int events, std::function<void()> done) {
+bool scrollTour(Window &w, RectF area, int events, prim::Fn<void()> done) {
     if (!app()->platform().testHooks())
         return false;
     auto t    = std::make_shared<Tour>();

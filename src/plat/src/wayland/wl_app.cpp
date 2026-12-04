@@ -15,6 +15,7 @@
 #include <poll.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "prim/fn.h"
 
 namespace plat::wl {
 
@@ -400,7 +401,7 @@ void WlApp::fatal(const char *what) {
 
 // ── loop ────────────────────────────────────────────────────────────────────
 
-bool WlApp::dispatchQueueUntil(wl_event_queue *q, const std::function<bool()> &pred, int ms) {
+bool WlApp::dispatchQueueUntil(wl_event_queue *q, prim::FnRef<bool()> pred, int ms) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     const int  fd  = wl_display_get_fd(display);
     for (;;) {

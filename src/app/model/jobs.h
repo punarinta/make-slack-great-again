@@ -18,7 +18,7 @@
 #include "base/observers.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -34,7 +34,7 @@ namespace model {
 // for one, oldest first, so work must never wait on other background work.
 // Nothing is cancelled: a caller that may be gone by then guards its
 // callback (a weak alive flag).
-void runInBackground(plat::App &app, std::function<void()> work, std::function<void()> then);
+void runInBackground(plat::App &app, prim::Fn<void()> work, prim::Fn<void()> then);
 // The app is shutting down: results still to come are dropped, never posted
 // to a loop that may be gone. Call before the plat::App is destroyed.
 void stopBackground();
@@ -67,7 +67,7 @@ public:
 
     // After every begin / end. Returns an id for unobserve().
     using ObserverId = base::Observers::Id;
-    ObserverId observe(std::function<void()> fn);
+    ObserverId observe(prim::Fn<void()> fn);
     void       unobserve(ObserverId id) { _observers.remove(id); }
 
 private:

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace ui {
 
@@ -219,7 +220,7 @@ MenuItem MenuItem::headerItem(std::string text) {
     return m;
 }
 
-Menu::Menu(std::vector<MenuItem> items, std::function<void(int)> onSelect)
+Menu::Menu(std::vector<MenuItem> items, prim::Fn<void(int)> onSelect)
     : _items(std::move(items)), _onSelect(std::move(onSelect)) {
     setRole(Role::Menu);
     setFocusable(true);
@@ -244,16 +245,15 @@ Menu::~Menu() {
 }
 
 Menu *Menu::show(
-    Window &w, RectF anchor, std::vector<MenuItem> items, std::function<void(int)> onSelect, Place p
+    Window &w, RectF anchor, std::vector<MenuItem> items, prim::Fn<void(int)> onSelect, Place p
 ) {
     auto m = std::make_unique<Menu>(std::move(items), std::move(onSelect));
     m->setAnchor(anchor, p);
     return static_cast<Menu *>(w.showPopup(std::move(m)));
 }
 
-Menu *Menu::popupAt(
-    Window &w, PointF at, std::vector<MenuItem> items, std::function<void(int)> onSelect
-) {
+Menu *
+Menu::popupAt(Window &w, PointF at, std::vector<MenuItem> items, prim::Fn<void(int)> onSelect) {
     // The menu carries its halo as a transparent margin, so the card
     // sits that far from the click; flipped, it ends that far before it.
     return show(

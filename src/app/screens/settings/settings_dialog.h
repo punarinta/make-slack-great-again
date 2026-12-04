@@ -22,7 +22,7 @@
 #include "screens/shell/settings.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -39,40 +39,40 @@ public:
     enum class Page : uint8_t { Appearance, Notifications, Ai, Storage, System, About, Count };
 
     struct Hooks {
-        std::function<void()> changed; // shell::Settings changed: persist and apply
+        prim::Fn<void()> changed; // shell::Settings changed: persist and apply
         // System → Slack connection (unset: the buttons show disabled).
-        std::function<void()> importSlackSession;       // "Import Slack session…"
-        std::function<void()> convertToSession;         // "Convert them to session"
-        int                   oauthSlackWorkspaces = 0; // Slack workspaces on app keys
+        prim::Fn<void()> importSlackSession;       // "Import Slack session…"
+        prim::Fn<void()> convertToSession;         // "Convert them to session"
+        int              oauthSlackWorkspaces = 0; // Slack workspaces on app keys
 #ifdef MSGA_SELF_UPDATE
         // System → Version: "Check for updates" (null: "Update checks not
         // available.").
         update::Updater *updater = nullptr;
 #endif
         // System → "Save and restart" (the Slack app keys).
-        std::function<void()>                            restart;
+        prim::Fn<void()>                       restart;
         // Appearance → Tray icon: the tray icon dialog; it updates the
         // settings itself, then calls `after` (also when cancelled).
-        std::function<void(std::function<void()> after)> pickTrayIcon;
+        prim::Fn<void(prim::Fn<void()> after)> pickTrayIcon;
         // Storage → "Clear state": the sidebar's visit stamps are gone.
-        std::function<void()>                            clearState;
+        prim::Fn<void()>                       clearState;
         // Notifications → "Test": shows the sample notification; `result`
         // gets what the OS said about it,
         // possibly later. Unset: the dialog submits it itself.
-        std::function<void(plat::Notification n, std::function<void(const std::string &)> result)>
+        prim::Fn<void(plat::Notification n, prim::Fn<void(const std::string &)> result)>
             testNotification;
         // Appearance → Custom theme → "Use my Slack theme" (shown only when
         // set: a signed-in Slack workspace can read the account's theme
         // prefs): done(iaTheme, legacyValues, error).
         using SlackThemeDone =
-            std::function<void(std::string iaTheme, std::string legacy, std::string error)>;
-        std::function<void(SlackThemeDone)>                              fetchSlackTheme;
+            prim::Fn<void(std::string iaTheme, std::string legacy, std::string error)>;
+        prim::Fn<void(SlackThemeDone)>                                          fetchSlackTheme;
         // System → Claude Code → "Runs on" (shown only when both are set: a
         // Claude Code workspace exists). claudeHost: its SSH destination (""
         // = this computer) and msga's path there; setClaudeHost saves a new
         // one and starts the workspace over on it.
-        std::function<void(std::string *destination, std::string *msga)> claudeHost;
-        std::function<void(const std::string &destination, const std::string &msga)> setClaudeHost;
+        prim::Fn<void(std::string *destination, std::string *msga)>             claudeHost;
+        prim::Fn<void(const std::string &destination, const std::string &msga)> setClaudeHost;
     };
 
     SettingsDialog(

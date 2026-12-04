@@ -13,7 +13,7 @@
 #include "base/utf8.h"
 
 #include <algorithm>
-#include <functional>
+#include "prim/fn.h"
 #include <utility>
 
 namespace claude {
@@ -1690,7 +1690,7 @@ struct LineRecord {
 // Each line of the file at `path`, last to first (one still being written
 // too), into `fn` until it returns false: 64 KB read at a time from the end,
 // a line's bytes kept only until it's whole. False when it can't be read.
-bool readBackwards(std::string_view path, const std::function<bool(const LineRecord &)> &fn) {
+bool readBackwards(std::string_view path, prim::FnRef<bool(const LineRecord &)> fn) {
     constexpr int64_t kChunk = 64 * 1024;
     int64_t           pos    = file::size(path);
     if (pos < 0)

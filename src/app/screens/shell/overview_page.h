@@ -14,7 +14,7 @@
 #include "screens/shell/avatars.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 
@@ -80,9 +80,8 @@ private:
 // The conversation line over a card: its glyph and name, a click on the
 // name calls onOpen. Added to `parent`; returns the line (for what follows
 // the name).
-ui::View *cardHeader(
-    ui::View *parent, const model::Store &st, model::ConvRef conv, std::function<void()> onOpen
-);
+ui::View *
+cardHeader(ui::View *parent, const model::Store &st, model::ConvRef conv, prim::Fn<void()> onOpen);
 // The card's white, bordered body, added to `card`.
 ui::View *cardBody(ui::View *card);
 // `row` (a plain view, or a clickable one the caller wires) as a chat row:

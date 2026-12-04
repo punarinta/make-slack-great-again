@@ -19,7 +19,7 @@
 #include "base/observers.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -106,7 +106,7 @@ struct Available {
     std::vector<Language> languages;
     std::string           packageHint;
 };
-void listLanguages(plat::App &app, std::function<void(Available)> done);
+void listLanguages(plat::App &app, prim::Fn<void(Available)> done);
 
 // ── The checker ─────────────────────────────────────────────────────────────
 class Checker {
@@ -125,18 +125,17 @@ public:
 
     // The misspelled words of `text`, answered later on the UI thread (never
     // inside this call); nothing while inactive. Ignored words are right.
-    void check(
-        std::string text, std::vector<Span> excluded, std::function<void(std::vector<Span>)> done
-    );
+    void
+    check(std::string text, std::vector<Span> excluded, prim::Fn<void(std::vector<Span>)> done);
     // Up to `max` suggestions, best first, later on the UI thread.
-    void suggest(std::string word, int max, std::function<void(std::vector<std::string>)> done);
+    void suggest(std::string word, int max, prim::Fn<void(std::vector<std::string>)> done);
     void addToDictionary(const std::string &word);
     void ignore(const std::string &word); // for the rest of this run only
 
     // Whether and against what words are checked changed (on/off, loaded,
     // a word added or ignored): re-check what is on screen.
     using ObserverId = base::Observers::Id;
-    ObserverId observe(std::function<void()> fn);
+    ObserverId observe(prim::Fn<void()> fn);
     void       unobserve(ObserverId id) { _observers.remove(id); }
 
     // What to check when no language was chosen: the first preferred UI

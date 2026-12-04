@@ -8,6 +8,7 @@
 #include <chrono>
 #include <mutex>
 #include <vector>
+#include "prim/fn.h"
 
 namespace plat::core {
 
@@ -22,9 +23,9 @@ public:
 
     // Called (from any thread) after post() queued work, so the backend can
     // wake its blocking wait: write to an eventfd, PostMessage, CFRunLoopWakeUp.
-    std::function<void()> wake;
+    prim::Fn<void()> wake;
 
-    TimerId addTimer(int intervalMs, bool repeat, std::function<void()> fn);
+    TimerId addTimer(int intervalMs, bool repeat, prim::Fn<void()> fn);
     void    cancelTimer(TimerId id);
     // Milliseconds until the earliest timer is due: -1 when none, 0 when overdue.
     int     msUntilNextTimer() const;
@@ -32,7 +33,7 @@ public:
     int     clampTimeout(int timeoutMs) const;
     void    runDueTimers();
 
-    void post(std::function<void()> fn); // thread-safe
+    void post(prim::Fn<void()> fn); // thread-safe
     void runPosted();
     bool hasPosted();
 
@@ -49,7 +50,7 @@ private:
         Clock::time_point         due;
         std::chrono::milliseconds interval;
         bool                      repeat;
-        std::function<void()>     fn;
+        prim::Fn<void()>          fn;
     };
     void earliest(); // recomputes _nextDue
 
@@ -60,10 +61,10 @@ private:
     Clock::time_point  _nextDue   = Clock::time_point::max();
     TimerId            _nextTimer = 1;
 
-    std::mutex                         _postMutex;
-    std::vector<std::function<void()>> _posted;
-    std::vector<std::function<void()>> _spare;          // loop thread: a drained batch's buffer
-    bool                               _closed = false; // guarded by _postMutex
+    std::mutex                    _postMutex;
+    std::vector<prim::Fn<void()>> _posted;
+    std::vector<prim::Fn<void()>> _spare;          // loop thread: a drained batch's buffer
+    bool                          _closed = false; // guarded by _postMutex
 };
 
 } // namespace plat::core

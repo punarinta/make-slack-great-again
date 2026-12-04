@@ -29,7 +29,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
+#include "prim/fn.h"
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -1249,9 +1249,9 @@ TEST("settings: System and Storage controls persist at once") {
     h.click(gif->eye());
     CHECK_FALSE(gif->masked());
     gif->setText("  giphy-key ");
-    ui::View                       *save = nullptr;
+    ui::View                  *save = nullptr;
     // The GIF picker's Save is the last "Save" on the page.
-    std::function<void(ui::View *)> walk = [&](ui::View *v) {
+    prim::Fn<void(ui::View *)> walk = [&](ui::View *v) {
         if (v->visible() && v->accessibleName() == "Save")
             save = v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -1337,7 +1337,7 @@ TEST("settings: Send with Ctrl+Enter makes Enter a new line") {
 }
 
 namespace {
-bool until(const std::function<bool()> &done, int ms = 10000) {
+bool until(const prim::Fn<bool()> &done, int ms = 10000) {
     const double end = app().nowMs() + ms;
     while (!done()) {
         if (app().nowMs() > end)

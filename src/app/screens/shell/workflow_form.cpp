@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <memory>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using i18n::tr;
@@ -132,7 +133,7 @@ public:
     ~PickField() override { closeList(); }
 
     const std::vector<std::string> &ids() const { return _ids; }
-    std::function<void()>           onChange;
+    prim::Fn<void()>                onChange;
     TextEdit                       &edit() { return *_edit; }
 
     void paint(gfx::Painter &p) override {
@@ -303,7 +304,7 @@ std::string twoDigits(int n) {
 
 class FormDialog final : public Dialog {
 public:
-    FormDialog(screens::Context &ctx, model::Form form, std::function<void(bool)> done)
+    FormDialog(screens::Context &ctx, model::Form form, prim::Fn<void(bool)> done)
         : Dialog(form.title.empty() ? std::string(tr("Workflow")) : form.title), _ctx(ctx),
           _backend(&ctx.backend()), _form(std::move(form)), _done(std::move(done)) {
         const text::Style bold  = pxFont(15, text::Weight::Bold, themed(C::FormText));
@@ -643,21 +644,21 @@ private:
             fn(sent);
     }
 
-    screens::Context         &_ctx;
-    model::Backend           *_backend;
-    model::Form               _form;
-    std::function<void(bool)> _done;
-    std::vector<Field>        _fields;
-    Label                    *_status  = nullptr;
-    Button                   *_submit  = nullptr;
-    bool                      _sending = false, _over = false;
-    std::shared_ptr<int>      _alive = std::make_shared<int>(0);
+    screens::Context    &_ctx;
+    model::Backend      *_backend;
+    model::Form          _form;
+    prim::Fn<void(bool)> _done;
+    std::vector<Field>   _fields;
+    Label               *_status  = nullptr;
+    Button              *_submit  = nullptr;
+    bool                 _sending = false, _over = false;
+    std::shared_ptr<int> _alive = std::make_shared<int>(0);
 };
 
 } // namespace
 
 Popup *showWorkflowForm(
-    screens::Context &ctx, Window &w, model::Form form, std::function<void(bool sent)> done
+    screens::Context &ctx, Window &w, model::Form form, prim::Fn<void(bool sent)> done
 ) {
     auto  d   = std::make_unique<FormDialog>(ctx, std::move(form), std::move(done));
     auto *raw = d.get();

@@ -21,6 +21,7 @@
 #include <cmath>
 #include <numeric>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -131,9 +132,9 @@ public:
         }
         return Clickable::onEvent(e);
     }
-    Icon                  icon;
-    PointF                at;
-    std::function<void()> onRightClick;
+    Icon             icon;
+    PointF           at;
+    prim::Fn<void()> onRightClick;
 };
 
 // A count centred in the view by its ink, not by a Label: centring the line
@@ -252,7 +253,7 @@ public:
 // content that is already being drawn).
 class ListItems : public View {
 public:
-    std::function<void()> onLaidOut;
+    prim::Fn<void()> onLaidOut;
 
     void layout() override {
         View::layout();
@@ -499,13 +500,13 @@ std::string statusTip(const model::Store &store, const model::User &u, int64_t n
 // shown, so a status text changed since the row was built is current.
 class StatusEmoji final : public View {
 public:
-    explicit StatusEmoji(std::function<std::string()> tip) : _tip(std::move(tip)) {
+    explicit StatusEmoji(prim::Fn<std::string()> tip) : _tip(std::move(tip)) {
         style().row().items(Align::Center).margins(4, 0, 0, 0).noShrink();
     }
     std::string tooltip() const override { return _tip(); }
 
 private:
-    std::function<std::string()> _tip;
+    prim::Fn<std::string()> _tip;
 };
 
 // The sidebar's huddle pill: the first participant's avatar, then an
@@ -1116,7 +1117,7 @@ void Sidebar::rebuild() {
     const auto &store = _ctx.store();
     const auto  caps  = _ctx.backend().capabilities();
 
-    auto nav = [&](Icon icon, const char *text, std::function<void()> *hook) {
+    auto nav = [&](Icon icon, const char *text, prim::Fn<void()> *hook) {
         auto *r    = _items->add<NavRow>(icon, text);
         r->onClick = [hook] {
             if (*hook)

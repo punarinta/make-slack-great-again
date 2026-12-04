@@ -25,6 +25,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include "prim/fn.h"
 
 using namespace plat;
 using namespace plat::win32;
@@ -41,7 +42,7 @@ std::unique_ptr<Window> g_win;
 std::vector<Event>      g_events;
 int                     g_frames = 0;
 
-bool pumpUntil(const std::function<bool()> &pred, int ms) {
+bool pumpUntil(const prim::Fn<bool()> &pred, int ms) {
     const auto end = Clock::now() + std::chrono::milliseconds(ms);
     while (!pred() && Clock::now() < end)
         g_app->pump(10);
@@ -51,13 +52,13 @@ void pumpFor(int ms) {
     pumpUntil([] { return false; }, ms);
 }
 
-int count(EventType t, const std::function<bool(const Event &)> &extra = nullptr) {
+int count(EventType t, const prim::Fn<bool(const Event &)> &extra = nullptr) {
     int n = 0;
     for (auto &e : g_events)
         n += e.type == t && (!extra || extra(e));
     return n;
 }
-const Event *find(EventType t, const std::function<bool(const Event &)> &extra = nullptr) {
+const Event *find(EventType t, const prim::Fn<bool(const Event &)> &extra = nullptr) {
     for (auto &e : g_events)
         if (e.type == t && (!extra || extra(e)))
             return &e;
@@ -478,10 +479,10 @@ void caseDpiChange() {
 void caseFramePacing() {
     // An app that asks for a frame from every Frame gets the display rate,
     // not a busy loop.
-    int                   frames = 0;
-    std::function<void()> none;
-    const auto            start = Clock::now();
-    auto                  prev  = std::move(g_events);
+    int              frames = 0;
+    prim::Fn<void()> none;
+    const auto       start = Clock::now();
+    auto             prev  = std::move(g_events);
     g_win->requestFrame();
     while (Clock::now() - start < std::chrono::milliseconds(500)) {
         const int before = g_frames;
@@ -900,7 +901,7 @@ void caseDoDragDropKeepsTimersAlive() {
 void caseModalTimerArmsOnlyForDueWork() {
     auto &w32 = static_cast<Win32App &>(*g_app);
     pumpFor(300); // pending frames and timers settle
-    const auto modalPump = [](int ms, const std::function<bool()> &until) {
+    const auto modalPump = [](int ms, const prim::Fn<bool()> &until) {
         const auto end = Clock::now() + std::chrono::milliseconds(ms);
         while (Clock::now() < end && !(until && until())) {
             MSG m;

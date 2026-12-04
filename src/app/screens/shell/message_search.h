@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -38,9 +39,9 @@ public:
     bool shown() const { return visible() && !_closing; }
 
     // A result picked: its conversation, message and optional thread. The search closes.
-    std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onResult;
+    prim::Fn<void(model::ConvRef, model::Ts ts, model::Ts thread)> onResult;
     // The search hid (closed or toggled off) while its field had the focus.
-    std::function<void()>                                               onHidden;
+    prim::Fn<void()>                                               onHidden;
 
     void runSearch(const std::string &query);
     void navigateBy(int delta);

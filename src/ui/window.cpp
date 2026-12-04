@@ -15,6 +15,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include "prim/fn.h"
 
 namespace ui {
 
@@ -272,7 +273,7 @@ bool Window::focusNext(bool backward) {
 
 // ── Shortcuts ───────────────────────────────────────────────────────────────
 
-int Window::addShortcut(plat::Key key, uint32_t mods, std::function<void()> fn) {
+int Window::addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn) {
     _shortcuts.push_back({_nextShortcut, key, mods, std::move(fn)});
     return _nextShortcut++;
 }
@@ -306,10 +307,10 @@ void Window::closePopup(Popup *p) {
     p->willClose(); // first: a menu closes its submenu, so focus unwinds in order
     if (p->parent() != _overlay.get())
         return;
-    const bool            modal    = p->modal();
-    const bool            hadFocus = !_focus || p->isAncestorOf(_focus);
-    auto                  owned    = _overlay->remove(p);
-    std::function<void()> cb       = std::move(p->onClosed);
+    const bool       modal    = p->modal();
+    const bool       hadFocus = !_focus || p->isAncestorOf(_focus);
+    auto             owned    = _overlay->remove(p);
+    prim::Fn<void()> cb       = std::move(p->onClosed);
     if (modal && !_focusStack.empty()) {
         View *prev = _focusStack.back();
         _focusStack.pop_back();
@@ -336,7 +337,7 @@ Popup *Window::topPopup() const {
     return nullptr;
 }
 
-Popup *Window::topPopup(const std::function<bool(const Popup &)> &accept) const {
+Popup *Window::topPopup(prim::FnRef<bool(const Popup &)> accept) const {
     for (size_t i = _overlay->childCount(); i-- > 0;) {
         auto *p = static_cast<Popup *>(_overlay->child(i));
         if (p != _tooltip && accept(*p))
@@ -1429,7 +1430,7 @@ void App::restyle() {
         w->styleChangedAll();
 }
 
-plat::TimerId App::addTimer(int ms, bool repeat, std::function<void()> fn) {
+plat::TimerId App::addTimer(int ms, bool repeat, prim::Fn<void()> fn) {
     return _plat->addTimer(ms, repeat, std::move(fn));
 }
 

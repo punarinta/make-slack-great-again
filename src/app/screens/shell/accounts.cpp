@@ -30,6 +30,7 @@
 #include "screens/shell/signin_dialogs.h"
 
 #include <cstdlib>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -100,14 +101,14 @@ struct Accounts::Running {
 };
 
 Accounts::Accounts(
-    screens::Context     &ctx,
-    Shell                &shell,
-    ui::Window           &win,
-    Settings             &settings,
-    std::function<void()> saveSettings,
-    model::Backend       &none,
-    net::Client          &client,
-    std::string           storePath
+    screens::Context &ctx,
+    Shell            &shell,
+    ui::Window       &win,
+    Settings         &settings,
+    prim::Fn<void()>  saveSettings,
+    model::Backend   &none,
+    net::Client      &client,
+    std::string       storePath
 )
     : _ctx(ctx), _shell(shell), _win(win), _settings(settings),
       _saveSettings(std::move(saveSettings)), _client(client), _store(std::move(storePath)),

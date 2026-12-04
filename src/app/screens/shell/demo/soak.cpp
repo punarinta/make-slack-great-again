@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <memory>
 #include <vector>
+#include "prim/fn.h"
 
 namespace demo {
 
@@ -22,13 +23,13 @@ constexpr int kStepMs   = 150;
 constexpr int kSettleMs = 1500;
 
 struct Soak {
-    screens::Context                  &ctx;
-    int                                rounds;
-    std::function<std::string()>       appStats;
-    std::function<void()>              done;
-    std::vector<std::function<void()>> steps;
-    size_t                             next  = 0;
-    int                                round = 0;
+    screens::Context             &ctx;
+    int                           rounds;
+    prim::Fn<std::string()>       appStats;
+    prim::Fn<void()>              done;
+    std::vector<prim::Fn<void()>> steps;
+    size_t                        next  = 0;
+    int                           round = 0;
 };
 
 // Each pending timer holds the run; none is left once it is done.
@@ -61,12 +62,12 @@ void advance(const std::shared_ptr<Soak> &s) {
 } // namespace
 
 void runSoak(
-    screens::Context            &ctx,
-    shell::Shell                &sh,
-    model::ConvRef               start,
-    int                          rounds,
-    std::function<std::string()> appStats,
-    std::function<void()>        done
+    screens::Context       &ctx,
+    shell::Shell           &sh,
+    model::ConvRef          start,
+    int                     rounds,
+    prim::Fn<std::string()> appStats,
+    prim::Fn<void()>        done
 ) {
     auto  s     = std::make_shared<Soak>(Soak{ctx, rounds, std::move(appStats), std::move(done)});
     auto &steps = s->steps;

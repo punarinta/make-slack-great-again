@@ -7,17 +7,17 @@
 
 #include "screens/common/context.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace shell {
 
 ui::Popup *showCanvasViewer(
-    screens::Context                             &ctx,
-    ui::Window                                   &w,
-    model::ConvRef                                conv,
-    const model::File                            &canvas,
-    std::function<void(const std::string &error)> onError
+    screens::Context                        &ctx,
+    ui::Window                              &w,
+    model::ConvRef                           conv,
+    const model::File                       &canvas,
+    prim::Fn<void(const std::string &error)> onError
 );
 
 } // namespace shell

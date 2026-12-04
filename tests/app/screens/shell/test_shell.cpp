@@ -56,7 +56,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <set>
@@ -663,7 +663,7 @@ TEST("sidebar: hovering a DM's status emoji shows the status and when it ends") 
         const ui::View *row = sb.rowView(mira);
         if (!row)
             return "(no row)";
-        std::function<std::string(const ui::View &)> find = [&](const ui::View &v) {
+        prim::Fn<std::string(const ui::View &)> find = [&](const ui::View &v) {
             for (size_t i = 0; i < v.childCount(); ++i) {
                 const ui::View &c = *v.child(i);
                 std::string     t = c.tooltip();
@@ -1720,7 +1720,7 @@ TEST("attention: the app icon badge, DMs and mentions only or all unread") {
     plat::TestHooks *hooks = app().platform().testHooks();
     REQUIRE(hooks != nullptr);
     // Unread changes are recounted after a 50 ms settle (Shell::attentionSoon).
-    auto settles = [](const std::function<bool()> &done) {
+    auto settles = [](const prim::Fn<bool()> &done) {
         for (int i = 0; i < 400 && !done(); ++i)
             app().pump(5);
         return done();
@@ -2205,9 +2205,9 @@ TEST("forward: pick a channel, add a comment, the message is re-posted there") {
     REQUIRE(dlg != nullptr);
     typeInto(*h.win, "#gen");        // "#": channels only
     press(*h.win, plat::Key::Enter); // the first match
-    const size_t                          before = h.store.conversation(general).messages.size();
+    const size_t                     before = h.store.conversation(general).messages.size();
     // Enter in the dialog's composer forwards.
-    std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Add a message, if you'd like.")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2268,8 +2268,8 @@ TEST("forward: the text is quoted, under its author's and the channel's names") 
     REQUIRE(dlg != nullptr);
     typeInto(*h.win, "#gen");
     press(*h.win, plat::Key::Enter);
-    const size_t                          before = h.store.conversation(general).messages.size();
-    std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+    const size_t                     before = h.store.conversation(general).messages.size();
+    prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Forward")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2322,8 +2322,8 @@ TEST("forward: a private channel or DM is not named, and the author's name is es
         REQUIRE(dlg != nullptr);
         typeInto(*h.win, "#gen");
         press(*h.win, plat::Key::Enter);
-        const size_t before = h.store.conversation(general).messages.size();
-        std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+        const size_t                     before = h.store.conversation(general).messages.size();
+        prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
             if (v->accessibleName() == "Forward")
                 return v;
             for (size_t i = 0; i < v->childCount(); ++i)
@@ -2357,7 +2357,7 @@ TEST("forward: the picker matches people case-insensitively beyond ASCII") {
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *, std::string_view)> byName =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
         [&](ui::View *v, std::string_view n) -> ui::View * {
         if (v->accessibleName() == n)
             return v;
@@ -2403,7 +2403,7 @@ TEST("forward: a person with many group DMs is still pickable as themselves") {
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *, std::string_view)> byName =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
         [&](ui::View *v, std::string_view n) -> ui::View * {
         if (v->accessibleName() == n)
             return v;
@@ -2446,7 +2446,7 @@ TEST("forward: a person with many group DMs and no DM yet is still pickable") {
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *, std::string_view)> byName =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
         [&](ui::View *v, std::string_view n) -> ui::View * {
         if (v->accessibleName() == n)
             return v;
@@ -2487,7 +2487,7 @@ TEST("forward: the picker's field follows the theme, so its text stays readable"
         pump();
         auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
         REQUIRE(dlg != nullptr);
-        std::function<ui::View *(ui::View *, std::string_view)> byName =
+        prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
             [&](ui::View *v, std::string_view n) -> ui::View * {
             if (v->accessibleName() == n)
                 return v;
@@ -2548,7 +2548,7 @@ TEST("forward: Down moves the picker's highlight and Enter takes that row") {
     pump();
     CHECK(h.win->topPopup() == dlg); // the list closed on the pick
     // The chip shows the second row.
-    std::function<bool(ui::View *)> shows = [&](ui::View *v) -> bool {
+    prim::Fn<bool(ui::View *)> shows = [&](ui::View *v) -> bool {
         if (v->visible() && v->accessibleName() == second)
             return true;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2583,7 +2583,7 @@ TEST("forward: Copy link copies the message's permalink, link or not in its text
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Copy link")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2706,7 +2706,7 @@ struct HostingHarness {
         REQUIRE(dlg != nullptr);
         typeInto(*win, "#gen");
         press(*win, plat::Key::Enter);
-        std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+        prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
             if (v->accessibleName() == "Add a message, if you'd like.")
                 return v;
             for (size_t i = 0; i < v->childCount(); ++i)
@@ -2720,7 +2720,7 @@ struct HostingHarness {
         press(*win, plat::Key::Enter);
         pump();
     }
-    bool waitFor(const std::function<bool()> &pred) {
+    bool waitFor(const prim::Fn<bool()> &pred) {
         for (int i = 0; i < 500 && !pred(); ++i)
             app().pump(5);
         return pred();
@@ -3049,7 +3049,7 @@ bool showsText(ui::View *v, std::string_view text) {
     return false;
 }
 
-bool until(const std::function<bool()> &done, int ms = 3000) {
+bool until(const prim::Fn<bool()> &done, int ms = 3000) {
     const double end = app().nowMs() + ms;
     while (!done()) {
         if (app().nowMs() > end)
@@ -3365,7 +3365,7 @@ TEST("avatars: a URL hands out a blank that fills in place when the download lan
     {
         screens::RemoteImages remote(app().platform(), nullptr, dir);
         int                   asked = 0;
-        remote.setFetch([&](net::Request q, std::function<void(net::Response)> done) {
+        remote.setFetch([&](net::Request q, prim::Fn<void(net::Response)> done) {
             ++asked;
             net::Response r;
             r.status = 200;
@@ -4182,7 +4182,7 @@ struct LiveFake : fake::FakeBackend {
         }
         onFileDownload(url, std::move(toPath), std::move(done));
     }
-    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override {
+    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override {
         if (searchHits.empty())
             fake::FakeBackend::search(std::move(query), std::move(done));
         else
@@ -4194,14 +4194,14 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
-    std::vector<SearchHit>                                      searchHits;
-    std::function<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
-    std::function<void(const std::string &, std::string, Done)> onFileDownload;
-    std::string                                                 requestedFile;
-    File                                                        fileForLink;
-    std::vector<UserRef>                                        presenceAsked;
-    PresenceMode                                                mode     = PresenceMode::Native;
-    int                                                         activity = 0;
+    std::vector<SearchHit>                                 searchHits;
+    prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
+    prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
+    std::string                                            requestedFile;
+    File                                                   fileForLink;
+    std::vector<UserRef>                                   presenceAsked;
+    PresenceMode                                           mode     = PresenceMode::Native;
+    int                                                    activity = 0;
     bool huddles      = false; // Slack's: banner, pills, huddle notifications
     bool fileUpload   = true;  // false: a forward's files go as links
     Ts   followedRoot = 0;
@@ -5325,7 +5325,7 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
     auto *dlg = static_cast<ui::Dialog *>(w.win->topPopup());
     REQUIRE(dlg != nullptr);
     // A dropdown of workspaces, on the message's own.
-    std::function<ui::View *(ui::View *, std::string_view)> named =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> named =
         [&](ui::View *v, std::string_view name) -> ui::View * {
         if (v->accessibleName() == name)
             return v;
@@ -5824,7 +5824,7 @@ TEST("workspaces: Word attachments save the original from messages, Files and Sl
     std::vector<std::string> urls;
     w.ctx.openUrl         = [&](const std::string &url) { urls.push_back(url); };
     const std::string dir = base::test::makeTempDir("word-attachment-");
-    for (const auto &activate : std::vector<std::function<void()>>{
+    for (const auto &activate : std::vector<prim::Fn<void()>>{
              [&] { card->activate(); },
              [&] { page->activate(0); },
              [&] { CHECK(w.sh->openSlackLink(native)); },
@@ -6370,7 +6370,7 @@ TEST("workspace icon: a picture that can't be saved keeps the dialog open and sa
     // The picture is checked by decoding it on the worker.
     REQUIRE(until([&] { return h.ctx.images.pending() == 0; }));
     pump();
-    std::function<ui::View *(ui::View *)> saveBtn = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> saveBtn = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Save")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)

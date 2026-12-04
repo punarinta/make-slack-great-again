@@ -33,7 +33,7 @@
 #include "screens/shell/sidebar_model.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -105,18 +105,18 @@ public:
     // persists it (Settings::visitedAt) whenever onVisitedChanged fires.
     using VisitStamps = std::unordered_map<std::string, int64_t>; // conv id → epoch secs
 
-    void                  setVisited(VisitStamps stamps);
-    const VisitStamps    &visited() const { return _visited; }
-    void                  clearVisited(); // Settings → "Clear state"
-    std::function<void()> onVisitedChanged;
+    void               setVisited(VisitStamps stamps);
+    const VisitStamps &visited() const { return _visited; }
+    void               clearVisited(); // Settings → "Clear state"
+    prim::Fn<void()>   onVisitedChanged;
     // Each section's sort by its key (sectionKey; plain ones left out). The
     // shell keeps them per workspace and sets them on a switch;
     // onSortsChanged fires when the section menu changed one.
     using Sorts = std::unordered_map<std::string, SectionSort>;
-    void                  setSorts(Sorts sorts);
-    const Sorts          &sorts() const { return _sorts; }
-    std::function<void()> onSortsChanged;
-    void                  setSort(const std::string &key, SectionSort sort);
+    void             setSorts(Sorts sorts);
+    const Sorts     &sorts() const { return _sorts; }
+    prim::Fn<void()> onSortsChanged;
+    void             setSort(const std::string &key, SectionSort sort);
     // The sections the user collapsed, by key (sectionKey; only collapsed
     // ones listed). The shell keeps them per workspace and sets them when one
     // opens; onCollapsedChanged fires when a header click changed them, or a
@@ -125,15 +125,15 @@ public:
     // collapsed here: that is no choice of the user's, and it lasts until the
     // next set.
     using Collapsed = std::unordered_map<std::string, bool>;
-    void                  setCollapsed(Collapsed collapsed);
+    void               setCollapsed(Collapsed collapsed);
     // The Store open at the last setCollapsed goes (detached): nothing is
     // pruned against the open one until the next set.
-    void                  forgetStore();
-    const Collapsed      &collapsed() const { return _collapsed; }
-    std::function<void()> onCollapsedChanged;
+    void               forgetStore();
+    const Collapsed   &collapsed() const { return _collapsed; }
+    prim::Fn<void()>   onCollapsedChanged;
     // A section's key: a custom one's id, a "#"-prefixed name for every
     // other built-in.
-    static std::string    sectionKey(Kind kind, const std::string &id);
+    static std::string sectionKey(Kind kind, const std::string &id);
 
     void                        rebuild(); // from the Store (roster changed)
     // The main window shown or not (hidden to the tray, minimized): while
@@ -174,22 +174,22 @@ public:
     std::string              rowSection(model::ConvRef conv) const;
     void                     showAllChannels(); // the "N more channels" row
 
-    std::function<void()>                    onActivity;      // the Activity entry
-    std::function<void()>                    onThreads;       // the Threads entry
-    std::function<void()>                    onSavedMessages; // the Saved messages entry
-    std::function<void()>                    onScheduled;     // the Scheduled messages entry
-    std::function<void()>                    onFindChannel;   // "Add channels" → Find a channel
-    std::function<void()>                    onCreateChannel; // "Add channels" → Create a channel
-    std::function<void()>                    onBrowsePeople;  // the Direct messages header's "+"
+    prim::Fn<void()>                    onActivity;      // the Activity entry
+    prim::Fn<void()>                    onThreads;       // the Threads entry
+    prim::Fn<void()>                    onSavedMessages; // the Saved messages entry
+    prim::Fn<void()>                    onScheduled;     // the Scheduled messages entry
+    prim::Fn<void()>                    onFindChannel;   // "Add channels" → Find a channel
+    prim::Fn<void()>                    onCreateChannel; // "Add channels" → Create a channel
+    prim::Fn<void()>                    onBrowsePeople;  // the Direct messages header's "+"
     // Agent workspace: the Sessions "+" and "Add sessions", a
     // teammate's row, the Team header's "+".
-    std::function<void(ui::PointF at)>       onSessionMenu;
-    std::function<void(const std::string &)> onTeammate;
-    std::function<void()>                    onAddTeammate;
+    prim::Fn<void(ui::PointF at)>       onSessionMenu;
+    prim::Fn<void(const std::string &)> onTeammate;
+    prim::Fn<void()>                    onAddTeammate;
     // Highlights a teammate's row as the open page ("" clears it); no
     // conversation is highlighted meanwhile.
-    void                                     selectTeammate(const std::string &role);
-    const std::string                       &selectedTeammate() const { return _selectedTeammate; }
+    void                                selectTeammate(const std::string &role);
+    const std::string                  &selectedTeammate() const { return _selectedTeammate; }
     // The entries over the sections, each an overview page: Activity,
     // Threads, Saved messages (shown while something is saved,
     // Store::hasSaved), Scheduled messages (while something is scheduled,

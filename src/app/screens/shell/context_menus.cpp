@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 using gfx::Icon;
 using i18n::tr;
@@ -270,10 +271,7 @@ void Menus::runSection(int id, const std::string &section) {
 }
 
 void Menus::showSection(
-    const std::string               &section,
-    SectionSort                      sort,
-    ui::PointF                       at,
-    std::function<void(SectionSort)> onSort
+    const std::string &section, SectionSort sort, ui::PointF at, prim::Fn<void(SectionSort)> onSort
 ) {
     ui::Menu::popupAt(
         _win,

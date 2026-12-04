@@ -17,7 +17,7 @@
 #include "screens/shell/swipe_nav.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -70,14 +70,14 @@ public:
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
     // sidebar and the conversation.
-    void                                   setSignedIn(bool on);
-    bool                                   signedIn() const { return _signedIn; }
+    void                              setSignedIn(bool on);
+    bool                              signedIn() const { return _signedIn; }
     // The rail's "+" and "Log in to workspace";
     // `anchor` is where the service menu opens (window coordinates).
-    std::function<void(ui::PointF anchor)> onAddWorkspace;
+    prim::Fn<void(ui::PointF anchor)> onAddWorkspace;
     // The workspace's name, icon or URL changed (signed in, switched): the
     // rail tile, the tray menu and the header follow.
-    void                                   workspaceChanged();
+    void                              workspaceChanged();
     // The rail: every signed-in workspace, in the
     // saved order, and the one the Store holds ("" when signed out). The
     // active tile shows the Store's name and icon; the others these.
@@ -95,15 +95,15 @@ public:
     ui::View                     *workspaceTile(const std::string &key) const; // tests
     int workspaceDot(const std::string &key) const; // tests: its tile's dot (0, 1 blue, 2 red)
     // A click on a tile or its tray item, and a drop that reordered the rail.
-    std::function<void(const std::string &key)>               onSwitchWorkspace;
-    std::function<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
+    prim::Fn<void(const std::string &key)>               onSwitchWorkspace;
+    prim::Fn<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
     // Settings → System → Slack connection (the accounts controller's).
-    std::function<void()> onImportSlackSession, onConvertToSession;
-    std::function<int()>  oauthSlackWorkspaces;
+    prim::Fn<void()>                                     onImportSlackSession, onConvertToSession;
+    prim::Fn<int()>                                      oauthSlackWorkspaces;
     // Settings → System → Claude Code → "Runs on" (the accounts controller's;
     // see SettingsDialog::Hooks).
-    std::function<bool(std::string *destination, std::string *msga)>             claudeHost;
-    std::function<void(const std::string &destination, const std::string &msga)> setClaudeHost;
+    prim::Fn<bool(std::string *destination, std::string *msga)>             claudeHost;
+    prim::Fn<void(const std::string &destination, const std::string &msga)> setClaudeHost;
     // Every running workspace: the accounts
     // controller attaches each signed-in workspace's Store and Backend while
     // it runs, open or in the background. Its new messages notify (the title
@@ -337,13 +337,13 @@ public:
     void                        saveSettingsSoon();
     // Shows and raises the window, un-hiding and un-minimising it (tray
     // clicks, notification clicks, second instances).
-    void                  restore(const std::string &activationToken = {}, bool inPlace = false);
+    void             restore(const std::string &activationToken = {}, bool inPlace = false);
     // The main window shows: not hidden to the tray, not minimised (where
     // the OS says). Every running backend hears it (Backend::setWindowVisible).
-    bool                  windowVisible() const { return _windowVisible; }
+    bool             windowVisible() const { return _windowVisible; }
     // Tray "Quit": saves state, then onQuit.
-    void                  quit();
-    std::function<void()> onQuit;
+    void             quit();
+    prim::Fn<void()> onQuit;
 
     // Quit, then the same executable starts again with
     // restartArgs (base::relaunchOnExit) — an applied update, Slack app keys.
@@ -417,9 +417,9 @@ private:
     // The first of `paths` with a picture, for an OS notification, to `fn`:
     // at once when decoded already (or there is none to wait for), else once
     // the worker has decoded it.
-    void notificationImage(std::vector<std::string> paths, std::function<void(plat::Image)> fn);
-    std::string        workspaceIconFor(const model::Store &st) const;
-    uint64_t           post(const plat::Notification &n);
+    void        notificationImage(std::vector<std::string> paths, prim::Fn<void(plat::Image)> fn);
+    std::string workspaceIconFor(const model::Store &st) const;
+    uint64_t    post(const plat::Notification &n);
     model::NotifyLevel defaultLevel() const; // Settings → Notifications: All or Mentions
     model::NotifyLevel effectiveLevel(const model::Conversation &c) const;
 
@@ -435,7 +435,7 @@ private:
     struct Running; // an attached workspace
     Running   *findRunning(const std::string &key);
     // Every running workspace's backend, else (none attached) the slot's own.
-    void       eachBackend(const std::function<void(model::Backend &)> &fn);
+    void       eachBackend(prim::FnRef<void(model::Backend &)> fn);
     void       refreshTrayIcon(int mentions, bool unread);
     void       rebuildTrayMenu();
     void       resetWindowGeometry();
@@ -496,8 +496,7 @@ private:
     // _notified) so it's never reused across a restart -- a backend only
     // knows about requests from its own run, so we own uniqueness instead.
     uint64_t      nextNotifyId();
-    void
-    showSampleNotification(plat::Notification n, std::function<void(const std::string &)> result);
+    void showSampleNotification(plat::Notification n, prim::Fn<void(const std::string &)> result);
     void sampleNotificationReady(const plat::Notification &n); // its picture is there
 #ifdef MSGA_SELF_UPDATE
     void applyUpdate(); // the update bar's button
@@ -513,7 +512,7 @@ private:
 
     // A conversation-made callback (openDm, ...) that opens it: not after a
     // failure (kNoConv) or once the Shell is gone.
-    std::function<void(model::ConvRef)> opener();
+    prim::Fn<void(model::ConvRef)> opener();
 
     // Claude Code UI for agent sessions: the
     // composer's lock and suggestion, slash commands that msga runs itself,
@@ -692,8 +691,8 @@ private:
     update::Updater *_updater        = nullptr;
     int              _updateListener = 0;
 #endif
-    uint64_t                                 _sampleNotification = 0;
-    std::function<void(const std::string &)> _sampleResult;
+    uint64_t                            _sampleNotification = 0;
+    prim::Fn<void(const std::string &)> _sampleResult;
 };
 
 } // namespace shell

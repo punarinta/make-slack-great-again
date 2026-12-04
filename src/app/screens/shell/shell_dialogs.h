@@ -21,7 +21,7 @@
 #include "screens/common/file_dialogs.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,15 +31,15 @@ namespace shell {
 // A workspace a message may be forwarded into: a running one's Store and
 // Backend.
 struct ForwardWorkspace {
-    std::string           key, name;
-    model::Store         *store   = nullptr;
-    model::Backend       *backend = nullptr;
-    std::function<bool()> alive; // still running (the send may come after a download)
+    std::string      key, name;
+    model::Store    *store   = nullptr;
+    model::Backend  *backend = nullptr;
+    prim::Fn<bool()> alive; // still running (the send may come after a download)
 };
 // An agent workspace's teammate picked as the target: workspace `key` ("" = the open one) shows the
 // teammate's page with `text` (mrkdwn) and the files in its composer, left to the user to pick a
 // folder and send.
-using PrefillTeammate = std::function<void(
+using PrefillTeammate = prim::Fn<void(
     const std::string       &key,
     const std::string       &role,
     std::string              text,
@@ -52,21 +52,21 @@ using PrefillTeammate = std::function<void(
 // prefillTeammate a teammate can't be picked successfully ("Couldn't open the
 // chat.").
 ui::Popup *showForwardDialog(
-    screens::Context                        &ctx,
-    ui::Window                              &w,
-    model::ConvRef                           conv,
-    model::Ts                                ts,
-    const std::string                       &onlyFile,
-    std::function<void(const std::string &)> onError,
-    std::vector<ForwardWorkspace>            workspaces      = {},
-    PrefillTeammate                          prefillTeammate = {}
+    screens::Context                   &ctx,
+    ui::Window                         &w,
+    model::ConvRef                      conv,
+    model::Ts                           ts,
+    const std::string                  &onlyFile,
+    prim::Fn<void(const std::string &)> onError,
+    std::vector<ForwardWorkspace>       workspaces      = {},
+    PrefillTeammate                     prefillTeammate = {}
 );
 // Share the original Slack file link after the user picks a conversation.
 ui::Popup *showSlackFileShareDialog(
-    screens::Context                                   &ctx,
-    ui::Window                                         &w,
-    const std::string                                  &name,
-    std::function<void(model::ConvRef, model::UserRef)> share
+    screens::Context                              &ctx,
+    ui::Window                                    &w,
+    const std::string                             &name,
+    prim::Fn<void(model::ConvRef, model::UserRef)> share
 );
 // The forwarded text for another workspace (portable mrkdwn): `mrkdwn`
 // from `source` with its workspace-local tokens turned into the words they
@@ -85,29 +85,26 @@ void       removeCustomWorkspaceIcon(plat::App &app, const std::string &workspac
 // done(path) after Save: the new icon ("" = back to the default). The active
 // workspace's, or the one with `workspaceId` (its server icon `defaultIcon`).
 ui::Popup *showWorkspaceIconDialog(
-    screens::Context                        &ctx,
-    ui::Window                              &w,
-    Avatars                                 &avatars,
-    std::function<void(const std::string &)> done
+    screens::Context &ctx, ui::Window &w, Avatars &avatars, prim::Fn<void(const std::string &)> done
 );
 ui::Popup *showWorkspaceIconDialog(
-    screens::Context                        &ctx,
-    ui::Window                              &w,
-    Avatars                                 &avatars,
-    const std::string                       &workspaceId,
-    const std::string                       &defaultIcon,
-    std::function<void(const std::string &)> done
+    screens::Context                   &ctx,
+    ui::Window                         &w,
+    Avatars                            &avatars,
+    const std::string                  &workspaceId,
+    const std::string                  &defaultIcon,
+    prim::Fn<void(const std::string &)> done
 );
 
 ui::Popup *showRenameDialog(screens::Context &ctx, ui::Window &w, model::ConvRef conv);
 // A folder on `host` (another machine, where agent sessions run), typed:
 // done(path) on Choose. `title` as the folder dialog's would be.
 ui::Popup *showHostFolderDialog(
-    ui::Window                              &w,
-    const std::string                       &title,
-    const std::string                       &host,
-    const std::string                       &initial,
-    std::function<void(const std::string &)> done
+    ui::Window                         &w,
+    const std::string                  &title,
+    const std::string                  &host,
+    const std::string                  &initial,
+    prim::Fn<void(const std::string &)> done
 );
 // A folder for agent sessions: this computer's folder dialog, or typed when
 // the sessions run on another machine (showHostFolderDialog).
@@ -128,7 +125,7 @@ ui::Popup *showDeleteSectionDialog(screens::Context &ctx, ui::Window &w, const s
 // tray-like preview, Choose image… / Use default, the hint, "Convert to
 // monochrome", Cancel / Save. On Save the picture is copied into the data
 // folder: done(path, monochrome), path "" = back to the built-in icon.
-using TrayIconDone = std::function<void(const std::string &path, bool monochrome)>;
+using TrayIconDone = prim::Fn<void(const std::string &path, bool monochrome)>;
 ui::Popup *showTrayIconDialog(
     screens::Context  &ctx,
     ui::Window        &w,

@@ -9,7 +9,7 @@
 
 #include "screens/shell/overview_page.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -25,7 +25,7 @@ public:
     void clear() override;
 
     // The conversation name on a card: the conversation.
-    std::function<void(model::ConvRef)> onOpenChannel;
+    prim::Fn<void(model::ConvRef)> onOpenChannel;
 
     // Tests: what the page shows.
     size_t      cardCount() const { return _cards.size(); }

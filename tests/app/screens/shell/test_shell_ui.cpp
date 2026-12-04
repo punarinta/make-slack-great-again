@@ -37,7 +37,7 @@
 #endif
 
 #include <cmath>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 
 using namespace model;
@@ -133,16 +133,16 @@ struct Fake : fake::FakeBackend {
     std::string promptSuggestion(ConvRef c) const override {
         return c == suggestFor ? std::string("run the  tests\nagain") : std::string();
     }
-    bool                  broadcast = false, huddles = false, schedule = false, gifs = true;
-    int                   broadcasts = 0;
-    ConvRef               suggestFor = kNoConv;
-    std::string           membersError, lastBlocks;
-    bool                  holdMembers = false;
-    std::function<void()> heldMembers;
-    std::vector<UserRef>  membersOnly;   // non-empty: the list loadMembers answers
-    std::string           scheduleError; // scheduleMessage fails with it
-    void                  refreshScheduled() override { ++scheduledRefreshes; }
-    void                  cancelScheduled(const std::string &id, Done done) override {
+    bool                 broadcast = false, huddles = false, schedule = false, gifs = true;
+    int                  broadcasts = 0;
+    ConvRef              suggestFor = kNoConv;
+    std::string          membersError, lastBlocks;
+    bool                 holdMembers = false;
+    prim::Fn<void()>     heldMembers;
+    std::vector<UserRef> membersOnly;   // non-empty: the list loadMembers answers
+    std::string          scheduleError; // scheduleMessage fails with it
+    void                 refreshScheduled() override { ++scheduledRefreshes; }
+    void                 cancelScheduled(const std::string &id, Done done) override {
         cancelled.push_back(id);
         if (cancelError.empty())
             store().removeScheduled(id);
@@ -985,8 +985,8 @@ TEST("canvas: reads formatted until clicked into, then edits its markdown there"
     CHECK_FALSE(cp.body().visible());
     // The reading view's text: headings, list items and table cells
     // without their markdown.
-    std::vector<ui::View *>         texts;
-    std::function<void(ui::View *)> walk = [&](ui::View *v) {
+    std::vector<ui::View *>    texts;
+    prim::Fn<void(ui::View *)> walk = [&](ui::View *v) {
         if (v->role() == ui::Role::Text)
             texts.push_back(v);
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -1132,7 +1132,7 @@ TEST("header: the members popup lists the channel's people, sorted, me marked") 
     pump();
     ui::Popup *p = h.win->topPopup();
     REQUIRE(p != nullptr);
-    std::function<bool(ui::View *, std::string_view)> has = [&](ui::View *v, std::string_view s) {
+    prim::Fn<bool(ui::View *, std::string_view)> has = [&](ui::View *v, std::string_view s) {
         if (v->accessibleName() == s)
             return true;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -1340,7 +1340,7 @@ TEST("thread panel: the header buttons; the broadcast tick only where the servic
 
 #ifdef MSGA_HAVE_MESSAGES
 namespace {
-ui::View *findView(ui::View *v, const std::function<bool(ui::View *)> &match) {
+ui::View *findView(ui::View *v, const prim::Fn<bool(ui::View *)> &match) {
     if (match(v))
         return v;
     for (size_t i = 0; i < v->childCount(); ++i)

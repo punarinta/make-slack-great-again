@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <memory>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -65,9 +66,7 @@ constexpr int kVisibleRows = 6; // the lists' height, in rows
 class GroupFinder final : public Dialog {
 public:
     GroupFinder(
-        screens::Context                                 &ctx,
-        Avatars                                          &avatars,
-        std::function<void(const std::vector<UserRef> &)> done
+        screens::Context &ctx, Avatars &avatars, prim::Fn<void(const std::vector<UserRef> &)> done
     )
         : Dialog(tr("New group DM"), 560), _ctx(ctx), _done(std::move(done)) {
         content()->style().spacing(12);
@@ -133,13 +132,13 @@ private:
             cb(people);
     }
 
-    screens::Context                                 &_ctx;
-    std::function<void(const std::vector<UserRef> &)> _done;
-    TextField                                        *_search   = nullptr;
-    BrowseList                                       *_list     = nullptr;
-    Button                                           *_message  = nullptr;
-    Label                                            *_count    = nullptr;
-    model::Store::ObserverId                          _observer = 0;
+    screens::Context                            &_ctx;
+    prim::Fn<void(const std::vector<UserRef> &)> _done;
+    TextField                                   *_search   = nullptr;
+    BrowseList                                  *_list     = nullptr;
+    Button                                      *_message  = nullptr;
+    Label                                       *_count    = nullptr;
+    model::Store::ObserverId                     _observer = 0;
 };
 
 // ── Find a channel ──────────────────────────────────────────────────────────
@@ -147,12 +146,12 @@ private:
 class ChannelFinder final : public Dialog {
 public:
     ChannelFinder(
-        screens::Context                                 &ctx,
-        Avatars                                          &avatars,
-        std::function<void(ConvRef)>                      channel,
-        std::function<void(UserRef)>                      person,
-        std::function<void()>                             create,
-        std::function<void(const std::vector<UserRef> &)> people
+        screens::Context                            &ctx,
+        Avatars                                     &avatars,
+        prim::Fn<void(ConvRef)>                      channel,
+        prim::Fn<void(UserRef)>                      person,
+        prim::Fn<void()>                             create,
+        prim::Fn<void(const std::vector<UserRef> &)> people
     )
         : Dialog(std::string(), 720), _ctx(ctx), _avatars(avatars), _channel(std::move(channel)),
           _person(std::move(person)), _people(std::move(people)) {
@@ -256,18 +255,18 @@ private:
             pe(u);
     }
 
-    screens::Context                                 &_ctx;
-    Avatars                                          &_avatars;
-    std::function<void(ConvRef)>                      _channel;
-    std::function<void(UserRef)>                      _person;
-    std::function<void(const std::vector<UserRef> &)> _people;
-    TextField                                        *_search   = nullptr;
-    Button                                           *_groupBtn = nullptr;
-    FinderTab                                        *_tabs[2]  = {};
-    BrowseList                                       *_lists[2] = {};
-    int                                               _tab      = 0;
-    model::Store::ObserverId                          _observer = 0;
-    std::shared_ptr<int>                              _alive    = std::make_shared<int>(0);
+    screens::Context                            &_ctx;
+    Avatars                                     &_avatars;
+    prim::Fn<void(ConvRef)>                      _channel;
+    prim::Fn<void(UserRef)>                      _person;
+    prim::Fn<void(const std::vector<UserRef> &)> _people;
+    TextField                                   *_search   = nullptr;
+    Button                                      *_groupBtn = nullptr;
+    FinderTab                                   *_tabs[2]  = {};
+    BrowseList                                  *_lists[2] = {};
+    int                                          _tab      = 0;
+    model::Store::ObserverId                     _observer = 0;
+    std::shared_ptr<int>                         _alive    = std::make_shared<int>(0);
 };
 
 // ── Create a channel ────────────────────────────────────────────────────────
@@ -276,7 +275,7 @@ constexpr int kMaxNameLen = 80;
 
 class CreateChannel final : public Dialog {
 public:
-    CreateChannel(std::string workspaceName, std::function<void(const std::string &, bool)> done)
+    CreateChannel(std::string workspaceName, prim::Fn<void(const std::string &, bool)> done)
         : Dialog(tr("Create a channel")), _workspace(std::move(workspaceName)),
           _done(std::move(done)) {
         const text::Style bold  = pxFont(15, text::Weight::Bold, themed(C::FormText));
@@ -363,13 +362,13 @@ private:
             _name->edit().focus();
     }
 
-    std::string                                    _workspace;
-    std::function<void(const std::string &, bool)> _done;
-    View                                          *_page1 = nullptr, *_page2 = nullptr;
-    TextField                                     *_name       = nullptr;
-    Button                                        *_next       = nullptr;
-    Label                                         *_subtitle   = nullptr;
-    RadioGroup                                    *_visibility = nullptr;
+    std::string                               _workspace;
+    prim::Fn<void(const std::string &, bool)> _done;
+    View                                     *_page1 = nullptr, *_page2 = nullptr;
+    TextField                                *_name       = nullptr;
+    Button                                   *_next       = nullptr;
+    Label                                    *_subtitle   = nullptr;
+    RadioGroup                               *_visibility = nullptr;
 };
 
 } // namespace
@@ -451,14 +450,14 @@ std::string channelName(std::string_view typed) {
 // ── Entry points ────────────────────────────────────────────────────────────
 
 Popup *showFindChannel(
-    screens::Context                                 &ctx,
-    Window                                           &w,
-    Avatars                                          &avatars,
-    int                                               tab,
-    std::function<void(ConvRef)>                      channel,
-    std::function<void(UserRef)>                      person,
-    std::function<void()>                             create,
-    std::function<void(const std::vector<UserRef> &)> people
+    screens::Context                            &ctx,
+    Window                                      &w,
+    Avatars                                     &avatars,
+    int                                          tab,
+    prim::Fn<void(ConvRef)>                      channel,
+    prim::Fn<void(UserRef)>                      person,
+    prim::Fn<void()>                             create,
+    prim::Fn<void(const std::vector<UserRef> &)> people
 ) {
     auto d = std::make_unique<ChannelFinder>(
         ctx, avatars, std::move(channel), std::move(person), std::move(create), std::move(people)
@@ -472,7 +471,7 @@ Popup *showFindChannel(
 }
 
 Popup *showCreateChannel(
-    Window &w, const std::string &workspaceName, std::function<void(const std::string &, bool)> done
+    Window &w, const std::string &workspaceName, prim::Fn<void(const std::string &, bool)> done
 ) {
     auto  d   = std::make_unique<CreateChannel>(workspaceName, std::move(done));
     auto *raw = d.get();
