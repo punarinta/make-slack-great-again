@@ -1334,20 +1334,29 @@ bool TextEdit::onEvent(Event &e) {
         for (char c : e.raw->text) // drop control characters (except newline)
             if ((uint8_t(c) >= 0x20 || c == '\n') && c != 0x7f)
                 t.push_back(c);
+        const int  delBefore  = std::max(0, e.raw->deleteBefore);
         const bool hadPreedit = !_preedit.empty();
         if (hadPreedit)
             dropParaAt(_preeditPos);
         _preedit.clear();
-        if (t.empty()) {
+        if (t.empty() && delBefore == 0) {
+            if (hadPreedit)
+                contentChanged();
+            return true;
+        }
+        uint32_t from = std::min(_caret, _anchor);
+        uint32_t to   = std::max(_caret, _anchor);
+        if (from == to) // a selection is what a backspace takes first
+            for (int i = 0; i < delBefore && from > 0; ++i)
+                from = prevChar(from);
+        if (t.empty() && from == to) {
             if (hadPreedit)
                 contentChanged();
             return true;
         }
         const uint16_t f    = typingFormat();
         const bool     keep = _typingSet;
-        replace(
-            std::min(_caret, _anchor), std::max(_caret, _anchor), t, nullptr, f, EditKind::Typing
-        );
+        replace(from, to, t, nullptr, f, t.empty() ? EditKind::Backspace : EditKind::Typing);
         if (keep) { // an explicit toggle holds for the rest of the typing run
             _typing    = f;
             _typingSet = true;
