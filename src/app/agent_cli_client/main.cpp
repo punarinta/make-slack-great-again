@@ -363,6 +363,20 @@ Reply dispatch(
         else
             args.push_back(word);
     }
+    // MSGA_SLACK_WORKSPACE stands in for --workspace on commands that only read.
+    // A change always names its workspace itself.
+    if (const auto chosen = base::env("MSGA_SLACK_WORKSPACE"); !chosen.empty() && !args.empty()) {
+        constexpr std::string_view reads[] = {"read",   "search",  "find",   "status", "unreads",
+                                              "files",  "channels", "users", "saved",  "groups",
+                                              "directory", "capabilities", "confirm"};
+        bool       given = std::ranges::find(reads, args[0]) == std::end(reads);
+        auto       end   = args.begin();
+        for (; end != args.end() && *end != "--"; ++end)
+            given = given || *end == "--workspace" || end->starts_with("--workspace=") ||
+                    *end == "--apply" || *end == "--send";
+        if (!given)
+            end = args.insert(end, {"--workspace", chosen}) + 2;
+    }
     if (!json && !args.empty() && (args[0] == "read" || args[0] == "search")) {
         auto reply = route(desktop, remote, args, start, host, std::move(input));
         if (reply.code == 0 && !reply.raw)

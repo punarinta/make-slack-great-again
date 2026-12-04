@@ -132,6 +132,11 @@ class NativeCacheTest(unittest.TestCase):
         other = json.loads(run("read", ROOM, "--workspace", "nowhere", "--allow-stale").stderr)
         self.assertEqual((other["error"], [w["id"] for w in other["candidates"]]),
                          ("workspace-not-found", [TEAM]))
+        # MSGA_SLACK_WORKSPACE stands in for --workspace on reads, and an explicit one wins.
+        self.env["MSGA_SLACK_WORKSPACE"] = "nowhere"
+        self.assertEqual(json.loads(run("read", ROOM, "--allow-stale").stderr)["error"], "workspace-not-found")
+        self.assertEqual(run("read", ROOM, "--workspace", TEAM, "--allow-stale").returncode, 0)
+        del self.env["MSGA_SLACK_WORKSPACE"]
         session = subprocess.run(
             [self.native, "session"], input=json.dumps(["read", ROOM, "--allow-stale"]) + "\n",
             text=True, capture_output=True, timeout=8, env=self.env, check=True)

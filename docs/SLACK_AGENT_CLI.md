@@ -127,6 +127,10 @@ msga-slack draft update --workspace T0123 --to C0456 --id Dr0123 \
 
 The cache may be incomplete. Use `--allow-stale` to read it with the desktop closed, or `--live` for current data. For older caches without workspace domain metadata, a workspace-domain permalink needs a live read until the app refreshes its roster. Thread-reply permalinks work most reliably with Slack’s original `thread_ts` query parameter. A reply omitted from channel history and the cache needs its parent timestamp. Live commands can launch the desktop when explicitly given `--start-app`. `MSGA_EXECUTABLE` names another program to start the desktop with and to deliver live requests through. `MSGA_CACHE_DIR` selects the directory containing `workspaces/` for a nonstandard installation.
 
+### A default workspace
+
+With several signed-in workspaces, set `MSGA_SLACK_WORKSPACE` to a team ID, name or host prefix. Commands that only read use it when `--workspace` is absent. A command with `--apply` or `--send`, a draft, a send and every other change ignore it and need `--workspace` as before.
+
 ### Commands that only read
 
 A harness that asks before each shell command can allow these by prefix. None of them changes Slack:
