@@ -375,12 +375,21 @@ std::optional<Reply> selectLiveWorkspace(
                 names.push_back(row);
         }
     }
+    const auto known = rows;
     if (!selector.empty())
         rows = std::move(names);
     if (rows.empty() && link)
         return mismatch();
+    if (rows.empty() && !selector.empty()) {
+        // Name what the caller can choose from, so that no listing call is needed.
+        json::Writer w;
+        w.beginObject().key("error").value("workspace-not-found").key("candidates").beginArray();
+        for (const auto row : known)
+            w.value(row);
+        return Reply(13, w.endArray().endObject().take());
+    }
     if (rows.empty())
-        return selector.empty() ? error(12, "no-workspaces") : error(13, "workspace-not-found");
+        return error(12, "no-workspaces");
     if (rows.size() > 1 && selector.empty()) {
         std::vector<json::Value> active;
         for (const auto row : rows)

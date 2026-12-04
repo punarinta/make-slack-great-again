@@ -145,8 +145,15 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
                     return casefold(row["name"].str()) != key &&
                            host.substr(0, host.find('.')) != key;
                 });
-            if (selected.empty())
-                return error(13, "workspace-not-found");
+            if (selected.empty()) {
+                json::Writer detail;
+                detail.beginObject()
+                    .key("error")
+                    .value("workspace-not-found")
+                    .key("candidates")
+                    .value(workspaces.root()["workspaces"]);
+                return Reply(13, detail.endObject().take());
+            }
             if (selected.size() > 1) {
                 json::Writer detail;
                 detail.beginObject()

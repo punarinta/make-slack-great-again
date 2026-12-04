@@ -124,6 +124,14 @@ class NativeCacheTest(unittest.TestCase):
         # Errors stay JSON on stderr, and a session wraps the lines as one JSON string.
         missing = run("read", "#nowhere", "--allow-stale")
         self.assertEqual((missing.returncode, json.loads(missing.stderr)["error"]), (13, "not-found"))
+        # A miss names what is near, and an unknown workspace names the known ones.
+        near = run("find", "#engin", "--allow-stale")
+        self.assertEqual(json.loads(near.stderr), {"error": "not-found", "candidates": ["#engineering"]})
+        person = run("find", "@riv", "--allow-stale")
+        self.assertEqual(json.loads(person.stderr), {"error": "not-found", "candidates": ["@river"]})
+        other = json.loads(run("read", ROOM, "--workspace", "nowhere", "--allow-stale").stderr)
+        self.assertEqual((other["error"], [w["id"] for w in other["candidates"]]),
+                         ("workspace-not-found", [TEAM]))
         session = subprocess.run(
             [self.native, "session"], input=json.dumps(["read", ROOM, "--allow-stale"]) + "\n",
             text=True, capture_output=True, timeout=8, env=self.env, check=True)

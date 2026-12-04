@@ -167,6 +167,7 @@ std::optional<Reply> listWorkspaces(const std::string &root, std::vector<Workspa
 
 using WorkspaceList = std::vector<const Workspace *>;
 std::optional<Reply> selectWorkspace(WorkspaceList &choices, View selector) {
+    const auto known = choices;
     if (!selector.empty()) {
         const auto key = casefold(selector);
         auto       exact =
@@ -178,6 +179,13 @@ std::optional<Reply> selectWorkspace(WorkspaceList &choices, View selector) {
                 const View host = w->host;
                 return casefold(w->name) != key && host.substr(0, host.find('.')) != key;
             });
+    }
+    if (choices.empty() && !selector.empty() && !known.empty()) {
+        Writer out;
+        out.beginObject().key("error").value("workspace-not-found").key("candidates").beginArray();
+        for (const auto *row : known)
+            row->write(out);
+        return Reply(13, out.endArray().endObject().take());
     }
     if (choices.empty())
         return selector.empty() ? error(12, "no-workspaces") : error(13, "workspace-not-found");
@@ -413,8 +421,29 @@ std::optional<Reply> Directory::resolve(View query, bool conversation, const Ent
                         : room.kind != Kind::Dm && fragment(room))
                     hits.push_back(&room);
     }
-    if (hits.empty())
-        return error(13, "not-found");
+    if (hits.empty()) {
+        // The nearest names, so that the next call can be the right one.
+        const auto  bare = View(key).substr(key.front() == '#' || key.front() == '@');
+        Writer      w;
+        size_t      listed = 0;
+        const auto  offer  = [&](char sigil, View shown, View other) {
+            if (shown.empty() || listed >= 10 ||
+                (casefold(shown).find(bare) == std::string::npos &&
+                 casefold(other).find(bare) == std::string::npos))
+                return;
+            ++listed;
+            w.value(std::string(1, sigil) + std::string(shown));
+        };
+        w.beginObject().key("error").value("not-found").key("candidates").beginArray();
+        if (!bare.empty() && !validId(query, "CDGUW")) {
+            for (const auto &room : rooms)
+                if (room.kind == Kind::Channel || room.kind == Kind::Private)
+                    offer('#', room.name, {});
+            for (const auto &person : people)
+                offer('@', person.handle, person.name);
+        }
+        return Reply(13, w.endArray().endObject().take());
+    }
     if (hits.size() > 1) {
         Writer w;
         w.beginObject().key("error").value("ambiguous").key("candidates").beginArray();

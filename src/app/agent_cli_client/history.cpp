@@ -163,6 +163,7 @@ std::optional<Reply> resolveLiveTarget(
         return error(2, "empty-target");
     const auto                         key = casefold(name);
     std::map<std::string, std::string> matches;
+    std::vector<std::string>           near; // what the directory offered for this query
     std::set<std::string>              seen;
     std::string                        cursor;
     do {
@@ -186,6 +187,8 @@ std::optional<Reply> resolveLiveTarget(
             const auto id = row["id"].str();
             if (!validId(id, person ? "UW" : "CDG"))
                 continue;
+            if (near.size() < 10 && !row["name"].str().empty())
+                near.push_back((person ? "@" : "#") + std::string(row["name"].str()));
             for (const auto field : {"id", "name", "display_name", "real_name"}) {
                 if (!person && field != View("id") && field != View("name"))
                     break;
@@ -206,6 +209,9 @@ std::optional<Reply> resolveLiveTarget(
             .beginArray();
         for (const auto &[id, _] : matches)
             w.value(id);
+        if (matches.empty())
+            for (const auto &name : near)
+                w.value(name);
         return Reply(matches.empty() ? 13 : 14, w.endArray().endObject().take());
     }
     auto &[id, dm] = *matches.begin();
