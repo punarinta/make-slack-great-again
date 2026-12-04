@@ -8,8 +8,6 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <mutex>
-#include <algorithm>
-#include <vector>
 #ifdef _WIN32
 #include "base/winstr.h"
 #include <windows.h>
@@ -22,6 +20,9 @@
 
 namespace agent_cli {
 namespace {
+using detail::flag;
+using detail::text;
+
 bool privatePath(const std::string &path, bool directory) {
 #ifdef _WIN32
     // The account's LocalAppData/profile ACL protects the request and config.
@@ -192,24 +193,39 @@ private:
 
 namespace {
 
+// `item` is one of the '|'-separated entries.
+bool inList(const char *list, std::string_view item) {
+    while (*list) {
+        const char *end = list;
+        while (*end && *end != '|')
+            ++end;
+        if (item == std::string_view(list, size_t(end - list)))
+            return true;
+        list = *end ? end + 1 : end;
+    }
+    return false;
+}
+
 // Scope real writes by the resource whose state they change. Whole-workspace
 // operations need the literal "workspace" entry. Unknown actions fail closed.
 std::string_view writeTarget(json::Value r) {
-    const auto action = r["action"].str();
-    if (action == "send" || action == "draft create" || action == "draft update" ||
-        action == "draft delete" || action == "reaction add" || action == "reaction remove" ||
-        action == "channel mark" || action == "channel join" || action == "channel leave")
-        return r["channel"].str();
-    if (action == "groups join" || action == "groups leave" || action == "groups update" ||
-        action == "groups members")
-        return r["group"].str();
+    const auto action = text(r, "action");
+    if (inList(
+            "send|draft create|draft update|draft delete|reaction add|reaction remove|"
+            "channel mark|channel join|channel leave",
+            action
+        ))
+        return text(r, "channel");
+    if (inList("groups join|groups leave|groups update|groups members", action))
+        return text(r, "group");
     if (action == "saved update")
-        return r["item"].str();
-    if (action == "groups create" || action == "saved clear-completed")
+        return text(r, "item");
+    if (inList("groups create|saved clear-completed", action))
         return "workspace";
     return {};
 }
 
+// The rules of the request's workspace; false when the grants file is unusable.
 bool readRules(const std::string &configDir, json::Document &doc) {
     const auto path = file::join(configDir, "agent-cli-permissions.json");
     if (configDir.empty() || !file::exists(path))
@@ -231,7 +247,20 @@ bool actionEnabled(json::Value workspace, std::string_view action) {
     return false;
 }
 
-bool scopeAllowed(json::Value rule, const std::vector<std::string_view> &targets) {
+// A downloaded file is in scope through its own ID and everywhere Slack shares it.
+bool fileShared(json::Value file, std::string_view id) {
+    for (const char *key : {"channels", "groups", "ims"})
+        for (const auto channel : file[key])
+            if (channel.str() == id)
+                return true;
+    for (const char *key : {"public", "private"})
+        for (const auto share : file["shares"][key])
+            if (share.key() == id)
+                return true;
+    return false;
+}
+
+bool scopeAllowed(json::Value rule, std::string_view target, json::Value file) {
     if (rule.isBool())
         return rule.boolean();
     const bool deny    = rule.isObject() && rule.size() == 1 && rule["deny"].isArray();
@@ -242,10 +271,16 @@ bool scopeAllowed(json::Value rule, const std::vector<std::string_view> &targets
     for (const auto id : entries) {
         if (!id.isString() || id.str().empty())
             return false;
-        if (std::find(targets.begin(), targets.end(), id.str()) != targets.end())
+        if (id.str() == target || fileShared(file, id.str()))
             match = true;
     }
     return deny ? !match : match;
+}
+} // namespace
+
+namespace {
+bool binaryDownload(json::Value args) {
+    return text(args, "action") == "files download" && flag(args, "binary");
 }
 } // namespace
 
@@ -281,7 +316,7 @@ bool Request::active() const {
 
 std::shared_ptr<AttachmentSpool> Request::openAttachment() const {
     const auto args = document.root()["args"];
-    if (!active() || args["action"].str() != "files download" || !args["binary"].boolean())
+    if (!active() || !binaryDownload(args))
         return {};
     if (_attachment)
         return {};
@@ -302,24 +337,19 @@ bool Request::finish(const Result &result) const {
     if (!parsed.parse(result.json))
         return failed();
     const auto args = document.root()["args"], reply = parsed.root();
-    const bool binary =
-        !result.code && args["action"].str() == "files download" && args["binary"].boolean();
-    if (binary && (!attachment || reply["transfer"].str() != "spool" ||
-                   reply["id"].str() != args["file"].str() ||
-                   reply["workspace"].str() != args["workspace"].str() ||
-                   reply["status"].str() != "done" || !reply["size"].isInt()))
+    const bool binary = !result.code && binaryDownload(args);
+    if (binary && (!attachment || text(reply, "transfer") != "spool" ||
+                   text(reply, "id") != text(args, "file") ||
+                   text(reply, "workspace") != text(args, "workspace") ||
+                   text(reply, "status") != "done" || !reply["size"].isInt()))
         return failed();
     if (!binary && attachment)
         attachment->discard();
     json::Writer out;
-    out.beginObject()
-        .key("v")
-        .value(int64_t(1))
-        .key("code")
-        .value(int64_t(result.code))
-        .key("result")
-        .value(reply)
-        .endObject();
+    out.beginObject();
+    detail::putInt(out, "v", 1);
+    detail::putInt(out, "code", result.code);
+    out.key("result").value(reply).endObject();
     const auto part = file::join(directory, "response.part");
     if (!privatePath(part, false) || !file::overwrite(part, out.take()) || !active())
         return failed();
@@ -336,36 +366,28 @@ bool permitted(const std::string &configDir, json::Value request) {
     json::Document rules;
     if (!readRules(configDir, rules))
         return false;
-    const auto workspace = rules.root()["workspaces"][request["workspace"].str()];
-    const auto action    = request["action"].str();
+    const auto workspace = rules.root()["workspaces"][text(request, "workspace")];
+    const auto action    = text(request, "action");
     if (!actionEnabled(workspace, action))
         return false;
-    if (!request["apply"].boolean() && !request["send"].boolean())
+    if (!flag(request, "apply") && !flag(request, "send"))
         return true;
     const auto target = writeTarget(request);
-    return !target.empty() && scopeAllowed(workspace[action], {target});
+    return !target.empty() && scopeAllowed(workspace[action], target, {});
 }
 
 bool permittedFile(const std::string &configDir, json::Value request, json::Value file) {
-    const auto     id = request["file"].str();
+    const auto     id = text(request, "file");
     json::Document rules;
-    if (request["action"].str() != "files download" || id.empty() || id != file["id"].str() ||
+    if (text(request, "action") != "files download" || id.empty() || id != text(file, "id") ||
         !readRules(configDir, rules))
         return false;
-    const auto workspace = rules.root()["workspaces"][request["workspace"].str()];
+    const auto workspace = rules.root()["workspaces"][text(request, "workspace")];
     if (!actionEnabled(workspace, "files download"))
         return false;
-    std::vector<std::string_view> targets{id};
-    for (const auto key : {"channels", "groups", "ims"})
-        for (const auto channel : file[key])
-            if (!channel.str().empty())
-                targets.push_back(channel.str());
-    for (const auto key : {"public", "private"})
-        for (const auto share : file["shares"][key])
-            targets.push_back(share.key());
     const auto specific = workspace["files download"];
     const auto rule =
         specific.exists() ? specific : rules.root()["workspaces"]["*"]["files download"];
-    return scopeAllowed(rule, targets);
+    return scopeAllowed(rule, id, file);
 }
 } // namespace agent_cli
