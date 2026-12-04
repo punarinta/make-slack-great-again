@@ -1102,7 +1102,7 @@ TEST("slack read: slow, rate limited and refused boot requests keep their own me
     if (!haveServer())
         return;
     Env  e;
-    bool lost                   = false;
+    bool lost                     = false;
     e.be->onConnectionLostChanged = [&](bool down) { lost = lost || down; };
     script("auth.test", R"([
       {"__status": 429, "__headers": {"Retry-After": "1"}},

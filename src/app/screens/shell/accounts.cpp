@@ -87,12 +87,12 @@ struct Accounts::Running {
     std::string                     key;
     model::Store                    store; // before backend: it outlives it
     std::unique_ptr<model::Backend> backend;
-    slack::SlackBackend            *slack      = nullptr; // backend, a Slack workspace
-    claude::Backend                *claude     = nullptr; // backend, a Claude Code workspace
-    plat::TimerId                   retryTimer = 0;
-    net::RequestId                  iconReq    = 0;
-    model::ConvRef                  lastOpen   = model::kNoConv; // shown when it was left
-    bool                            live       = false;          // connected once
+    slack::SlackBackend            *slack          = nullptr; // backend, a Slack workspace
+    claude::Backend                *claude         = nullptr; // backend, a Claude Code workspace
+    plat::TimerId                   retryTimer     = 0;
+    net::RequestId                  iconReq        = 0;
+    model::ConvRef                  lastOpen       = model::kNoConv; // shown when it was left
+    bool                            live           = false;          // connected once
     bool                            connectionLost = false;
 #ifdef MSGA_MULTIBACKEND
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
@@ -116,7 +116,6 @@ Accounts::Accounts(
     // The links live in the Claude Code workspace's files (links.json) and
     // fetch the askers' files into its cache.
     plat::App        &pa    = ctx.app.platform();
-    _networkOffline         = !pa.networkOnline().value_or(true);
     const std::string data  = identity::dataDir(pa);
     const std::string cache = identity::cacheDir(pa);
     _links                  = std::make_unique<claude::Links>(
