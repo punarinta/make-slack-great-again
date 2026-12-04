@@ -522,8 +522,21 @@ struct Backend::Impl {
             }
             m.extras().files.push_back(std::move(file));
         }
-        // Link previews (OpenGraph).
+        // Link previews (OpenGraph), and links to an image: the image itself,
+        // as Slack's unfurl of one (its size in metadata.images, by URL).
         for (json::Value e : meta["embeds"]) {
+            if (e["type"].str() == "image") {
+                model::Attachment at;
+                at.linkPreview         = true;
+                at.link                = own(e["url"]);
+                at.image               = at.link;
+                const json::Value size = meta["images"][e["url"].str()];
+                at.imageWidth          = int32_t(size["width"].integer());
+                at.imageHeight         = int32_t(size["height"].integer());
+                if (!at.image.empty())
+                    m.extras().attachments.push_back(std::move(at));
+                continue;
+            }
             if (e["type"].str() != "opengraph")
                 continue;
             const json::Value d = e["data"];
@@ -774,6 +787,15 @@ struct Backend::Impl {
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         crtMode                = own(boot.config.root()["CollapsedThreads"]);
+        // The team's picture, when it has one: its update time in the URL, so
+        // a new picture is a new download (Accounts caches it by URL). A
+        // removed one (0) drops the cached copy shown before connecting.
+        if (const int64_t at = team["last_team_icon_update"].integer(); at > 0)
+            store.workspaceIcon = str::concat(
+                {creds().server, "/api/v4/teams/", creds().teamId, "/image?_=", str::number(at)}
+            );
+        else
+            store.workspaceIcon.clear();
         applyPrefs(boot.prefs.root());
         crtSync();
 
