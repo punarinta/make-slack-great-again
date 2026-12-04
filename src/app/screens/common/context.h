@@ -134,7 +134,9 @@ struct Context {
 
     // The open Store's users folded for the people pickers, one copy for
     // all of them.
-    PeopleIndex people;
+    PeopleIndex                              people;
+    // Route a Slack deep link or permalink. False leaves the URL to its system handler.
+    std::function<bool(const std::string &)> openSlackLink;
 
     bool unreadHeld(ConvRef conv, Ts root) const {
         for (const UnreadHold &h : unreadHolds)

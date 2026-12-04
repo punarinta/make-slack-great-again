@@ -363,6 +363,7 @@ contextFor(const screens::Context &base, model::Store &store, model::Backend &ba
         new screens::Context{base.app, store, backend, base.images, {}, {}, {}, {}, {}}
     );
     c->openUrl        = base.openUrl;
+    c->openSlackLink  = base.openSlackLink;
     c->profileHover   = base.profileHover;
     c->window         = base.window;
     c->linkPreviews   = base.linkPreviews;
@@ -410,6 +411,36 @@ std::string quotedForward(
     }
     return out;
 }
+
+class SlackFileShareDialog final : public Dialog {
+public:
+    SlackFileShareDialog(
+        screens::Context &ctx, const std::string &name, std::function<void(ConvRef, UserRef)> share
+    )
+        : Dialog(tr("Share Slack file")) {
+        content()->add<Label>(name, Font::Body, C::FormText);
+        _picker    = content()->add<ConvSelector>(ctx);
+        auto *send = makeButton(tr("Share"), V::Primary);
+        send->setEnabled(false);
+        _picker->onPick = [send](const Target *t) { send->setEnabled(t != nullptr); };
+        send->onClick   = [this, share = std::move(share)] {
+            if (const Target *target = _picker->target()) {
+                share(target->conv, target->person);
+                accept();
+            }
+        };
+        addButtonRow(send, makeButton(tr("Cancel"), V::Secondary));
+    }
+
+    void focusPicker() { _picker->edit().focus(); }
+    void willClose() override {
+        _picker->closeList();
+        Dialog::willClose();
+    }
+
+private:
+    ConvSelector *_picker;
+};
 
 class ForwardDialog final : public Dialog {
 public:
@@ -1114,6 +1145,19 @@ private:
 };
 
 } // namespace
+
+Popup *showSlackFileShareDialog(
+    screens::Context                     &ctx,
+    ui::Window                           &w,
+    const std::string                    &name,
+    std::function<void(ConvRef, UserRef)> share
+) {
+    auto  dialog = std::make_unique<SlackFileShareDialog>(ctx, name, std::move(share));
+    auto *opened = dialog.get();
+    w.showPopup(std::move(dialog));
+    opened->focusPicker();
+    return opened;
+}
 
 Popup *showForwardDialog(
     screens::Context                        &ctx,

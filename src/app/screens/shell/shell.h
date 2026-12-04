@@ -287,6 +287,7 @@ public:
     // until the conversations arrive. On while signed in with none yet.
     bool waiting() const { return _waiting; }
     // App-level plat events: tray, notification clicks, second instances.
+    bool openSlackLink(const std::string &url);
     void handleAppEvent(const plat::Event &e);
 
     Sidebar                    &sidebar() { return *_sidebar; }
@@ -356,6 +357,13 @@ public:
 #endif
 
 private:
+    void        openSlackFile(const std::string &id, bool share);
+    std::string _pendingSlackLink;
+    void        cancelMessageJump();
+    uint64_t    _messageJump = 0;
+#ifdef MSGA_HAVE_MESSAGES
+    void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
+#endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);

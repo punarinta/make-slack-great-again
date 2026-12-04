@@ -171,6 +171,7 @@ public:
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
+    void loadFile(const std::string &id, FileDone done) override;
     void loadConversationFiles(
         model::ConvRef conv, int page, std::function<void(FilesPage)> done
     ) override;
