@@ -1,4 +1,5 @@
 #include "app/agent_cli/catalog.h"
+#include "app/agent_cli/mentions.h"
 
 #include "app/model/store.h"
 #include "app/mrkdwn/mrkdwn.h"
@@ -1527,29 +1528,16 @@ void withAuthorNames(W &out, V node, const model::Store &store) {
             if (!node.has("bot_name") && user.bot && !user.name.empty())
                 put(out, "bot_name", user.name);
         }
-        // Who each <@USER> in the text is, so that a reader needs no lookup.
-        const auto                    body = text(node, "text");
-        std::vector<std::string_view> named;
-        for (size_t at = body.find("<@"); at != body.npos && !node.has("mentions");
-             at        = body.find("<@", at + 2)) {
-            const auto end = body.find_first_of("|>", at);
-            if (end == body.npos)
-                break;
-            const auto who = body.substr(at + 2, end - at - 2);
-            const auto ref = store.findUser(who);
-            if (ref == model::kNoUser || std::ranges::find(named, who) != named.end())
-                continue;
-            const auto &user = store.user(ref);
-            const auto &real = user.realName.empty() ? user.profileName : user.realName;
-            if (real.empty() && user.name.empty())
-                continue;
-            if (named.empty())
-                out.key("mentions").beginObject();
-            named.push_back(who);
-            out.key(who).value(real.empty() ? user.name : real);
+        if (!node.has("mentions")) {
+            writeMentions(out, text(node, "text"), [&](S id) -> S {
+                const auto ref = store.findUser(id);
+                if (ref == model::kNoUser)
+                    return {};
+                const auto &user = store.user(ref);
+                const auto &real = user.realName.empty() ? user.profileName : user.realName;
+                return real.empty() ? user.name : real;
+            });
         }
-        if (!named.empty())
-            out.endObject();
     }
     out.endObject();
 }

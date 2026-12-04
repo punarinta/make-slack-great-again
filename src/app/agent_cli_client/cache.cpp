@@ -3,6 +3,7 @@
 #include "app/agent_cli_client/unicode.h"
 #include "app/agent_cli_client/environment.h"
 
+#include "app/agent_cli/mentions.h"
 #include "app/cache/workspace_format.h"
 #include "base/file.h"
 #include "base/process.h"
@@ -606,24 +607,11 @@ struct Message {
         w.endArray().key("subtype").value(subtype).key("bot_name").value(bot);
         w.key("username").value(person ? person->handle : View{});
         w.key("permalink").value(permalink).key("edited").value(edited);
-        // Who each <@USER> in the text is, so that a reader needs no lookup.
-        std::vector<View> named;
-        for (size_t at = text.find("<@"); at != text.npos; at = text.find("<@", at + 2)) {
-            const auto end = text.find_first_of("|>", at);
-            if (end == text.npos)
-                break;
-            const auto  who  = View(text).substr(at + 2, end - at - 2);
-            const auto *user = dir.user(who);
-            if (!user || (user->name.empty() && user->handle.empty()) ||
-                std::ranges::find(named, who) != named.end())
-                continue;
-            if (named.empty())
-                w.key("mentions").beginObject();
-            named.push_back(who);
-            w.key(who).value(user->name.empty() ? user->handle : user->name);
-        }
-        if (!named.empty())
-            w.endObject();
+        agent_cli::writeMentions(w, text, [&](View id) -> View {
+            if (const auto *user = dir.user(id))
+                return user->name.empty() ? user->handle : user->name;
+            return {};
+        });
         w.endObject();
     }
 };
