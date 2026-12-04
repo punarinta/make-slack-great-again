@@ -517,6 +517,7 @@ private:
 // The windowed frame: the right panel keeps 4 px off the window's right and
 // bottom edges unless maximized, full screen or flush (window decorations
 // turned off), and the rail colour shows there (a nav-coloured margin).
+// macOS goes without: the window's own rounded frame edges the panel.
 class InsetPane final : public View {
 public:
     explicit InsetPane(bool flushEdges) : _flushEdges(flushEdges) {}
@@ -528,8 +529,13 @@ public:
         p.fillRect({0, 0, width() - pad.r, height() - pad.b}, color(C::Surface));
     }
     void layout() override {
+#ifdef __APPLE__
+        constexpr bool kNoMargin = true;
+#else
+        constexpr bool kNoMargin = false;
+#endif
         const bool edge =
-            _flushEdges ||
+            kNoMargin || _flushEdges ||
             (window() && (window()->native().isMaximized() || window()->native().isFullscreen()));
         const float want = edge ? 0 : 4;
         if (currentStyle().pad.r != want || currentStyle().pad.b != want) {
