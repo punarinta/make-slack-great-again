@@ -16,6 +16,22 @@
 
 namespace cli {
 namespace {
+std::optional<Command> desktopCommand(const Args &args) {
+    if (auto catalog = catalogCommand(args))
+        return catalog;
+    return fastCommand(args);
+}
+
+std::optional<Reply> forward(
+    Remote &remote, const std::string &host, const Command &command, bool useSession
+) {
+    const auto until = Clock::now() + std::chrono::seconds(command.timeout);
+    if (useSession)
+        if (auto reply = remote.run(host, command, until))
+            return reply;
+    return remoteCommand(host, command, until);
+}
+
 std::optional<Reply> runFast(
     Desktop                   &desktop,
     Remote                    &remote,
@@ -23,43 +39,25 @@ std::optional<Reply> runFast(
     const std::string         &host,
     std::optional<std::string> input = {}
 ) {
-    if (host.empty())
+    if (host.empty()) {
         if (auto status = capabilities(args))
             return status;
-    if (!host.empty() && !args.empty() && args[0] == "capabilities") {
+        if (auto cached = runCached(args))
+            return cached;
+    } else if ((!args.empty() && args[0] == "capabilities") || cacheCommand(args)) {
         const Command command{.kind = Command::Cached, .arguments = args};
-        return remoteCommand(host, command, Clock::now() + std::chrono::seconds(command.timeout));
+        return forward(remote, host, command, args[0] != "open" && args[0] != "capabilities");
     }
-    if (cacheCommand(args)) {
-        if (host.empty())
-            return runCached(args);
-        const Command command{.kind = Command::Cached, .arguments = args};
-        const auto    until = Clock::now() + std::chrono::seconds(command.timeout);
-        if (args[0] != "open")
-            if (auto reply = remote.run(host, command, until))
-                return reply;
-        return remoteCommand(host, command, until);
-    }
-    if (auto catalog = catalogCommand(args)) {
-        const auto until = Clock::now() + std::chrono::seconds(catalog->timeout);
-        catalog->input   = std::move(input);
-        if (!host.empty()) {
-            if (!catalog->mutation)
-                if (auto reply = remote.run(host, *catalog, until))
-                    return reply;
-            return remoteCommand(host, *catalog, until);
-        }
-        return runCatalog(desktop, *catalog, until);
-    }
-    auto command = fastCommand(args);
+    auto command = desktopCommand(args);
     if (!command)
         return {};
+    if (command->kind == Command::Catalog)
+        command->input = std::move(input);
+    if (!host.empty())
+        return forward(remote, host, *command, !command->mutation);
     const auto until = Clock::now() + std::chrono::seconds(command->timeout);
-    if (!host.empty()) {
-        if (auto reply = remote.run(host, *command, until))
-            return reply;
-        return remoteCommand(host, *command, until);
-    }
+    if (command->kind == Command::Catalog)
+        return runCatalog(desktop, *command, until);
     auto reply = desktop.run(*command, until);
     if (reply && reply->attachment) {
         const int fd = reply->attachment.get();
@@ -456,25 +454,25 @@ Reply route(
     // read and search answer from the cache while it can and from Slack otherwise.
     if (auto live = liveForm(args); !live.empty()) {
         std::optional<Reply> cached;
-        if (cacheCommand(args)) {
-            cached = runFast(desktop, remote, args, host);
-            if (cached && !cacheCannotAnswer(args, *cached))
-                return std::move(*cached);
-        }
+        if (host.empty())
+            cached = runCached(args);
+        else if (cacheCommand(args))
+            cached = forward(
+                remote, host, Command{.kind = Command::Cached, .arguments = args}, true
+            );
+        if (cached && !cacheCannotAnswer(args, *cached))
+            return std::move(*cached);
         if (!cached || start || !host.empty() || desktopRunning())
             args = std::move(live);
         else
             return std::move(*cached);
     }
-    if (start && (catalogCommand(args) || fastCommand(args))) {
-        const auto catalog = catalogCommand(args);
-        const auto command = catalog ? catalog : fastCommand(args);
-        const auto until   = Clock::now() + std::chrono::seconds(command->timeout);
+    if (auto command = start ? desktopCommand(args) : std::nullopt) {
+        const auto until = Clock::now() + std::chrono::seconds(command->timeout);
         if (!host.empty()) {
-            auto forwarded      = *command;
-            forwarded.arguments.insert(forwarded.arguments.begin() + 1, "--start-app");
-            forwarded.input     = std::move(input);
-            if (auto reply = remoteCommand(host, forwarded, until))
+            command->arguments.insert(command->arguments.begin() + 1, "--start-app");
+            command->input = std::move(input);
+            if (auto reply = remoteCommand(host, *command, until))
                 return std::move(*reply);
             return error(10, "remote-helper-unavailable");
         }
