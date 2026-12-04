@@ -1,4 +1,5 @@
 #include "app/agent_cli_client/cache.h"
+#include "app/agent_cli_client/input.h"
 #include "app/agent_cli_client/unicode.h"
 #include "app/agent_cli_client/environment.h"
 
@@ -85,10 +86,9 @@ std::optional<Options> parseOptions(const Args &args) {
         }
         const auto eq  = word.find('=');
         const View key = word.substr(0, eq);
-        if (eq == View::npos &&
-            (i + 1 == args.size() || (args[i + 1] != "-" && args[i + 1].starts_with('-'))))
+        View       value;
+        if (!optionValue(args, i, eq, value))
             return {};
-        const View value = eq == View::npos ? View(args[++i]) : word.substr(eq + 1);
         if (key == "--workspace")
             out.workspace = value;
         else if (key == "--thread" && out.command == "read" && timestamp(value))
@@ -96,9 +96,7 @@ std::optional<Options> parseOptions(const Args &args) {
         else if (key == "--in" && out.command == "search")
             out.conversation = value;
         else if (key == "--limit" && out.command != "find") {
-            const auto count =
-                std::from_chars(value.data(), value.data() + value.size(), out.limit);
-            if (count.ec != std::errc{} || count.ptr != value.data() + value.size() || !out.limit)
+            if (!parseInteger(value, out.limit) || !out.limit)
                 return {};
         } else
             return {};

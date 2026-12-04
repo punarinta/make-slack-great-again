@@ -7,6 +7,17 @@
 
 namespace cli {
 
+bool optionValue(const Args &args, size_t &i, size_t equals, std::string_view &value) {
+    if (equals != std::string_view::npos) {
+        value = std::string_view(args[i]).substr(equals + 1);
+    } else {
+        if (i + 1 == args.size() || (args[i + 1] != "-" && args[i + 1].starts_with('-')))
+            return false;
+        value = args[++i];
+    }
+    return true;
+}
+
 std::optional<Reply>
 readBody(std::string_view name, const std::optional<std::string> &input, std::string &body) {
     constexpr size_t limit = 4 * 12000 + 1024;

@@ -12,7 +12,6 @@
 #include "app/agent_cli_client/unicode.h"
 
 #include <algorithm>
-#include <charconv>
 #include <map>
 #include <set>
 #include <span>
@@ -123,13 +122,8 @@ View optionName(View field) {
     return field;
 }
 
-bool numeric(View input, int64_t &value) {
-    const auto parsed = std::from_chars(input.data(), input.data() + input.size(), value);
-    return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size();
-}
-
 bool positive(View input, int64_t &value) {
-    return numeric(input, value) && value > 0;
+    return parseInteger(input, value) && value > 0;
 }
 
 struct Parsed {
@@ -204,11 +198,9 @@ std::optional<Parsed> parse(const Args &args) {
             result.change |= key == "apply" || key == "send";
             continue;
         }
-        if (negative ||
-            (eq == View::npos &&
-             (i + 1 == args.size() || (args[i + 1] != "-" && args[i + 1].starts_with('-')))))
+        View value;
+        if (negative || !optionValue(args, i, eq, value))
             return {};
-        const View value = eq == View::npos ? View(args[++i]) : word.substr(eq + 1);
         if (key == "workspace")
             result.workspace = value;
         else if (key == "timeout") {
@@ -237,7 +229,7 @@ std::optional<Parsed> parse(const Args &args) {
                 haveLimit |= key == "limit";
             } else if (key == "date_due") {
                 int64_t epoch = 0;
-                if (!numeric(value, epoch))
+                if (!parseInteger(value, epoch))
                     return {};
                 fields.key(key).value(epoch);
             } else if (key == "channels" || key == "users") {

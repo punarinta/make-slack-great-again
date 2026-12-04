@@ -9,7 +9,6 @@
 #include "base/utf8.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cstdio>
 #include <map>
 #include <set>
@@ -28,17 +27,12 @@ struct ReadOptions {
     std::optional<sys_days> since;
 };
 
-bool number(View text, int64_t &value) {
-    const auto n = std::from_chars(text.data(), text.data() + text.size(), value);
-    return n.ec == std::errc{} && n.ptr == text.data() + text.size();
-}
-
 std::optional<sys_days> date(View text) {
     if (text.size() != 10 || text[4] != '-' || text[7] != '-')
         return {};
     int64_t y = 0, m = 0, d = 0;
-    if (!number(text.substr(0, 4), y) || !number(text.substr(5, 2), m) ||
-        !number(text.substr(8, 2), d) || y < 1)
+    if (!parseInteger(text.substr(0, 4), y) || !parseInteger(text.substr(5, 2), m) ||
+        !parseInteger(text.substr(8, 2), d) || y < 1)
         return {};
     const year_month_day day{year(int(y)), month(unsigned(m)), std::chrono::day(unsigned(d))};
     return day.ok() ? std::optional<sys_days>(sys_days(day)) : std::nullopt;
@@ -48,7 +42,7 @@ std::optional<sys_days> date(View text) {
 int64_t spanDays(View text) {
     int64_t count = 0;
     if (text.size() < 2 || text.size() > 7 || text[0] == '0' ||
-        !number(text.substr(0, text.size() - 1), count) || count < 1)
+        !parseInteger(text.substr(0, text.size() - 1), count) || count < 1)
         return 0;
     const char unit = text.back();
     return count * (unit == 'd' ? 1 : unit == 'w' ? 7 : unit == 'm' ? 30 : unit == 'y' ? 365 : 0);
@@ -82,11 +76,10 @@ std::optional<ReadOptions> parse(const Args &args) {
             options.activity = true;
         else if (word != "--allow-stale") {
             const auto eq = word.find('=');
-            if (eq == View::npos &&
-                (i + 1 == args.size() || (args[i + 1] != "-" && args[i + 1].starts_with('-'))))
+            const auto key = word.substr(0, eq);
+            View       value;
+            if (!optionValue(args, i, eq, value))
                 return {};
-            const auto key   = word.substr(0, eq);
-            const View value = eq == View::npos ? View(args[++i]) : word.substr(eq + 1);
             if (key == "--workspace")
                 options.workspace = value;
             else if (key == "--cursor" && !options.confirm && !options.open)
@@ -97,7 +90,7 @@ std::optional<ReadOptions> parse(const Args &args) {
                 options.query = value;
                 positional    = true;
             } else if (key == "--after" && options.confirm) {
-                if (!number(value, options.after) || options.after <= 0 ||
+                if (!parseInteger(value, options.after) || options.after <= 0 ||
                     options.after > INT64_MAX / 1000000)
                     return {};
             } else if (key == "--thread" && !options.open)
@@ -110,12 +103,12 @@ std::optional<ReadOptions> parse(const Args &args) {
                     return {};
             } else if (key == "--timeout") {
                 int64_t count = 0;
-                if (!number(value, count) || count <= 0)
+                if (!parseInteger(value, count) || count <= 0)
                     return {};
                 options.timeout = int(std::min<int64_t>(count, 3600));
             } else if (key == "--limit" && !options.confirm && !options.open) {
                 int64_t count = 0;
-                if (number(value, count) && count > 0) {
+                if (parseInteger(value, count) && count > 0) {
                     options.limit      = count;
                     options.windowDays = 0;
                 } else {

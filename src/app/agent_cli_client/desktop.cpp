@@ -1,9 +1,9 @@
 #include "app/agent_cli_client/client.h"
 #include "app/agent_cli_client/environment.h"
+#include "app/agent_cli_client/input.h"
 #include "app/agent_cli_client/unicode.h"
 
 #include <algorithm>
-#include <charconv>
 #include <thread>
 
 #include "app/identity.h"
@@ -26,34 +26,28 @@ std::optional<Command> fastCommand(const Args &words) {
     } else
         return {};
     bool live = false;
-    while (i < words.size()) {
-        const std::string_view word = words[i++];
+    for (; i < words.size(); ++i) {
+        const std::string_view word = words[i];
         if (word == "--live" && cmd.kind == Command::Status) {
             live = true;
             continue;
         }
-        const auto  eq  = word.find('=');
-        const auto  key = word.substr(0, eq);
-        std::string value;
-        if (eq != word.npos)
-            value = word.substr(eq + 1);
-        else if (i < words.size() && (words[i] == "-" || !words[i].starts_with('-')))
-            value = words[i++];
-        else
+        const auto       eq = word.find('=');
+        const auto       key = word.substr(0, eq);
+        std::string_view value;
+        if (!optionValue(words, i, eq, value))
             return {};
         if (key == "--workspace" && cmd.kind != Command::Workspaces)
-            cmd.workspace = std::move(value);
+            cmd.workspace = value;
         else if (key == "--timeout") {
-            int        seconds = 0;
-            const auto parsed = std::from_chars(value.data(), value.data() + value.size(), seconds);
-            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
-                seconds <= 0)
+            int seconds = 0;
+            if (!parseInteger(value, seconds) || seconds <= 0)
                 return {};
             cmd.timeout = std::min(seconds, 3600);
         } else if (cmd.kind == Command::Download && key == "--file-id")
-            cmd.file = std::move(value);
+            cmd.file = value;
         else if (cmd.kind == Command::Download && (key == "--out" || key == "--output"))
-            cmd.out = std::move(value);
+            cmd.out = value;
         else
             return {}; // Includes startup, cache access, aliases and every mutation.
     }
