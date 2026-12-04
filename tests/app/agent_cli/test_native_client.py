@@ -292,6 +292,9 @@ class ClientTest(unittest.TestCase):
         first, second = f"{sent}.000000", f"{sent + 1}.000000"
         shown = time.strftime("%Y-%m-%d 22:13", time.gmtime(sent))
 
+        marked = ("hit <@UPAT> &amp; <@UNONE> in <#CROOM|engineering>: <https://x.test/a|the doc> "
+                  "<https://x.test/b> 1 &lt; 2 <not a link>")
+
         def rows(request):
             result = {"status": "done", "workspace": TEAM}
             if request["action"] == "read":
@@ -304,7 +307,8 @@ class ClientTest(unittest.TestCase):
             if request["action"] == "search":
                 return dict(result, next_cursor="p:2", messages=[{
                     "ts": second, "channel": ROOM, "user": "URIVER",
-                    "user_id": "URIVER", "username": "river", "text": "hit",
+                    "user_id": "URIVER", "username": "river", "text": marked,
+                    "mentions": {"UPAT": "Pat Lee"},
                 }])
             raise AssertionError(request)
 
@@ -343,8 +347,13 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(self.jobs[-1]["action"], "search")
         lines = found.stdout.splitlines()
         self.assertEqual(lines[1].split("\t"), ["ts", "time_utc", "author", "channel", "notes", "text"])
-        self.assertEqual(lines[2].split("\t"),
-                         [second, shown, "river", ROOM, "", "hit"])
+        # Slack's markup reads as text: the desktop names the people, --json keeps the markup.
+        self.assertEqual(lines[2].split("\t"), [
+            second, shown, "river", ROOM, "",
+            "hit @Pat Lee & <@UNONE> in #engineering: the doc (https://x.test/a) "
+            "https://x.test/b 1 < 2 <not a link>",
+        ])
+        self.assertEqual(self.assert_ok(run("search", "hit", "--json"))["messages"][0]["text"], marked)
         self.assertEqual(lines[3], "# more: repeat with --cursor p:2")
         # A window cut at --limit says so.
         self.live_job = lambda request: dict(rows(request), messages=[

@@ -100,6 +100,26 @@ TEST("agent_cli_live: history uses the bound account and returns Slack paginatio
     CHECK(calls("conversations.history") == 1);
 }
 
+TEST("agent_cli_live: a read names the people its messages mention") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop     desktop;
+    model::User author;
+    author.id       = "U02";
+    author.name     = "fixture";
+    author.realName = "Fixture Author";
+    desktop.store.addUser(std::move(author));
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U01","text":"<@U02> and <@U02|x> and <@U09>"},{"ts":"1700000000.012346","user":"U01","text":"nobody"}]}])"
+    );
+    desktop.start(R"("action":"read","channel":"C01","limit":2)");
+    REQUIRE(desktop.finish());
+    const auto messages = desktop.output.root()["messages"];
+    CHECK_STR(json::write(messages[0]["mentions"]), R"({"U02":"Fixture Author"})");
+    CHECK_STR(messages[0]["text"].str(), "<@U02> and <@U02|x> and <@U09>");
+    CHECK(!messages[1].has("mentions"));
+}
+
 TEST("agent_cli_live: reads share one sign-in check, changes and status repeat it") {
     REQUIRE(!fakeslack::server().empty());
     Desktop     desktop;

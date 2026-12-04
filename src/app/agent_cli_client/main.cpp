@@ -76,6 +76,66 @@ void field(std::string &out, std::string_view text) {
             out += c;
     }
 }
+// Slack's markup as a person reads it: <@U1> as @Name (names from `mentions`),
+// <#C1|room> as #room, <https://x|label> as label (https://x), entities as characters.
+std::string readable(std::string_view text, json::Value mentions) {
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        const auto open = text.find_first_of("<&", at);
+        out += text.substr(at, open - at);
+        if (open == text.npos)
+            break;
+        at = open + 1;
+        if (text[open] == '&') {
+            const std::pair<std::string_view, char> entities[] = {
+                {"amp;", '&'}, {"lt;", '<'}, {"gt;", '>'}
+            };
+            char decoded = '&';
+            for (const auto &[word, value] : entities)
+                if (text.substr(at).starts_with(word)) {
+                    decoded = value;
+                    at += word.size();
+                    break;
+                }
+            out += decoded;
+            continue;
+        }
+        const auto close = text.find('>', at);
+        if (close == text.npos || close == at) {
+            out += '<';
+            continue;
+        }
+        const auto token = text.substr(at, close - at);
+        const auto bar   = token.find('|');
+        const auto head  = token.substr(0, bar);
+        const auto label = bar == token.npos ? std::string_view() : token.substr(bar + 1);
+        std::string shown;
+        if (head.starts_with("@")) {
+            const auto name = mentions[head.substr(1)].str(label);
+            if (!name.empty())
+                shown = "@" + std::string(name);
+        } else if (head.starts_with("#")) {
+            if (!label.empty())
+                shown = "#" + std::string(label);
+        } else if (head.starts_with("!")) {
+            if (!label.empty())
+                shown = label;
+            else if (head.find('^') == head.npos)
+                shown = "@" + std::string(head.substr(1));
+        } else if (head.find("://") != head.npos || head.starts_with("mailto:")) {
+            shown = label.empty() || label == head
+                        ? std::string(head)
+                        : std::string(label) + " (" + std::string(head) + ")";
+        }
+        if (shown.empty()) {
+            out += '<';
+            continue;
+        }
+        out += shown;
+        at = close + 1;
+    }
+    return out;
+}
 // The messages of a read or search result, one line each: what an agent reads, without
 // the fields it filters away (repeated IDs, permalinks, empty lists). --json keeps all.
 std::optional<std::string> messageLines(std::string_view json) {
@@ -173,7 +233,7 @@ std::optional<std::string> messageLines(std::string_view json) {
             notes += ":x" + std::to_string(reaction["count"].exactInteger());
         }
         out += notes + '\t';
-        field(out, row["text"].str());
+        field(out, readable(row["text"].str(), row["mentions"]));
         out += '\n';
     }
     if (const auto replies = root["thread_replies"]; replies["incomplete"].boolean())

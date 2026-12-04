@@ -110,6 +110,17 @@ class NativeCacheTest(unittest.TestCase):
         found = run("search", "GREEN bright", "--in", "#engineering", "--allow-stale")
         self.assertEqual(found.stdout.splitlines()[1], "ts\ttime_utc\tauthor\tchannel\tnotes\ttext")
         self.assertEqual(found.stdout.splitlines()[2].split("\t")[3], ROOM)
+        # A cached mention carries the person's name from the cached directory.
+        path = self.workspace / "messages" / (ROOM + ".json")
+        messages = json.loads(path.read_text())
+        users = json.loads((self.workspace / "users.json").read_text())["u"]
+        person = next(u for u in users if u[2])
+        messages["m"][1][6] = f"ask <@{person[0]}> or <@UNOBODY>"
+        path.write_text(json.dumps(messages))
+        named = self.invoke([self.native], ("read", ROOM, "--allow-stale"))[1]["messages"]
+        self.assertEqual([m["mentions"] for m in named if "mentions" in m], [{person[0]: person[2]}])
+        self.assertIn(f"\task @{person[2]} or <@UNOBODY>\n", run("read", ROOM, "--allow-stale").stdout)
+        proc = run("read", ROOM, "--allow-stale")
         # Errors stay JSON on stderr, and a session wraps the lines as one JSON string.
         missing = run("read", "#nowhere", "--allow-stale")
         self.assertEqual((missing.returncode, json.loads(missing.stderr)["error"]), (13, "not-found"))
