@@ -246,7 +246,7 @@ TEST("backend: connect adds every channel with one Roster emit") {
 }
 
 // The team's picture: its image URL (with the update time) when it has one,
-// none when it has not.
+// none when it has not (a removed one's cached copy dropped).
 TEST("backend: connect gives the team's picture as the workspace icon") {
     const std::string &base = fakellm::server();
     if (base.empty()) {
@@ -273,6 +273,8 @@ TEST("backend: connect gives the team's picture as the workspace icon") {
         creds.token  = "tok";
         creds.userId = "U1";
         creds.teamId = "T1";
+
+        store.workspaceIcon = "/cache/old-picture.img"; // shown before connecting
         mattermost::Backend b(store, app(), client, creds);
         bool                done = false, ok = false;
         b.connect([&](bool success, const std::string &) {

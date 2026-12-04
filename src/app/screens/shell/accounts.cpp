@@ -658,11 +658,13 @@ void Accounts::connect(uint64_t serial) {
             // Keep the record's name and icon in step with the server's.
             if (const auth::WorkspaceRecord *rec = _store.find(r->key)) {
                 const std::string &icon = r->store.workspaceIcon;
+                // None at all: the server's picture was removed.
                 if (rec->displayName != r->store.workspaceName ||
-                    (screens::RemoteImages::isRemote(icon) && rec->iconUrl != icon)) {
+                    (screens::RemoteImages::isRemote(icon) && rec->iconUrl != icon) ||
+                    (icon.empty() && !rec->iconUrl.empty())) {
                     auth::WorkspaceRecord x = *rec;
                     x.displayName           = r->store.workspaceName;
-                    if (screens::RemoteImages::isRemote(icon))
+                    if (screens::RemoteImages::isRemote(icon) || icon.empty())
                         x.iconUrl = icon;
                     _store.save(std::move(x));
                     refreshRail();

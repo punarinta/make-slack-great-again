@@ -734,11 +734,14 @@ struct Backend::Impl {
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         // The team's picture, when it has one: its update time in the URL, so
-        // a new picture is a new download (Accounts caches it by URL).
+        // a new picture is a new download (Accounts caches it by URL). A
+        // removed one (0) drops the cached copy shown before connecting.
         if (const int64_t at = team["last_team_icon_update"].integer(); at > 0)
             store.workspaceIcon = str::concat(
                 {creds().server, "/api/v4/teams/", creds().teamId, "/image?_=", str::number(at)}
             );
+        else
+            store.workspaceIcon.clear();
         applyPrefs(boot.prefs.root());
 
         addChannels(boot.channels.root(), boot.members.root(), false);
