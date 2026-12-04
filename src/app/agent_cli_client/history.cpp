@@ -5,7 +5,6 @@
 #include "app/agent_cli_client/unicode.h"
 #include "app/agent_cli_client/input.h"
 #include "app/agent_cli_client/environment.h"
-#include "base/process.h"
 #include "base/utf8.h"
 
 #include <algorithm>
@@ -615,20 +614,7 @@ std::optional<Reply> runHistory(Desktop &desktop, const Command &command, Deadli
         const auto exe = desktopExecutable();
         if (exe.empty())
             return error(11, "msga-executable-not-found");
-        base::Process app;
-        if (!app.start(exe, {std::string(options->query)}))
-            return error(16, "unreadable-local-data");
-        json::Writer w;
-        w.beginObject()
-            .key("open_requested")
-            .value(true)
-            .key("workspace")
-            .value(team)
-            .key("channel")
-            .value(link->channel)
-            .key("target_ts")
-            .value(formatTimestamp(target));
-        return Reply(0, w.endObject().take());
+        return link->open(exe, options->query, team);
     }
     const auto query = link ? View(link->channel) : options->query;
     // A #channel or @person the desktop already lists by this name needs no directory request.

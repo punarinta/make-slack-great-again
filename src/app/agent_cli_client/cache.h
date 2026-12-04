@@ -7,11 +7,16 @@ namespace cli {
 struct MessageLink {
     std::string team, host, channel;
     int64_t     target = 0, root = 0;
+
+    bool  matchesWorkspace(std::string_view id, std::string_view workspaceHost) const;
+    Reply open(const std::string &executable, std::string_view url,
+               std::string_view workspace) const;
 };
 
 int64_t                    slackTimestamp(std::string_view value);
 std::string                formatTimestamp(int64_t value);
 std::optional<MessageLink> parsePermalink(std::string_view input);
+Reply                      unverifiedPermalinkWorkspace();
 bool                       isActivity(std::string_view subtype);
 std::string                cachedConversation(std::string_view team, std::string_view channel);
 // The ID of the one channel the desktop lists under this exact #name, or empty.

@@ -309,7 +309,7 @@ matchingWorkspaces(json::Value listed, View selector, const MessageLink *link) {
     for (const auto row : listed) {
         const auto id = row["id"].str();
         if (!validId(id, "TE") ||
-            (link && (link->team.empty() ? row["host"].str() != link->host : id != link->team)))
+            (link && !link->matchesWorkspace(id, row["host"].str())))
             continue;
         if (!key.empty()) {
             if (casefold(id) == key)
@@ -354,19 +354,9 @@ std::optional<Reply> requireOneWorkspace(std::vector<json::Value> &rows, bool pr
 std::optional<Reply> selectLiveWorkspace(
     Desktop &desktop, View workspace, Deadline until, std::string &team, const MessageLink *link
 ) {
-    const auto mismatch = [] {
-        json::Writer w;
-        w.beginObject()
-            .key("error")
-            .value("permalink-workspace-not-verified")
-            .key("hint")
-            .value("Check the selected workspace or use read --live.")
-            .endObject();
-        return Reply(13, w.take());
-    };
     if (validId(workspace, "TE")) {
         if (link && !link->team.empty() && link->team != workspace)
-            return mismatch();
+            return unverifiedPermalinkWorkspace();
         if (link && link->team.empty()) {
             json::Writer status;
             status.beginObject().key("action").value("status").key("workspace").value(workspace);
@@ -383,7 +373,7 @@ std::optional<Reply> selectLiveWorkspace(
             if (identity.root()["workspace"].str() != workspace ||
                 identity.root()["workspace_host"].str() != link->host ||
                 identity.root()["status"].str() != "done")
-                return mismatch();
+                return unverifiedPermalinkWorkspace();
         }
         team = workspace;
         return {};
@@ -398,7 +388,7 @@ std::optional<Reply> selectLiveWorkspace(
         return error(16, "failed-to-list-workspaces");
     auto rows = matchingWorkspaces(doc.root()["workspaces"], workspace, link);
     if (rows.empty() && link)
-        return mismatch();
+        return unverifiedPermalinkWorkspace();
     if (rows.empty() && !workspace.empty()) {
         json::Writer w;
         w.beginObject().key("error").value("workspace-not-found").key("candidates").beginArray();

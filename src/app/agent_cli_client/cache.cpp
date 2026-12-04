@@ -841,6 +841,30 @@ std::string formatTimestamp(int64_t value) {
 std::optional<MessageLink> parsePermalink(View input) {
     return permalink(input);
 }
+bool MessageLink::matchesWorkspace(View id, View workspaceHost) const {
+    return team.empty() ? host == workspaceHost : team == id;
+}
+Reply unverifiedPermalinkWorkspace() {
+    return rejection(
+        13, "permalink-workspace-not-verified", "Check the selected workspace or use read --live."
+    );
+}
+Reply MessageLink::open(const std::string &executable, View url, View workspace) const {
+    base::Process app;
+    if (!app.start(executable, {std::string(url)}))
+        return error(16, "unreadable-local-data");
+    Writer out;
+    out.beginObject()
+        .key("open_requested")
+        .value(true)
+        .key("workspace")
+        .value(workspace)
+        .key("channel")
+        .value(channel)
+        .key("target_ts")
+        .value(stamp(target));
+    return Reply(0, out.endObject().take());
+}
 bool isActivity(View subtype) {
     return activity(subtype);
 }
@@ -936,14 +960,10 @@ std::optional<Reply> runCached(const Args &args) {
             if (auto failure = selectWorkspace(selected, o.workspace))
                 return failure;
         std::erase_if(selected, [&](const auto *workspace) {
-            return link->team.empty() ? workspace->host != link->host : workspace->id != link->team;
+            return !link->matchesWorkspace(workspace->id, workspace->host);
         });
         if (selected.empty())
-            return rejection(
-                13,
-                "permalink-workspace-not-verified",
-                "Check the selected workspace or use read --live."
-            );
+            return unverifiedPermalinkWorkspace();
         if (auto failure = selectWorkspace(selected, {}))
             return failure;
         if (root && link->root && root != link->root)
@@ -961,20 +981,7 @@ std::optional<Reply> runCached(const Args &args) {
                 "msga-executable-not-found",
                 "Set MSGA_EXECUTABLE to the installed desktop binary."
             );
-        base::Process app;
-        if (!app.start(exe, {std::string(o.query)}))
-            return error(16, "unreadable-local-data");
-        Writer out;
-        out.beginObject()
-            .key("open_requested")
-            .value(true)
-            .key("workspace")
-            .value(workspace.id)
-            .key("channel")
-            .value(link->channel)
-            .key("target_ts")
-            .value(stamp(link->target));
-        return Reply(0, out.endObject().take());
+        return link->open(exe, o.query, workspace.id);
     }
     file::Stat roster;
     if (!file::stat(file::join(workspace.path, "roster.json"), &roster) || roster.isDir)
