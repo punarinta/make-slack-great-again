@@ -54,15 +54,6 @@ double Value::number(double def) const {
     }
 }
 
-std::string_view Value::str() const {
-    return str(std::string_view());
-}
-bool Value::has(const char *key) const {
-    return (*this)[std::string_view(key)].exists();
-}
-Value Value::operator[](const char *key) const {
-    return (*this)[std::string_view(key)];
-}
 std::string_view Value::str(std::string_view def) const {
     if (type() != Type::String)
         return def;
@@ -583,15 +574,6 @@ Writer &Writer::endArray() {
     return *this;
 }
 
-Writer &Writer::key(const char *k) {
-    return key(std::string_view(k));
-}
-Writer &Writer::value(const std::string &s) {
-    return value(std::string_view(s));
-}
-Writer &Writer::value(const char *s) {
-    return value(std::string_view(s));
-}
 Writer &Writer::key(std::string_view k) {
     prefix();
     escapeString(_out, k);

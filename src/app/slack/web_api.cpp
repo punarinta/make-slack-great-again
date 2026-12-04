@@ -116,9 +116,6 @@ public:
 
 } // namespace
 
-void addParam(std::string &form, const char *key, std::string_view value) {
-    addParam(form, std::string_view(key), value);
-}
 void addParam(std::string &form, std::string_view key, std::string_view value) {
     if (!form.empty())
         form += '&';

@@ -45,10 +45,7 @@ public:
     // Int, or a Double with no fraction that fits; else def.
     int64_t          integer(int64_t def = 0) const;
     double           number(double def = 0) const; // Int or Double
-    // The literal-key and no-default forms are out of line: a call site passes
-    // one pointer or nothing instead of building a string_view (binary size).
-    std::string_view str() const;
-    std::string_view str(std::string_view def) const;
+    std::string_view str(std::string_view def = {}) const;
 
     // Element count of an array / member count of an object; 0 otherwise.
     // Both lookups below walk from the first child: iterate instead of
@@ -57,9 +54,8 @@ public:
     Value            operator[](std::string_view key) const; // first member with that key
     Value            operator[](size_t index) const;
     Value            operator[](int index) const { return (*this)[size_t(index)]; }
-    Value            operator[](const char *key) const;
+    Value            operator[](const char *key) const { return (*this)[std::string_view(key)]; }
     bool             has(std::string_view key) const { return (*this)[key].exists(); }
-    bool             has(const char *key) const;
     // The member name when this value was reached by iterating an object.
     std::string_view key() const;
 
@@ -152,11 +148,10 @@ public:
     Writer &beginArray();
     Writer &endArray();
     Writer &key(std::string_view k);
-    Writer &key(const char *k);
 
     Writer &value(std::string_view s);
-    Writer &value(const char *s);
-    Writer &value(const std::string &s);
+    Writer &value(const char *s) { return value(std::string_view(s)); }
+    Writer &value(const std::string &s) { return value(std::string_view(s)); }
     Writer &value(int64_t n);
     Writer &value(int n) { return value(int64_t(n)); }
     Writer &value(double d); // NaN / infinity have no JSON form: written as null
