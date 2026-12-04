@@ -370,6 +370,7 @@ std::optional<Reply> readPages(
     }
     std::map<int64_t, std::string> selected;
     std::string                    focused;
+    bool                           older = false; // messages in the window beyond --limit
     do {
         if (auto failure = history.fetch(
                 root, root ? 100 : std::min<int64_t>(options.limit, 100), oldest, 0, 0, page
@@ -384,10 +385,13 @@ std::optional<Reply> readPages(
             if (ts == target)
                 focused = json::write(row);
             selected[ts] = json::write(row);
-            if (selected.size() > uint64_t(options.limit))
+            if (selected.size() > uint64_t(options.limit)) {
                 selected.erase(selected.begin());
+                older = true;
+            }
         }
     } while (!page.cursor.empty() && (root || selected.size() < uint64_t(options.limit)));
+    older |= !page.cursor.empty();
     if (selected.empty() || (target && focused.empty()))
         return error(13, "no-matching-live-message");
     if (!focused.empty())
@@ -413,6 +417,8 @@ std::optional<Reply> readPages(
         unsigned(day.day())
     );
     out.key("since_utc").value(formatted);
+    if (older)
+        out.key("older_messages").value(true);
     return {};
 }
 bool webUrl(View url) {

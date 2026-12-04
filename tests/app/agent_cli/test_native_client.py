@@ -338,6 +338,13 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(lines[2].split("\t"),
                          [second, shown, "river", ROOM, "", "hit"])
         self.assertEqual(lines[3], "# more: repeat with --cursor p:2")
+        # A window cut at --limit says so.
+        self.live_job = lambda request: dict(rows(request), messages=[
+            dict(rows(request)["messages"][0], ts=ts) for ts in (first, second)])
+        cut = run("read", "#engineering", "--limit", "1")
+        self.assertTrue(cut.stdout.splitlines()[-1].startswith("# older messages since "), cut.stdout)
+        self.assertTrue(self.assert_ok(run("read", "#engineering", "--limit", "1", "--json"))["older_messages"])
+        self.assertNotIn("older_messages", self.assert_ok(run("read", "#engineering", "--limit", "2", "--json")))
         # With nothing cached at all, a name still resolves through the desktop.
         shutil.rmtree(self.cache / "workspaces")
         self.jobs.clear()

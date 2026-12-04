@@ -163,6 +163,9 @@ std::optional<std::string> messageLines(std::string_view json) {
     }
     if (const auto replies = root["thread_replies"]; replies["incomplete"].boolean())
         out += "# the cache holds only part of this thread; add --live for all replies\n";
+    if (root["older_messages"].boolean())
+        out += "# older messages since " + std::string(root["since_utc"].str()) +
+               " were left out: raise --limit\n";
     if (const auto cursor = root["next_cursor"].str(); !cursor.empty()) {
         out += "# more: repeat with --cursor ";
         field(out, cursor);
