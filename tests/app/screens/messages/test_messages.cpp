@@ -35,6 +35,9 @@
 #include "plat/audio.h"
 #include "plat/testing.h"
 #include "ui/controls.h"
+#ifdef MSGA_AGENT_INQUIRY
+#include "app/screens/messages/inquiry_dialog.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -1568,14 +1571,23 @@ TEST("actions: the message menu, item for item, acts through the backend") {
         if (m.text.find("<https://gitforge.dev/lumen/atlas-web/pull/1482|") != std::string::npos)
             linked = m.ts;
     REQUIRE(linked != 0);
+    auto standardItems = [&](Ts ts) {
+        auto items = e.list->menuItems(ts);
+#ifdef MSGA_AGENT_INQUIRY
+        CHECK(std::erase_if(items, [](const auto &item) {
+                  return item.id == MessageList::kAgentInquiry;
+              }) == 1);
+#endif
+        return items;
+    };
     // message_list.cpp showContextMenu for someone else's message in Slack.
     CHECK_STR(
-        menuLabels(e.list->menuItems(linked)),
+        menuLabels(standardItems(linked)),
         "Reply in thread|Get notified about new replies|-|Copy link|Copy link from message|"
         "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
         "Summarize down|Add reaction"
     );
-    const auto items = e.list->menuItems(linked);
+    const auto items = standardItems(linked);
     CHECK_STR(items[0].hint, "T");
     CHECK_STR(items[3].hint, "L");
     CHECK_STR(items[5].hint, "Ctrl+C");
@@ -1625,7 +1637,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
     Ts       editing = 0;
     e.list->onEdit   = [&](ConvRef, Ts ts) { editing = ts; };
     CHECK_STR(
-        menuLabels(e.list->menuItems(mine)),
+        menuLabels(standardItems(mine)),
         "Reply in thread|Turn off notifications for replies|-|Edit message|-|Copy link|"
         "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
         "Move to thread…|Summarize down|Add reaction|-|Delete message…"
@@ -1700,7 +1712,7 @@ TEST("actions: Mark unread moves the cursor back and holds it while the chat is 
         }
     REQUIRE(target != 0);
     CHECK(
-        menuLabels(e.list->menuItems(target)).find("Copy message|-|Mark unread|Pin to channel") !=
+        menuLabels(e.list->menuItems(target)).find("|Mark unread|Pin to channel") !=
         std::string::npos
     );
     e.list->runMenuAction(target, MessageList::kMarkUnread);
@@ -2360,7 +2372,10 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     e.ctx.agentLink = [](ConvRef, const model::Message &) { return Context::AgentLink{}; };
     e.list->refreshToolbar();
     CHECK_FALSE(robot->visible());
-    CHECK(menuLabels(e.list->menuItems(last.ts)).find("agent") == std::string::npos);
+    const auto items = e.list->menuItems(last.ts);
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kAllowAsker || item.id == MessageList::kUnlinkAgent;
+    }));
 }
 
 TEST("actions: the file bar on hovered files; right click opens the message menu") {
@@ -3585,7 +3600,8 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     Env            e(false);
     model::Message alert = msg(0, base::nowSecs() - 3600, "Alert summary");
     alert.extras().attachments.emplace_back().text =
-        "line one\nline two\nline three\nline four\nline five\nfull diagnostics";
+        "line one\nline two\nline three\nline four\nline five\nfull diagnostics\n"
+        "\xE2\x80\xA2 Check service\n    \xE2\x97\xA6 Check logs";
     const Ts                    ts = alert.ts;
     std::vector<model::Message> messages;
     messages.push_back(std::move(alert));
@@ -3604,13 +3620,59 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     checkOffsets();
     e.list->select({ts, 0}, {ts, UINT32_MAX});
     CHECK(e.list->selectedText().find("full diagnostics") == std::string::npos);
+
+#ifdef MSGA_AGENT_INQUIRY
+    // Selecting even part of the collapsed card quotes the whole card.
+    auto *label = findLeaf(e.row(ts), "line one");
+    REQUIRE(label != nullptr);
+    const ui::RectF r = label->windowRect();
+    ui::Event       down{ui::EventType::PointerDown};
+    down.button    = plat::Button::Left;
+    down.windowPos = {r.x + 1, r.y + 7};
+    REQUIRE(e.list->onEvent(down));
+    ui::Event move{ui::EventType::PointerMove};
+    move.windowPos = {r.x + 30, r.y + 7};
+    REQUIRE(e.list->onEvent(move));
+    ui::Event up{ui::EventType::PointerUp};
+    up.windowPos = move.windowPos;
+    REQUIRE(e.list->onEvent(up));
+    const std::string selected = e.list->selectedText();
+    REQUIRE(!selected.empty() && selected.size() < std::string_view("line one").size());
+    ui::Event copy = key(plat::Key::C, plat::primaryMod());
+    REQUIRE(e.list->onEvent(copy));
+    CHECK_STR(clipboard(), selected);
+    auto *tellAgent = static_cast<ui::Button *>(findNamed(e.list, "Tell agent about..."));
+    REQUIRE(tellAgent && tellAgent->parent()->visible());
+    tellAgent->activate();
+    REQUIRE(e.win->topPopup() != nullptr);
+    auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> line one\n> line two"));
+    CHECK(edit->text().find("> full diagnostics") != std::string::npos);
+    CHECK(edit->text().find("> - Check service\n>   - Check logs\n") != std::string::npos);
+    e.win->topPopup()->close();
+
+    // The message menu includes the collapsed content too, plus the summary.
+    e.list->runMenuAction(ts, MessageList::kAgentInquiry);
+    REQUIRE(e.win->topPopup() != nullptr);
+    edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> Alert summary\n> line one"));
+    CHECK(edit->text().find("> full diagnostics") != std::string::npos);
+    CHECK(edit->text().find("> - Check service\n>   - Check logs\n") != std::string::npos);
+    e.win->topPopup()->close();
+    CHECK(findLeaf(e.row(ts), "Show more") != nullptr);
+#else
+    CHECK(findNamed(e.list, "Tell agent about...") == nullptr);
+    CHECK(findNamed(e.list, "Why?") == nullptr);
+#endif
+
     e.list->toggleUnfurl(ts, 0);
     pump(8);
     checkOffsets();
     e.list->select({ts, 0}, {ts, UINT32_MAX});
     CHECK_STR(
         e.list->selectedText(),
-        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics"
+        "Alert summary\nline one\nline two\nline three\nline four\nline five\nfull diagnostics\n"
+        "Check service\nCheck logs"
     );
 }
 
@@ -3658,6 +3720,130 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     pump(2);
     CHECK_STR(e.list->selectedText(), expected);
 }
+
+#ifdef MSGA_AGENT_INQUIRY
+TEST("selection: inquiry quick actions and a message menu open an editable quote") {
+    Env                         e(false);
+    const int64_t               t0 = base::nowSecs() - 3600;
+    const Ts                    ts = t0 * 1000000;
+    std::vector<model::Message> messages;
+    messages.push_back(msg(0, t0, "- First inquiry line\n- Second inquiry line"));
+    const ConvRef ch = addConv(e.store, std::move(messages));
+    e.list->showConversation(ch);
+    pump(8);
+    auto *first = findLeaf(e.row(ts), "First inquiry line");
+    REQUIRE(first != nullptr);
+    const ui::RectF r = first->windowRect();
+    auto           *h = app().platform().testHooks();
+    h->injectPointerMove(e.win->native(), {r.x + 1, r.y + 7});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    pump();
+    h->injectPointerMove(e.win->native(), {r.x + 40, r.y + 7});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump();
+    const std::string selected = e.list->selectedText();
+    REQUIRE(!selected.empty());
+    auto *why = static_cast<ui::Button *>(findNamed(e.list, "Why?"));
+    REQUIRE(why && why->parent()->visible());
+    const ui::RectF whyRect = why->windowRect();
+    h->injectPointerMove(e.win->native(), {whyRect.x + whyRect.w / 2, whyRect.y + whyRect.h / 2});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump();
+    auto *modal = e.win->topPopup();
+    REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
+    auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> - " + selected + "\n\nIn "));
+    CHECK(edit->text().ends_with("what you need from me."));
+    CHECK(!findNamed(modal, "Send")->enabled());
+    auto *copy = static_cast<ui::Button *>(findNamed(modal, "Copy"));
+    REQUIRE(copy != nullptr);
+    copy->activate();
+    CHECK_STR(clipboard(), std::string(edit->text()));
+    auto *sure = static_cast<ui::Button *>(findNamed(modal, "Sure"));
+    REQUIRE(sure != nullptr);
+    sure->activate();
+    CHECK(edit->text().ends_with(inquiryQuestionText(InquiryQuestion::Sure)));
+    CHECK(edit->text().find(inquiryQuestionText(InquiryQuestion::Why)) == std::string::npos);
+    modal->close();
+
+    const auto items = e.list->menuItems(ts);
+    CHECK(std::any_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kAgentInquiry && item.label == "Tell agent about..." &&
+               item.hint == "A";
+    }));
+    if (!base::findExecutable("bash").empty())
+        e.ctx.agenticInquiryHandler =
+            R"bash([[ $(cat) == $'edited $(printf unintended)\nsecond line' ]])bash";
+    h->injectPointerMove(e.win->native(), {r.x + 1, r.y + 7});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump();
+    REQUIRE(e.win->topPopup() != nullptr);
+    h->injectKey(e.win->native(), plat::Key::A, true);
+    h->injectKey(e.win->native(), plat::Key::A, false);
+    pump();
+    modal = e.win->topPopup();
+    REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
+    edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> - First inquiry line\n> - Second inquiry line\n\nIn "));
+    CHECK(edit->text().find(e.store.permalink(ch, ts, 0)) != std::string::npos);
+    edit->insertText("My own question.");
+    why = static_cast<ui::Button *>(findNamed(modal, "Why?"));
+    REQUIRE(why != nullptr);
+    why->activate();
+    CHECK(edit->text().ends_with(
+        std::string("My own question.\n\n") + inquiryQuestionText(InquiryQuestion::Why)
+    ));
+    if (!e.ctx.agenticInquiryHandler.empty()) {
+        auto *send = static_cast<ui::Button *>(findNamed(modal, "Send"));
+        REQUIRE(send && send->enabled());
+        edit->setText("a draft to retry");
+        send->activate();
+        REQUIRE(until([&] { return e.win->topPopup() != modal || send->enabled(); }));
+        REQUIRE(e.win->topPopup() == modal);
+        CHECK(findNamed(modal, "The inquiry handler exited with code 1.") != nullptr);
+        CHECK_STR(std::string(edit->text()), "a draft to retry");
+        edit->setText("edited $(printf unintended)\nsecond line");
+        ui::Event submit = key(plat::Key::Enter, plat::primaryMod());
+        REQUIRE(edit->onEvent(submit));
+        CHECK(until([&] { return e.win->topPopup() == nullptr; }));
+    }
+}
+
+TEST("selection: an inquiry preserves list ordinals, nesting and partial text") {
+    Env            e(false);
+    model::Message m =
+        msg(0,
+            base::nowSecs() - 3600,
+            "Steps\n99. Review\n    \xE2\x97\xA6 Read notes\n        ii. Verify\n"
+            "100. Finish\nDone");
+    const Ts                    ts = m.ts;
+    std::vector<model::Message> messages;
+    messages.push_back(std::move(m));
+    const ConvRef ch = addConv(e.store, std::move(messages));
+    e.list->showConversation(ch);
+    pump(8);
+    const auto *message = e.store.findMessage(ch, ts);
+    REQUIRE(message != nullptr);
+    const std::string plain = "Steps\nReview\nRead notes\nVerify\nFinish\nDone";
+    CHECK_STR(messageTextInRange(*e.list, *message, 0, SIZE_MAX, false), plain);
+    const auto start = plain.find("notes");
+    CHECK_STR(messageTextInRange(*e.list, *message, start, start + 5, true), "- notes");
+    e.list->runMenuAction(ts, MessageList::kAgentInquiry);
+    REQUIRE(e.win->topPopup() != nullptr);
+    const auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    REQUIRE(edit != nullptr);
+    CHECK(edit->text().starts_with(
+        "> Steps\n>\n> 99. Review\n>     - Read notes\n>\n>       2. Verify\n"
+        "> 100. Finish\n>\n> Done\n\nIn "
+    ));
+}
+#endif
 
 TEST("selection: a click copies inline code or a whole code block; a drag still selects") {
     Env                         e(false);

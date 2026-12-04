@@ -237,10 +237,16 @@ private:
     plat::TimerId _id = 0;
 };
 
-// The texts of the labels buildBody makes for `mrkdwnText` (o.labels gets
-// the same ones, same order): what a selection spanning them copies, also
-// when their rows are gone.
-std::vector<std::string> bodyTexts(Context &ctx, std::string_view mrkdwnText, const RichOptions &o);
+struct BodyText {
+    std::string text;
+    bool        listItem = false;
+    uint8_t     indent   = 0;
+    uint16_t    ordinal  = 0;
+};
+
+// Selectable labels in display order, with list markers kept separately from
+// their text so they never count towards selection offsets.
+std::vector<BodyText> bodyTexts(Context &ctx, std::string_view mrkdwnText, const RichOptions &o);
 
 // A link from a message: mailto: opens the mail app — none registered, the
 // address is copied and a toast says so at `at` — else Context::openUrl.

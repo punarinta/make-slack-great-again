@@ -1077,14 +1077,11 @@ attachmentBodyOptions(const model::Attachment &attachment, bool expanded, int &c
     return options;
 }
 
-} // namespace
-
-std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m) {
-    Context                 &ctx = list.ctx();
-    std::vector<std::string> out;
-    auto                     appendBody = [&](std::string_view text, const RichOptions &options) {
-        for (std::string &part : bodyTexts(ctx, text, options))
-            out.push_back(std::move(part));
+template <typename Visit>
+void visitSelectableText(const MessageList &list, const model::Message &m, Visit visit) {
+    Context &ctx        = list.ctx();
+    auto     appendBody = [&](std::string_view text, const RichOptions &options) {
+        visit(bodyTexts(ctx, text, options), std::string_view{});
     };
     // What MessageRow registers, in the same order (buildContent and buildAttachment).
     if (!m.extra || m.extra->blocks.empty()) {
@@ -1094,7 +1091,7 @@ std::vector<std::string> selectableTexts(const MessageList &list, const model::M
     } else {
         for (const model::Block &b : m.extra->blocks) {
             if (b.kind == model::Block::Kind::Table) {
-                out.push_back(tableText(ctx, b.rows));
+                visit(std::vector<BodyText>{{tableText(ctx, b.rows)}}, std::string_view{});
                 continue;
             }
             if (b.kind != model::Block::Kind::Text && b.kind != model::Block::Kind::Header)
@@ -1119,8 +1116,114 @@ std::vector<std::string> selectableTexts(const MessageList &list, const model::M
         int        chars = 0, lines = 0;
         const auto options =
             attachmentBodyOptions(attachment, list.unfurlExpanded(m.ts, int(i)), chars, lines);
-        appendBody(attachment.text, options);
+        const std::string_view card = attachment.linkPreview ? std::string_view{} : attachment.text;
+        visit(bodyTexts(ctx, attachment.text, options), card);
     }
+}
+
+void appendBodyRange(
+    std::string &out, const std::vector<BodyText> &parts, size_t from, size_t to, bool markdown
+) {
+    struct ListItem {
+        uint8_t indent;
+        size_t  contentColumn;
+        bool    ordered;
+    };
+    std::vector<ListItem> list;
+    size_t                offset = 0;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        if (i) {
+            if (offset >= from && offset < to)
+                out += '\n';
+            ++offset;
+        }
+        const BodyText &part  = parts[i];
+        const size_t    start = offset;
+        offset += part.text.size();
+        const size_t begin = std::max(from, start), end = std::min(to, offset);
+        if (begin >= end) {
+            if (markdown && !part.listItem && start >= from && start < to)
+                list.clear();
+            continue;
+        }
+        if (markdown && part.listItem) {
+            while (!list.empty() && list.back().indent > part.indent)
+                list.pop_back();
+            const bool ordered   = part.ordinal != 0;
+            const bool continues = !list.empty() && list.back().indent == part.indent &&
+                                   list.back().ordered == ordered;
+            // A list starting at a number other than 1 needs a blank line
+            // before it can interrupt the preceding paragraph.
+            if (!continues && part.ordinal > 1 && out.ends_with('\n') && !out.ends_with("\n\n"))
+                out += '\n';
+            if (!list.empty() && list.back().indent == part.indent)
+                list.pop_back();
+            // Use only parents that are in the selection. Otherwise a nested
+            // item selected by itself can be parsed as an indented code block.
+            const size_t      column = list.empty() ? 0 : list.back().contentColumn;
+            const std::string marker = ordered ? str::number(part.ordinal) + ". " : "- ";
+            out.append(column, ' ');
+            out += marker;
+            list.push_back({part.indent, column + marker.size(), ordered});
+        } else if (!list.empty()) {
+            if (!out.ends_with("\n\n"))
+                out += '\n';
+            list.clear();
+        }
+        out.append(part.text, begin - start, end - begin);
+    }
+}
+
+} // namespace
+
+std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m) {
+    std::vector<std::string> out;
+    visitSelectableText(list, m, [&](std::vector<BodyText> parts, std::string_view) {
+        for (auto &part : parts)
+            out.push_back(std::move(part.text));
+    });
+    return out;
+}
+
+std::string messageTextInRange(
+    const MessageList    &list,
+    const model::Message &m,
+    size_t                from,
+    size_t                to,
+    [[maybe_unused]] bool inquiry
+) {
+    std::string out;
+    size_t      offset = 0;
+    bool        first  = true;
+    visitSelectableText(
+        list, m, [&](const std::vector<BodyText> &parts, [[maybe_unused]] std::string_view card) {
+            if (parts.empty())
+                return;
+            if (!first) {
+                if (offset >= from && offset < to)
+                    out += '\n';
+                ++offset;
+            }
+            first = false;
+            const size_t start = offset;
+            offset += parts.size() - 1;
+            for (const auto &part : parts)
+                offset += part.text.size();
+            const size_t begin = std::max(from, start);
+            const size_t end   = std::min(to, offset);
+            if (begin >= end)
+                return;
+#ifdef MSGA_AGENT_INQUIRY
+            if (inquiry && !card.empty()) {
+                appendBodyRange(out, bodyTexts(list.ctx(), card, {}), 0, SIZE_MAX, true);
+                return;
+            }
+            appendBodyRange(out, parts, begin - start, end - start, inquiry);
+#else
+            appendBodyRange(out, parts, begin - start, end - start, false);
+#endif
+        }
+    );
     return out;
 }
 
