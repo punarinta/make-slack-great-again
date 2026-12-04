@@ -70,6 +70,7 @@ int  retryBackoffMs(int attempt);
 
 // Appends key=value to a form body, percent-encoded, "&"-joined.
 void addParam(std::string &form, std::string_view key, std::string_view value);
+void addParam(std::string &form, const char *key, std::string_view value); // literal keys, out of line
 
 net::RequestId apiCall(
     net::Client &client, const Auth &auth, std::string_view method, std::string form, ApiDone done
