@@ -147,6 +147,13 @@ struct Backend::Impl {
     std::unordered_set<std::string>          followed;
     std::unordered_map<std::string, int64_t> threadReadSent; // root id → ms
     plat::TimerId                            threadsTimer = 0;
+    // Whether collapsed threads are on for me: the server's mode
+    // (CollapsedThreads: "always_on", "default_on", "default_off",
+    // "disabled"; "" = it didn't say) and, where the mode leaves it to me,
+    // my "Threaded Discussions" preference ("on", "off", "" = unset). What
+    // the sidebar was last told (crtSync).
+    std::string                              crtMode, crtPref;
+    bool                                     crtShown = true;
 
     ConvRef     active       = kNoConv;
     Ts          activeThread = 0;
@@ -696,8 +703,8 @@ struct Backend::Impl {
     }
 
     struct Boot {
-        json::Document team, channels, members, prefs;
-        int            left = 4;
+        json::Document team, channels, members, prefs, config;
+        int            left = 5;
         std::string    error;
         Done           done;
     };
@@ -727,6 +734,17 @@ struct Backend::Impl {
             {},
             keep(&Boot::members));
         api("GET", "/users/me/preferences", {}, keep(&Boot::prefs));
+        // The server's settings for clients (the collapsed-threads mode). A
+        // failure is no failed boot: the mode then counts as unsaid.
+        api("GET",
+            "/config/client?format=old",
+            {},
+            [this, boot](json::Document &doc, const std::string &err) {
+                if (err.empty())
+                    boot->config = std::move(doc);
+                if (--boot->left == 0)
+                    booted(*boot);
+            });
     }
 
     void applyPrefs(json::Value list) {
@@ -738,6 +756,8 @@ struct Backend::Impl {
                 on ? (void)favorites.insert(name) : (void)favorites.erase(name);
             else if (cat == "direct_channel_show" || cat == "group_channel_show")
                 on ? (void)hiddenDms.erase(name) : (void)hiddenDms.insert(name);
+            else if (cat == "display_settings" && name == "collapsed_reply_threads")
+                crtPref = own(p["value"]);
         }
     }
 
@@ -753,7 +773,9 @@ struct Backend::Impl {
         store.workspaceName    = own(team["display_name"]);
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
+        crtMode                = own(boot.config.root()["CollapsedThreads"]);
         applyPrefs(boot.prefs.root());
+        crtSync();
 
         addChannels(boot.channels.root(), boot.members.root(), false);
         dropUnlisted(boot.channels.root());
@@ -1173,6 +1195,36 @@ struct Backend::Impl {
     }
     const char *dmFilter() const { return creds().dms ? "" : "&excludeDirect=true"; }
 
+    // Collapsed threads on for me, as Mattermost's own clients decide it.
+    // Off, the workspace works as it did before the Threads page: no
+    // Threads entry, no thread read marks, following or unread total, and
+    // no call to the threads API. Replies still stay under their root (the
+    // channel's history is always asked for collapsed): Mattermost's off
+    // mode shows every reply in the channel too, which msga's Store, filing
+    // a reply only under its thread, doesn't do.
+    bool crtOn() const {
+        if (crtMode == "always_on")
+            return true;
+        if (crtMode == "disabled")
+            return false;
+        if (crtMode == "default_off")
+            return crtPref == "on";
+        return crtPref != "off"; // default_on, or a server that didn't say
+    }
+    // After the mode or my preference may have changed: the sidebar is
+    // rebuilt when it flips (its Threads entry comes or goes).
+    void crtSync() {
+        const bool on = crtOn();
+        if (on == crtShown)
+            return;
+        crtShown = on;
+        store.capabilitiesChanged();
+        if (on)
+            refreshUnreadThreads();
+        else
+            store.setUnreadThreads(0);
+    }
+
     void noteFollowing(std::string_view rootId, bool on) {
         if (rootId.empty())
             return;
@@ -1180,14 +1232,14 @@ struct Backend::Impl {
     }
     bool following(Ts root) const {
         const std::string &id = postId(root);
-        return !id.empty() && followed.count(id);
+        return crtOn() && !id.empty() && followed.count(id);
     }
 
     // The Threads entry's unread state: the server's count of followed
     // threads with unread replies, asked for again shortly after anything
     // that may change it (several changes, one request).
     void refreshUnreadThreads() {
-        if (threadsTimer)
+        if (threadsTimer || !crtOn())
             return;
         threadsTimer = app.addTimer(kThreadsTotalsDelayMs, false, [this] {
             threadsTimer = 0;
@@ -1195,7 +1247,7 @@ struct Backend::Impl {
                 str::concat({threadsPath(), "?totalsOnly=true&threadsOnly=true", dmFilter()}),
                 {},
                 [this](const json::Document &doc, const std::string &err) {
-                    if (err.empty())
+                    if (err.empty() && crtOn()) // still on when it answered
                         store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
                 });
         });
@@ -1227,6 +1279,13 @@ struct Backend::Impl {
     // first, then each one's last replies (a call per thread; the feed has
     // none), in the feed's order.
     void loadThreadsView(std::string cursor, ThreadsViewDone done) {
+        if (!crtOn()) { // no Threads entry then; a page left open gets nothing
+            app.post([done = std::move(done), a = std::weak_ptr<bool>(alive)] {
+                if (!a.expired() && done)
+                    done(false, {});
+            });
+            return;
+        }
         std::string path = str::concat(
             {threadsPath(),
              "?per_page=",
@@ -1349,7 +1408,7 @@ struct Backend::Impl {
         store.threadRead(conv, root, ts);
         const std::string &id = postId(root);
         const int64_t      ms = ts / 1000;
-        if (id.empty() || threadReadSent[id] >= ms)
+        if (!crtOn() || id.empty() || threadReadSent[id] >= ms)
             return;
         threadReadSent[id] = ms;
         api("PUT",
@@ -1534,11 +1593,18 @@ struct Backend::Impl {
             json::Document p;
             if (p.parse(std::string(data["preferences"].str()), nullptr)) {
                 if (ev == "preferences_deleted")
-                    for (json::Value x : p.root()) // a deleted favorite: off
+                    for (json::Value x : p.root()) { // a deleted favorite: off
                         if (x["category"].str() == "favorite_channel")
                             favorites.erase(std::string(x["name"].str()));
+                        else if (
+                            x["category"].str() == "display_settings" &&
+                            x["name"].str() == "collapsed_reply_threads"
+                        )
+                            crtPref.clear(); // back to the server's default
+                    }
                 if (ev == "preferences_changed")
                     applyPrefs(p.root());
+                crtSync();
                 for (ConvRef c = 0; c < store.conversationCount(); ++c) {
                     const model::Conversation &now  = store.conversation(c);
                     const bool                 star = favorites.count(now.id) > 0;
@@ -2054,7 +2120,7 @@ Backend::Capabilities Backend::capabilities() const {
     c.groupDms       = true;
     c.profileContact = false;
     c.slashCommands  = true;
-    c.threadsView    = true;
+    c.threadsView    = _impl->crtOn(); // collapsed threads on for me
     return c;
 }
 
@@ -2080,7 +2146,7 @@ bool Backend::threadFollowed(model::ConvRef conv, model::Ts root) const {
 }
 
 bool Backend::canFollowThread(model::ConvRef conv, model::Ts root) const {
-    return conv < _store.conversationCount() && !_impl->postId(root).empty();
+    return conv < _store.conversationCount() && _impl->crtOn() && !_impl->postId(root).empty();
 }
 
 void Backend::setThreadFollowed(model::ConvRef conv, model::Ts root, bool follow) {

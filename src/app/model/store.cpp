@@ -1352,6 +1352,10 @@ void Store::announceReply(ConvRef c, const Message &m) {
     _arrived = was;
 }
 
+void Store::capabilitiesChanged() {
+    emit({ChangeKind::Roster});
+}
+
 void Store::setUnreadThreads(int n) {
     n = std::max(n, 0);
     if (n == _unreadThreads)

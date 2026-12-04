@@ -239,6 +239,9 @@ public:
     void                     markRead(ConvRef c, Ts ts);
     // A thread's read cursor moved (backends call it): fires ThreadRead.
     void                     threadRead(ConvRef c, Ts root, Ts ts);
+    // A backend's capabilities changed (a service setting it follows):
+    // views that gate on them rebuild. Fires Roster.
+    void                     capabilitiesChanged();
     // Muted threads get no notifications ("Mute thread"; app-local).
     bool                     threadMuted(ConvRef c, Ts root) const;
     void                     setThreadMuted(ConvRef c, Ts root, bool on); // fires Meta

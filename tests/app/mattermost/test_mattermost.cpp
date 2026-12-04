@@ -255,7 +255,7 @@ constexpr const char *kKey = "mattermost:T1";
 
 // The boot a server answers: two channels (town-square, random), a DM with
 // alice, alice and bob, one custom emoji. `channels`: the channel list.
-void scriptBoot(const std::string &channels = {}) {
+void scriptBoot(const std::string &channels = {}, const std::string &prefs = "[]") {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
     answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
     answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
@@ -273,7 +273,7 @@ void scriptBoot(const std::string &channels = {}) {
             {"channel_id":"c2","user_id":"U1","last_viewed_at":0},
             {"channel_id":"d1","user_id":"U1","last_viewed_at":0}])"
     );
-    answer("/api/v4/users/me/preferences", "[]");
+    answer("/api/v4/users/me/preferences", prefs);
     answer(
         "/api/v4/users",
         R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
@@ -523,6 +523,80 @@ TEST("mattermost threads: read marks and following go to the server") {
     }));
     CHECK(!e.be->threadFollowed(c, root));
     CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+// Collapsed threads on or off for me, as Mattermost's clients decide it:
+// the server's mode, and my "Threaded Discussions" preference where the
+// mode leaves it to me. Off, no Threads entry and no threads API at all.
+TEST("mattermost threads: the server's mode and my preference turn the Threads view on or off") {
+    if (!haveMmServer())
+        return;
+    struct Case {
+        const char *mode, *pref; // pref "" = unset
+        bool        on;
+    };
+    const Case cases[] = {
+        {"always_on", "off", true},
+        {"default_on", "", true},
+        {"default_on", "off", false},
+        {"default_off", "", false},
+        {"default_off", "on", true},
+        {"disabled", "on", false},
+        {"", "", true}, // a server that doesn't say
+    };
+    for (const Case &k : cases) {
+        cache::WorkspaceCache::remove(app(), kKey);
+        const std::string prefs = *k.pref
+                                      ? str::concat(
+                                            {R"([{"user_id":"U1","category":"display_settings",)"
+                                             R"("name":"collapsed_reply_threads","value":")",
+                                             k.pref,
+                                             R"("}])"}
+                                        )
+                                      : std::string("[]");
+        scriptBoot({}, prefs);
+        answer(
+            "/api/v4/config/client",
+            *k.mode ? str::concat({R"({"CollapsedThreads":")", k.mode, R"("})"}) : "{}"
+        );
+        answer(kThreads, R"({"total_unread_threads":1})");
+        // A root the server says I follow.
+        answer(
+            "/api/v4/channels/c1/posts",
+            R"({"order":["r1"],"posts":{"r1":{"id":"r1","channel_id":"c1","user_id":"U2",
+                "message":"root","create_at":1700000000000,"reply_count":1,"is_following":true}}})"
+        );
+        MmEnv e;
+        REQUIRE(e.connect());
+        CHECK(e.be->capabilities().threadsView == k.on);
+        const model::ConvRef c1   = e.store.findConversation("c1");
+        bool                 hist = false;
+        e.be->loadHistory(c1, 0, [&](bool, const std::string &) { hist = true; });
+        REQUIRE(pumpUntil([&] { return hist; }));
+        REQUIRE(!e.store.conversation(c1).messages.empty());
+        const model::Ts root = e.store.conversation(c1).messages.back().ts;
+        // Followed (its replies notify) and followable only while on.
+        CHECK(e.be->threadFollowed(c1, root) == k.on);
+        CHECK(e.be->canFollowThread(c1, root) == k.on);
+        CHECK(e.be->canMarkThreadUnread(c1, root) == k.on);
+        if (k.on) {
+            CHECK(pumpUntil([&] { return e.store.unreadThreads() == 1; }));
+            continue;
+        }
+        // Off: the page gets nothing and the server's threads are never
+        // asked for.
+        bool done = false, ok = true;
+        e.be->loadThreadsView("", [&](bool o, model::Backend::ThreadsView) {
+            done = true;
+            ok   = o;
+        });
+        REQUIRE(pumpUntil([&] { return done; }));
+        CHECK(!ok);
+        app().pump(700); // past the unread total's gathering delay
+        CHECK(requests("GET", kThreads) == 0);
+        CHECK(e.store.unreadThreads() == 0);
+    }
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
