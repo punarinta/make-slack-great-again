@@ -669,13 +669,6 @@ void keep(Newest &recent, size_t limit, Message row) {
     recent.emplace_hint(pos, std::move(row));
 }
 
-void optionalTimestamp(Writer &w, int64_t ts) {
-    if (ts)
-        w.value(stamp(ts));
-    else
-        w.null();
-}
-
 std::optional<Reply> read(
     const Workspace &workspace,
     const Directory &dir,
@@ -837,6 +830,12 @@ int64_t slackTimestamp(View value) {
 }
 std::string formatTimestamp(int64_t value) {
     return stamp(value);
+}
+void optionalTimestamp(Writer &w, int64_t ts) {
+    if (ts)
+        w.value(stamp(ts));
+    else
+        w.null();
 }
 std::optional<MessageLink> parsePermalink(View input) {
     return permalink(input);

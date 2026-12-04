@@ -15,6 +15,7 @@ struct MessageLink {
 
 int64_t                    slackTimestamp(std::string_view value);
 std::string                formatTimestamp(int64_t value);
+void                       optionalTimestamp(json::Writer &out, int64_t value);
 std::optional<MessageLink> parsePermalink(std::string_view input);
 Reply                      unverifiedPermalinkWorkspace();
 bool                       isActivity(std::string_view subtype);

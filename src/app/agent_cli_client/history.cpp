@@ -47,6 +47,24 @@ int64_t spanDays(View text) {
     return count * (unit == 'd' ? 1 : unit == 'w' ? 7 : unit == 'm' ? 30 : unit == 'y' ? 365 : 0);
 }
 
+std::optional<sys_days> sinceDay(View text) {
+    if (auto first = date(text))
+        return first;
+    if (const auto span = spanDays(text))
+        return floor<days>(system_clock::now()) - days(span);
+    return {};
+}
+
+std::string formatDay(sys_days value) {
+    const year_month_day day(value);
+    char                 text[16];
+    std::snprintf(
+        text, sizeof text, "%04d-%02u-%02u", int(day.year()), unsigned(day.month()),
+        unsigned(day.day())
+    );
+    return text;
+}
+
 std::optional<ReadOptions> parse(const Args &args) {
     if (args.empty() || (args[0] != "read" && args[0] != "confirm" && args[0] != "open"))
         return {};
@@ -95,9 +113,7 @@ std::optional<ReadOptions> parse(const Args &args) {
             } else if (key == "--thread" && !options.open)
                 options.thread = slackTimestamp(value);
             else if (key == "--since" && !options.confirm && !options.open) {
-                options.since = date(value);
-                if (const auto span = spanDays(value); !options.since && span)
-                    options.since = floor<days>(system_clock::now()) - days(span);
+                options.since = sinceDay(value);
                 if (!options.since)
                     return {};
             } else if (key == "--timeout") {
@@ -301,13 +317,6 @@ void message(json::Writer &out, View channel, json::Value value) {
     out.endObject();
 }
 
-void optionalTimestamp(json::Writer &out, int64_t ts) {
-    if (ts)
-        out.value(formatTimestamp(ts));
-    else
-        out.null();
-}
-
 std::optional<Reply> readPages(
     History           &history,
     const ReadOptions &options,
@@ -404,17 +413,7 @@ std::optional<Reply> readPages(
     optionalTimestamp(out, root);
     out.key("target_ts");
     optionalTimestamp(out, target);
-    const year_month_day day(since);
-    char                 formatted[16];
-    std::snprintf(
-        formatted,
-        sizeof formatted,
-        "%04d-%02u-%02u",
-        int(day.year()),
-        unsigned(day.month()),
-        unsigned(day.day())
-    );
-    out.key("since_utc").value(formatted);
+    out.key("since_utc").value(formatDay(since));
     if (older)
         out.key("older_messages").value(true);
     return {};
@@ -665,20 +664,12 @@ void searchSince(Args &args) {
         if (split && i + 1 == args.size())
             return;
         const View value = split ? View(args[i + 1]) : word.substr(8);
-        auto       first = date(value);
-        if (const auto span = spanDays(value); !first && span)
-            first = floor<days>(system_clock::now()) - days(span);
+        const auto first = sinceDay(value);
         if (!first)
             return;
-        const year_month_day before{*first - days(1)};
-        char                 text[16];
-        std::snprintf(
-            text, sizeof text, "%04d-%02u-%02u", int(before.year()), unsigned(before.month()),
-            unsigned(before.day())
-        );
         if (split)
             args.erase(args.begin() + long(i) + 1);
-        args[i] = std::string("--after=") + text;
+        args[i] = "--after=" + formatDay(*first - days(1));
         return;
     }
 }
