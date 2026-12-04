@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <thread>
 
 #include "app/identity.h"
 #include "base/process.h"
@@ -90,8 +91,14 @@ std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bo
         _socket.reset();
         if (!canReplay || Clock::now() >= until)
             return error(15, "desktop-result-unavailable");
-        if (!reused || attempt)
-            return legacy(); // An older desktop closes unrecognized read-only frames.
+        // The desktop serves a fixed number of connections and closes one more at once,
+        // so callers started together wait their turn for about a second. An older
+        // desktop closes every read-only frame: it gets the same wait, then the job file.
+        if (reused && !attempt)
+            continue;
+        if (attempt >= 7)
+            return legacy();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10 << std::min(attempt, 5)));
     }
     json::Document doc;
     if (!decodeEnvelope(std::move(payload), doc))

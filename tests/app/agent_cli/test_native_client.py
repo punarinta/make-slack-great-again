@@ -61,6 +61,7 @@ class ClientTest(unittest.TestCase):
         self.connections = 0
         self.errors = []
         self.mode = "ok"
+        self.busy = 0
         self.teams = LIST
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.bind(str(root / "plat-msga.sock"))
@@ -84,6 +85,11 @@ class ClientTest(unittest.TestCase):
             except TimeoutError:
                 continue
             self.connections += 1
+            if self.busy:
+                # A desktop at its connection limit closes the next caller unread.
+                self.busy -= 1
+                peer.close()
+                continue
             with peer:
                 try:
                     while True:
@@ -457,14 +463,22 @@ class ClientTest(unittest.TestCase):
         self.mode = "old"
         result = self.call("status", "--live", "--workspace", TEAM)
         self.assertEqual(result.returncode, 11, result.stderr)
-        # The request frame, then the launch-message fallback an older desktop
-        # understands, sent by this process on the same channel.
-        self.assertEqual(self.connections, 2)
+        # A closed read-only frame is retried for about a second (eight connections),
+        # then the launch-message fallback an older desktop understands is sent by
+        # this process on the same channel.
+        self.assertEqual(self.connections, 9)
         self.assertEqual(json.loads(result.stderr)["error"], "desktop-did-not-claim-request")
         help_result = self.call("find", "--help")
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         self.assertIn("Usage: msga-slack find QUERY", help_result.stdout)
-        self.assertEqual(self.connections, 2)
+        self.assertEqual(self.connections, 9)
+
+    def test_callers_started_together_wait_for_a_busy_desktop(self):
+        self.env["PATH"] = str(self.path)
+        self.busy = 4
+        row = self.assert_ok(self.call("status", "--live", "--workspace", TEAM))
+        self.assertEqual(row["workspaces"], [TEAM])
+        self.assertEqual(self.connections, 5)
 
     def test_native_capabilities_without_desktop(self):
         row = self.assert_ok(self.call("capabilities", "--workspace", TEAM))
