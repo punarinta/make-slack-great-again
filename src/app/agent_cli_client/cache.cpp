@@ -132,6 +132,14 @@ struct Workspace {
     }
 };
 
+std::string workspaceRoot() {
+    return file::join(cacheDirectory(), "workspaces");
+}
+
+std::string cachedWorkspacePath(View team) {
+    return file::join(workspaceRoot(), str::concat({"slack_", team}));
+}
+
 Reply rejection(int code, View reason, View hint) {
     Writer w;
     w.beginObject().key("error").value(reason).key("hint").value(hint).endObject();
@@ -323,7 +331,7 @@ struct Entry {
 
 class Directory {
 public:
-    std::optional<Reply> load(const Workspace &team);
+    std::optional<Reply> load(View workspacePath);
     std::optional<Reply> resolve(View query, bool conversation, const Entry *&entry) const;
     const Entry         *user(View id) const {
         const auto found = users.find(id);
@@ -337,10 +345,10 @@ private:
     std::map<View, Entry *> users, channels;
 };
 
-std::optional<Reply> Directory::load(const Workspace &team) {
-    if (auto failure = snapshot(file::join(team.path, "users.json"), "u", _users, true))
+std::optional<Reply> Directory::load(View workspacePath) {
+    if (auto failure = snapshot(file::join(workspacePath, "users.json"), "u", _users, true))
         return failure;
-    if (auto failure = snapshot(file::join(team.path, "roster.json"), "c", _roster, false))
+    if (auto failure = snapshot(file::join(workspacePath, "roster.json"), "c", _roster, false))
         return failure;
     const auto rows = _users.root()["u"];
     people.reserve(rows.size());
@@ -634,8 +642,8 @@ Message message(Value row, View channel) {
 }
 
 std::optional<Reply>
-messageSnapshot(const Workspace &workspace, View channel, json::Document &doc) {
-    auto path = file::join(file::join(workspace.path, "messages"), std::string(channel) + ".json");
+messageSnapshot(View workspacePath, View channel, json::Document &doc) {
+    auto path = file::join(file::join(workspacePath, "messages"), std::string(channel) + ".json");
     return snapshot(path, "m", doc, true);
 }
 
@@ -667,7 +675,7 @@ std::optional<Reply> read(
     Writer          &out
 ) {
     json::Document doc;
-    if (auto failure = messageSnapshot(workspace, room.id, doc))
+    if (auto failure = messageSnapshot(workspace.path, room.id, doc))
         return failure;
     const auto rows = doc.root()["m"];
     Value      focused;
@@ -770,7 +778,7 @@ search(const Workspace &workspace, const Directory &dir, const Options &options,
     std::multiset<Match, decltype(older)> recent(older);
     for (const auto *room : rooms) {
         json::Document doc;
-        if (auto failure = messageSnapshot(workspace, room->id, doc))
+        if (auto failure = messageSnapshot(workspace.path, room->id, doc))
             return failure;
         for (const auto row : doc.root()["m"]) {
             const auto ts = row[0].exactInteger();
@@ -858,13 +866,9 @@ bool isActivity(View subtype) {
 std::string cachedConversation(View team, View channel) {
     if (!validId(team, "TE") || !validId(channel, "CDG"))
         return {};
-    Workspace workspace{
-        .id   = std::string(team),
-        .path = file::join(file::join(cacheDirectory(), "workspaces"), "slack_" + std::string(team))
-    };
     Directory    dir;
     const Entry *room = nullptr;
-    if (dir.load(workspace) || dir.resolve(channel, false, room))
+    if (dir.load(cachedWorkspacePath(team)) || dir.resolve(channel, false, room))
         return {};
     Writer out;
     room->write(out);
@@ -873,13 +877,9 @@ std::string cachedConversation(View team, View channel) {
 std::string cachedChannelId(View team, View name) {
     if (!validId(team, "TE") || !(name.starts_with('#') || name.starts_with('@')))
         return {};
-    Workspace workspace{
-        .id   = std::string(team),
-        .path = file::join(file::join(cacheDirectory(), "workspaces"), "slack_" + std::string(team))
-    };
     Directory    dir;
     const Entry *room = nullptr;
-    if (dir.load(workspace) || dir.resolve(name, true, room))
+    if (dir.load(cachedWorkspacePath(team)) || dir.resolve(name, true, room))
         return {};
     // A person stands for the one direct conversation with them, if the desktop has it.
     if (!validId(room->id, "CDG"))
@@ -889,12 +889,8 @@ std::string cachedChannelId(View team, View name) {
 int64_t cachedThread(View team, View channel, int64_t target) {
     if (!validId(team, "TE") || !validId(channel, "CDG"))
         return 0;
-    Workspace workspace{
-        .id   = std::string(team),
-        .path = file::join(file::join(cacheDirectory(), "workspaces"), "slack_" + std::string(team))
-    };
     json::Document doc;
-    if (messageSnapshot(workspace, channel, doc))
+    if (messageSnapshot(cachedWorkspacePath(team), channel, doc))
         return 0;
     for (const auto row : doc.root()["m"])
         if (row[0].exactInteger() == target)
@@ -922,7 +918,7 @@ std::optional<Reply> runCached(const Args &args) {
         return rejection(11, "msga-not-running", "Use --allow-stale to read this cache offline.");
     int64_t                root = timestamp(o.thread);
     std::vector<Workspace> workspaces;
-    if (auto failure = listWorkspaces(file::join(cacheDirectory(), "workspaces"), workspaces))
+    if (auto failure = listWorkspaces(workspaceRoot(), workspaces))
         return failure;
     WorkspaceList selected;
     for (const auto &workspace : workspaces)
@@ -978,7 +974,7 @@ std::optional<Reply> runCached(const Args &args) {
                      )
                    : error(13, "roster-not-cached");
     Directory dir;
-    if (auto failure = dir.load(workspace))
+    if (auto failure = dir.load(workspace.path))
         return failure;
     Writer out;
     out.beginObject().key("workspace").value(workspace.id).key("source").value("cache");
