@@ -245,6 +245,53 @@ TEST("backend: connect adds every channel with one Roster emit") {
     CHECK(store.findConversation("x2") == model::kNoConv);
 }
 
+// The team's picture: its image URL (with the update time) when it has one,
+// none when it has not (a removed one's cached copy dropped).
+TEST("backend: connect gives the team's picture as the workspace icon") {
+    const std::string &base = fakellm::server();
+    if (base.empty()) {
+        std::printf("skip: no python3 for the fake server\n");
+        return;
+    }
+    for (const bool hasIcon : {true, false}) {
+        fakellm::ctl(app(), "POST", "/_ctl/reset");
+        answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
+        answer(
+            "/api/v4/teams/T1",
+            hasIcon
+                ? R"({"id":"T1","name":"team","display_name":"Team","last_team_icon_update":1234})"
+                : R"({"id":"T1","name":"team","display_name":"Team","last_team_icon_update":0})"
+        );
+        answer("/api/v4/users/me/teams/T1/channels", "[]");
+        answer("/api/v4/users/me/teams/T1/channels/members", "[]");
+        answer("/api/v4/users/me/preferences", "[]");
+
+        model::Store            store;
+        net::Client             client(app());
+        mattermost::Credentials creds;
+        creds.server = base;
+        creds.token  = "tok";
+        creds.userId = "U1";
+        creds.teamId = "T1";
+
+        store.workspaceIcon = "/cache/old-picture.img"; // shown before connecting
+        mattermost::Backend b(store, app(), client, creds);
+        bool                done = false, ok = false;
+        b.connect([&](bool success, const std::string &) {
+            done = true;
+            ok   = success;
+        });
+        REQUIRE(pumpUntil([&] { return done; }));
+        CHECK(ok);
+        if (hasIcon) {
+            CHECK_STR(store.workspaceIcon, base + "/api/v4/teams/T1/image?_=1234");
+            CHECK(b.ownsUrl(store.workspaceIcon)); // fetched with the server's token
+        } else {
+            CHECK(store.workspaceIcon.empty());
+        }
+    }
+}
+
 // ── The disk cache ──────────────────────────────────────────────────────────
 // Roster, users and emoji are kept (app/cache/workspace_cache.h), messages
 // not; a /users list under a day old stands in at the next start, as Slack's

@@ -444,6 +444,8 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     else if (rec->service == mattermost::kService) {
         auto backend =
             std::make_unique<mattermost::Backend>(st, pa, _client, mattermost::fromRecord(*rec));
+        const std::string cached = iconCachePath(pa, rec->iconUrl);
+        st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         backend->onError    = onError;
         backend->setWindowVisible(_shell.windowVisible());
@@ -656,11 +658,13 @@ void Accounts::connect(uint64_t serial) {
             // Keep the record's name and icon in step with the server's.
             if (const auth::WorkspaceRecord *rec = _store.find(r->key)) {
                 const std::string &icon = r->store.workspaceIcon;
+                // None at all: the server's picture was removed.
                 if (rec->displayName != r->store.workspaceName ||
-                    (screens::RemoteImages::isRemote(icon) && rec->iconUrl != icon)) {
+                    (screens::RemoteImages::isRemote(icon) && rec->iconUrl != icon) ||
+                    (icon.empty() && !rec->iconUrl.empty())) {
                     auth::WorkspaceRecord x = *rec;
                     x.displayName           = r->store.workspaceName;
-                    if (screens::RemoteImages::isRemote(icon))
+                    if (screens::RemoteImages::isRemote(icon) || icon.empty())
                         x.iconUrl = icon;
                     _store.save(std::move(x));
                     refreshRail();
@@ -729,6 +733,11 @@ void Accounts::fetchIcon(Running &r) {
     }
     net::Request req;
     req.url = url;
+#ifdef MSGA_MULTIBACKEND
+    // A Mattermost team's picture is behind its server's token.
+    if (r.mattermost && r.mattermost->ownsUrl(url))
+        r.mattermost->addAuthHeader(req.headers);
+#endif
     if (r.iconReq)
         _client.cancel(r.iconReq);
     const uint64_t serial = r.serial;
