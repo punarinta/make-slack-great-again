@@ -234,6 +234,9 @@ struct SlackBackend::Read {
     bool        threadsRefused(const std::string &err, bool sentTeam, bool sentSubs);
     void        applyApiBase(std::string_view workspaceUrl);
 
+    // Both halves of a Grid roster can be retrying independently.
+    std::unordered_set<std::string> unreachableBootMethods;
+
     // ── Connect and the roster ──────────────────────────────────────────────
     Backend::Done connectDone;
     int           connectPending = 0;
@@ -583,6 +586,20 @@ void SlackBackend::Read::issue(Call c) {
         method,
         form,
         [this, c = std::move(c)](const json::Document &doc, const std::string &err) mutable {
+            // Only the account and roster gate the workspace loading screen.
+            if (b.onConnectionLostChanged &&
+                (c.method == "auth.test" ||
+                 (connectDone && (c.method == "users.conversations" ||
+                                  c.method == "client.userBoot" || c.method == "im.list")))) {
+                const bool wasLost = !unreachableBootMethods.empty();
+                if (isConnectionError(err))
+                    unreachableBootMethods.insert(c.method);
+                else if (doc.root().has("ok"))
+                    unreachableBootMethods.erase(c.method);
+                const bool lost = !unreachableBootMethods.empty();
+                if (lost != wasLost)
+                    b.onConnectionLostChanged(lost);
+            }
             if (err == "ratelimited") {
                 const int64_t secs = std::max<int64_t>(doc.root()["retry_after"].integer(1), 1);
                 LOG_INFO(

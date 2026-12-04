@@ -3066,7 +3066,14 @@ TEST("first load: no conversations yet hides the column and shows the loading st
     CHECK_FALSE(sh.sidebar().visible());
     CHECK_FALSE(showsText(&win.root(), "Keyboard shortcuts"));
 #ifdef MSGA_HAVE_MESSAGES
-    // The hint after a second.
+    const char *lost = "Lost connection to the servers, attempting to reconnect...";
+    CHECK(until([&] { return showsText(&win.root(), "Loading your stuff..."); }, 2500));
+    CHECK_FALSE(showsText(&win.root(), lost));
+    sh.setWorkspaceConnectionLost(true);
+    CHECK(showsText(&win.root(), lost));
+    CHECK_FALSE(showsText(&win.root(), "Loading your stuff..."));
+    sh.setWorkspaceConnectionLost(false);
+    CHECK_FALSE(showsText(&win.root(), lost));
     CHECK(until([&] { return showsText(&win.root(), "Loading your stuff..."); }, 2500));
 #endif
     // Connected: the column is back, and the shortcuts panel (nothing open).
@@ -3083,7 +3090,11 @@ TEST("first load: no conversations yet hides the column and shows the loading st
     // Signing out ends it too.
     sh.setSignedIn(false);
     sh.setSignedIn(true); // the store still has the workspace: no waiting
+    sh.setWorkspaceConnectionLost(true);
     CHECK_FALSE(sh.waiting());
+#ifdef MSGA_HAVE_MESSAGES
+    CHECK_FALSE(showsText(&win.root(), lost));
+#endif
 }
 
 TEST("workspace switch: the open chat and thread are left before the Store empties") {

@@ -143,6 +143,24 @@ TEST("slack: one classification of transient errors for reads and writes") {
         CHECK_FALSE(slack::isTransportError(e));
     for (const char *e : {"internal_error", "service_unavailable", "fatal_error"})
         CHECK(slack::isTransientSlackError(e));
+    for (const char *e :
+         {"dns",
+          "connect: refused",
+          "tls",
+          "timeout",
+          "protocol: truncated head",
+          "protocol: truncated body"})
+        CHECK(slack::isConnectionError(e));
+    for (const char *e :
+         {"bad_json",
+          "protocol: bad chunk",
+          "too_many_redirects",
+          "cancelled",
+          "invalid_auth",
+          "ratelimited",
+          "internal_error",
+          ""})
+        CHECK_FALSE(slack::isConnectionError(e));
     CHECK_FALSE(slack::isTransientSlackError("timeout"));
     CHECK_FALSE(slack::isTransientSlackError("channel_not_found"));
     CHECK(slack::retryBackoffMs(0) == 1000);
