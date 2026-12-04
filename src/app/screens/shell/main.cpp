@@ -536,6 +536,9 @@ int main(int argc, char **argv) {
         win.native().setMaximized(true);
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
+#ifdef __APPLE__
+    sh.settingsInWindow = true; // a window of its own, as Mac apps have
+#endif
     // A restart (an applied update, new Slack app keys) runs with the same
     // arguments, minus a one-off deep link, OAuth callback, or notification click.
     for (const std::string &a : args)

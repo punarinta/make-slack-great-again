@@ -13,6 +13,7 @@
 #include "screens/shell/composer.h"
 #include "screens/shell/header.h"
 #include "screens/shell/message_search.h"
+#include "screens/settings/settings_dialog.h"
 #include "screens/shell/quick_switcher.h"
 #include "screens/shell/shell.h"
 #include "screens/shell/shortcuts.h"
@@ -98,7 +99,8 @@ struct Harness {
     ConvRef conv(const char *id) const { return store.findConversation(id); }
 
     // A key with portable modifiers (shortcuts::Ctrl = the primary key).
-    void chord(uint8_t mods, K k) {
+    void chord(uint8_t mods, K k) { chordIn(*win, mods, k); }
+    void chordIn(ui::Window &w, uint8_t mods, K k) {
         const K       ctrl   = plat::primaryMod() == plat::ModSuper ? K::SuperLeft : K::ControlLeft;
         const K       held[] = {ctrl, K::AltLeft, K::ShiftLeft};
         const uint8_t bit[]  = {
@@ -106,12 +108,12 @@ struct Harness {
         };
         for (int i = 0; i < 3; ++i)
             if (mods & bit[i])
-                hooks().injectKey(win->native(), held[i], true);
-        hooks().injectKey(win->native(), k, true);
-        hooks().injectKey(win->native(), k, false);
+                hooks().injectKey(w.native(), held[i], true);
+        hooks().injectKey(w.native(), k, true);
+        hooks().injectKey(w.native(), k, false);
         for (int i = 3; i-- > 0;)
             if (mods & bit[i])
-                hooks().injectKey(win->native(), held[i], false);
+                hooks().injectKey(w.native(), held[i], false);
         pump(10);
     }
     void             key(K k) { chord(0, k); }
@@ -274,6 +276,60 @@ TEST("switcher: after the wheel scrolls its results, Down still moves the pick")
     h.key(K::Enter);
     pump();
     CHECK(h.sh->current() == want);
+}
+
+TEST("shortcuts: Settings in a window of its own leaves the main one in use") {
+    Harness h;
+    h.sh->settingsInWindow = true;
+    h.chord(kCtrl, K::Comma);
+    settings::SettingsDialog *d = h.sh->settingsDialog();
+    REQUIRE(d != nullptr);
+    ui::Window *sw = h.sh->settingsWindow();
+    REQUIRE(sw != nullptr);
+    CHECK(sw != h.win.get());
+    CHECK(sw->topPopup() == d);
+    CHECK(h.win->topPopup() == nullptr); // nothing over the main window
+    // The panel is the whole window: no backdrop, no margin.
+    const ui::SizeF size = settings::SettingsDialog::panelSize();
+    CHECK(sw->size().w == size.w);
+    CHECK(sw->size().h == size.h);
+    CHECK(d->panel()->frame().x == 0);
+    CHECK(d->panel()->frame().y == 0);
+    CHECK(d->panel()->frame().w == size.w);
+    CHECK(d->panel()->frame().h == size.h);
+    h.chord(kCtrl, K::Comma); // already open: the same one
+    CHECK(h.sh->settingsDialog() == d);
+    CHECK(h.sh->settingsWindow() == sw);
+
+    // The main window's Ctrl+W closes the main window, not Settings.
+    h.chord(kCtrl, K::W);
+    CHECK(h.closeRequests == 1);
+    CHECK(h.sh->settingsDialog() == d);
+    // Settings' own Ctrl+W closes it, and its window goes too.
+    h.chordIn(*sw, kCtrl, K::W);
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+
+    // Its close button and Escape do the same.
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.sh->settingsWindow()->onCloseRequested();
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.chordIn(*h.sh->settingsWindow(), 0, K::Escape);
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+
+    // Closing the shell with Settings open takes its window along.
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.sh.reset();
+    pump();
 }
 
 TEST("shortcuts: Ctrl+, opens Settings, Ctrl+W closes it, then the window") {

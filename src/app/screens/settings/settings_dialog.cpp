@@ -277,6 +277,7 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     panel->style().column();
 
     auto *head = panel->add<DialogHeader>();
+    _head      = head;
     head->style().row().height(kHeadH).padding(16, 0, 11, 1).items(Align::Center).noShrink();
     head->add<Label>(tr("Settings"), Font::DialogTitle, C::FormText)->style().flex(1);
     auto *close = head->add<IconButton>(gfx::Icon::X, tr("Close"));
@@ -301,6 +302,15 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     _content->style().padding(24, 16, 24, 16).spacing(16);
 
     showPage(first);
+}
+
+void SettingsDialog::fillWindow() {
+    setFillsWindow(true);
+    _head->setVisible(false);
+}
+
+ui::SizeF SettingsDialog::panelSize() {
+    return {kPanelW, kPanelH};
 }
 
 SettingsDialog::~SettingsDialog() {

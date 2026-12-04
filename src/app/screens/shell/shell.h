@@ -277,6 +277,11 @@ public:
     // …on its AI assistance page (the Summarize notice's "Open settings").
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
+    // Settings opens in a window of its own (macOS: main sets it) instead
+    // of over the main window, which stays in use meanwhile. Set before the
+    // first openSettings().
+    bool                      settingsInWindow = false;
+    ui::Window               *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
     // ends the first-load state (waiting()).
@@ -643,13 +648,18 @@ private:
     plat::TimerId                            _attentionTimer = 0;
     ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
-    settings::SettingsDialog *_settingsDlg   = nullptr;
+    settings::SettingsDialog   *_settingsDlg = nullptr;
+    std::unique_ptr<ui::Window> _settingsWin;          // settingsInWindow: the dialog's own
+    plat::TimerId               _settingsWinTimer = 0; // drops it after the dialog closed
+    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    // Settings covers the main window (in it, not in a window of its own).
+    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
     // What the message views were built with (a change rebuilds them).
-    bool                      _builtPreviews = true, _built24h = false, _builtAnimate = true;
-    std::string               _builtLanguage; // the date language the rows were built in
-    bool                      _builtEmoji = true;
-    std::string               _trayImagePath; // the custom tray picture, decoded
-    std::vector<std::string>  _quickShown;    // the one-click reactions last shown
+    bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
+    std::string              _builtLanguage; // the date language the rows were built in
+    bool                     _builtEmoji = true;
+    std::string              _trayImagePath; // the custom tray picture, decoded
+    std::vector<std::string> _quickShown;    // the one-click reactions last shown
     std::shared_ptr<const gfx::Bitmap> _trayImage;
     // While it decodes off the UI thread the tray keeps what it shows; the
     // last state asked for is drawn once the picture is in.

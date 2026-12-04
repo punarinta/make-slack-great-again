@@ -1414,6 +1414,14 @@ Shell::~Shell() {
     // their drafts into the store from their destructors, so nothing of ours
     // may answer a store change once the tree below is cleared.
     _ctx.store.unobserve(_observer);
+    // Settings' own window goes first, without telling us it closed.
+    _ctx.app.cancelTimer(_settingsWinTimer);
+    if (_settingsWin) {
+        if (_settingsDlg)
+            _settingsDlg->onClosed = nullptr;
+        _settingsWin.reset();
+        _settingsDlg = nullptr;
+    }
     _win.closeAllPopups();
     _win.keyFilter = nullptr;
     _win.root().clearChildren();
@@ -1554,10 +1562,14 @@ void Shell::buildTitleBar(View *parent) {
 // own appearance — a dark theme on a light-mode Mac would otherwise get a
 // bright rim along the top edge. Custom palettes included.
 void Shell::syncChrome() {
-    const Color c = color(C::Surface);
-    const int   r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
-    const int   hsl = std::max({r, g, b}) + std::min({r, g, b}); // HSL lightness * 2
-    _win.native().setDarkChrome(hsl < 255);
+    const auto dark = [](Color c) {
+        const int r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
+        return std::max({r, g, b}) + std::min({r, g, b}) < 255; // HSL lightness * 2
+    };
+    _win.native().setDarkChrome(dark(color(C::Surface)));
+    // Settings' own window by its panel's colour.
+    if (_settingsWin)
+        _settingsWin->native().setDarkChrome(dark(color(C::FormBg)));
 }
 
 void Shell::syncFullScreenChrome() {
@@ -2262,7 +2274,7 @@ void Shell::closeFrontmost() {
         d->close();
         return;
     }
-    if (_settingsDlg) {
+    if (settingsOverWindow()) {
         _settingsDlg->close();
         return;
     }
@@ -2328,7 +2340,7 @@ bool typesText(const Event &e) {
 // on a message (or on the list to bring the window back after dropping a
 // file on it) typing just goes on.
 void Shell::typeIntoComposer(const Event &e) {
-    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || _settingsDlg)
+    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || settingsOverWindow())
         return;
     View *f = _win.focusView();
     if (!f || f->role() == Role::TextInput)
@@ -2343,7 +2355,8 @@ void Shell::typeIntoComposer(const Event &e) {
 }
 
 bool Shell::removeIdleSession(const Event &e) {
-    if (!shortcuts::matches(shortcuts::Id::RemoveIdleSession, e) || topDialog() || _settingsDlg)
+    if (!shortcuts::matches(shortcuts::Id::RemoveIdleSession, e) || topDialog() ||
+        settingsOverWindow())
         return false;
     if (View *f = _win.focusView();
         f && f->role() == Role::TextInput && static_cast<const TextEdit *>(f)->hasSelection())
@@ -3691,8 +3704,11 @@ void Shell::openAiSettings() {
 }
 
 void Shell::openSettingsAt(uint8_t page) {
-    if (_settingsDlg)
+    if (_settingsDlg) {
+        if (_settingsWin) // in its own window: bring that forward
+            _settingsWin->native().activate();
         return;
+    }
     settings::SettingsDialog::Hooks hooks;
     // What the dialog changes is on disk at once (its pages say so).
     hooks.changed = [this] {
@@ -3709,7 +3725,7 @@ void Shell::openSettingsAt(uint8_t page) {
     hooks.pickTrayIcon     = [this](prim::Fn<void()> after) {
         Popup *d = showTrayIconDialog(
             _ctx,
-            _win,
+            _settingsWin ? *_settingsWin : _win,
             _settings.customTrayIcon ? _settings.trayIconPath : std::string(),
             _settings.trayMonochrome,
             [this, after](const std::string &path, bool mono) {
@@ -3767,6 +3783,11 @@ void Shell::openSettingsAt(uint8_t page) {
     auto *dlg = new settings::SettingsDialog(
         _ctx, _settings, std::move(hooks), settings::SettingsDialog::Page(page)
     );
+    _settingsDlg = dlg;
+    if (settingsInWindow) {
+        openSettingsWindow(dlg);
+        return;
+    }
     dlg->onClosed = [this, dlg] {
         if (_settingsDlg == dlg)
             _settingsDlg = nullptr;
@@ -3774,13 +3795,57 @@ void Shell::openSettingsAt(uint8_t page) {
         _header->setEnabled(true);
 #endif
     };
-    _settingsDlg = dlg;
 #ifdef __APPLE__
     // Settings covers the body, but the unified header is in the title bar:
     // its actions are blocked while Settings is open.
     _header->setEnabled(false);
 #endif
     _win.showPopup(std::unique_ptr<Popup>(dlg));
+    dlg->sections().focus();
+}
+
+void Shell::openSettingsWindow(settings::SettingsDialog *dlg) {
+    // A plain titled window the size of the panel, centred on the main one.
+    const ui::SizeF  sz = settings::SettingsDialog::panelSize();
+    const int        w0 = int(sz.w), h0 = int(sz.h);
+    plat::WindowDesc desc;
+    desc.title   = tr("Settings");
+    desc.size    = {w0, h0};
+    desc.minSize = {w0 * 4 / 5, h0 * 4 / 5};
+    if (const auto at = _win.native().position()) {
+        const plat::Size main = _win.native().size();
+        desc.position         = plat::Point{
+            at->x + std::max(0, (main.w - w0) / 2), at->y + std::max(0, (main.h - h0) / 2)
+        };
+    }
+    _ctx.app.cancelTimer(_settingsWinTimer);
+    _settingsWinTimer  = 0;
+    _settingsWin       = std::make_unique<ui::Window>(desc);
+    ui::Window &w      = *_settingsWin;
+    // Its close button and Cmd+W close Settings; the window goes after.
+    w.onCloseRequested = [this] {
+        if (_settingsDlg)
+            _settingsDlg->close();
+    };
+    w.addShortcut(plat::Key::W, ui::Window::kPrimary, [this] {
+        if (_settingsDlg)
+            _settingsDlg->close();
+    });
+    dlg->onClosed = [this, dlg] {
+        if (_settingsDlg == dlg)
+            _settingsDlg = nullptr;
+        // Not from inside its own event: once this one is through.
+        _ctx.app.cancelTimer(_settingsWinTimer);
+        _settingsWinTimer = _ctx.app.addTimer(0, false, [this] {
+            _settingsWinTimer = 0;
+            if (!_settingsDlg)
+                _settingsWin.reset();
+        });
+    };
+    dlg->fillWindow();
+    syncChrome();
+    w.showPopup(std::unique_ptr<Popup>(dlg));
+    w.native().activate();
     dlg->sections().focus();
 }
 
@@ -4040,7 +4105,7 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
 void Shell::switchToWorkspaceIndex(size_t i) {
     // Not under a dialog or Settings: they cover the rail, so a click could
     // not switch either.
-    if (topDialog() || _settingsDlg)
+    if (topDialog() || settingsOverWindow())
         return;
     // Rail order, so a drag-reordered rail switches as it reads top to bottom.
     const std::vector<std::string> keys = railOrder();

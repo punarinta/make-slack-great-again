@@ -82,6 +82,11 @@ public:
 
     void                   showPage(Page p);
     Page                   page() const { return _page; }
+    // The whole of a window of its own (Settings in a window, macOS): the
+    // panel fills it, and the window's title bar stands in for the title row.
+    void                   fillWindow();
+    // The size of the panel (and so of such a window), logical.
+    static ui::SizeF       panelSize();
     ui::SectionList       &sections() { return *_sections; }
     ui::ScrollView        &scroll() { return *_scroll; }
     // The first visible view on the current page whose accessible name is
@@ -146,6 +151,7 @@ private:
     shell::Settings       &_s;
     shell::Settings        _draft; // Appearance + Notifications until Save
     Hooks                  _hooks;
+    ui::View              *_head     = nullptr; // the title row with its ×
     ui::SectionList       *_sections = nullptr;
     ui::ScrollView        *_scroll   = nullptr;
     ui::View              *_content  = nullptr;
