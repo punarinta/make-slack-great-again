@@ -51,6 +51,16 @@ public:
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
 
+    // Collapsed threads: the sidebar's Threads page and entry, read marks
+    // and following, all kept by the server per team.
+    void loadThreadsView(std::string cursor, ThreadsViewDone done) override;
+    void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
+    void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    bool threadFollowed(model::ConvRef conv, model::Ts root) const override;
+    bool canFollowThread(model::ConvRef conv, model::Ts root) const override;
+    void setThreadFollowed(model::ConvRef conv, model::Ts root, bool follow) override;
+
     void send(model::ConvRef conv, std::string text, model::Ts threadTs, Done done) override;
     void sendWithFiles(
         model::ConvRef           conv,
