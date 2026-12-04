@@ -302,7 +302,7 @@ constexpr const char *kKey = "mattermost:T1";
 
 // The boot a server answers: two channels (town-square, random), a DM with
 // alice, alice and bob, one custom emoji. `channels`: the channel list.
-void scriptBoot(const std::string &channels = {}) {
+void scriptBoot(const std::string &channels = {}, const std::string &prefs = "[]") {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
     answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
     answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
@@ -320,7 +320,7 @@ void scriptBoot(const std::string &channels = {}) {
             {"channel_id":"c2","user_id":"U1","last_viewed_at":0},
             {"channel_id":"d1","user_id":"U1","last_viewed_at":0}])"
     );
-    answer("/api/v4/users/me/preferences", "[]");
+    answer("/api/v4/users/me/preferences", prefs);
     answer(
         "/api/v4/users",
         R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
@@ -454,6 +454,196 @@ TEST("mattermost cache: users and emoji under a day old stand in; statuses still
     REQUIRE(pumpUntil([&] { return done; }));
     REQUIRE(!e.store.conversation(c1).messages.empty());
     CHECK_STR(e.store.conversation(c1).messages.back().text, "hi <@U2>");
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+// ── Threads ─────────────────────────────────────────────────────────────────
+// The sidebar's Threads page: the server's followed threads (one in a
+// channel this team doesn't list is left out), each with its last replies,
+// its read mark and counts; the entry's unread total.
+namespace {
+
+constexpr const char *kThreads = "/api/v4/users/me/teams/T1/threads";
+
+// The thread r1 in c1: alice's root, three replies, read up to the first.
+void scriptThreads() {
+    answer(
+        kThreads,
+        R"({"threads":[
+              {"id":"r1","reply_count":3,"last_reply_at":1700000300000,
+               "last_viewed_at":1700000100000,"participants":["U2","U3"],"unread_replies":2,
+               "post":{"id":"r1","channel_id":"c1","user_id":"U2","message":"root",
+                       "create_at":1700000000000}},
+              {"id":"x1","reply_count":1,"last_reply_at":1700000000000,
+               "post":{"id":"x1","channel_id":"elsewhere","user_id":"U2","message":"other",
+                       "create_at":1700000000000}}]})"
+    );
+    // The whole thread (a server that ignores the paging): the card keeps
+    // the last two replies.
+    answer(
+        "/api/v4/posts/r1/thread",
+        R"({"order":["p3","p2","p1","r1"],"posts":{
+              "r1":{"id":"r1","channel_id":"c1","user_id":"U2","message":"root","create_at":1700000000000},
+              "p1":{"id":"p1","channel_id":"c1","user_id":"U3","root_id":"r1","message":"one","create_at":1700000100000},
+              "p2":{"id":"p2","channel_id":"c1","user_id":"U2","root_id":"r1","message":"two","create_at":1700000200000},
+              "p3":{"id":"p3","channel_id":"c1","user_id":"U3","root_id":"r1","message":"three","create_at":1700000300000}}})"
+    );
+    answer(kThreads, R"({"total_unread_threads":1})");
+}
+
+model::Backend::ThreadsView loadThreads(MmEnv &e) {
+    bool                        done = false, ok = false;
+    model::Backend::ThreadsView page;
+    e.be->loadThreadsView("", [&](bool o, model::Backend::ThreadsView p) {
+        done = true;
+        ok   = o;
+        page = std::move(p);
+    });
+    if (!pumpUntil([&] { return done; }) || !ok)
+        return {};
+    return page;
+}
+
+} // namespace
+
+TEST("mattermost threads: the Threads page lists followed threads with their last replies") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    scriptThreads();
+    MmEnv e;
+    REQUIRE(e.connect());
+    CHECK(e.be->capabilities().threadsView);
+    const model::Backend::ThreadsView page = loadThreads(e);
+    REQUIRE(page.threads.size() == 1);
+    const model::Backend::FollowedThread &t = page.threads[0];
+    CHECK(t.conv == e.store.findConversation("c1"));
+    CHECK_STR(t.root.text, "root");
+    CHECK(t.root.replyCount == 3);
+    CHECK(t.root.latestReply == 1700000300000000);
+    CHECK(t.root.replyUsers.size() == 2);
+    CHECK(t.lastRead == 1700000100000999);
+    CHECK(page.totalUnreadReplies == 2);
+    CHECK(!page.hasMore);
+    REQUIRE(t.latestReplies.size() == 2);
+    CHECK_STR(t.latestReplies[0].text, "two");
+    CHECK_STR(t.latestReplies[1].text, "three");
+    CHECK(t.latestReplies[0].threadTs == t.root.ts);
+    // The feed says I follow it: replies notify, "Mark unread" is offered.
+    CHECK(e.be->threadFollowed(t.conv, t.root.ts));
+    CHECK(e.be->canMarkThreadUnread(t.conv, t.root.ts));
+    // The Threads entry's unread state, from the server's total.
+    CHECK(pumpUntil([&] { return e.store.unreadThreads() == 1; }));
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost threads: read marks and following go to the server") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    scriptThreads();
+    answer("/api/v4/users/me/teams/T1/threads/r1/read/1700000300000", "{}");
+    answer("/api/v4/users/me/teams/T1/threads/r1/following", "{}");
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::Backend::ThreadsView page = loadThreads(e);
+    REQUIRE(page.threads.size() == 1);
+    const model::ConvRef c    = page.threads[0].conv;
+    const model::Ts      root = page.threads[0].root.ts;
+    const model::Ts      last = page.threads[0].latestReplies.back().ts;
+
+    // Read up to the last reply: one mark, in ms; the same mark again is not sent.
+    e.be->markThreadRead(c, root, last);
+    e.be->markThreadRead(c, root, last);
+    CHECK(pumpUntil([&] {
+        return requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1;
+    }));
+
+    // Unfollowed at once here, then on the server.
+    e.be->setThreadFollowed(c, root, false);
+    CHECK(!e.be->threadFollowed(c, root));
+    CHECK(!e.be->canMarkThreadUnread(c, root));
+    CHECK(pumpUntil([&] {
+        return requests("DELETE", "/api/v4/users/me/teams/T1/threads/r1/following") == 1;
+    }));
+    CHECK(!e.be->threadFollowed(c, root));
+    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+// Collapsed threads on or off for me, as Mattermost's clients decide it:
+// the server's mode, and my "Threaded Discussions" preference where the
+// mode leaves it to me. Off, no Threads entry and no threads API at all.
+TEST("mattermost threads: the server's mode and my preference turn the Threads view on or off") {
+    if (!haveMmServer())
+        return;
+    struct Case {
+        const char *mode, *pref; // pref "" = unset
+        bool        on;
+    };
+    const Case cases[] = {
+        {"always_on", "off", true},
+        {"default_on", "", true},
+        {"default_on", "off", false},
+        {"default_off", "", false},
+        {"default_off", "on", true},
+        {"disabled", "on", false},
+        {"", "", true}, // a server that doesn't say
+    };
+    for (const Case &k : cases) {
+        cache::WorkspaceCache::remove(app(), kKey);
+        const std::string prefs = *k.pref
+                                      ? str::concat(
+                                            {R"([{"user_id":"U1","category":"display_settings",)"
+                                             R"("name":"collapsed_reply_threads","value":")",
+                                             k.pref,
+                                             R"("}])"}
+                                        )
+                                      : std::string("[]");
+        scriptBoot({}, prefs);
+        answer(
+            "/api/v4/config/client",
+            *k.mode ? str::concat({R"({"CollapsedThreads":")", k.mode, R"("})"}) : "{}"
+        );
+        answer(kThreads, R"({"total_unread_threads":1})");
+        // A root the server says I follow.
+        answer(
+            "/api/v4/channels/c1/posts",
+            R"({"order":["r1"],"posts":{"r1":{"id":"r1","channel_id":"c1","user_id":"U2",
+                "message":"root","create_at":1700000000000,"reply_count":1,"is_following":true}}})"
+        );
+        MmEnv e;
+        REQUIRE(e.connect());
+        CHECK(e.be->capabilities().threadsView == k.on);
+        const model::ConvRef c1   = e.store.findConversation("c1");
+        bool                 hist = false;
+        e.be->loadHistory(c1, 0, [&](bool, const std::string &) { hist = true; });
+        REQUIRE(pumpUntil([&] { return hist; }));
+        REQUIRE(!e.store.conversation(c1).messages.empty());
+        const model::Ts root = e.store.conversation(c1).messages.back().ts;
+        // Followed (its replies notify) and followable only while on.
+        CHECK(e.be->threadFollowed(c1, root) == k.on);
+        CHECK(e.be->canFollowThread(c1, root) == k.on);
+        CHECK(e.be->canMarkThreadUnread(c1, root) == k.on);
+        if (k.on) {
+            CHECK(pumpUntil([&] { return e.store.unreadThreads() == 1; }));
+            continue;
+        }
+        // Off: the page gets nothing and the server's threads are never
+        // asked for.
+        bool done = false, ok = true;
+        e.be->loadThreadsView("", [&](bool o, model::Backend::ThreadsView) {
+            done = true;
+            ok   = o;
+        });
+        REQUIRE(pumpUntil([&] { return done; }));
+        CHECK(!ok);
+        app().pump(700); // past the unread total's gathering delay
+        CHECK(requests("GET", kThreads) == 0);
+        CHECK(e.store.unreadThreads() == 0);
+    }
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
