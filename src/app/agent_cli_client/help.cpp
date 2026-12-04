@@ -58,7 +58,7 @@ std::optional<Reply> help(const Args &args) {
         text = "Usage: msga-slack COMMAND [OPTIONS]\n"
                "  msga-slack read '#channel' [--since 7d] [--limit N] [--thread TS]\n"
                "  msga-slack search 'words' [--in '#channel'] [--from-user @handle] [--after DATE]\n"
-               "  msga-slack files download --file-id FILE_ID --out PATH\n"
+               "  msga-slack files download --file-id FILE_ID   (prints the saved path)\n"
                "No setup is needed with one signed-in workspace.\n"
                "Commands: status, workspaces, capabilities, find, read, search, confirm, open,\n"
                "          draft, send, directory, channels, users, unreads, saved, groups,\n"

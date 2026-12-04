@@ -83,7 +83,7 @@ msga-slack read 'https://example.slack.com/archives/C0456/p1700000000123456' --l
 msga-slack files download --workspace T0123 --file-id F0789 --out ./notes.md
 ```
 
-Use the file ID from the row whose `ts` equals `target_ts`. Each message lists its attached files and available names, titles, MIME types and sizes. Forwarded files retain their Slack file IDs. This works even when the message body is empty or several files have the same name. The download writes a new owner-only file on the calling computer and reports its path and byte count. The 5 MiB limit applies to decoded bytes. `--output -` explicitly requests a base64 JSON response.
+Use the file ID from the row whose `ts` equals `target_ts`. Each message lists its attached files and available names, titles, MIME types and sizes. Forwarded files retain their Slack file IDs. This works even when the message body is empty or several files have the same name. The download writes a new owner-only file on the calling computer and reports its path and byte count. Without `--out` the file goes to a new owner-only directory under `agent-cli/downloads` in MSGA's cache, named by its file ID and extension, and is removed by a later download once it is a day old. The 5 MiB limit applies to decoded bytes. `--output -` explicitly requests a base64 JSON response.
 
 ## Commands
 

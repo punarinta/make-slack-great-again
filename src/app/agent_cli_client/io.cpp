@@ -1,10 +1,14 @@
 #include "app/agent_cli_client/client.h"
+#include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/file_access.h"
 #include "base/file.h"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <vector>
+#include <ctime>
+#include <cctype>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -187,14 +191,71 @@ bool streamBytes(int input, int output, size_t size, Deadline deadline) {
     }
     return true;
 }
+namespace {
+// Where a download without --out goes: a new private directory in MSGA's cache, removed
+// after a day. The name is the file ID and a plain extension, never Slack's file name.
+std::string ownDownloadPath(json::Value file) {
+    const auto parent = file::join(cacheDirectory(), "agent-cli");
+    const auto root   = file::join(parent, "downloads");
+    const auto id     = crypto::randomHex(16);
+    const auto plain  = [](std::string_view text, size_t limit) {
+        return !text.empty() && text.size() <= limit &&
+               std::ranges::all_of(text, [](unsigned char c) { return std::isalnum(c); });
+    };
+    if (id.empty() || !plain(file["id"].str(), 32) || !file::makeDirs(cacheDirectory()))
+        return {};
+#ifdef _WIN32
+    if (!file::makeDirs(root) || !privateDirectory(parent))
+        return {};
+#else
+    if ((mkdir(parent.c_str(), 0700) && errno != EEXIST) ||
+        (mkdir(root.c_str(), 0700) && errno != EEXIST) || !privateDirectory(root))
+        return {};
+#endif
+    std::vector<file::DirEntry> old;
+    file::listDir(root, &old);
+    for (const auto &entry : old) {
+        if (!entry.isDir || entry.mtime >= int64_t(time(nullptr)) - 86400 ||
+            entry.name.size() != 32 ||
+            entry.name.find_first_not_of("0123456789abcdef") != std::string::npos)
+            continue;
+        std::vector<file::DirEntry> parts;
+        const auto                  path = file::join(root, entry.name);
+        if (!file::listDir(path, &parts) || parts.size() > 1 ||
+            std::ranges::any_of(parts, [](const auto &part) { return part.isDir; }))
+            continue; // not as we left it
+        for (const auto &part : parts)
+            file::remove(file::join(path, part.name));
+        file::remove(path);
+    }
+    const auto directory = file::join(root, id);
+#ifdef _WIN32
+    if (!file::makeDirs(directory))
+        return {};
+#else
+    if (mkdir(directory.c_str(), 0700))
+        return {};
+#endif
+    const auto  name = file["name"].str();
+    const auto  dot  = name.rfind('.');
+    std::string type(dot == name.npos ? file["filetype"].str() : name.substr(dot + 1));
+    for (auto &c : type)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return file::join(directory, std::string(file["id"].str()) + "." + (plain(type, 8) ? type : "bin"));
+}
+} // namespace
+
 Reply saveDownload(
-    Reply reply, int input, const std::string &output, Deadline deadline, bool expectEof
+    Reply reply, int input, const std::string &requested, Deadline deadline, bool expectEof
 ) {
     json::Document meta;
     if (!meta.parse(std::move(reply.result)))
         return error(16, "invalid-file-response");
     const auto    obj  = meta.root();
     const int64_t size = obj["size"].exactInteger();
+    const auto    output = requested.empty() ? ownDownloadPath(obj) : requested;
+    if (output.empty())
+        return error(16, "attachment-copy-failed");
 #ifdef _WIN32
     const auto directory = file::dirName(output);
     const auto id        = crypto::randomHex(16);

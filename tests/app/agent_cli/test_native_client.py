@@ -442,6 +442,31 @@ class ClientTest(unittest.TestCase):
         )
         self.assertEqual(self.dest.read_bytes(), b"keep")
 
+    def test_download_without_out_saves_to_a_private_place_of_its_own(self):
+        import time
+
+        args = self.file_args()[:-2]
+        first = self.assert_ok(self.call(*args))
+        again = self.assert_ok(self.call(*args))
+        root = self.cache / "agent-cli" / "downloads"
+        for data in (first, again):
+            path = Path(data["path"])
+            self.assertEqual((path.parent.parent, path.name), (root, FILE + ".bin"))
+            self.assertRegex(path.parent.name, "^[0-9a-f]{32}$")
+            self.assertEqual(path.read_bytes(), DATA)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertEqual(path.parent.stat().st_mode & 0o077, 0)
+        self.assertNotEqual(first["path"], again["path"])
+        # A later download removes what is a day old, and nothing it did not make.
+        stale = time.time() - 90000
+        os.utime(Path(first["path"]).parent, (stale, stale))
+        (root / "kept").mkdir()
+        os.utime(root / "kept", (stale, stale))
+        self.assert_ok(self.call(*args))
+        self.assertFalse(Path(first["path"]).parent.exists())
+        self.assertTrue(Path(again["path"]).exists())
+        self.assertTrue((root / "kept").is_dir())
+
     def test_rejects_invalid_spool(self):
         for mode in ("short", "wrong-id", "wrong-team", "symlink", "public", "denied"):
             with self.subTest(mode=mode):

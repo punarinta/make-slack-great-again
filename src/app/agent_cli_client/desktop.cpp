@@ -59,7 +59,7 @@ std::optional<Command> fastCommand(const Args &words) {
     }
     if ((cmd.kind == Command::Status && !live) ||
         (cmd.kind == Command::Download &&
-         (cmd.out.empty() || cmd.out == "-" || !validId(cmd.file, "F"))))
+         (cmd.out == "-" || !validId(cmd.file, "F"))))
         return {};
     cmd.arguments = words;
     return cmd;
