@@ -377,7 +377,7 @@ private:
     bool                       _loadingOlder = false, _loadingThread = false;
     uint64_t                   _historyLoad = 0, _threadLoad = 0;
     bool                       _refreshingThread = false;
-    State                      _workspaceState = State::None;
+    State                      _workspaceState   = State::None;
     // The hidden threads' roots as last drawn, at this Store local revision.
     std::vector<Ts>            _hiddenRoots;
     uint64_t                   _seenLocalRev = 0;

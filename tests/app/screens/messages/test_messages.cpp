@@ -3225,10 +3225,10 @@ TEST("loading: the ring and its hints until the first page, then No messages yet
 }
 
 TEST("loading: reopening a channel keeps its new jump when the old request finishes") {
-    HoldEnv e;
-    const ConvRef first = e.conv("C1");
-    const ConvRef other = e.conv("C2");
-    const Ts target = 5000 * 1000000LL;
+    HoldEnv       e;
+    const ConvRef first  = e.conv("C1");
+    const ConvRef other  = e.conv("C2");
+    const Ts      target = 5000 * 1000000LL;
     e.list->showConversation(first);
     REQUIRE(until([&] { return e.backend.history.size() == 1; }));
     e.list->showConversation(other);

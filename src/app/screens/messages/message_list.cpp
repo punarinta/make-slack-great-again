@@ -759,9 +759,9 @@ void MessageList::showConversation(ConvRef conv) {
     stopDragScroll();
     if (conv != _conv)
         _inlineThreads.clear();
-    _conv         = conv;
-    _root         = 0;
-    _markedTs     = 0;
+    _conv     = conv;
+    _root     = 0;
+    _markedTs = 0;
     cancelJump();
     ++_historyLoad;
     _loadingOlder = false;
@@ -794,10 +794,10 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _selAnchor = _selFocus = {};
     _selDragging           = false;
     stopDragScroll();
-    _openPending   = false;
-    _conv          = conv;
-    _root          = root;
-    _markedTs      = 0; // shown again: it reads itself again (unless held)
+    _openPending = false;
+    _conv        = conv;
+    _root        = root;
+    _markedTs    = 0; // shown again: it reads itself again (unless held)
     cancelJump();
     ++_historyLoad;
     _refreshingThread = conv != model::kNoConv && root != 0;
@@ -1326,8 +1326,8 @@ void MessageList::checkEdges() {
     const model::Conversation &c = _ctx.store().conversation(_conv);
     // Marked unread here: it stays so, new messages and all, until opened
     // again.
-    if (_reading && !_jumpTs && !_openPending && !c.messages.empty() && !_ctx.unreadHeld(_conv, 0) &&
-        _list->lastVisible() >= int(_items.size()) - 1) {
+    if (_reading && !_jumpTs && !_openPending && !c.messages.empty() &&
+        !_ctx.unreadHeld(_conv, 0) && _list->lastVisible() >= int(_items.size()) - 1) {
         const Ts newest = c.messages.back().ts;
         if (newest > c.lastRead && newest != _markedTs && !c.messages.back().pending) {
             _markedTs = newest;
@@ -1343,10 +1343,10 @@ void MessageList::checkEdges() {
     const int first = _list->firstVisible();
     if (c.hasMoreBefore && !_loadingOlder &&
         (c.messages.empty() || (_jumpTs && itemIndex(_jumpTs) < 0) || (first >= 0 && first <= 3))) {
-        _loadingOlder             = true;
+        _loadingOlder              = true;
         const Ts            before = c.messages.empty() ? 0 : c.messages.front().ts;
         const uint64_t      load   = ++_historyLoad;
-        std::weak_ptr<char> alive = _alive;
+        std::weak_ptr<char> alive  = _alive;
         _ctx.backend().loadHistory(_conv, before, [this, alive, load](bool, const std::string &) {
             if (alive.expired() || load != _historyLoad)
                 return;
@@ -2394,7 +2394,7 @@ void MessageList::jumpTo(Ts ts, std::function<void()> onMissing) {
 }
 
 void MessageList::cancelJump() {
-    _jumpTs = 0;
+    _jumpTs      = 0;
     _jumpMissing = {};
 }
 
@@ -2410,7 +2410,7 @@ bool MessageList::applyJump() {
     if (!_jumpTs || _list->width() <= 0 || _list->height() <= 0 || itemIndex(_jumpTs) < 0)
         return false;
     _openPending = false;
-    const Ts ts = _jumpTs;
+    const Ts ts  = _jumpTs;
     cancelJump();
     scrollToMessage(ts);
     return true;

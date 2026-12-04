@@ -44,7 +44,7 @@ public:
 
     // Open the thread and reveal the clicked message, if any.
     std::function<void(model::ConvRef, model::Ts root, model::Ts message)> onOpenThread;
-    std::function<void(model::ConvRef)>                                   onOpenChannel;
+    std::function<void(model::ConvRef)>                                    onOpenChannel;
 
     // Tests: what the page shows.
     size_t cardCount() const { return _cards.size(); }
@@ -81,7 +81,7 @@ public:
     Composer      *composer() const { return _composer; }
     ui::View      *newPill() const { return _newPill; }
 
-    void showComposer(); // "Reply in thread…"
+    void showComposer();                    // "Reply in thread…"
     void openThread(model::Ts message = 0); // marks it read, then onOpenThread
     // Store changes in this thread (a reply arrived, was confirmed, went).
     void onChange(const model::Change &ch);

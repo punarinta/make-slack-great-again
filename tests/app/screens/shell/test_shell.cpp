@@ -88,9 +88,10 @@ bool showsJump(screens::MessageList &list, Ts ts) {
     if (!list.visible() || !list.flashing(ts))
         return false;
     for (int i = std::max(0, list.list().firstVisible());
-         i <= list.list().lastVisible() && size_t(i) < list.items().size(); ++i) {
+         i <= list.list().lastVisible() && size_t(i) < list.items().size();
+         ++i) {
         const auto &item = list.items()[size_t(i)];
-        using Kind = screens::MessageList::ItemKind;
+        using Kind       = screens::MessageList::ItemKind;
         if (item.ts == ts && (item.kind == Kind::Message || item.kind == Kind::System))
             return true;
     }
@@ -3760,9 +3761,9 @@ TEST("activity page: an item opens its message or its thread and is read") {
     const ConvRef thConv = page.item(th).conv;
     const Ts      root   = page.item(th).thread;
 #ifdef MSGA_HAVE_MESSAGES
-    const Ts      reply  = page.item(th).ts;
+    const Ts reply = page.item(th).ts;
 #endif
-    const auto    key    = page.item(th).key;
+    const auto key = page.item(th).key;
     page.activate(th);
     CHECK(h.sh->current() == thConv);
     CHECK(h.sh->threadOpen());
@@ -4193,17 +4194,17 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
-    std::vector<SearchHit> searchHits;
-    std::function<void(ConvRef, Ts, MessageDone)> onLookupMessage;
+    std::vector<SearchHit>                                      searchHits;
+    std::function<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
     std::function<void(const std::string &, std::string, Done)> onFileDownload;
-    std::string          requestedFile;
-    File                 fileForLink;
-    std::vector<UserRef> presenceAsked;
-    PresenceMode         mode         = PresenceMode::Native;
-    int                  activity     = 0;
-    bool                 huddles      = false; // Slack's: banner, pills, huddle notifications
-    bool                 fileUpload   = true;  // false: a forward's files go as links
-    Ts                   followedRoot = 0;
+    std::string                                                 requestedFile;
+    File                                                        fileForLink;
+    std::vector<UserRef>                                        presenceAsked;
+    PresenceMode                                                mode     = PresenceMode::Native;
+    int                                                         activity = 0;
+    bool huddles      = false; // Slack's: banner, pills, huddle notifications
+    bool fileUpload   = true;  // false: a forward's files go as links
+    Ts   followedRoot = 0;
 };
 
 // Two signed-in workspaces the way Accounts runs them: each its own Store
@@ -5367,17 +5368,17 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
 
 #ifdef MSGA_HAVE_MESSAGES
 TEST("search jumps: a reply result opens its thread and shows the exact reply") {
-    TwoWorkspaces w;
-    const ConvRef conv = w.a.findConversation("C0DESIGN");
-    const Ts root = w.a.conversation(conv).messages.front().ts;
-    const Ts target = root + 70000000;
+    TwoWorkspaces        w;
+    const ConvRef        conv   = w.a.findConversation("C0DESIGN");
+    const Ts             root   = w.a.conversation(conv).messages.front().ts;
+    const Ts             target = root + 70000000;
     std::vector<Message> replies;
     for (int i = 1; i <= 100; ++i) {
         Message reply;
-        reply.ts = root + i * 1000000;
+        reply.ts       = root + i * 1000000;
         reply.threadTs = root;
-        reply.user = w.a.me;
-        reply.text = reply.ts == target ? "Needle in this thread" : "Another reply";
+        reply.user     = w.a.me;
+        reply.text     = reply.ts == target ? "Needle in this thread" : "Another reply";
         replies.push_back(std::move(reply));
     }
     w.a.addPage(conv, std::move(replies));
@@ -5395,8 +5396,8 @@ TEST("search jumps: a reply result opens its thread and shows the exact reply") 
 
 TEST("search jumps: a result in the current channel switches back from Canvas to Messages") {
     TwoWorkspaces w;
-    const ConvRef conv = w.a.findConversation("C0DESIGN");
-    const Ts target = w.a.conversation(conv).messages.front().ts;
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      target = w.a.conversation(conv).messages.front().ts;
     for (int i = 0; i < 60; ++i)
         w.post(w.a, "C0DESIGN", "A more recent message");
     auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
@@ -5413,8 +5414,8 @@ TEST("search jumps: a result in the current channel switches back from Canvas to
 
 TEST("search jumps: an old result opens by timestamp without adding gaps to the channel") {
     TwoWorkspaces w;
-    const ConvRef conv = w.a.findConversation("C0DESIGN");
-    const Ts target = w.a.conversation(conv).messages.front().ts - 1000000000;
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      target = w.a.conversation(conv).messages.front().ts - 1000000000;
     w.a.updateConversation(conv, [](Conversation &c) { c.hasMoreBefore = true; });
     w.fa.searchHits = {{conv, target, 0, "An old result"}};
     model::Backend::MessageDone lookup;
@@ -5431,7 +5432,7 @@ TEST("search jumps: an old result opens by timestamp without adding gaps to the 
     };
     const auto answer = [&] {
         Message old;
-        old.ts = target;
+        old.ts   = target;
         old.user = w.a.me;
         old.text = "An old result";
         std::exchange(lookup, {})(true, std::move(old));
@@ -5455,27 +5456,27 @@ TEST("search jumps: an old result opens by timestamp without adding gaps to the 
 
 TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {
     TwoWorkspaces w;
-    const ConvRef conv = w.a.findConversation("C0DESIGN");
-    const Ts root = w.a.conversation(conv).messages.back().ts;
-    const Ts target = root + 1500000;
-    w.a.workspaceUrl = "https://lumen.slack.com/";
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      root   = w.a.conversation(conv).messages.back().ts;
+    const Ts      target = root + 1500000;
+    w.a.workspaceUrl     = "https://lumen.slack.com/";
     w.fa.onLookupMessage = [&](ConvRef got, Ts ts, model::Backend::MessageDone done) {
         CHECK(got == conv);
         CHECK(ts == target);
         Message reply;
-        reply.ts = target;
+        reply.ts       = target;
         reply.threadTs = root;
-        reply.user = w.a.me;
-        reply.text = "The omitted original reply";
+        reply.user     = w.a.me;
+        reply.text     = "The omitted original reply";
         done(true, std::move(reply));
     };
     REQUIRE(w.sh->openSlackLink(w.a.permalink(conv, target)));
     REQUIRE(w.sh->threadOpen());
     Message reply;
-    reply.ts = target;
+    reply.ts       = target;
     reply.threadTs = root;
-    reply.user = w.a.me;
-    reply.text = "The omitted original reply";
+    reply.user     = w.a.me;
+    reply.text     = "The omitted original reply";
     w.a.addMessage(conv, std::move(reply));
     auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
     CHECK(list.threadRoot() == root);
@@ -5483,17 +5484,17 @@ TEST("message jumps: a permalink without thread metadata can still reach a cold 
 }
 
 TEST("message jumps: Saved and Threads reveal the selected reply") {
-    TwoWorkspaces w;
-    const ConvRef conv = w.a.findConversation("C0DESIGN");
-    const Ts root = w.a.conversation(conv).messages.front().ts;
-    const Ts target = root + 90000000;
+    TwoWorkspaces        w;
+    const ConvRef        conv   = w.a.findConversation("C0DESIGN");
+    const Ts             root   = w.a.conversation(conv).messages.front().ts;
+    const Ts             target = root + 90000000;
     std::vector<Message> replies;
     for (int i = 1; i <= 90; ++i) {
         Message reply;
-        reply.ts = root + i * 1000000;
+        reply.ts       = root + i * 1000000;
         reply.threadTs = root;
-        reply.user = w.a.me;
-        reply.text = "A reply in the followed thread";
+        reply.user     = w.a.me;
+        reply.text     = "A reply in the followed thread";
         replies.push_back(std::move(reply));
     }
     w.a.addPage(conv, std::move(replies));
@@ -5522,11 +5523,11 @@ TEST("message jumps: Saved and Threads reveal the selected reply") {
 
 TEST("workspaces: a labeled Slack permalink opens the original thread in its workspace") {
     TwoWorkspaces w;
-    w.a.workspaceUrl              = "https://lumen.slack.com/";
-    w.b.workspaceUrl              = "https://second.slack.com/";
-    const ConvRef            dest = w.b.findConversation("C0DESIGN");
-    const Ts                 root = w.b.conversation(dest).messages.back().ts + 1000000;
-    Message                  parent;
+    w.a.workspaceUrl   = "https://lumen.slack.com/";
+    w.b.workspaceUrl   = "https://second.slack.com/";
+    const ConvRef dest = w.b.findConversation("C0DESIGN");
+    const Ts      root = w.b.conversation(dest).messages.back().ts + 1000000;
+    Message       parent;
     parent.ts   = root;
     parent.user = w.b.me;
     parent.text = "Original thread";
@@ -5564,7 +5565,7 @@ TEST("workspaces: a labeled Slack permalink opens the original thread in its wor
         replies.push_back(std::move(reply));
     }
     w.b.addPage(dest, std::move(replies));
-    auto &messages = thread->list();
+    auto      &messages = thread->list();
     const auto showing  = [&](Ts ts) {
         for (int i = std::max(0, messages.list().firstVisible());
              i <= messages.list().lastVisible();
@@ -5726,13 +5727,13 @@ TEST("workspaces: Slack App Home links hand the requested tab to the web client"
 
 TEST("workspaces: a Slack video handoff opens local media without reopening the file page") {
     TwoWorkspaces w;
-    auto         &video         = w.fb.fileForLink;
-    video.id                    = "F0VIDEO";
-    video.name                  = "Demo clip.mp4";
-    video.mime                  = "video/mp4";
-    video.path                  = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
-    video.permalink             = "https://second.slack.com/files/U0MIRA/F0VIDEO";
-    const std::string native    = "slack://file?team=T0SECOND&id=F0VIDEO";
+    auto         &video            = w.fb.fileForLink;
+    video.id                       = "F0VIDEO";
+    video.name                     = "Demo clip.mp4";
+    video.mime                     = "video/mp4";
+    video.path                     = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
+    video.permalink                = "https://second.slack.com/files/U0MIRA/F0VIDEO";
+    const std::string    native    = "slack://file?team=T0SECOND&id=F0VIDEO";
     int                  downloads = 0;
     std::string          destination;
     model::Backend::Done complete;

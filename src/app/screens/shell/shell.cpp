@@ -899,8 +899,8 @@ Shell::Shell(
             return;
         }
         cancelMessageJump();
-        const uint64_t request = _messageJump;
-        std::weak_ptr<int> alive = _agentAlive;
+        const uint64_t     request = _messageJump;
+        std::weak_ptr<int> alive   = _agentAlive;
         _ctx.backend().joinChannel(
             c, [this, alive, request, ts, thread](ConvRef joined, const std::string &err) {
                 if (alive.expired() || request != _messageJump)
@@ -1748,10 +1748,8 @@ void Shell::buildMain(View *parent, bool flushEdges) {
 #endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
     _search                    = areaHost->add<MessageSearch>(_ctx);
-    _search->onResult          = [this](ConvRef conv, Ts ts, Ts thread) {
-        jumpToMessage(conv, ts, thread);
-    };
-    _search->onHidden          = [this] {
+    _search->onResult = [this](ConvRef conv, Ts ts, Ts thread) { jumpToMessage(conv, ts, thread); };
+    _search->onHidden = [this] {
         if (_current != kNoConv)
             _composer->edit().focus();
     };
@@ -2413,7 +2411,7 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    _threadsPage->onOpenThread  = [this](ConvRef c, Ts root, Ts message) {
+    _threadsPage->onOpenThread = [this](ConvRef c, Ts root, Ts message) {
         if (message)
             jumpToMessage(c, message, root);
         else
@@ -2751,36 +2749,36 @@ void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
         revealThreadMessage(conv, ts, thread);
         return;
     }
-    auto &messages = *static_cast<screens::MessageList *>(_messages);
-    const uint64_t request = _messageJump;
+    auto          &messages = *static_cast<screens::MessageList *>(_messages);
+    const uint64_t request  = _messageJump;
     messages.jumpTo(ts, [this, conv, ts, request] {
         if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
             revealThreadMessage(conv, ts, m->threadTs);
             return;
         }
         std::weak_ptr<int> alive = _agentAlive;
-        _ctx.backend().loadMessage(conv, ts, [this, alive, request, conv, ts](
-            bool ok, model::Message message
-        ) {
-            if (alive.expired() || request != _messageJump)
-                return;
-            if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
-                static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
-                return;
+        _ctx.backend().loadMessage(
+            conv, ts, [this, alive, request, conv, ts](bool ok, model::Message message) {
+                if (alive.expired() || request != _messageJump)
+                    return;
+                if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
+                    static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+                    return;
+                }
+                if (!ok || message.ts != ts) {
+                    showError(tr("Couldn't find the message."));
+                    return;
+                }
+                if (message.isReply()) {
+                    revealThreadMessage(conv, ts, message.threadTs);
+                    return;
+                }
+                // An isolated old message belongs in the thread viewer.
+                // Inserting it into the channel history would skip the intervening pages.
+                _ctx.store().setThreadRoot(conv, std::move(message));
+                revealThreadMessage(conv, ts, ts);
             }
-            if (!ok || message.ts != ts) {
-                showError(tr("Couldn't find the message."));
-                return;
-            }
-            if (message.isReply()) {
-                revealThreadMessage(conv, ts, message.threadTs);
-                return;
-            }
-            // An isolated old message belongs in the thread viewer.
-            // Inserting it into the channel history would skip the intervening pages.
-            _ctx.store().setThreadRoot(conv, std::move(message));
-            revealThreadMessage(conv, ts, ts);
-        });
+        );
     });
 #else
     (void)ts;

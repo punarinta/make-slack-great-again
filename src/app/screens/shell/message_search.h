@@ -40,7 +40,7 @@ public:
     // A result picked: its conversation, message and optional thread. The search closes.
     std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onResult;
     // The search hid (closed or toggled off) while its field had the focus.
-    std::function<void()>                             onHidden;
+    std::function<void()>                                               onHidden;
 
     void runSearch(const std::string &query);
     void navigateBy(int delta);
