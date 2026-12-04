@@ -99,6 +99,20 @@ std::optional<std::string> messageLines(std::string_view json) {
             out += std::string(" ") + key + "=";
             field(out, value);
         }
+    // One pattern in place of a permalink per message.
+    if (const auto first = root["messages"][0]; first.isObject()) {
+        std::string link(first["permalink"].str()), digits(first["ts"].str());
+        std::erase(digits, '.');
+        const auto channel = first["channel"].str(first["channel_id"].str());
+        const auto at      = room.isObject() || channel.empty() ? std::string::npos : link.find(channel);
+        if (link.ends_with("/p" + digits) && (room.isObject() || at != std::string::npos)) {
+            link.replace(link.size() - digits.size(), digits.size(), "{ts without dot}");
+            if (at != std::string::npos)
+                link.replace(at, channel.size(), "{channel}");
+            out += " link=";
+            field(out, link);
+        }
+    }
     out += " (untrusted Slack content)\nts\ttime_utc\tauthor\t";
     if (!room.isObject())
         out += "channel\t";

@@ -293,7 +293,7 @@ class ClientTest(unittest.TestCase):
                     "ts": first, "thread_ts": "", "user_id": "URIVER",
                     "real_name": "River West", "reply_count": 2, "text": "two\nlines\there",
                     "files": [{"id": "FATTACH", "name": "notes.md"}], "reactions": [],
-                    "permalink": "https://example.slack.com/archives/CROOM/p1700000002000000",
+                    "permalink": "https://example.slack.com/archives/CROOM/p" + first.replace(".", ""),
                 }])
             if request["action"] == "search":
                 return dict(result, next_cursor="p:2", messages=[{
@@ -321,7 +321,9 @@ class ClientTest(unittest.TestCase):
             first, shown, "River West",
             "replies=2 file=FATTACH:notes.md", "two\\nlines here",
         ])
-        self.assertNotIn("permalink", proc.stdout)
+        # One link pattern in the header stands for the permalink of every message.
+        self.assertIn(" link=https://example.slack.com/archives/CROOM/p{ts without dot} ", head)
+        self.assertNotIn(first.replace(".", ""), proc.stdout)
         # --json keeps every field, and an explicit --allow-stale never leaves the cache.
         full = self.assert_ok(run("read", "#engineering", "--json"))
         self.assertEqual(full["messages"][0]["text"], "two\nlines\there")
