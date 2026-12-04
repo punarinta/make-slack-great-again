@@ -1,4 +1,6 @@
 #include "app/agent_cli_client/client.h"
+#include "app/agent_cli_client/cache.h"
+#include "app/agent_cli_client/catalog.h"
 #include "base/process.h"
 
 #include <algorithm>
@@ -65,12 +67,29 @@ void Remote::close() {
         _pid = -1;
     }
 }
+namespace {
+bool openPipe(int (&ends)[2]) {
+#ifdef __linux__
+    return pipe2(ends, O_CLOEXEC) == 0;
+#else
+    if (pipe(ends) != 0)
+        return false;
+    if (fcntl(ends[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) != 0) {
+        ::close(ends[0]);
+        ::close(ends[1]);
+        return false;
+    }
+    return true;
+#endif
+}
+} // namespace
+
 bool Remote::connect(const std::string &host) {
     int toChild[2], fromChild[2];
-    if (pipe2(toChild, O_CLOEXEC))
+    if (!openPipe(toChild))
         return false;
     Fd in(toChild[0]), writer(toChild[1]);
-    if (pipe2(fromChild, O_CLOEXEC))
+    if (!openPipe(fromChild))
         return false;
     Fd reader(fromChild[0]), out(fromChild[1]);
     _pid = fork();
@@ -105,7 +124,7 @@ bool Remote::connect(const std::string &host) {
     return true;
 }
 std::optional<Reply> Remote::run(const std::string &host, const Command &cmd, Deadline until) {
-    if (_unsupported)
+    if (_unsupported || (!cmd.workspace.empty() && !validId(cmd.workspace, "TE")))
         return {};
     if (_output && idlePeerClosed(_output.get()))
         close();
@@ -115,6 +134,8 @@ std::optional<Reply> Remote::run(const std::string &host, const Command &cmd, De
     json::Writer request;
     const char  *verb = cmd.kind == Command::Workspaces ? "workspaces"
                         : cmd.kind == Command::Status   ? "status"
+                        : cmd.kind == Command::Cached   ? "cache"
+                        : cmd.kind == Command::Catalog  ? "catalog"
                                                         : "download";
     request.beginObject()
         .key("cmd")
@@ -125,16 +146,23 @@ std::optional<Reply> Remote::run(const std::string &host, const Command &cmd, De
         .value(cmd.timeout);
     if (cmd.kind == Command::Download)
         request.key("file").value(cmd.file);
+    if (cmd.kind == Command::Cached || cmd.kind == Command::Catalog) {
+        request.key("argv").beginArray();
+        for (const auto &arg : cmd.arguments)
+            request.value(arg);
+        request.endArray();
+    }
     request.endObject();
     std::string payload;
     for (int attempt = 0;; ++attempt) {
         if (!_input) {
             if (!connect(host))
                 return {};
-            // A version handshake precedes the first request, so an old remote can be
-            // handed to Python without ever seeing a download/claim.
+            // Recognize the persistent bridge before sending the first request.
+            // Older versions still accept ordinary one-shot commands over SSH.
             char hello[sshHello.size()];
-            if (!readExact(_output.get(), hello, sizeof hello, until) ||
+            const auto handshake = std::min(until, Clock::now() + std::chrono::seconds(8));
+            if (!readExact(_output.get(), hello, sizeof hello, handshake) ||
                 std::string_view(hello, sizeof hello) != sshHello) {
                 close();
                 _unsupported = !_supported;
@@ -148,6 +176,8 @@ std::optional<Reply> Remote::run(const std::string &host, const Command &cmd, De
             readFrame(_output.get(), "MSGR", maxReply, payload, until))
             break;
         close();
+        if ((cmd.kind == Command::Cached || cmd.kind == Command::Catalog) && Clock::now() < until)
+            return {};
         if (cmd.kind == Command::Download || Clock::now() >= until || !reused || attempt)
             return error(10, "remote-helper-unavailable");
     }
@@ -161,6 +191,10 @@ std::optional<Reply> Remote::run(const std::string &host, const Command &cmd, De
     if (code == noNativeRead)
         return {};
     Reply reply(code, json::write(result));
+    if (!code && cmd.kind == Command::Catalog && result["csv"].isString()) {
+        reply.raw    = true;
+        reply.result = result["csv"].str();
+    }
     reply.remoteResult = true;
     if (code || cmd.kind != Command::Download)
         return reply;
@@ -190,6 +224,41 @@ int serveRemote() {
             return 2;
         const auto msg  = doc.root();
         const auto verb = msg["cmd"].str();
+        if (verb == "cache" || verb == "catalog") {
+            const auto argv = msg["argv"];
+            Args       args;
+            if (!argv.isArray())
+                return 2;
+            for (const auto value : argv) {
+                if (!value.isString() || value.str().find(char(0)) != std::string_view::npos)
+                    return 2;
+                args.emplace_back(value.str());
+            }
+            auto catalog = verb == "catalog" ? catalogCommand(args) : std::nullopt;
+            if (catalog && catalog->mutation)
+                return 2;
+            const auto until = Clock::now() + std::chrono::seconds(catalog ? catalog->timeout : 10);
+            auto       reply =
+                catalog ? runCatalog(desktop, *catalog, until)
+                        : (verb == "cache" && !args.empty() && args[0] != "open" ? runCached(args)
+                                                                                 : std::nullopt);
+            if (reply && reply->raw) {
+                // A raw result can be used by the shell without confusing the
+                // framed JSON envelope.
+                json::Writer wrapper;
+                wrapper.beginObject().key("csv").value(reply->result).endObject();
+                reply->result = wrapper.take();
+            }
+            if (!writeFrame(
+                    STDOUT_FILENO,
+                    "MSGR",
+                    reply ? envelope(*reply, true)
+                          : envelope(error(noNativeRead, "native-read-unavailable"), true),
+                    until
+                ))
+                return 10;
+            continue;
+        }
         if ((verb != "workspaces" && verb != "status" && verb != "download") ||
             !msg["workspace"].isString() || !msg["timeout"].isInt() ||
             msg["timeout"].exactInteger() < 1 || msg["timeout"].exactInteger() > 3600)

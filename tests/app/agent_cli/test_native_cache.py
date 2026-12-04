@@ -1,0 +1,108 @@
+"""Compare cache commands to the compatibility client with its runtime absent."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from test_skill import CLI, LINK, PEER, REPLY, ROOM, TEAM, write_cache
+
+
+BINARY = Path(sys.argv.pop(1)).resolve()
+
+
+class NativeCacheTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.cache = self.root / "cache"
+        self.workspace = write_cache(self.cache)
+        self.native = self.root / BINARY.name
+        shutil.copy2(BINARY, self.native)
+        self.env = {
+            "HOME": str(self.root),
+            "XDG_CACHE_HOME": str(self.root / "xdg-cache"),
+            "XDG_CONFIG_HOME": str(self.root / "config"),
+            "XDG_RUNTIME_DIR": str(self.root),
+            "MSGA_CACHE_DIR": str(self.cache),
+            "MSGA_SSH_HOST": "",
+            "PATH": str(self.root),
+            "LC_ALL": "C.UTF-8",
+        }
+
+    def invoke(self, argv, args, **kw):
+        result = subprocess.run(
+            [*argv, *args], capture_output=True, text=True, encoding="utf-8",
+            env=self.env, timeout=8, **kw,
+        )
+        return result.returncode, json.loads(result.stdout or result.stderr)
+
+    def compare(self, *args):
+        native = self.invoke([self.native], args)
+        reference = self.invoke([sys.executable, CLI], args)
+        self.assertEqual(native, reference)
+        return native[1]
+
+    def test_cached_lookup_by_name_exact_id_and_dm(self):
+        for args in [
+            ("find", "West"),
+            ("find", "@river"),
+            ("find", "#engineering"),
+            ("find", PEER),
+            ("read", "@river"),
+            ("read", LINK, "--limit", "1"),
+            ("read", ROOM, "--limit=2"),
+            ("search", "GREEN bright", "--in", "#engineering"),
+        ]:
+            with self.subTest(args=args):
+                self.compare(*args, "--allow-stale")
+
+    def test_link_rejects_unverified_workspace_and_userinfo(self):
+        write_cache(self.cache, "TSECOND", "elsewhere.slack.com")
+        for link in [LINK, LINK.replace("lumen", "other"),
+                     "https://app.slack.com/client/TDEMO/CROOM/p1700000002000000",
+                     LINK.replace("https://", "https://user@"),
+                     LINK + "?thread_ts=1700000001.000000&thread_ts=1700000001.000000"]:
+            with self.subTest(link=link):
+                self.compare("read", link, "--allow-stale")
+        self.compare("read", ROOM, "--allow-stale")
+        (self.workspace / "workspace.json").unlink()
+        self.compare("read", ROOM, "--workspace", TEAM, "--allow-stale")
+        self.compare("read", LINK, "--workspace", TEAM, "--allow-stale")
+
+    def test_native_word_and_name_matching_preserves_unicode(self):
+        path = self.workspace / "users.json"
+        users = json.loads(path.read_text())
+        users["u"][0][2] = "Straße"
+        path.write_text(json.dumps(users))
+        path = self.workspace / "messages" / (ROOM + ".json")
+        messages = json.loads(path.read_text())
+        messages["m"][1][6] = "Straße 𐐀 ﹩ green⁂blue"
+        path.write_text(json.dumps(messages))
+        self.compare("find", "STRASSE", "--allow-stale")
+        result = self.compare("search", "STRASSE 𐐨 blue", "--allow-stale")
+        self.assertEqual([m["ts"] for m in result["messages"]], [REPLY])
+
+    def test_native_session_can_read_the_cache_through_ssh(self):
+        ssh = self.root / "ssh"
+        ssh.write_text("#!/bin/sh\nexec " + str(self.native) + " --agent-session-v1\n")
+        ssh.chmod(0o755)
+        requests = [["find", "@river", "--allow-stale"], ["read", LINK, "--allow-stale"]]
+        expected = [self.invoke([self.native], args)[1] for args in requests]
+        self.env["MSGA_SSH_HOST"] = "fixture"
+        p = subprocess.run(
+            [self.native, "session"], input="".join(json.dumps(a) + "\n" for a in requests),
+            text=True, capture_output=True, timeout=8, env=self.env, check=True,
+        )
+        self.assertEqual(
+            [json.loads(line) for line in p.stdout.splitlines()],
+            [{"code": 0, "result": result} for result in expected],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

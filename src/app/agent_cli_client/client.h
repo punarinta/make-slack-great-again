@@ -1,5 +1,4 @@
-// Linux caller for MSGA's same-user desktop command channel. Only reads use
-// the native transport. The portable CLI remains authoritative for other commands.
+// Native caller for MSGA's same-user desktop command channel.
 #pragma once
 
 #include "base/json.h"
@@ -36,9 +35,12 @@ private:
 };
 
 struct Command {
-    enum Kind { Workspaces, Status, Download } kind;
-    std::string workspace, file, out;
-    int         timeout = 120;
+    enum Kind { Workspaces, Status, Download, Cached, Catalog } kind;
+    std::string                workspace, file, out;
+    int                        timeout = 120;
+    Args                       arguments;
+    bool                       mutation = false;
+    std::optional<std::string> input;
 };
 std::optional<Command> fastCommand(const Args &args);
 bool                   privateFd(int fd, bool directory);
@@ -48,11 +50,13 @@ struct Reply {
     Reply(int exitCode, std::string json) : code(exitCode), result(std::move(json)) {}
     int         code;
     std::string result;
-    bool        remoteResult = false; // The portable SSH client emits remote results on stdout.
+    bool        raw          = false;
+    bool        remoteResult = false; // Preserve remote command results on stdout.
     // A verified private spool, open before the request directory is removed.
     Fd          attachment;
 };
 Reply       error(int code, std::string_view message);
+Reply       commandError(int code, json::Value data);
 bool        decodeEnvelope(std::string bytes, json::Document &doc);
 std::string envelope(const Reply &reply, bool wire = false);
 
@@ -65,18 +69,29 @@ bool  validDownload(json::Value result, std::string_view file, std::string_view 
 Reply saveDownload(
     Reply reply, int input, const std::string &output, Deadline deadline, bool expectEof
 );
-bool streamBytes(int input, int output, size_t size, Deadline deadline);
+Reply saveLegacyDownload(json::Value result, const Command &command, Deadline deadline);
+bool  streamBytes(int input, int output, size_t size, Deadline deadline);
 
 class Desktop {
 public:
     std::optional<Reply> run(const Command &command, Deadline deadline);
     std::optional<Reply> query(std::string_view request, Deadline deadline, bool canReplay = true);
 
+    bool hasSocket() const { return bool(_socket); }
+
 private:
     Fd _socket;
 };
 std::optional<Reply> fetchDownload(
     Desktop &desktop, const std::string &workspace, const Command &command, Deadline deadline
+);
+
+std::optional<Reply> submitJob(
+    Desktop    &desktop,
+    std::string request,
+    Deadline    deadline,
+    bool        change   = false,
+    bool        notifier = false
 );
 
 class Remote {
@@ -92,6 +107,8 @@ private:
     bool _supported   = false;
     Fd   _input, _output;
 };
+std::optional<Reply>
+remoteCommand(const std::string &host, const Command &command, Deadline deadline);
 int                  serveRemote();
 std::optional<Reply> desktopHost(std::string &host);
 } // namespace cli

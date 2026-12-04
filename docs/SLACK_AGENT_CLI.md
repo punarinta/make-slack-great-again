@@ -1,10 +1,10 @@
 # Slack CLI and agent skill
 
-`msga-slack` lets a shell or a coding agent find a conversation, read messages, work on a real Slack draft, and check whether a message was sent once. Cached commands need only Python 3.9 or newer and the workspace cache on the computer running MSGA. Live commands run through the already-running signed-in desktop. The desktop keeps control of the Slack connection.
+`msga-slack` lets a shell or a coding agent find a conversation, read messages, work on a real Slack draft, and check whether a message was sent once. The native executable reads the workspace cache on the computer running MSGA. It has no Python runtime dependency. Live commands run through the already-running signed-in desktop. The desktop keeps control of the Slack connection.
 
 ## Install
 
-Build the desktop using the [normal build instructions](../README.md). On Linux the same build produces a native `msga-slack` and a Python helper for the remaining commands. Install the build into a prefix on your `PATH`. For example, from the checkout with a configured `build` directory:
+Build the desktop using the [normal build instructions](../README.md). The same build produces the `msga-slack` executable. On Windows the executable is named `msga-slack.exe`. Install the build into a prefix on your `PATH`. For example, from the checkout with a configured `build` directory:
 
 ```sh
 cmake --build build --target msga msga-slack
@@ -19,11 +19,11 @@ mkdir -p "$HOME/.agents/skills/msga-slack"
 cp -R docs/skills/msga-slack/. "$HOME/.agents/skills/msga-slack/"
 ```
 
-For Claude Code, copy the directory to `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference. To install only the portable CLI, copy `docs/skills/msga-slack/scripts/msga.py` to an executable named `msga-slack` on your `PATH`. On Windows, invoke it with `py -3`. It requires Python 3.9 or newer and uses the standard library.
+For Claude Code, copy the directory to `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference.
 
-With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. Native Linux clients reuse that channel for replies and attachment jobs. The portable helper hands an opaque job ID to the desktop. Cached reads can also run with the desktop closed.
+With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. On Linux the CLI can reuse that connection for replies and attachment jobs. Other platforms notify the desktop with an opaque request ID. Cached reads can also run with the desktop closed.
 
-### Reuse a connection on Linux
+### Run multiple commands in one process
 
 An agent making repeated calls can keep one `msga-slack session` process open. Write one JSON argument array per line to its stdin, flush, and read one JSON response line. A response contains `code` (the command's exit code) and `result`. Closing stdin ends the session.
 
@@ -31,7 +31,7 @@ An agent making repeated calls can keep one `msga-slack session` process open. W
 printf '%s\n' '["workspaces"]' '["status","--live"]' | msga-slack session
 ```
 
-Pass an object such as `{"argv":["find","@alice"]}` when using the object form. Its optional `stdin` string supplies text for commands that read from standard input. Commands that need the Python helper retain their usual behavior. For remote native downloads, install the native client on both Linux computers.
+Pass an object such as `{"argv":["find","@alice"]}` when using the object form. Its optional `stdin` string supplies text for commands that read from standard input. For streamed SSH downloads, install the native client on both computers.
 
 ### Attachment and write permissions
 
@@ -104,7 +104,7 @@ The cache may be incomplete. Use `--allow-stale` to read it with the desktop clo
 
 ### From another computer
 
-Install the helper on both computers. Set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling computer. Its SSH host key must already be trusted, key-based login must work, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop with its own local settings. Bodies read from caller-side files travel on stdin.
+Install the CLI on both computers. Set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling computer. Its SSH host key must already be trusted, key-based login must work, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop with its own local settings. Bodies read from caller-side files travel on stdin.
 
 For agents launched outside your shell, persist the same alias in `${XDG_CONFIG_HOME:-$HOME/.config}/msga-slack/ssh-host` on the calling computer. On POSIX set its file mode to `0600`. `MSGA_SSH_HOST` takes precedence, and an empty environment value selects the local desktop. Downloads save to the caller's chosen path.
 

@@ -1,74 +1,149 @@
 #include "app/agent_cli_client/client.h"
+#include "app/agent_cli_client/cache.h"
+#include "app/agent_cli_client/catalog.h"
+#include "app/agent_cli_client/environment.h"
+#include "app/agent_cli_client/help.h"
 #include "base/process.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <csignal>
+#include <thread>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#include <fcntl.h>
+#include <io.h>
+#include "base/winstr.h"
+#else
 #include <unistd.h>
+#endif
 
 namespace cli {
 namespace {
-std::string helperPath() {
-    const std::string exe  = base::executablePath();
-    const auto        base = exe.substr(0, exe.rfind('/'));
-    const std::string home = base::env("HOME");
-    for (const auto &path :
-         {base + "/libexec/msga/msga-slack.py",
-          base + "/" MSGA_HELPER_RELATIVE,
-          home + "/.agents/skills/msga-slack/scripts/msga.py"})
-        if (access(path.c_str(), R_OK) == 0)
-            return path;
-    return {};
-}
-std::optional<Reply>
-runFast(Desktop &desktop, Remote &remote, const Args &args, const std::string &host) {
+std::optional<Reply> runFast(
+    Desktop                   &desktop,
+    Remote                    &remote,
+    const Args                &args,
+    const std::string         &host,
+    std::optional<std::string> input = {}
+) {
+    if (host.empty())
+        if (auto status = capabilities(args))
+            return status;
+    if (!host.empty() && !args.empty() && args[0] == "capabilities") {
+        const Command command{.kind = Command::Cached, .arguments = args};
+        return remoteCommand(host, command, Clock::now() + std::chrono::seconds(command.timeout));
+    }
+    if (cacheCommand(args)) {
+        if (host.empty())
+            return runCached(args);
+        const Command command{.kind = Command::Cached, .arguments = args};
+        const auto    until = Clock::now() + std::chrono::seconds(command.timeout);
+        if (args[0] != "open")
+            if (auto reply = remote.run(host, command, until))
+                return reply;
+        return remoteCommand(host, command, until);
+    }
+    if (auto catalog = catalogCommand(args)) {
+        const auto until = Clock::now() + std::chrono::seconds(catalog->timeout);
+        catalog->input   = std::move(input);
+        if (!host.empty()) {
+            if (!catalog->mutation)
+                if (auto reply = remote.run(host, *catalog, until))
+                    return reply;
+            return remoteCommand(host, *catalog, until);
+        }
+        return runCatalog(desktop, *catalog, until);
+    }
     auto command = fastCommand(args);
     if (!command)
         return {};
     const auto until = Clock::now() + std::chrono::seconds(command->timeout);
-    if (!host.empty())
-        return remote.run(host, *command, until);
+    if (!host.empty()) {
+        if (auto reply = remote.run(host, *command, until))
+            return reply;
+        return remoteCommand(host, *command, until);
+    }
     auto reply = desktop.run(*command, until);
     if (reply && reply->attachment) {
         const int fd = reply->attachment.get();
         return saveDownload(std::move(*reply), fd, command->out, until, true);
     }
-    return reply;
+    return reply ? std::move(reply) : error(11, "desktop-not-available");
 }
-Reply portable(const Args &args, std::string input, bool session) {
-    const auto helper = helperPath();
-    if (helper.empty())
-        return error(10, "portable-cli-helper-not-installed");
-    if (!session) {
-        std::vector<const char *> argv{"python3", helper.c_str()};
-        for (const auto &word : args)
-            argv.push_back(word.c_str());
-        argv.push_back(nullptr);
-        execvp(argv[0], const_cast<char *const *>(argv.data()));
-        return error(10, "python3-unavailable");
+Reply dispatch(
+    Desktop                   &desktop,
+    Remote                    &remote,
+    const Args                &words,
+    const std::string         &host,
+    std::optional<std::string> input = {}
+) {
+    if (auto result = help(words))
+        return std::move(*result);
+    Args args;
+    bool start = false, positional = false;
+    for (const auto &word : words) {
+        if (word == "--")
+            positional = true;
+        if (!positional && word == "--start-app")
+            start = true;
+        else
+            args.push_back(word);
     }
-    Args command{helper};
-    command.insert(command.end(), args.begin(), args.end());
-    base::RunOptions options;
-    options.here      = true;
-    options.input     = std::move(input);
-    options.timeoutMs = 3615000;
-    auto process      = base::run(base::findExecutable("python3"), command, options);
-    if (!process.started || process.timedOut)
-        return error(10, "portable-cli-helper-unavailable");
-    json::Document data;
-    if (data.parse(process.output))
-        return {process.code, json::write(data.root())};
-    // Help, CSV and argparse errors are text results in a JSONL session.
-    return {process.code, json::Writer().value(process.output).take()};
+    if (start && (catalogCommand(args) || fastCommand(args))) {
+        const auto catalog = catalogCommand(args);
+        const auto command = catalog ? catalog : fastCommand(args);
+        const auto until   = Clock::now() + std::chrono::seconds(command->timeout);
+        if (!host.empty()) {
+            auto forwarded      = *command;
+            forwarded.arguments = words;
+            forwarded.input     = std::move(input);
+            if (auto reply = remoteCommand(host, forwarded, until))
+                return std::move(*reply);
+            return error(10, "remote-helper-unavailable");
+        }
+        if (!desktopRunning()) {
+            const auto    exe = desktopExecutable();
+            base::Process app;
+            if (exe.empty() || !app.start(exe, {}))
+                return error(11, "msga-executable-not-found");
+            bool ready = false;
+            while (Clock::now() < until) {
+                if (auto listed = desktop.query(R"({"action":"workspaces"})", until);
+                    listed && listed->code == 0) {
+                    json::Document data;
+                    if (data.parse(std::move(listed->result)) && data.root()["workspaces"].size()) {
+                        ready = true;
+                        break;
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            }
+            if (!ready)
+                return error(15, "desktop-start-timeout");
+        }
+    }
+    if (auto reply = runFast(desktop, remote, args, host, input))
+        return std::move(*reply);
+    if (catalogCommand(args))
+        return error(11, "desktop-not-available");
+    return error(2, "invalid-arguments");
 }
+
 int emit(const Reply &reply) {
     // As in the portable CLI, status with no accounts is a valid result and exits 12.
     json::Document doc;
-    doc.parse(reply.result);
-    std::FILE *out = !reply.remoteResult && doc.root().has("error") ? stderr : stdout;
+    const bool     failed = reply.code && !reply.remoteResult && !reply.raw &&
+                            doc.parse(reply.result) && doc.root().has("error");
+    std::FILE     *out    = failed ? stderr : stdout;
     std::fwrite(reply.result.data(), 1, reply.result.size(), out);
-    std::fputc('\n', out);
+    if (!reply.raw)
+        std::fputc('\n', out);
     return reply.code;
 }
 Reply sessionLine(std::string line, Desktop &desktop, Remote &remote, const std::string &host) {
@@ -86,9 +161,10 @@ Reply sessionLine(std::string line, Desktop &desktop, Remote &remote, const std:
             return error(2, "invalid-session-command");
         args.emplace_back(word.str());
     }
-    if (auto reply = runFast(desktop, remote, args, host))
-        return std::move(*reply);
-    return portable(args, json::owned(stdinValue), true);
+    auto reply = dispatch(desktop, remote, args, host, json::owned(stdinValue));
+    if (reply.raw)
+        reply.result = json::Writer().value(reply.result).take();
+    return reply;
 }
 int session(Desktop &desktop, Remote &remote, const std::string &host) {
     // Bounded input, including malformed clients that never send a newline.
@@ -119,23 +195,27 @@ int session(Desktop &desktop, Remote &remote, const std::string &host) {
 } // namespace cli
 int main(int argc, char **argv) {
     using namespace cli;
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+    int  count = 0;
+    auto wide  = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!wide)
+        return 2;
+    Args args;
+    for (int i = 1; i < count; ++i)
+        args.push_back(base::narrow(wide[i]));
+    LocalFree(wide);
+#else
     signal(SIGPIPE, SIG_IGN);
-    if (argc == 2 && std::string_view(argv[1]) == "--agent-session-v1")
-        return serveRemote();
     const Args args(argv + 1, argv + argc);
-    if (args == Args{"session", "--help"} || args == Args{"session", "-h"}) {
-        std::fputs(
-            "Usage: msga-slack session\n"
-            "Send a JSON argv array per line, or an object with argv and stdin.\n"
-            "Each reply contains the command's exit code and result. EOF ends the session.\n"
-            "Example: [\"workspaces\"]\n",
-            stdout
-        );
-        return 0;
-    }
-    const bool isSession = args == Args{"session"};
-    if (!isSession && !fastCommand(args))
-        return emit(portable(args, {}, false));
+#endif
+    if (args == Args{"--agent-session-v1"})
+        return serveRemote();
+    if (auto description = help(args))
+        return emit(*description);
+    const bool  isSession = args == Args{"session"};
     std::string host;
     if (auto failure = desktopHost(host))
         return emit(*failure);
@@ -143,7 +223,5 @@ int main(int argc, char **argv) {
     Remote  remote;
     if (isSession)
         return session(desktop, remote, host);
-    if (auto reply = runFast(desktop, remote, args, host))
-        return emit(*reply);
-    return emit(portable(args, {}, false));
+    return emit(dispatch(desktop, remote, args, host));
 }

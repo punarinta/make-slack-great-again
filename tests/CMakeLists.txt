@@ -66,9 +66,19 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py)
     set_tests_properties(slack_agent_cli PROPERTIES LABELS "agent-cli")
     if(TARGET msga-slack)
-        add_test(NAME slack_agent_cli_native COMMAND ${Python3_EXECUTABLE}
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME slack_agent_cli_native COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_client.py $<TARGET_FILE:msga-slack>)
-        set_tests_properties(slack_agent_cli_native PROPERTIES LABELS "agent-cli")
+            set_tests_properties(slack_agent_cli_native PROPERTIES LABELS "agent-cli")
+        endif()
+        if(NOT WIN32)
+            add_test(NAME slack_agent_cli_native_interface COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py --native $<TARGET_FILE:msga-slack>)
+            set_tests_properties(slack_agent_cli_native_interface PROPERTIES LABELS "agent-cli")
+            add_test(NAME slack_agent_cli_native_cache COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_cache.py $<TARGET_FILE:msga-slack>)
+            set_tests_properties(slack_agent_cli_native_cache PROPERTIES LABELS "agent-cli")
+        endif()
     endif()
 endif()
 

@@ -1,13 +1,20 @@
 #include "app/agent_cli_client/client.h"
+#include "app/agent_cli_client/environment.h"
+#include "app/agent_cli_client/unicode.h"
 
 #include <algorithm>
 #include <charconv>
 #include <fcntl.h>
+#if defined(__linux__)
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include "base/host.h"
+#include "base/process.h"
+#ifdef __linux__
 #include "freedesktop/instance_socket.h"
+#endif
 
 namespace cli {
 std::optional<Command> fastCommand(const Args &words) {
@@ -36,7 +43,7 @@ std::optional<Command> fastCommand(const Args &words) {
         std::string value;
         if (eq != word.npos)
             value = word.substr(eq + 1);
-        else if (i < words.size() && !words[i].starts_with('-'))
+        else if (i < words.size() && (words[i] == "-" || !words[i].starts_with('-')))
             value = words[i++];
         else
             return {};
@@ -60,12 +67,19 @@ std::optional<Command> fastCommand(const Args &words) {
         (cmd.kind == Command::Download &&
          (cmd.out.empty() || cmd.out == "-" || !validId(cmd.file, "F"))))
         return {};
-    // Workspace names have Python's full Unicode casefold/ambiguity semantics.
-    if (!cmd.workspace.empty() && !validId(cmd.workspace, "TE"))
-        return {};
+    cmd.arguments = words;
     return cmd;
 }
 std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bool canReplay) {
+#ifndef __linux__
+    return submitJob(*this, std::string(request), until, false, true);
+#else
+    const auto legacy = [&]() -> std::optional<Reply> {
+        if (!canReplay || desktopExecutable().empty())
+            return {};
+        auto reply = submitJob(*this, std::string(request), until, false, true);
+        return reply;
+    };
     if (_socket && idlePeerClosed(_socket.get()))
         _socket.reset();
     const bool  reused = bool(_socket);
@@ -79,8 +93,7 @@ std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bo
 #endif
             _socket.reset(plat::linux_instance::connectExisting(key));
             if (!_socket)
-                return canReplay ? std::optional<Reply>{}
-                                 : error(11, "desktop-did-not-claim-request");
+                return canReplay ? legacy() : error(11, "desktop-did-not-claim-request");
             fcntl(_socket.get(), F_SETFL, O_NONBLOCK);
         }
         if (writeFrame(_socket.get(), "MSGC", request, until) &&
@@ -90,12 +103,13 @@ std::optional<Reply> Desktop::query(std::string_view request, Deadline until, bo
         if (!canReplay || Clock::now() >= until)
             return error(15, "desktop-result-unavailable");
         if (!reused || attempt)
-            return {}; // An older desktop closes unrecognized read-only frames.
+            return legacy(); // An older desktop closes unrecognized read-only frames.
     }
     json::Document doc;
     if (!decodeEnvelope(std::move(payload), doc))
         return error(16, "invalid-desktop-reply");
     return Reply(int(doc.root()["code"].exactInteger()), json::write(doc.root()["result"]));
+#endif
 }
 Reply commandError(int code, json::Value data) {
     const auto state = code == 31 ? "unknown" : code == 32 ? "done_unverified" : "not_done";
@@ -112,7 +126,7 @@ Reply commandError(int code, json::Value data) {
 std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
     json::Document           workspaces;
     std::vector<json::Value> selected;
-    if (cmd.workspace.empty()) {
+    if (cmd.workspace.empty() || !validId(cmd.workspace, "TE")) {
         auto reply = query("{\"action\":\"workspaces\"}", until);
         if (!reply)
             return {};
@@ -124,6 +138,33 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
         for (auto team : workspaces.root()["workspaces"])
             if (team.isObject() && validId(team["id"].str(), "TE"))
                 selected.push_back(team);
+        if (!cmd.workspace.empty()) {
+            const auto key   = casefold(cmd.workspace);
+            const auto exact = std::ranges::find_if(selected, [&](json::Value row) {
+                return casefold(row["id"].str()) == key;
+            });
+            if (exact != selected.end())
+                selected = {*exact};
+            else
+                std::erase_if(selected, [&](json::Value row) {
+                    const auto host = row["host"].str();
+                    return casefold(row["name"].str()) != key &&
+                           host.substr(0, host.find('.')) != key;
+                });
+            if (selected.empty())
+                return error(13, "workspace-not-found");
+            if (selected.size() > 1) {
+                json::Writer detail;
+                detail.beginObject()
+                    .key("error")
+                    .value("ambiguous-workspace")
+                    .key("candidates")
+                    .beginArray();
+                for (const auto row : selected)
+                    detail.value(row);
+                return Reply(14, detail.endArray().endObject().take());
+            }
+        }
         if (cmd.kind == Command::Workspaces) {
             json::Writer out;
             out.beginObject().key("workspaces").beginArray();
@@ -167,11 +208,13 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
         }
         // Negotiate with a read before publishing a claim. A legacy primary never sees
         // a job; a dropped reply to a claim on a modern connection must not cause a replay.
-        if (!_socket || idlePeerClosed(_socket.get())) {
+#ifdef __linux__
+        if ((!_socket || idlePeerClosed(_socket.get())) && base::env("MSGA_EXECUTABLE").empty()) {
             auto probe = query("{\"action\":\"workspaces\"}", until);
             if (!probe || probe->code)
                 return probe;
         }
+#endif
         return fetchDownload(*this, json::owned(selected[0]["id"]), cmd, until);
     }
     json::Writer result;

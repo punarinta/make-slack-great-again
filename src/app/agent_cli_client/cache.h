@@ -1,0 +1,24 @@
+#pragma once
+
+#include "app/agent_cli_client/client.h"
+
+namespace cli {
+
+struct MessageLink {
+    std::string team, host, channel;
+    int64_t     target = 0, root = 0;
+};
+
+int64_t                    slackTimestamp(std::string_view value);
+std::string                formatTimestamp(int64_t value);
+std::optional<MessageLink> parsePermalink(std::string_view input);
+bool                       isActivity(std::string_view subtype);
+std::string                cachedConversation(std::string_view team, std::string_view channel);
+int64_t cachedThread(std::string_view team, std::string_view channel, int64_t target);
+
+bool cacheCommand(const Args &words);
+
+// An empty result leaves command handling to the compatibility client.
+std::optional<Reply> runCached(const Args &words);
+
+} // namespace cli

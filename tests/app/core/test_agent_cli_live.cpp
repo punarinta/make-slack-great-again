@@ -161,7 +161,7 @@ TEST("agent_cli_live: installed Python command reads history and writes one veri
     REQUIRE(!dir.empty());
     const auto  installed = file::join(dir, "bin/msga-slack");
     std::string helper;
-    REQUIRE(file::readAll(MSGA_SOURCE_DIR "/docs/skills/msga-slack/scripts/msga.py", &helper));
+    REQUIRE(file::readAll(MSGA_SOURCE_DIR "/tests/app/agent_cli/reference.py", &helper));
     REQUIRE(file::writeAtomic(installed, helper, 0700));
     const auto signal   = file::join(dir, "notification");
     const auto notifier = file::join(dir, "notify");

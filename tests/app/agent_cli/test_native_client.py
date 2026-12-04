@@ -56,6 +56,7 @@ class ClientTest(unittest.TestCase):
         )
         self.dest = root / "download"
         self.jobs = []
+        self.live_job = None
         self.requests = []
         self.connections = 0
         self.errors = []
@@ -124,7 +125,7 @@ class ClientTest(unittest.TestCase):
                             if self.mode == "drop-claim":
                                 peer.shutdown(socket.SHUT_RDWR)
                                 break
-                            self.attachment(peer, packet)
+                            self.claim(peer, packet)
                         else:
                             raise AssertionError(packet)
                 except (EOFError, ConnectionResetError, BrokenPipeError):
@@ -132,21 +133,27 @@ class ClientTest(unittest.TestCase):
                 except Exception as exc:
                     self.errors.append(repr(exc))
 
-    def attachment(self, sock, packet):
+    def claim(self, sock, packet):
         rid = packet["id"]
         assert len(rid) == 32 and all(c in "0123456789abcdef" for c in rid)
         folder = self.cache / "agent-cli" / rid
         assert folder.stat().st_mode & 0o077 == 0
         request = json.loads((folder / "request.json").read_bytes())
         self.jobs.append(request["args"])
+        part = folder / "response.part"
+        assert part.stat().st_mode & 0o077 == 0
+        if self.live_job is not None:
+            result = self.live_job(request["args"])
+            part.write_text(json.dumps({"v": 1, "code": 0, "result": result}))
+            part.rename(folder / "response.json")
+            reply(sock, 0, {"status": "done"})
+            return
         assert request["args"] == {
             "workspace": TEAM,
             "action": "files download",
             "file": FILE,
             "binary": True,
         }
-        part = folder / "response.part"
-        assert part.stat().st_mode & 0o077 == 0
         spool = folder / "attachment.bin"
         if self.mode == "symlink":
             spool.symlink_to(Path(self.temp.name) / "unrelated")
@@ -223,6 +230,47 @@ class ClientTest(unittest.TestCase):
         script.write_text("#!/bin/sh\n" + body)
         script.chmod(0o755)
         self.env["MSGA_SSH_HOST"] = "fixture@desktop"
+
+    def test_live_catalog_and_history_use_native_claims_without_python(self):
+        self.env["PATH"] = str(self.path)
+        root, target, other = "1700000001.000000", "1700000002.000000", "1700000003.000000"
+
+        def rows(request):
+            result = {"status": "done", "workspace": TEAM}
+            action = request["action"]
+            cursor = request.get("cursor", "")
+            if action == "directory users":
+                return dict(result, users=[{"id": "UFIRST" if not cursor else "USECOND"}],
+                            next_cursor="page2" if not cursor else "")
+            if action == "read":
+                ts = other if cursor else target
+                return dict(result, self_id="USELF", messages=[{
+                    "ts": ts, "thread_ts": root, "text": "fixture",
+                    "files": [{"id": "FATTACH"}],
+                }], next_cursor="" if cursor else "page2", has_more=not cursor)
+            if action == "search":
+                return dict(result, messages=[])
+            raise AssertionError(request)
+
+        self.live_job = rows
+        directory = self.assert_ok(self.call("directory", "users", "--workspace", "example"))
+        self.assertEqual([u["id"] for u in directory["users"]], ["UFIRST", "USECOND"])
+        self.assertEqual(directory["next_cursor"], "")
+        search = self.assert_ok(self.call(
+            "search", "fixture", "--live", "--from-user", "@someone", "--threads-only",
+        ))
+        self.assertEqual(search["messages"], [])
+        self.assertEqual(self.jobs[-1]["filter_users_from"], "@someone")
+        self.assertTrue(self.jobs[-1]["filter_threads_only"])
+        history = self.assert_ok(self.call(
+            "read", "https://example.slack.com/archives/CROOM/p1700000002000000?thread_ts=" + root,
+            "--live", "--limit", "1",
+        ))
+        self.assertEqual([m["ts"] for m in history["messages"]], [target, other])
+        self.assertEqual(history["since_utc"], "2023-11-14")
+        self.assertEqual(history["messages"][0]["files"], [{"id": "FATTACH"}])
+        self.assertEqual(history["messages"][0]["channel_id"], "CROOM")
+        self.assertEqual([r["cursor"] for r in self.jobs if r["action"] == "read"], ["", "page2"])
 
     def test_status_fetches_real_identity_and_reuses_socket(self):
         self.teams = LIST + [{"id": "TSECOND", "name": "Second"}]
@@ -302,38 +350,35 @@ class ClientTest(unittest.TestCase):
                 self.assertEqual(proc.returncode, 33 if mode == "denied" else 16, proc)
                 self.assertFalse(self.dest.exists())
 
-    def test_session_recovers_and_runs_portable_command_once(self):
-        self.helper_stub()
-        cmd = {"argv": ["send", "--file", "-"], "stdin": "synthetic preview"}
+    def test_session_recovers_from_invalid_commands_without_python(self):
+        self.env["PATH"] = str(self.path)
         lines = [
             json.dumps(["status", "--live"]),
             "[]",
             "bad",
-            json.dumps(cmd),
+            json.dumps({"argv": ["send", "--file", "-"], "stdin": "synthetic preview"}),
             json.dumps(["status", "--live", "--workspace", TEAM]),
         ]
         proc = self.call("session", stdin="\n".join(lines) + "\n")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        rows = [json.loads(s) for s in proc.stdout.splitlines()]
-        self.assertEqual([r["code"] for r in rows], [0, 2, 2, 0, 0])
-        self.assertEqual(rows[3]["result"], cmd)
+        rows = [json.loads(line) for line in proc.stdout.splitlines()]
+        self.assertEqual([r["code"] for r in rows], [0, 2, 2, 2, 0])
+        self.assertEqual(rows[3]["result"]["error"], "invalid-arguments")
         self.assertEqual(self.connections, 1)
-        self.assertTrue(
-            all(r["action"] in ("status", "workspaces") for r in self.requests)
-        )
+        self.assertEqual(self.jobs, [])
 
-    def test_old_desktop_forwards_original_argv_once(self):
-        self.helper_stub()
+    def test_unavailable_desktop_and_native_help_do_not_invoke_python(self):
+        self.env["PATH"] = str(self.path)
         self.mode = "old"
-        args = ["status", "--live", "--workspace", TEAM]
-        self.assertEqual(self.assert_ok(self.call(*args))["argv"], args)
+        result = self.call("status", "--live", "--workspace", TEAM)
+        self.assertEqual(result.returncode, 11, result.stderr)
         self.assertEqual(self.connections, 1)
-        self.assertEqual(
-            self.assert_ok(self.call("find", "--help"))["argv"], ["find", "--help"]
-        )
+        help_result = self.call("find", "--help")
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("Usage: msga-slack find QUERY", help_result.stdout)
         self.assertEqual(self.connections, 1)
 
-    def test_portable_helper_installed_in_build(self):
+    def test_native_capabilities_without_desktop(self):
         row = self.assert_ok(self.call("capabilities", "--workspace", TEAM))
         self.assertEqual(row["workspace"], TEAM)
         self.assertTrue(any(r["action"] == "read" for r in row["actions"]))

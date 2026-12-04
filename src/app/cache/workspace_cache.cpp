@@ -1,4 +1,5 @@
 #include "app/cache/workspace_cache.h"
+#include "app/cache/workspace_format.h"
 
 #include "app/identity.h"
 #include "app/model/jobs.h"
@@ -24,7 +25,6 @@ using model::UserRef;
 
 namespace {
 
-constexpr int64_t kVersion = 1;
 
 // clearAll() calls so far: a cache opened before the last one writes nothing
 // (workers check it too).

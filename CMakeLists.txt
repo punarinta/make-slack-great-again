@@ -302,18 +302,13 @@ foreach(mod ${MSGA_MODULES})
     endif()
 endforeach()
 
-# Agent CLI. The portable helper remains the entry point on other platforms.
+# Agent CLI shares the desktop's command protocol. The SDK port has no host
+# executable or local transport to attach to.
 if(TARGET msga_base AND NOT MSGA_PORT)
     include(GNUInstallDirs)
-    set(_agent_script "${CMAKE_CURRENT_SOURCE_DIR}/docs/skills/msga-slack/scripts/msga.py")
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_subdirectory(src/app/agent_cli_client agent_cli_client)
-    elseif(UNIX)
-        install(PROGRAMS "${_agent_script}" DESTINATION "${CMAKE_INSTALL_BINDIR}" RENAME msga-slack)
-    endif()
+    add_subdirectory(src/app/agent_cli_client agent_cli_client)
 endif()
 
-# The test suites (tests/CMakeLists.txt), one directory per module.
 if(MSGA_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

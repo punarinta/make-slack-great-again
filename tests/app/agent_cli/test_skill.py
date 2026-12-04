@@ -12,7 +12,12 @@ import time
 import unittest
 from pathlib import Path
 
-CLI = Path(__file__).resolve().parents[3] / "docs/skills/msga-slack/scripts/msga.py"
+CLI = Path(__file__).with_name("reference.py")
+CLI_COMMAND = [sys.executable, str(CLI)]
+NATIVE = len(sys.argv) >= 3 and sys.argv[1] == "--native"
+if NATIVE:
+    CLI_COMMAND = [str(Path(sys.argv.pop(2)).resolve())]
+    sys.argv.pop(1)
 TEAM, ROOM, PEER = "TDEMO", "CROOM", "UPEER"
 PARENT, REPLY, LAST = "1700000001.000000", "1700000002.000000", "1700000003.000000"
 LINK = "https://lumen.slack.com/archives/CROOM/p1700000002000000"
@@ -84,7 +89,11 @@ def desktop(scratch, answer):
 
     def serve():
         while not stop.wait(0.005):
-            for notice in scratch.rglob("notice"):
+            try:
+                notices = list(scratch.rglob("notice"))
+            except FileNotFoundError:  # An earlier pathlib may race a finished job's cleanup.
+                continue
+            for notice in notices:
                 try:
                     directory = notice.parent
                     notice.unlink()
@@ -96,6 +105,7 @@ def desktop(scratch, answer):
                     if result is not None:
                         tmp = directory / "reply.tmp"
                         tmp.write_text(json.dumps({"v": 1, **result}))
+                        tmp.chmod(0o600)
                         tmp.replace(directory / "response.json")
                 except FileNotFoundError:
                     pass  # the client may have canceled an unclaimed job
@@ -133,6 +143,10 @@ class Skill(unittest.TestCase):
         self.root = Path(self.scratch.name)
         self.dir = write_cache(self.root)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("MSGA_")}
+        self.env["HOME"] = str(self.root)
+        if NATIVE:
+            self.env["XDG_RUNTIME_DIR"] = str(self.root)
+            self.env["PATH"] = str(self.root)
         self.env.update(
             MSGA_CACHE_DIR=str(self.root),
             XDG_CONFIG_HOME=str(self.root / "config"),
@@ -140,7 +154,7 @@ class Skill(unittest.TestCase):
 
     def cli(self, *args, code=0, body=None, **environment):
         result = subprocess.run(
-            [sys.executable, str(CLI), *args],
+            [*CLI_COMMAND, *args],
             input=body,
             check=False,
             capture_output=True,
@@ -298,8 +312,7 @@ class Skill(unittest.TestCase):
             self.assertEqual([u["id"] for u in rows], ["UALPHA", PEER])
             run = subprocess.run(
                 [
-                    sys.executable,
-                    str(CLI),
+                    *CLI_COMMAND,
                     "directory",
                     "users",
                     "--workspace",
@@ -862,6 +875,8 @@ class Skill(unittest.TestCase):
 import json, os, shlex, sys
 from pathlib import Path
 words = shlex.split(sys.argv[-1])[3:]
+if words == ["--agent-session-v1"]:
+    sys.exit(2)
 with Path(os.environ["MSGA_TEST_CALLS"]).open("a") as f:
     f.write(json.dumps(words) + "\\n")
 if words[0] == "workspaces":
@@ -899,7 +914,9 @@ print(json.dumps(result))
         ssh.write_text(
             "#!"
             + sys.executable
-            + "\nimport json,os,sys\nprint(json.dumps({'words': sys.argv[1:], 'body':sys.stdin.read()}))\nsys.exit(int(os.environ.get('MSGA_TEST_EXIT',0)))\n"
+            + "\nimport json,os,sys\nif sys.argv[-1].endswith('--agent-session-v1'): sys.exit(2)\n"
+            + "print(json.dumps({'words': sys.argv[1:], 'body':sys.stdin.read()}))\n"
+            + "sys.exit(int(os.environ.get('MSGA_TEST_EXIT',0)))\n"
         )
         ssh.chmod(0o700)
         opts = {
@@ -938,7 +955,7 @@ print(json.dumps(result))
         ssh.write_text(
             "#!" + sys.executable + "\nimport json,sys,shlex\n"
             "args=shlex.split(sys.argv[-1]);assert '--output=-' in args\n"
-            "print(json.dumps({'data_base64':'bm90ZQ==','file':'F01'}))\n"
+            "print(json.dumps({'data_base64':'bm90ZQ==','id':'F01','workspace':'TDEMO','status':'done','size':4}))\n"
         )
         out = self.root / "caller-note"
         got = self.cli(
@@ -956,7 +973,8 @@ print(json.dumps(result))
         self.assertNotIn("data_base64", got)
 
     def test_capabilities_respect_workspace_override_and_default_read_grant(self):
-        root = self.root / "config/msga"
+        root = (self.root / "Library/Application Support/msga/MSGA"
+                if sys.platform == "darwin" else self.root / "config/msga")
         root.mkdir(parents=True)
         rules = root / "agent-cli-permissions.json"
         rules.write_text(

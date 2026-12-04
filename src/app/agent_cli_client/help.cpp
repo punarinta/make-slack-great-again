@@ -1,0 +1,60 @@
+#include "app/agent_cli_client/help.h"
+#include "app/agent_cli_client/catalog.h"
+
+#include <algorithm>
+
+namespace cli {
+
+std::optional<Reply> help(const Args &args) {
+    std::string action;
+    bool        requested = args.empty();
+    for (const auto &word : args) {
+        if (word == "--")
+            break;
+        if (word == "--help" || word == "-h") {
+            requested = true;
+            break;
+        }
+        if (!word.starts_with('-') && std::ranges::count(action, ' ') < 1) {
+            if (!action.empty())
+                action += ' ';
+            action += word;
+        }
+    }
+    if (!requested)
+        return {};
+    std::string text = catalogHelp(action);
+    if (action == "session")
+        text = "Usage: msga-slack session\n"
+               "Send a JSON argv array per line, or an object with argv and stdin.\n"
+               "Each reply contains the command's exit code and result. EOF ends the session.\n"
+               "Example: [\"workspaces\"]\n";
+    else if (action == "read")
+        text = "Usage: msga-slack read TARGET [--workspace TEAM] [--thread TS] [--limit N]\n"
+               "       [--allow-stale] [--live] [--since DATE] [--page] [--cursor CURSOR]\n"
+               "       [--include-activity] [--timeout SECONDS] [--start-app]\n";
+    else if (action == "find")
+        text = "Usage: msga-slack find QUERY [--workspace TEAM] [--allow-stale]\n";
+    else if (action == "open")
+        text =
+            "Usage: msga-slack open PERMALINK --change-operator-view [--workspace TEAM] [--live]\n";
+    else if (action == "confirm")
+        text = "Usage: msga-slack confirm --to TARGET --after SECONDS --file PATH [--workspace "
+               "TEAM] [--thread TS]\n";
+    else if (action == "capabilities")
+        text = "Usage: msga-slack capabilities --workspace TEAM\n";
+    else if (action == "status" || action == "workspaces")
+        text = "Usage: msga-slack status [--live] [--workspace TEAM] [--timeout SECONDS]\n"
+               "       msga-slack workspaces [--timeout SECONDS]\n";
+    if (text.empty())
+        text = "Usage: msga-slack COMMAND [OPTIONS]\n"
+               "Commands: status, workspaces, capabilities, find, read, search, confirm, open,\n"
+               "          draft, send, directory, channels, users, unreads, saved, groups,\n"
+               "          files, reaction, channel, session\n"
+               "Use msga-slack COMMAND --help for command options.\n";
+    Reply reply(0, std::move(text));
+    reply.raw = true;
+    return reply;
+}
+
+} // namespace cli
