@@ -14,6 +14,8 @@ std::string                formatTimestamp(int64_t value);
 std::optional<MessageLink> parsePermalink(std::string_view input);
 bool                       isActivity(std::string_view subtype);
 std::string                cachedConversation(std::string_view team, std::string_view channel);
+// The ID of the one channel the desktop lists under this exact #name, or empty.
+std::string                cachedChannelId(std::string_view team, std::string_view name);
 int64_t cachedThread(std::string_view team, std::string_view channel, int64_t target);
 
 bool cacheCommand(const Args &words);

@@ -626,9 +626,12 @@ std::optional<Reply> runHistory(Desktop &desktop, const Command &command, Deadli
         return Reply(0, w.endObject().take());
     }
     const auto query = link ? View(link->channel) : options->query;
-    if (auto failure = resolveLiveTarget(desktop, team, query, until, channel, peer))
-        return failure->code == 95 ? std::nullopt : std::move(failure);
-    const bool exact = validId(query, "CDG");
+    // A channel the desktop already lists by this name needs no directory request.
+    channel = cachedChannelId(team, query);
+    const bool exact = !channel.empty() || validId(query, "CDG");
+    if (channel.empty())
+        if (auto failure = resolveLiveTarget(desktop, team, query, until, channel, peer))
+            return failure->code == 95 ? std::nullopt : std::move(failure);
     if (exact && target && !root)
         root = cachedThread(team, channel, target);
     json::Document conversation;

@@ -813,6 +813,19 @@ std::string cachedConversation(View team, View channel) {
     room->write(out);
     return out.take();
 }
+std::string cachedChannelId(View team, View name) {
+    if (!validId(team, "TE") || !name.starts_with('#'))
+        return {};
+    Workspace workspace{
+        .id   = std::string(team),
+        .path = file::join(file::join(cacheDirectory(), "workspaces"), "slack_" + std::string(team))
+    };
+    Directory    dir;
+    const Entry *room = nullptr;
+    if (dir.load(workspace) || dir.resolve(name, true, room))
+        return {};
+    return std::string(room->id);
+}
 int64_t cachedThread(View team, View channel, int64_t target) {
     if (!validId(team, "TE") || !validId(channel, "CDG"))
         return 0;
