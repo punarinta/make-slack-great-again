@@ -858,4 +858,24 @@ bool forwardToInstance(std::string_view key, const std::vector<std::string> &arg
     return forwardToPrimary(path, strings) == Forward::Sent;
 }
 
+bool instanceRunning(std::string_view key) {
+    using namespace cocoa;
+    const auto path = socketPathFor(key);
+    const int  fd   = path.empty() ? -1 : socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return false;
+    sockaddr_un a    = unixAddr(path);
+    const bool  live = connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+    close(fd);
+    return live;
+}
+
+bool instanceStreams() {
+    return false;
+}
+
+int connectToInstance(std::string_view) {
+    return -1; // the socket carries launch messages only
+}
+
 } // namespace plat

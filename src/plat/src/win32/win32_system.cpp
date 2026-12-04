@@ -1166,15 +1166,26 @@ void Win32App::teardownSystem() {
 
 namespace plat {
 
-bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+namespace {
+
+// The primary's mutex (held open while this handle lives) and its pipe name.
+HANDLE openPrimary(std::string_view key, std::wstring *pipe) {
     using namespace win32;
     const UserSid user    = currentUser();
     DWORD         session = 0;
     if (user.text.empty() || !ProcessIdToSessionId(GetCurrentProcessId(), &session))
-        return false;
-    const auto pipe      = instancePipeName(user.text, session, key);
-    const auto mutexName = L"Local\\" + pipe.substr(9);
-    HANDLE     mutex     = OpenMutexW(SYNCHRONIZE, FALSE, mutexName.c_str());
+        return nullptr;
+    *pipe                = instancePipeName(user.text, session, key);
+    const auto mutexName = L"Local\\" + pipe->substr(9);
+    return OpenMutexW(SYNCHRONIZE, FALSE, mutexName.c_str());
+}
+
+} // namespace
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace win32;
+    std::wstring pipe;
+    HANDLE       mutex = openPrimary(key, &pipe);
     if (!mutex)
         return false;
     const bool sent = Win32App::forwardToPrimary(
@@ -1182,6 +1193,22 @@ bool forwardToInstance(std::string_view key, const std::vector<std::string> &arg
     );
     CloseHandle(mutex);
     return sent;
+}
+
+bool instanceRunning(std::string_view key) {
+    std::wstring pipe;
+    HANDLE       mutex = openPrimary(key, &pipe);
+    if (mutex)
+        CloseHandle(mutex);
+    return mutex != nullptr;
+}
+
+bool instanceStreams() {
+    return false;
+}
+
+int connectToInstance(std::string_view) {
+    return -1; // the pipe carries launch messages only
 }
 
 } // namespace plat

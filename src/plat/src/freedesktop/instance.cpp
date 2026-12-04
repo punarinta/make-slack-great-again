@@ -698,4 +698,19 @@ bool forwardToInstance(std::string_view key, const std::vector<std::string> &arg
     return sent;
 }
 
+bool instanceStreams() {
+    return true;
+}
+
+int connectToInstance(std::string_view key) {
+    return linux_instance::connectExisting(key);
+}
+
+bool instanceRunning(std::string_view key) {
+    const int fd = connectToInstance(key);
+    if (fd >= 0)
+        close(fd);
+    return fd >= 0;
+}
+
 } // namespace plat

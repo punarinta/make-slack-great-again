@@ -95,6 +95,16 @@ std::vector<std::string> App::preferredLanguages() const {
 bool forwardToInstance(std::string_view, const std::vector<std::string> &) {
     return false;
 }
+bool instanceRunning(std::string_view) {
+    return false;
+}
+bool instanceStreams() {
+    return false;
+}
+
+int connectToInstance(std::string_view) {
+    return -1;
+}
 #endif
 
 std::unique_ptr<App> App::create(std::string *error) {
