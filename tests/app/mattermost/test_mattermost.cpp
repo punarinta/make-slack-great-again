@@ -410,6 +410,38 @@ TEST("mattermost cache: users and emoji under a day old stand in; statuses still
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
+// A link to an image (Mattermost's "image" embed, its size in
+// metadata.images): the image shown under the post, as Slack's unfurl of one.
+TEST("backend: a linked image is shown under the post") {
+    if (!haveMmServer())
+        return;
+    coldStart();
+    scriptBoot();
+    answer(
+        "/api/v4/channels/c1/posts",
+        R"({"order":["p1"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"U3",
+            "message":"https://example.com/g/x.gif","create_at":1700000000000,
+            "metadata":{"embeds":[{"type":"image","url":"https://example.com/g/x.gif"}],
+                        "images":{"https://example.com/g/x.gif":
+                                  {"width":320,"height":240,"format":"gif","frame_count":12}}}}}})"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1   = e.store.findConversation("c1");
+    bool                 done = false;
+    e.be->loadHistory(c1, 0, [&](bool, const std::string &) { done = true; });
+    REQUIRE(pumpUntil([&] { return done; }));
+    REQUIRE(!e.store.conversation(c1).messages.empty());
+    const auto &atts = e.store.conversation(c1).messages.back().attachments();
+    REQUIRE(atts.size() == 1);
+    CHECK(atts[0].linkPreview);
+    CHECK_STR(atts[0].image, "https://example.com/g/x.gif");
+    CHECK_STR(atts[0].link, "https://example.com/g/x.gif");
+    CHECK(atts[0].imageWidth == 320);
+    CHECK(atts[0].imageHeight == 240);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
 TEST("mattermost cache: a day-old user or emoji list is fetched again") {
     if (!haveMmServer())
         return;
