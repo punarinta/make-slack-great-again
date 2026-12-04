@@ -186,6 +186,9 @@ class ClientTest(unittest.TestCase):
         reply(sock, 0, {"status": "done"})
 
     def call(self, *args, stdin=None):
+        # These tests check the full records, not the one-line-per-message default.
+        if args[0] in ("read", "search") and "--help" not in args:
+            args = (args[0], "--json", *args[1:])
         return subprocess.run(
             [BINARY, *args],
             env=self.env,

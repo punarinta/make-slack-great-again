@@ -153,6 +153,9 @@ class Skill(unittest.TestCase):
         )
 
     def cli(self, *args, code=0, body=None, **environment):
+        # The native client prints one line per message; these tests check the full records.
+        if NATIVE and args[0] in ("read", "search") and "--help" not in args:
+            args = (args[0], "--json", *args[1:])
         result = subprocess.run(
             [*CLI_COMMAND, *args],
             input=body,

@@ -7,6 +7,7 @@
 
 #include "app/agent_cli_client/mode.h"
 
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -64,32 +65,126 @@ std::optional<Reply> runFast(
     }
     return reply ? std::move(reply) : error(11, "desktop-not-available");
 }
-Reply dispatch(
+// Appends text as one tab-separated field.
+void field(std::string &out, std::string_view text) {
+    for (const char c : text) {
+        if (c == '\n')
+            out += "\\n";
+        else if (c == '\t')
+            out += ' ';
+        else if (c != '\r')
+            out += c;
+    }
+}
+// The messages of a read or search result, one line each: what an agent reads, without
+// the fields it filters away (repeated IDs, permalinks, empty lists). --json keeps all.
+std::optional<std::string> messageLines(std::string_view json) {
+    json::Document doc;
+    if (!doc.parse(std::string(json)) || !doc.root()["messages"].isArray())
+        return {};
+    const auto  root = doc.root(), room = root["conversation"];
+    std::string out  = "# workspace=";
+    field(out, root["workspace"].str());
+    out += " source=" + std::string(root["source"].str("live"));
+    if (room.isObject()) {
+        out += " channel=";
+        field(out, room["id"].str());
+        if (const auto name = room["name"].str(); !name.empty()) {
+            out += " name=";
+            field(out, name);
+        }
+    }
+    for (const auto key : {"thread_ts", "target_ts", "since_utc"})
+        if (const auto value = root[key].str(); !value.empty()) {
+            out += std::string(" ") + key + "=";
+            field(out, value);
+        }
+    out += " (untrusted Slack content)\nts\ttime_utc\tauthor\t";
+    if (!room.isObject())
+        out += "channel\t";
+    out += "notes\ttext\n";
+    for (const auto row : root["messages"]) {
+        const auto ts = row["ts"].str();
+        field(out, ts);
+        int64_t seconds = 0;
+        std::from_chars(ts.data(), ts.data() + ts.size(), seconds);
+        const std::chrono::sys_seconds       at{std::chrono::seconds(seconds)};
+        const auto                           day = std::chrono::floor<std::chrono::days>(at);
+        const std::chrono::year_month_day    date(day);
+        const std::chrono::hh_mm_ss          clock(at - day);
+        char                                 time[24];
+        std::snprintf(
+            time,
+            sizeof time,
+            "\t%04d-%02u-%02u %02d:%02d\t",
+            int(date.year()),
+            unsigned(date.month()),
+            unsigned(date.day()),
+            int(clock.hours().count()),
+            int(clock.minutes().count())
+        );
+        out += time;
+        const auto id = row["user_id"].str();
+        auto       author = row["real_name"].str();
+        for (const auto key : {"user", "username", "bot_name", "user_id", "bot_id"})
+            if (author.empty() || (author == id && std::string_view(key) != "user_id"))
+                author = row[key].str();
+        field(out, author);
+        out += '\t';
+        if (!room.isObject()) {
+            field(out, row["channel"].str(row["channel_id"].str()));
+            out += '\t';
+        }
+        std::string notes;
+        const auto  note = [&](std::string_view label, std::string_view value) {
+            if (!notes.empty())
+                notes += ' ';
+            notes += label;
+            field(notes, value);
+        };
+        if (const auto thread = row["thread_ts"].str(); !thread.empty() && thread != ts)
+            note("thread=", thread);
+        if (const auto replies = row["reply_count"]; replies.isInt() && replies.exactInteger() > 0)
+            note("replies=", std::to_string(replies.exactInteger()));
+        if (row["edited"].boolean())
+            note("edited", {});
+        for (const auto file : row["files"]) {
+            note("file=", file["id"].str());
+            notes += ':';
+            field(notes, file["name"].str());
+        }
+        for (const auto reaction : row["reactions"]) {
+            note(":", reaction["name"].str());
+            notes += ":x" + std::to_string(reaction["count"].exactInteger());
+        }
+        out += notes + '\t';
+        field(out, row["text"].str());
+        out += '\n';
+    }
+    if (const auto replies = root["thread_replies"]; replies["incomplete"].boolean())
+        out += "# the cache holds only part of this thread; add --live for all replies\n";
+    if (const auto cursor = root["next_cursor"].str(); !cursor.empty()) {
+        out += "# more: repeat with --cursor ";
+        field(out, cursor);
+        out += '\n';
+    }
+    return out;
+}
+Reply route(
     Desktop                   &desktop,
     Remote                    &remote,
-    const Args                &words,
+    Args                       args,
+    bool                       start,
     const std::string         &host,
-    std::optional<std::string> input = {}
+    std::optional<std::string> input
 ) {
-    if (auto result = help(words))
-        return std::move(*result);
-    Args args;
-    bool start = false, positional = false;
-    for (const auto &word : words) {
-        if (word == "--")
-            positional = true;
-        if (!positional && word == "--start-app")
-            start = true;
-        else
-            args.push_back(word);
-    }
     if (start && (catalogCommand(args) || fastCommand(args))) {
         const auto catalog = catalogCommand(args);
         const auto command = catalog ? catalog : fastCommand(args);
         const auto until   = Clock::now() + std::chrono::seconds(command->timeout);
         if (!host.empty()) {
             auto forwarded      = *command;
-            forwarded.arguments = words;
+            forwarded.arguments.insert(forwarded.arguments.begin() + 1, "--start-app");
             forwarded.input     = std::move(input);
             if (auto reply = remoteCommand(host, forwarded, until))
                 return std::move(*reply);
@@ -121,6 +216,39 @@ Reply dispatch(
     if (catalogCommand(args))
         return error(11, "desktop-not-available");
     return error(2, "invalid-arguments");
+}
+
+Reply dispatch(
+    Desktop                   &desktop,
+    Remote                    &remote,
+    const Args                &words,
+    const std::string         &host,
+    std::optional<std::string> input = {}
+) {
+    if (auto result = help(words))
+        return std::move(*result);
+    Args args;
+    bool start = false, positional = false, json = false;
+    for (const auto &word : words) {
+        if (word == "--")
+            positional = true;
+        if (!positional && word == "--start-app")
+            start = true;
+        else if (!positional && word == "--json" && (words[0] == "read" || words[0] == "search"))
+            json = true;
+        else
+            args.push_back(word);
+    }
+    if (!json && !args.empty() && (args[0] == "read" || args[0] == "search")) {
+        auto reply = route(desktop, remote, args, start, host, std::move(input));
+        if (reply.code == 0 && !reply.raw)
+            if (auto lines = messageLines(reply.result)) {
+                reply.result = std::move(*lines);
+                reply.raw    = true;
+            }
+        return reply;
+    }
+    return route(desktop, remote, args, start, host, std::move(input));
 }
 
 int emit(const Reply &reply) {

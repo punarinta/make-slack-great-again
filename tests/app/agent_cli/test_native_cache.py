@@ -35,6 +35,9 @@ class NativeCacheTest(unittest.TestCase):
         }
 
     def invoke(self, argv, args, **kw):
+        # The native client prints one line per message; the reference always prints records.
+        if argv == [self.native] and args[0] in ("read", "search"):
+            args = (args[0], "--json", *args[1:])
         result = subprocess.run(
             [*argv, *args], capture_output=True, text=True, encoding="utf-8",
             env=self.env, timeout=8, **kw,
@@ -87,11 +90,39 @@ class NativeCacheTest(unittest.TestCase):
         result = self.compare("search", "STRASSE 𐐨 blue", "--allow-stale")
         self.assertEqual([m["ts"] for m in result["messages"]], [REPLY])
 
+    def test_messages_print_one_line_each_unless_json_is_requested(self):
+        run = lambda *args: subprocess.run(
+            [self.native, *args], capture_output=True, text=True, env=self.env, timeout=8)
+        full = self.invoke([self.native], ("read", ROOM, "--allow-stale"))[1]
+        proc = run("read", ROOM, "--allow-stale")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        head, columns, *rows = proc.stdout.splitlines()
+        self.assertTrue(head.startswith(f"# workspace={TEAM} source=cache channel={ROOM} name=engineering"), head)
+        self.assertEqual(columns, "ts\ttime_utc\tauthor\tnotes\ttext")
+        self.assertEqual([row.split("\t")[0] for row in rows], [m["ts"] for m in full["messages"]])
+        for row, message in zip(rows, full["messages"]):
+            cells = row.split("\t")
+            self.assertEqual(len(cells), 5, row)
+            self.assertEqual(cells[1], "2023-11-14 22:13")
+            self.assertEqual(cells[2], message["user"] or message["username"] or message["user_id"])
+            self.assertEqual(cells[4], message["text"].replace("\n", "\\n").replace("\t", " "))
+        self.assertLess(len(proc.stdout), len(json.dumps(full)) // 2)
+        found = run("search", "GREEN bright", "--in", "#engineering", "--allow-stale")
+        self.assertEqual(found.stdout.splitlines()[1], "ts\ttime_utc\tauthor\tchannel\tnotes\ttext")
+        self.assertEqual(found.stdout.splitlines()[2].split("\t")[3], ROOM)
+        # Errors stay JSON on stderr, and a session wraps the lines as one JSON string.
+        missing = run("read", "#nowhere", "--allow-stale")
+        self.assertEqual((missing.returncode, json.loads(missing.stderr)["error"]), (13, "not-found"))
+        session = subprocess.run(
+            [self.native, "session"], input=json.dumps(["read", ROOM, "--allow-stale"]) + "\n",
+            text=True, capture_output=True, timeout=8, env=self.env, check=True)
+        self.assertEqual(json.loads(session.stdout), {"code": 0, "result": proc.stdout})
+
     def test_native_session_can_read_the_cache_through_ssh(self):
         ssh = self.root / "ssh"
         ssh.write_text("#!/bin/sh\nexec " + str(self.native) + " --agent-session-v1\n")
         ssh.chmod(0o755)
-        requests = [["find", "@river", "--allow-stale"], ["read", LINK, "--allow-stale"]]
+        requests = [["find", "@river", "--allow-stale"], ["read", "--json", LINK, "--allow-stale"]]
         expected = [self.invoke([self.native], args)[1] for args in requests]
         self.env["MSGA_SSH_HOST"] = "fixture"
         p = subprocess.run(
