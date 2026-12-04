@@ -123,6 +123,8 @@ msga-slack draft update --workspace T0123 --to C0456 --id Dr0123 \
   --expect-updated 1700000000.0000000 --file draft.txt
 ```
 
+`read` and `search` choose their source. Without `--live` or `--allow-stale` they answer from the cache when it holds the conversation or a match, and ask Slack through the running desktop when it does not, when a cached thread lacks replies, or when an option needs Slack (`--since`, `--page`, `--cursor`, search filters). `--since` takes a date or a span such as `90d`, `2w` or `3m`. A `#channel` name the desktop lists is resolved from its cached roster. Both commands print a header line and one tab-separated line per message (`ts`, UTC time, author, notes, text; `search` adds the channel); `--json` prints the full records. A live read cut by `--limit` reports `older_messages`.
+
 The cache may be incomplete. Use `--allow-stale` to read it with the desktop closed, or `--live` for current data. For older caches without workspace domain metadata, a workspace-domain permalink needs a live read until the app refreshes its roster. Thread-reply permalinks work most reliably with Slack’s original `thread_ts` query parameter. A reply omitted from channel history and the cache needs its parent timestamp. Live commands can launch the desktop when explicitly given `--start-app`. `MSGA_EXECUTABLE` names another program to start the desktop with and to deliver live requests through. `MSGA_CACHE_DIR` selects the directory containing `workspaces/` for a nonstandard installation.
 
 ### From another computer
