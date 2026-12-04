@@ -4,20 +4,34 @@
 
 ## Install
 
-From a checkout of this change, run the following on the computer containing your MSGA cache. The CLI has no third-party Python dependencies. Put the executable directory on your shell's `PATH`.
+Build the desktop using the [normal build instructions](../README.md). On Linux the same build produces a native `msga-slack` and a Python helper for the remaining commands. Install the build into a prefix on your `PATH`. For example, from the checkout with a configured `build` directory:
 
 ```sh
-mkdir -p "$HOME/.local/bin" "$HOME/.agents/skills/msga-slack"
-install -m 755 docs/skills/msga-slack/scripts/msga.py "$HOME/.local/bin/msga-slack"
-cp -R docs/skills/msga-slack/. "$HOME/.agents/skills/msga-slack/"
+cmake --build build --target msga msga-slack
+cmake --install build --prefix "$HOME/.local"
 msga-slack --help
 ```
 
-With MSGA open and signed in, run `msga-slack status --live` to list its workspaces. Plain `status` reports what the cache knows and whether the desktop is running.
+Agents that discover skills in `~/.agents/skills` can use the instructions from the same checkout:
 
-The second install path is for agents that discover skills in `~/.agents/skills`. For Claude Code use `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference. On Windows, copy the skill directory to your client's skill directory and invoke the helper with `py -3 docs/skills/msga-slack/scripts/msga.py`.
+```sh
+mkdir -p "$HOME/.agents/skills/msga-slack"
+cp -R docs/skills/msga-slack/. "$HOME/.agents/skills/msga-slack/"
+```
 
-Build and run the native MSGA desktop from this same branch for live operations and use the [normal build instructions](../README.md). A live command hands a single opaque request ID to MSGA through its existing per-user desktop channel. The running workspace performs the requested Slack operation. The operating system verifies the local user. Cached reads also work with the desktop closed.
+For Claude Code, copy the directory to `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference. To install only the portable CLI, copy `docs/skills/msga-slack/scripts/msga.py` to an executable named `msga-slack` on your `PATH`. On Windows, invoke it with `py -3`. It requires Python 3.9 or newer and uses the standard library.
+
+With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. Native Linux clients reuse that channel for replies and attachment jobs. The portable helper hands an opaque job ID to the desktop. Cached reads can also run with the desktop closed.
+
+### Reuse a connection on Linux
+
+An agent making repeated calls can keep one `msga-slack session` process open. Write one JSON argument array per line to its stdin, flush, and read one JSON response line. A response contains `code` (the command's exit code) and `result`. Closing stdin ends the session.
+
+```sh
+printf '%s\n' '["workspaces"]' '["status","--live"]' | msga-slack session
+```
+
+Pass an object such as `{"argv":["find","@alice"]}` when using the object form. Its optional `stdin` string supplies text for commands that read from standard input. Commands that need the Python helper retain their usual behavior. For remote native downloads, install the native client on both Linux computers.
 
 ### Attachment and write permissions
 
@@ -52,6 +66,7 @@ Use the file ID from the row whose `ts` equals `target_ts`. Each message lists i
 
 | Command | What it returns or changes |
 | --- | --- |
+| `workspaces` | Signed-in Slack workspaces, their IDs and the active selection from the running desktop. |
 | `status [--live]` | Cached workspace IDs and process state, or account identities verified by the running application. |
 | `find QUERY` | Matches for a person, conversation or DM. Accepts IDs, exact `@handle` or `#channel`, and name fragments. Ambiguous results include candidates. |
 | `read TARGET [--thread TS] [--limit N]` | Cached messages in chronological order, including available thread coverage. A permalink keeps the exact selected message in the result. |

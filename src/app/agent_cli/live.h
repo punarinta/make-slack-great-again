@@ -1,7 +1,7 @@
 // The local CLI runs its fixed operations through the already-open account.
 #pragma once
 
-#include "app/agent_cli/commands.h"
+#include "app/agent_cli/catalog.h"
 #include "prim/fn.h"
 
 namespace slack {
@@ -18,8 +18,9 @@ void runLive(
     std::string_view            exactTeam,
     json::Value                 request,
     prim::Fn<void(Result)>      done,
-    prim::Fn<bool()>            requestActive = {},
-    prim::Fn<bool(json::Value)> fileAllowed   = {}
+    prim::Fn<bool()>            requestActive  = {},
+    prim::Fn<bool(json::Value)> fileAllowed    = {},
+    OpenAttachment              openAttachment = {}
 );
 
 } // namespace agent_cli

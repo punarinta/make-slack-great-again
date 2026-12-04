@@ -430,6 +430,8 @@ class Skill(unittest.TestCase):
                 "MSGA_EXECUTABLE": executable,
                 "MSGA_CACHE_DIR": str(self.root / "empty"),
             }
+            self.assertEqual(self.cli("workspaces", **opts)["workspaces"][0]["id"], TEAM)
+            self.assertEqual([call["action"] for call in calls], ["workspaces"])
             self.assertEqual(self.cli("status", "--live", **opts)["workspaces"], [TEAM])
             result = self.cli(
                 "read",
@@ -680,8 +682,17 @@ class Skill(unittest.TestCase):
 
     def test_file_download_uses_file_id_and_exclusive_local_destination(self):
         def serve(args):
+            self.assertTrue(args["binary"])
+            job = next((self.root / "agent-cli").glob("*/processing.json")).parent
+            with os.fdopen(
+                os.open(
+                    job / "attachment.bin", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+                ),
+                "wb",
+            ) as out:
+                out.write(b"report")
             return response(
-                name="report.txt", mime="text/plain", data_base64="cmVwb3J0"
+                id="F01", name="report.txt", mime="text/plain", size=6, transfer="spool"
             )
 
         with desktop(self.root, serve) as (exe, calls):
@@ -706,12 +717,181 @@ class Skill(unittest.TestCase):
             self.cli(*cmd, code=2, MSGA_EXECUTABLE=exe)
             self.assertEqual(out.read_text(), "existing")
 
+    @unittest.skipUnless(
+        os.name == "posix" and Path("/dev/shm").is_dir(), "two filesystems"
+    )
+    def test_large_spool_copies_across_filesystems_in_chunks(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as other:
+            if self.root.stat().st_dev == Path(other).stat().st_dev:
+                self.skipTest("the request and output directories share a filesystem")
+            block = bytes(range(256)) * 256
+            count = 80  # the full 5 MiB attachment limit
+            expected = hashlib.sha256()
+            for _ in range(count):
+                expected.update(block)
+
+            def serve(args):
+                self.assertTrue(args["binary"])
+                job = next((self.root / "agent-cli").glob("*/processing.json")).parent
+                with os.fdopen(
+                    os.open(
+                        job / "attachment.bin",
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o600,
+                    ),
+                    "wb",
+                ) as output:
+                    for _ in range(count):
+                        output.write(block)
+                return response(id="F01", size=len(block) * count, transfer="spool")
+
+            with desktop(self.root, serve) as (exe, calls):
+                destination = Path(other) / "fixture.bin"
+                result = self.cli(
+                    "files",
+                    "download",
+                    "--workspace",
+                    TEAM,
+                    "--file-id",
+                    "F01",
+                    "--out",
+                    str(destination),
+                    MSGA_EXECUTABLE=exe,
+                )
+                self.assertEqual(result["bytes"], 5 * 1024 * 1024)
+                actual = hashlib.sha256()
+                with destination.open("rb") as contents:
+                    while chunk := contents.read(65536):
+                        actual.update(chunk)
+                self.assertEqual(actual.digest(), expected.digest())
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(list(Path(other).iterdir()), [destination])
+
+    def test_legacy_download_negotiation_and_explicit_base64(self):
+        def serve(args):
+            if args.get("binary"):
+                return {
+                    "code": 2,
+                    "result": {
+                        "workspace": TEAM,
+                        "status": "not_done",
+                        "reason": "invalid_catalog_request",
+                    },
+                }
+            return response(id="F01", size=6, name="legacy.txt", data_base64="cmVwb3J0")
+
+        with desktop(self.root, serve) as (exe, calls):
+            out = self.root / "legacy.txt"
+            cmd = [
+                "files",
+                "download",
+                "--workspace",
+                TEAM,
+                "--file-id",
+                "F01",
+                "--out",
+            ]
+            self.assertEqual(self.cli(*cmd, str(out), MSGA_EXECUTABLE=exe)["bytes"], 6)
+            self.assertEqual(out.read_bytes(), b"report")
+            self.assertEqual([c.get("binary") for c in calls], [True, None])
+            self.assertEqual(
+                self.cli(*cmd, "-", MSGA_EXECUTABLE=exe)["data_base64"], "cmVwb3J0"
+            )
+            self.assertNotIn("binary", calls[-1])
+
+    def test_corrupt_or_denied_spool_never_publishes_or_retries(self):
+        for mode in ("wrong-size", "wrong-id", "denied", "unverified-transfer"):
+
+            def serve(args):
+                job = next((self.root / "agent-cli").glob("*/processing.json")).parent
+                with os.fdopen(
+                    os.open(
+                        job / "attachment.bin",
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o600,
+                    ),
+                    "wb",
+                ) as f:
+                    f.write(b"report")
+                if mode == "denied":
+                    return {
+                        "code": 30,
+                        "result": {
+                            "status": "not_done",
+                            "reason": "local_file_permission_required",
+                        },
+                    }
+                return response(
+                    id="F02" if mode == "wrong-id" else "F01",
+                    size=2 if mode == "wrong-size" else 6,
+                    transfer="unknown" if mode == "unverified-transfer" else "spool",
+                )
+
+            with self.subTest(mode=mode), desktop(self.root, serve) as (exe, calls):
+                dest = self.root / "unpublished"
+                self.cli(
+                    "files",
+                    "download",
+                    "--workspace",
+                    TEAM,
+                    "--file-id",
+                    "F01",
+                    "--out",
+                    str(dest),
+                    code=30 if mode == "denied" else 16,
+                    MSGA_EXECUTABLE=exe,
+                )
+                self.assertFalse(dest.exists())
+                self.assertEqual(len(calls), 1)
+                self.assertFalse(list(self.root.glob(".msga-attachment-*")))
+
     @unittest.skipUnless(os.name == "posix", "POSIX permissions")
     def test_reject_shared_request_directory(self):
         path = self.root / "agent-cli"
         path.mkdir(mode=0o755)
         path.chmod(0o755)
         self.cli("status", "--live", code=12, MSGA_EXECUTABLE=sys.executable)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX SSH fixture")
+    def test_workspaces_on_an_older_remote_only_negotiates_an_unknown_verb(self):
+        log = self.root / "remote-calls"
+        ssh = self.root / "ssh"
+        ssh.write_text("#!" + sys.executable + "\n" + """
+import json, os, shlex, sys
+from pathlib import Path
+words = shlex.split(sys.argv[-1])[3:]
+with Path(os.environ["MSGA_TEST_CALLS"]).open("a") as f:
+    f.write(json.dumps(words) + "\\n")
+if words[0] == "workspaces":
+    if os.environ.get("MSGA_TEST_REAL_ERROR"):
+        print(json.dumps({"error": "invalid-workspace-configuration"}), file=sys.stderr)
+    else:
+        print("msga-slack: error: argument cmd: invalid choice: 'workspaces' (choose from status)", file=sys.stderr)
+    sys.exit(2)
+result = {"source": "live", "workspace_details": [{"id": "TDEMO", "active": True,
+                                                   "identity": {"user_id": "UDEMO"}}]}
+print(json.dumps(result))
+""")
+        ssh.chmod(0o700)
+        opts = dict(
+            MSGA_SSH_HOST="desktop",
+            MSGA_TEST_CALLS=str(log),
+            PATH=str(self.root) + os.pathsep + os.environ["PATH"],
+        )
+        self.assertEqual(
+            self.cli("workspaces", "--timeout", "9", **opts),
+            {"workspaces": [{"id": TEAM, "active": True}]},
+        )
+        self.assertEqual(
+            [json.loads(row) for row in log.read_text().splitlines()],
+            [["workspaces", "--timeout", "9"], ["status", "--live", "--timeout", "9"]],
+        )
+        log.unlink()
+        result = self.cli("workspaces", code=2, MSGA_TEST_REAL_ERROR="yes", **opts)
+        self.assertEqual(result, {"error": "invalid-workspace-configuration"})
+        self.assertEqual(log.read_text().splitlines(), ['["workspaces"]'])
 
     @unittest.skipUnless(os.name == "posix", "POSIX SSH fixture")
     def test_remote_quoting_and_uncertain_delivery(self):

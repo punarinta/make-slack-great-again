@@ -58,6 +58,9 @@ public:
     // parse it here. Not for a cancelled request.
     virtual void finished(Response &r) { (void)r; }
     bool         streamBody = false;
+    // Bound error/redirect bytes through the same sink when the caller only
+    // needs their status and validates the body before publishing it.
+    bool         streamErrors = false;
 };
 
 struct Request {

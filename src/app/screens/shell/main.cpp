@@ -603,6 +603,18 @@ int main(int argc, char **argv) {
 #endif
 
     std::optional<shell::Accounts> accounts;
+#ifdef MSGA_FREEDESKTOP
+    app->platform().onInstanceRequest = [&](std::string              input,
+                                            std::weak_ptr<void>      active,
+                                            plat::App::InstanceReply reply) {
+        if (accounts)
+            accounts->handleAgentQuery(std::move(input), std::move(active), std::move(reply));
+        else
+            reply(
+                R"({"v":1,"code":11,"result":{"status":"not_done","reason":"desktop_starting"}})"
+            );
+    };
+#endif
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
         if (sh.openSlackLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
@@ -838,5 +850,8 @@ int main(int argc, char **argv) {
         app->addTimer(std::atoi(every) * 1000, true, [&] { printStats("periodic"); });
 #endif
     app->run();
+#ifdef MSGA_FREEDESKTOP
+    app->platform().onInstanceRequest = {};
+#endif
     return exitCode;
 }

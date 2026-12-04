@@ -19,8 +19,15 @@
 #include <vector>
 #include "prim/fn.h"
 
+namespace agent_cli {
+struct Request;
+struct Result;
+} // namespace agent_cli
 namespace claude {
 class Links;
+}
+namespace json {
+class Value;
 }
 namespace net {
 class Client;
@@ -55,6 +62,9 @@ public:
 #ifndef MSGA_PORT
     // An explicit command from the local CLI. The argument is an opaque request ID.
     void handleAgentRequest(std::string_view id);
+    void handleAgentQuery(
+        std::string payload, std::weak_ptr<void> connection, plat::App::InstanceReply reply
+    );
 #endif
     // The rail's "+" / "Log in to workspace": the service menu at `anchor`.
     void promptAdd(ui::PointF anchor);
@@ -100,6 +110,14 @@ public:
     claude::Links        &links() { return *_links; }
 
 private:
+#ifndef MSGA_PORT
+    void dispatchAgentRequest(
+        json::Value                         data,
+        std::shared_ptr<agent_cli::Request> file,
+        prim::Fn<bool()>                    active,
+        prim::Fn<void(agent_cli::Result)>   done
+    );
+#endif
     struct Running; // a signed-in workspace's backend and Store, open or not
     void     addSessionWorkspaces(std::vector<slack::Credentials> creds);
     // The session-import dialog, with its "Use app keys (OAuth)" link or not.

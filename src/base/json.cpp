@@ -39,6 +39,10 @@ int64_t Value::integer(int64_t def) const {
     }
 }
 
+int64_t Value::exactInteger(int64_t def) const {
+    return isInt() ? _doc->_nodes[_i].v.i : def;
+}
+
 double Value::number(double def) const {
     switch (type()) {
     case Type::Int:
@@ -632,7 +636,7 @@ Writer &Writer::value(const Value &v) {
     case Type::Bool:
         return value(v.boolean());
     case Type::Int:
-        return value(v.integer());
+        return value(v.exactInteger());
     case Type::Double:
         return value(v.number());
     case Type::String:

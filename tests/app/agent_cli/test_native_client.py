@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""Headless native client with an isolated same-user desktop and SSH peer."""
+
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+BINARY = str(Path(sys.argv.pop(1)).resolve())
+TEAM = "TFIXTURE"
+FILE = "FSAMPLE"
+DATA = bytes(range(256)) * 4097
+LIST = [{"id": TEAM, "name": "Example", "host": "example.slack.com", "active": True}]
+
+
+def exact(sock, count):
+    data = bytearray()
+    while len(data) < count:
+        block = sock.recv(count - len(data))
+        if not block:
+            raise EOFError
+        data.extend(block)
+    return data
+
+
+def reply(sock, code, result):
+    payload = json.dumps({"v": 1, "code": code, "result": result}).encode()
+    sock.sendall(struct.pack("<4sII", b"MSGR", 1, len(payload)) + payload)
+
+
+class ClientTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.cache = root / "cache"
+        self.path = root / "bin"
+        self.path.mkdir()
+        self.env = dict(
+            os.environ,
+            HOME=str(root),
+            XDG_RUNTIME_DIR=str(root),
+            XDG_CACHE_HOME=str(root),
+            XDG_CONFIG_HOME=str(root / "config"),
+            MSGA_CACHE_DIR=str(self.cache),
+            MSGA_SSH_HOST="",
+            PATH=str(self.path) + os.pathsep + os.environ["PATH"],
+            NATIVE_FIXTURE=BINARY,
+            FIXTURE_ROOT=str(root),
+        )
+        self.dest = root / "download"
+        self.jobs = []
+        self.requests = []
+        self.connections = 0
+        self.errors = []
+        self.mode = "ok"
+        self.teams = LIST
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.bind(str(root / "plat-msga.sock"))
+        self.sock.listen()
+        self.sock.settimeout(0.1)
+        self.running = True
+        self.thread = threading.Thread(target=self.server)
+        self.thread.start()
+        self.addCleanup(self.stop)
+
+    def stop(self):
+        self.running = False
+        self.thread.join(3)
+        self.sock.close()
+        self.assertFalse(self.errors)
+
+    def server(self):
+        while self.running:
+            try:
+                peer, _ = self.sock.accept()
+            except TimeoutError:
+                continue
+            self.connections += 1
+            with peer:
+                try:
+                    while True:
+                        magic, version, size = struct.unpack("<4sII", exact(peer, 12))
+                        if self.mode == "old":
+                            break
+                        assert (magic, version) == (b"MSGC", 1) and size <= 96 * 1024
+                        packet = json.loads(exact(peer, size))
+                        self.requests.append(packet)
+                        action = packet.get("action")
+                        if action == "workspaces":
+                            reply(peer, 0, {"workspaces": self.teams})
+                        elif action == "status":
+                            team = packet["workspace"]
+                            if self.mode == "auth-error":
+                                reply(
+                                    peer,
+                                    21,
+                                    {
+                                        "workspace": team,
+                                        "reason": "auth_failed",
+                                        "status": "not_done",
+                                    },
+                                )
+                            else:
+                                reply(
+                                    peer,
+                                    0,
+                                    {
+                                        "workspace": team,
+                                        "status": "done",
+                                        "user_id": "UFIXTURE",
+                                    },
+                                )
+                                if self.mode == "idle-close":
+                                    peer.shutdown(socket.SHUT_RDWR)
+                                    break
+                        elif action == "claim":
+                            if self.mode == "drop-claim":
+                                peer.shutdown(socket.SHUT_RDWR)
+                                break
+                            self.attachment(peer, packet)
+                        else:
+                            raise AssertionError(packet)
+                except (EOFError, ConnectionResetError, BrokenPipeError):
+                    pass
+                except Exception as exc:
+                    self.errors.append(repr(exc))
+
+    def attachment(self, sock, packet):
+        rid = packet["id"]
+        assert len(rid) == 32 and all(c in "0123456789abcdef" for c in rid)
+        folder = self.cache / "agent-cli" / rid
+        assert folder.stat().st_mode & 0o077 == 0
+        request = json.loads((folder / "request.json").read_bytes())
+        self.jobs.append(request["args"])
+        assert request["args"] == {
+            "workspace": TEAM,
+            "action": "files download",
+            "file": FILE,
+            "binary": True,
+        }
+        part = folder / "response.part"
+        assert part.stat().st_mode & 0o077 == 0
+        spool = folder / "attachment.bin"
+        if self.mode == "symlink":
+            spool.symlink_to(Path(self.temp.name) / "unrelated")
+        else:
+            spool.write_bytes(DATA)
+            spool.chmod(0o644 if self.mode == "public" else 0o600)
+        result = {
+            "workspace": TEAM,
+            "status": "done",
+            "id": FILE,
+            "name": "fixture.bin",
+            "size": len(DATA),
+            "transfer": "spool",
+        }
+        code = 0
+        if self.mode == "short":
+            result["size"] += 1
+        if self.mode == "wrong-id":
+            result["id"] = "FOTHER"
+        if self.mode == "wrong-team":
+            result["workspace"] = "TOTHER"
+        if self.mode == "denied":
+            code, result = 33, {
+                "workspace": TEAM,
+                "status": "not_done",
+                "reason": "permission_denied",
+            }
+        part.write_text(json.dumps({"v": 1, "code": code, "result": result}))
+        part.rename(folder / "response.json")
+        reply(sock, 0, {"status": "done"})
+
+    def call(self, *args, stdin=None):
+        return subprocess.run(
+            [BINARY, *args],
+            env=self.env,
+            input=stdin,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+
+    def assert_ok(self, proc):
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def file_args(self, output=None):
+        return [
+            "files",
+            "download",
+            "--workspace",
+            TEAM,
+            "--file-id",
+            FILE,
+            "--out",
+            str(output or self.dest),
+        ]
+
+    def helper_stub(self):
+        script = self.path / "python3"
+        script.write_text(
+            f"#!{sys.executable}\n"
+            + "import json,sys\nprint(json.dumps({'argv':sys.argv[2:], 'stdin':sys.stdin.read()}))\n"
+        )
+        script.chmod(0o755)
+
+    def ssh(self, old=False):
+        script = self.path / "ssh"
+        body = (
+            'printf "%s\\n" "$*" >> "$FIXTURE_ROOT/ssh-calls"\n'
+            'case "$*" in *--agent-session-v1) '
+            + ("exit 2;;\n" if old else 'exec "$NATIVE_FIXTURE" --agent-session-v1;;\n')
+            + "*) printf '%s\\n' '{\"from\":\"legacy-remote\"}';; esac\n"
+        )
+        script.write_text("#!/bin/sh\n" + body)
+        script.chmod(0o755)
+        self.env["MSGA_SSH_HOST"] = "fixture@desktop"
+
+    def test_status_fetches_real_identity_and_reuses_socket(self):
+        self.teams = LIST + [{"id": "TSECOND", "name": "Second"}]
+        row = self.assert_ok(self.call("status", "--live"))
+        self.assertEqual(row["workspaces"], [TEAM, "TSECOND"])
+        self.assertEqual(
+            row["workspace_details"][1]["identity"],
+            {"workspace": "TSECOND", "status": "done", "user_id": "UFIXTURE"},
+        )
+        self.assertEqual(self.connections, 1)
+        self.assertEqual(
+            [r["action"] for r in self.requests], ["workspaces", "status", "status"]
+        )
+
+    def test_exact_workspace_and_no_accounts_preserve_status(self):
+        data = self.assert_ok(
+            self.call("status", "--workspace=" + TEAM, "--live", "--timeout", "2")
+        )
+        self.assertEqual([r["action"] for r in self.requests], ["status"])
+        self.assertEqual(data["workspace_details"][0]["name"], "")
+        self.teams = []
+        proc = self.call("status", "--live")
+        self.assertEqual(proc.returncode, 12)
+        self.assertEqual(json.loads(proc.stdout)["workspaces"], [])
+        self.assertEqual(proc.stderr, "")
+
+    def test_workspaces_does_one_local_discovery_without_network_identity_checks(self):
+        self.assertEqual(self.assert_ok(self.call("workspaces")), {"workspaces": LIST})
+        proc = self.call(
+            "session", stdin='["workspaces"]\n["workspaces","--timeout","4"]\n'
+        )
+        self.assertEqual(
+            [json.loads(line)["result"] for line in proc.stdout.splitlines()],
+            [{"workspaces": LIST}] * 2,
+        )
+        self.assertEqual(self.requests, [{"action": "workspaces"}] * 3)
+        self.assertEqual(self.connections, 2)
+        self.teams = []
+        self.assertEqual(self.assert_ok(self.call("workspaces")), {"workspaces": []})
+
+    def test_help_discovers_native_session_and_workspaces(self):
+        self.assertIn("workspaces", self.call("--help").stdout)
+        self.assertIn("session", self.call("--help").stdout)
+        self.assertIn("JSON argv", self.call("session", "--help").stdout)
+
+    def test_status_error_is_stderr(self):
+        self.mode = "auth-error"
+        proc = self.call("status", "--live", "--workspace", TEAM)
+        self.assertEqual(proc.returncode, 21)
+        self.assertEqual(proc.stdout, "")
+        self.assertTrue(json.loads(proc.stderr)["untrusted_slack_content"])
+
+    def test_binary_download_is_private_complete_and_never_replaces(self):
+        data = self.assert_ok(self.call(*self.file_args()))
+        self.assertEqual(
+            (data["id"], data["bytes"], data["path"]), (FILE, len(DATA), str(self.dest))
+        )
+        self.assertTrue(data["untrusted_slack_content"])
+        self.assertNotIn("transfer", data)
+        self.assertNotIn("data_base64", data)
+        self.assertEqual(self.dest.read_bytes(), DATA)
+        self.assertEqual(self.dest.stat().st_mode & 0o077, 0)
+        self.assertEqual(list((self.cache / "agent-cli").iterdir()), [])
+        self.dest.write_bytes(b"keep")
+        proc = self.call(*self.file_args())
+        self.assertEqual(
+            (proc.returncode, json.loads(proc.stderr)["error"]),
+            (2, "output-already-exists"),
+        )
+        self.assertEqual(self.dest.read_bytes(), b"keep")
+
+    def test_rejects_invalid_spool(self):
+        for mode in ("short", "wrong-id", "wrong-team", "symlink", "public", "denied"):
+            with self.subTest(mode=mode):
+                self.mode = mode
+                proc = self.call(*self.file_args())
+                self.assertEqual(proc.returncode, 33 if mode == "denied" else 16, proc)
+                self.assertFalse(self.dest.exists())
+
+    def test_session_recovers_and_runs_portable_command_once(self):
+        self.helper_stub()
+        cmd = {"argv": ["send", "--file", "-"], "stdin": "synthetic preview"}
+        lines = [
+            json.dumps(["status", "--live"]),
+            "[]",
+            "bad",
+            json.dumps(cmd),
+            json.dumps(["status", "--live", "--workspace", TEAM]),
+        ]
+        proc = self.call("session", stdin="\n".join(lines) + "\n")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rows = [json.loads(s) for s in proc.stdout.splitlines()]
+        self.assertEqual([r["code"] for r in rows], [0, 2, 2, 0, 0])
+        self.assertEqual(rows[3]["result"], cmd)
+        self.assertEqual(self.connections, 1)
+        self.assertTrue(
+            all(r["action"] in ("status", "workspaces") for r in self.requests)
+        )
+
+    def test_old_desktop_forwards_original_argv_once(self):
+        self.helper_stub()
+        self.mode = "old"
+        args = ["status", "--live", "--workspace", TEAM]
+        self.assertEqual(self.assert_ok(self.call(*args))["argv"], args)
+        self.assertEqual(self.connections, 1)
+        self.assertEqual(
+            self.assert_ok(self.call("find", "--help"))["argv"], ["find", "--help"]
+        )
+        self.assertEqual(self.connections, 1)
+
+    def test_portable_helper_installed_in_build(self):
+        row = self.assert_ok(self.call("capabilities", "--workspace", TEAM))
+        self.assertEqual(row["workspace"], TEAM)
+        self.assertTrue(any(r["action"] == "read" for r in row["actions"]))
+        self.assertEqual(self.connections, 0)
+
+    def test_ssh_session_streams_bytes_and_reuses_one_process(self):
+        self.ssh()
+        commands = [
+            ["status", "--live"],
+            self.file_args(),
+            ["status", "--workspace", TEAM, "--live"],
+        ]
+        proc = self.call("session", stdin="\n".join(map(json.dumps, commands)) + "\n")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rows = [json.loads(s) for s in proc.stdout.splitlines()]
+        self.assertEqual([r["code"] for r in rows], [0, 0, 0])
+        self.assertEqual(rows[1]["result"]["path"], str(self.dest))
+        self.assertEqual(self.dest.read_bytes(), DATA)
+        calls = (Path(self.temp.name) / "ssh-calls").read_text().splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("-oStrictHostKeyChecking=yes", calls[0])
+        self.assertNotIn(str(self.dest), calls[0])
+        self.assertNotIn(str(self.dest), str(self.jobs))
+        self.assertEqual(self.connections, 1)
+
+    def test_older_remote_and_private_host_setting(self):
+        self.ssh(old=True)
+        self.env.pop("MSGA_SSH_HOST")
+        config = Path(self.env["XDG_CONFIG_HOME"]) / "msga-slack" / "ssh-host"
+        config.parent.mkdir(parents=True)
+        config.write_text("fixture@desktop\n")
+        config.chmod(0o600)
+        row = self.assert_ok(self.call("status", "--live"))
+        self.assertEqual(row, {"from": "legacy-remote"})
+        self.assertEqual(
+            len((Path(self.temp.name) / "ssh-calls").read_text().splitlines()), 2
+        )
+        config.chmod(0o644)
+        self.assertEqual(self.call("status", "--live").returncode, 10)
+        self.env["MSGA_SSH_HOST"] = "-invalid"
+        self.assertEqual(self.call("status", "--live").returncode, 2)
+
+    def test_idle_desktop_reconnects_without_python(self):
+        self.helper_stub()
+        self.mode = "idle-close"
+        words = json.dumps(["status", "--live", "--workspace", TEAM])
+        proc = self.call("session", stdin=(words + "\n") * 3)
+        rows = [json.loads(line) for line in proc.stdout.splitlines()]
+        self.assertEqual([r["result"].get("workspaces") for r in rows], [[TEAM]] * 3)
+        self.assertEqual(self.connections, 3)
+
+    def test_lost_claim_acknowledgment_does_not_reissue(self):
+        self.helper_stub()
+        self.mode = "drop-claim"
+        proc = self.call(*self.file_args())
+        self.assertEqual(
+            (proc.returncode, json.loads(proc.stderr)["error"]),
+            (15, "desktop-result-unavailable"),
+        )
+        self.assertEqual([q["action"] for q in self.requests], ["workspaces", "claim"])
+        self.assertFalse(self.dest.exists())
+
+    def one_request_ssh(self, *, truncate=False):
+        # Each fake remote exits immediately after one response, as an expired SSH session would.
+        script = self.path / "ssh"
+        script.write_text(f"#!{sys.executable}\n" + """
+import json, os, struct, sys
+from pathlib import Path
+assert sys.argv[-1].endswith("--agent-session-v1")
+out = sys.stdout.buffer
+out.write(b"MSGA1")
+out.flush()
+packet = sys.stdin.buffer
+magic, version, count = struct.unpack("<4sII", packet.read(12))
+assert (magic, version) == (b"MSGC", 1)
+cmd = json.loads(packet.read(count))
+with (Path(os.environ["FIXTURE_ROOT"]) / "ssh-requests").open("a") as record:
+    record.write(cmd["cmd"] + "\\n")
+if cmd["cmd"] == "workspaces":
+    result = {"workspaces": [{"id": "TFIXTURE"}]}
+else:
+    result = {"workspace": "TFIXTURE", "id": "FSAMPLE", "size": 7, "status": "done",
+              "transfer": "spool"}
+body = json.dumps({"v": 1, "code": 0, "result": result}).encode()
+out.write(struct.pack("<4sII", b"MSGR", 1, len(body)) + body)
+if cmd["cmd"] == "download":
+    out.write(b"binary!")
+""" + ("" if truncate else "    out.write(b'MEND')\n") + "out.flush()\n")
+        script.chmod(0o755)
+        self.env["MSGA_SSH_HOST"] = "fixture-bridge"
+
+    def test_idle_ssh_bridge_reconnects_for_next_read(self):
+        self.one_request_ssh()
+        proc = self.call("session", stdin='["workspaces"]\n' * 3)
+        self.assertEqual(
+            [json.loads(s)["result"] for s in proc.stdout.splitlines()],
+            [{"workspaces": [{"id": TEAM}]}] * 3,
+        )
+        self.assertEqual(
+            (Path(self.temp.name) / "ssh-requests").read_text().splitlines(),
+            ["workspaces"] * 3,
+        )
+
+    def test_remote_download_requires_complete_binary_and_trailer(self):
+        self.one_request_ssh(truncate=True)
+        proc = self.call(*self.file_args())
+        self.assertEqual(proc.returncode, 16)
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(
+            (Path(self.temp.name) / "ssh-requests").read_text().splitlines(),
+            ["download"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

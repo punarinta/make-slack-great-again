@@ -19,6 +19,10 @@ endif()
 # headless cage, Wine).
 add_executable(plat_selftest selftest.cpp)
 target_link_libraries(plat_selftest PRIVATE plat)
+if(PLAT_LINUX_INPUT)
+    target_include_directories(plat_selftest PRIVATE ${PLAT_DIR}/src)
+    target_compile_definitions(plat_selftest PRIVATE PLAT_TEST_INSTANCE_SOCKET)
+endif()
 # The same end-to-end cases against the headless reference backend.
 add_test(NAME plat_selftest_headless COMMAND plat_selftest)
 set_tests_properties(plat_selftest_headless PROPERTIES ENVIRONMENT "PLAT_BACKEND=headless")

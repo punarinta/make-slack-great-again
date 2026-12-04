@@ -344,7 +344,7 @@ TEST("catalog: reads keep stable file IDs and group membership pages") {
     auto metadata = resultJson(f.run("files info", R"("file":"F1")"));
     CHECK(metadata.root()["file"]["id"].str() == "F1");
     CHECK(!metadata.root()["file"].has("url_private_download"));
-    f.access.downloadFile = [](const std::string &id, int timeout) {
+    f.access.downloadFile = [](const std::string &id, int timeout, bool) {
         CHECK(id == "F1" && timeout <= 15000);
         return Result{
             0, R"({"id":"F1","name":"sample","mime":"text/plain","size":0,"data_base64":""})"
@@ -403,7 +403,7 @@ TEST("catalog: a file-only search, permalink and saved message expose only safe 
     ));
     int  gets    = 0;
     bool granted = false, revoke = false;
-    f.access.downloadFile = [&](const std::string &file, int timeout) {
+    f.access.downloadFile = [&](const std::string &file, int timeout, bool) {
         Result result{-1, {}};
         agent_cli::fetchCatalogFile(
             metadata.root(),

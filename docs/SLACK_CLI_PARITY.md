@@ -4,7 +4,7 @@ The table maps all 23 Slack tools and both workspace directory resources in [PR 
 
 | Operation in #219 | CLI | What to check |
 | --- | --- | --- |
-| `list_workspaces` | `status --live` | Lists signed-in team IDs, names, hosts and the active Slack workspace. Select by team ID, name or host slug. |
+| `list_workspaces` | `workspaces` | Lists team IDs, names, hosts and the active workspace from the desktop. Use `status --live` to verify each account with Slack. |
 | `conversations_history` | `read CHANNEL --live --page` | Returns messages, authors, file handles and a continuation cursor. Supports count or time windows, activity filtering and channel or DM aliases. |
 | `conversations_replies` | `read CHANNEL --thread TS --live --page` | Uses the parent timestamp for thread pagination. Reading a permalink directly keeps the requested message visible. |
 | `conversations_search_messages` | `search --live QUERY` | Accepts Slack search syntax, message permalinks and individual channel, DM, author, participant, date and thread filters. Supports cursor paging. |

@@ -730,6 +730,11 @@ public:
 
     void setEventHandler(prim::Fn<void(const Event &)> fn) { _handler = std::move(fn); }
 
+    // Optional request/reply channel on the existing freedesktop instance socket.
+    // Both callbacks run on the app loop. The request token expires on disconnect.
+    using InstanceReply = prim::Fn<void(std::string)>;
+    prim::Fn<void(std::string, std::weak_ptr<void>, InstanceReply)> onInstanceRequest;
+
     virtual std::unique_ptr<Window> createWindow(const WindowDesc &desc) = 0;
 
     // Runs until quit(). Events, timers, fd callbacks and posted closures are

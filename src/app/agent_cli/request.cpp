@@ -1,15 +1,20 @@
 #include "app/agent_cli/request.h"
 #include "app/agent_cli/notify.h"
+#include "app/agent_cli/catalog.h"
 
 #include "base/file.h"
 #include "base/time.h"
 
 #include <cstdio>
+#include <fcntl.h>
+#include <mutex>
 #include <algorithm>
 #include <vector>
 #ifdef _WIN32
 #include "base/winstr.h"
 #include <windows.h>
+#include <io.h>
+#include <sys/stat.h>
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -37,6 +42,155 @@ bool claim(const std::string &from, const std::string &to) {
     return ::rename(from.c_str(), to.c_str()) == 0;
 #endif
 }
+
+} // namespace
+
+class Request::Attachment final : public AttachmentSpool {
+public:
+    // Exclusive creation protects pre-existing entries, including symbolic links.
+    static std::shared_ptr<Attachment> create(const std::string &directory) {
+        auto result = std::shared_ptr<Attachment>(new Attachment(directory));
+#ifdef _WIN32
+        int fd = ::_wopen(
+            base::widePath(result->_part).c_str(),
+            _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY | _O_NOINHERIT,
+            _S_IREAD | _S_IWRITE
+        );
+#else
+        result->_dir = ::open(directory.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC);
+        struct stat dir{};
+        if (result->_dir < 0 || ::fstat(result->_dir, &dir) || dir.st_uid != ::geteuid() ||
+            (dir.st_mode & 0077))
+            return {};
+        int fd = ::openat(
+            result->_dir,
+            "attachment.part",
+            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+            0600
+        );
+#endif
+        if (fd < 0)
+            return {};
+        result->_ownsPart = true;
+#ifdef _WIN32
+        result->_stream = ::_fdopen(fd, "wb");
+        if (!result->_stream)
+            ::_close(fd);
+#else
+        result->_stream = ::fdopen(fd, "wb");
+        if (!result->_stream)
+            ::close(fd);
+#endif
+        return result->_stream ? result : nullptr;
+    }
+
+    ~Attachment() override {
+        discard();
+#ifndef _WIN32
+        if (_dir >= 0)
+            ::close(_dir);
+#endif
+    }
+
+    bool write(const char *bytes, size_t count) override {
+        std::lock_guard lock(_mutex);
+        if (!_stream || (count && std::fwrite(bytes, 1, count, _stream) != count))
+            return false;
+        _bytes += count;
+        return true;
+    }
+
+    // The GET is complete. The response and its authorization still need to
+    // reach the active request before a client can see a finished file.
+    bool commit() override {
+        std::lock_guard lock(_mutex);
+        if (!_stream)
+            return false;
+#ifndef _WIN32
+        const bool valid = ::fstat(::fileno(_stream), &_identity) == 0 &&
+                           S_ISREG(_identity.st_mode) && _identity.st_nlink == 1;
+#else
+        const bool valid = true;
+#endif
+        _sealed = std::fclose(_stream) == 0 && valid;
+        _stream = nullptr;
+        return _sealed;
+    }
+
+    bool publish(int64_t size) {
+        std::lock_guard lock(_mutex);
+        if (!_sealed || size < 0 || uint64_t(size) != _bytes)
+            return false;
+#ifdef _WIN32
+        if (!MoveFileW(base::widePath(_part).c_str(), base::widePath(_final).c_str()))
+            return false;
+#else
+        if (::linkat(_dir, "attachment.part", _dir, "attachment.bin", 0))
+            return false;
+        struct stat published{};
+        if (::fstatat(_dir, "attachment.bin", &published, AT_SYMLINK_NOFOLLOW) ||
+            !S_ISREG(published.st_mode) || published.st_uid != ::geteuid() ||
+            (published.st_mode & 0077) || published.st_dev != _identity.st_dev ||
+            published.st_ino != _identity.st_ino || published.st_size != size ||
+            ::unlinkat(_dir, "attachment.part", 0)) {
+            ::unlinkat(_dir, "attachment.bin", 0);
+            return false;
+        }
+#endif
+        _ownsPart  = false;
+        _published = true;
+        return true;
+    }
+
+    // Ownership of the completed file passes to the CLI with response.json.
+    void delivered() {
+        std::lock_guard lock(_mutex);
+        _published = false;
+    }
+
+    void discard() {
+        std::lock_guard lock(_mutex);
+        if (_stream) {
+            std::fclose(_stream);
+            _stream = nullptr;
+        }
+        if (_ownsPart) {
+#ifdef _WIN32
+            file::remove(_part);
+#else
+            ::unlinkat(_dir, "attachment.part", 0);
+#endif
+            _ownsPart = false;
+        }
+        if (_published) {
+#ifdef _WIN32
+            file::remove(_final);
+#else
+            ::unlinkat(_dir, "attachment.bin", 0);
+#endif
+            _published = false;
+        }
+        _sealed = false;
+    }
+
+private:
+#ifdef _WIN32
+    explicit Attachment(const std::string &directory)
+        : _part(file::join(directory, "attachment.part")),
+          _final(file::join(directory, "attachment.bin")) {}
+    std::string _part, _final;
+#else
+    explicit Attachment(const std::string &) {}
+    int         _dir = -1;
+    struct stat _identity{};
+#endif
+    std::FILE *_stream = nullptr;
+    std::mutex _mutex;
+    uint64_t   _bytes    = 0;
+    bool       _ownsPart = false, _sealed = false, _published = false;
+};
+
+namespace {
 
 // Scope real writes by the resource whose state they change. Whole-workspace
 // operations need the literal "workspace" entry. Unknown actions fail closed.
@@ -125,12 +279,38 @@ bool Request::active() const {
            privatePath(file::join(directory, "processing.json"), false);
 }
 
-void Request::finish(const Result &result) const {
+std::shared_ptr<AttachmentSpool> Request::openAttachment() const {
+    const auto args = document.root()["args"];
+    if (!active() || args["action"].str() != "files download" || !args["binary"].boolean())
+        return {};
+    if (_attachment)
+        return {};
+    _attachment = Attachment::create(directory);
+    return _attachment;
+}
+
+bool Request::finish(const Result &result) const {
+    auto       attachment = std::move(_attachment);
+    const auto failed     = [&] {
+        if (attachment)
+            attachment->discard();
+        return false;
+    };
     if (!active())
-        return;
+        return failed();
     json::Document parsed;
     if (!parsed.parse(result.json))
-        return;
+        return failed();
+    const auto args = document.root()["args"], reply = parsed.root();
+    const bool binary =
+        !result.code && args["action"].str() == "files download" && args["binary"].boolean();
+    if (binary && (!attachment || reply["transfer"].str() != "spool" ||
+                   reply["id"].str() != args["file"].str() ||
+                   reply["workspace"].str() != args["workspace"].str() ||
+                   reply["status"].str() != "done" || !reply["size"].isInt()))
+        return failed();
+    if (!binary && attachment)
+        attachment->discard();
     json::Writer out;
     out.beginObject()
         .key("v")
@@ -138,11 +318,18 @@ void Request::finish(const Result &result) const {
         .key("code")
         .value(int64_t(result.code))
         .key("result")
-        .value(parsed.root())
+        .value(reply)
         .endObject();
     const auto part = file::join(directory, "response.part");
-    if (privatePath(part, false) && file::overwrite(part, out.take()))
-        claim(part, file::join(directory, "response.json"));
+    if (!privatePath(part, false) || !file::overwrite(part, out.take()) || !active())
+        return failed();
+    if (binary && !attachment->publish(reply["size"].integer()))
+        return failed();
+    if (!claim(part, file::join(directory, "response.json")))
+        return failed();
+    if (binary)
+        attachment->delivered();
+    return true;
 }
 
 bool permitted(const std::string &configDir, json::Value request) {

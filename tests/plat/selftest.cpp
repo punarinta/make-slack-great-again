@@ -10,6 +10,12 @@
 #include "plat/testing.h"
 #include "test_util.h"
 
+#ifdef PLAT_TEST_INSTANCE_SOCKET
+#include "core/wire.h"
+#include "freedesktop/instance_socket.h"
+#include <sys/socket.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1094,6 +1100,66 @@ int runSecondary(
 #endif
 }
 
+#ifdef PLAT_TEST_INSTANCE_SOCKET
+void checkInstanceRequests(const std::string &key) {
+    // Exercise the real event loop, including a request whose client disconnects
+    // before the app replies. A reused descriptor must never receive the stale reply.
+    const auto frame = [](const char *magic, const std::string &body) {
+        std::string s(magic);
+        core::putU32(s, 1);
+        core::putU32(s, uint32_t(body.size()));
+        return s + body;
+    };
+    std::weak_ptr<void> pending;
+    App::InstanceReply  late;
+    g_app->onInstanceRequest =
+        [&](std::string text, std::weak_ptr<void> alive, App::InstanceReply reply) {
+            if (text == "defer") {
+                pending = std::move(alive);
+                late    = std::move(reply);
+            } else
+                reply(std::move(text));
+        };
+    int fd = linux_instance::connectExisting(key);
+    CHECK(fd >= 0);
+    const auto request = frame("MSGC", "defer");
+    if (fd >= 0) {
+        CHECK(send(fd, request.data(), 3, 0) == 3);
+        pumpFor(20);
+        CHECK(!late);
+        CHECK(send(fd, request.data() + 3, request.size() - 3, 0) == ssize_t(request.size() - 3));
+        CHECK(pumpUntil([&] { return bool(late); }, 1000));
+        CHECK(!pending.expired());
+        close(fd);
+        CHECK(pumpUntil([&] { return pending.expired(); }, 1000));
+    }
+    fd = linux_instance::connectExisting(key);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        if (late)
+            late("stale");
+        for (const std::string body : {"first", "next"}) {
+            const auto msg = frame("MSGC", body);
+            CHECK(send(fd, msg.data(), msg.size(), 0) == ssize_t(msg.size()));
+            std::string response;
+            CHECK(pumpUntil(
+                [&] {
+                    char block[64];
+                    auto n = recv(fd, block, sizeof block, MSG_DONTWAIT);
+                    if (n > 0)
+                        response.append(block, size_t(n));
+                    return response.size() >= msg.size();
+                },
+                1000
+            ));
+            CHECK(response == frame("MSGR", body));
+        }
+        close(fd);
+    }
+    g_app->onInstanceRequest = {};
+}
+#endif
+
 void caseSingleInstance() {
     if (isHeadless()) {
         skip("headless has no cross-process instance channel");
@@ -1109,6 +1175,9 @@ void caseSingleInstance() {
     // A background secondary cannot start an absent primary.
     CHECK(runSecondary(key, {"notify"}, true) == 11);
     CHECK(g_app->claimSingleInstance(key, {}));
+#ifdef PLAT_TEST_INSTANCE_SOCKET
+    checkInstanceRequests(key);
+#endif
     g_events.clear();
     CHECK(runSecondary(key, {"notify"}, true) == 0);
     CHECK(pumpUntil([] { return find(EventType::InstanceActivated) != nullptr; }, 3000));

@@ -65,6 +65,11 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME slack_agent_cli COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py)
     set_tests_properties(slack_agent_cli PROPERTIES LABELS "agent-cli")
+    if(TARGET msga-slack)
+        add_test(NAME slack_agent_cli_native COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_native_client.py $<TARGET_FILE:msga-slack>)
+        set_tests_properties(slack_agent_cli_native PROPERTIES LABELS "agent-cli")
+    endif()
 endif()
 
 # ── Suites, bottom-up ───────────────────────────────────────────────────────

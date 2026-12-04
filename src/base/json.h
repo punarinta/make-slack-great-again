@@ -40,6 +40,8 @@ public:
     bool isObject() const { return type() == Type::Object; }
 
     bool             boolean(bool def = false) const;
+    // An integer JSON token only. Wire protocols can reject fractional/exponent forms.
+    int64_t          exactInteger(int64_t def = 0) const;
     // Int, or a Double with no fraction that fits; else def.
     int64_t          integer(int64_t def = 0) const;
     double           number(double def = 0) const; // Int or Double

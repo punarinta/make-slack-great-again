@@ -130,7 +130,8 @@ void runLive(
     json::Value                 request,
     prim::Fn<void(Result)>      done,
     prim::Fn<bool()>            requestActive,
-    prim::Fn<bool(json::Value)> fileAllowed
+    prim::Fn<bool(json::Value)> fileAllowed,
+    OpenAttachment              openAttachment
 ) {
     if (request["workspace"].str() != exactTeam || exactTeam.empty() ||
         (!backend.store().workspaceId.empty() && backend.store().workspaceId != exactTeam)) {
@@ -168,25 +169,46 @@ void runLive(
     CatalogAccess catalog;
     if (needsCatalogDirectory(request))
         catalog.directory = snapshotCatalogDirectory(backend.store());
+    // Only the metadata for this one file is kept until the response is
+    // published. Re-evaluate the user's current grant at delivery time.
+    auto downloadMetadata =
+        request["binary"].boolean() ? std::make_shared<json::Document>() : nullptr;
     catalog.downloadFile = [session,
-                            fileAllowed =
-                                std::move(fileAllowed)](const std::string &fileId, int timeoutMs) {
+                            downloadMetadata,
+                            openAttachment = std::move(openAttachment),
+                            fileAllowed](const std::string &fileId, int timeoutMs, bool binary) {
+        if (!fileAllowed)
+            return error(30, "local_file_permission_required");
+        if (binary && !openAttachment)
+            return error(16, "file_spool_unavailable");
         Result result{};
         auto   err = onAccount(
             session,
             std::clamp(timeoutMs, 1, 15000),
             result,
-            [session, fileId, fileAllowed](int left, auto finish) {
+            [session,
+             fileId,
+             fileAllowed,
+             downloadMetadata,
+             spool = binary ? openAttachment : OpenAttachment{}](int left, auto finish) {
                 const auto until = base::monotonicMs() + left;
                 startCatalogDownload(
                     *session->backend,
                     fileId,
                     left,
                     [session, until] { return base::monotonicMs() < until && session->current(); },
-                    fileAllowed,
+                    [fileAllowed, downloadMetadata](json::Value file) {
+                        if (!fileAllowed || !fileAllowed(file))
+                            return false;
+                        // The file and its sharing channels came from files.info.
+                        if (downloadMetadata && !downloadMetadata->root().isObject())
+                            return downloadMetadata->parse(json::write(file));
+                        return true;
+                    },
                     [finish = std::move(finish)](Result response) {
                         finish(std::move(response), {});
-                    }
+                    },
+                    spool
                 );
             }
         );
@@ -216,13 +238,21 @@ void runLive(
         [session,
          slot,
          result,
-         messages = action == "read" || action == "search" ||
-                    ((action == "unreads" || action == "saved list") &&
-                     request["include_messages"].boolean()),
-         done     = std::move(done)]() mutable {
+         downloadMetadata,
+         fileAllowed = std::move(fileAllowed),
+         messages    = action == "read" || action == "search" ||
+                       ((action == "unreads" || action == "saved list") &&
+                        request["include_messages"].boolean()),
+         done        = std::move(done)]() mutable {
             (void)slot; // holds the composer through read-back and delivery
             if (!session->current())
                 done(session->closed());
+            else if (
+                !result->code && downloadMetadata &&
+                (!fileAllowed || !downloadMetadata->root().isObject() ||
+                 !fileAllowed(downloadMetadata->root()))
+            )
+                done(error(30, "local_file_permission_required"));
             else {
                 if (messages)
                     resolveMessageAuthors(*result, session->backend->store());

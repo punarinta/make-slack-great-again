@@ -65,7 +65,7 @@ constexpr Operation operations[] = {
      "query cursor limit include_users include_disabled include_count"},
     {"files list", "files.list", "channel cursor limit type"},
     {"files info", "files.info", "file"},
-    {"files download", "", "file"},
+    {"files download", "", "file binary"},
     {"saved update", "saved.update", "item channel ts mark date_due", true},
     {"saved clear-completed", "saved.clearCompleted", "", true},
     {"groups create", "usergroups.create", "name handle description channels", true},
@@ -142,7 +142,7 @@ bool validFields(const Operation &op, V r) {
             return false;
         if (containsWord(
                 "include_muted include_users include_messages include_disabled include_count "
-                "mentions_only filter_threads_only",
+                "mentions_only filter_threads_only binary",
                 k
             )) {
             if (!v.isBool())
@@ -1637,7 +1637,8 @@ Result executeCatalog(
     if (op->name == "files download") {
         if (!access.downloadFile)
             return failure(r, 16, "file_download_unavailable");
-        auto           result = access.downloadFile(file, 15000);
+        const bool     binary = r["binary"].boolean();
+        auto           result = access.downloadFile(file, 15000, binary);
         json::Document returned;
         if (!returned.parse(result.json, nullptr) || !returned.root().isObject())
             return failure(r, 16, "invalid_download_result");
@@ -1647,7 +1648,11 @@ Result executeCatalog(
             return finish(r, out, result.code, returned.root()["reason"].str("download_failed"));
         if (returned.root()["id"].str() != file)
             return failure(r, 16, "file_identity_mismatch");
-        copy(out, returned.root(), {"id", "name", "mime", "size", "data_base64"});
+        if (binary ? returned.root()["transfer"].str() != "spool"
+                   : !returned.root()["data_base64"].isString())
+            return failure(r, 16, "invalid_download_result");
+        copy(out, returned.root(), {"id", "name", "mime", "size"});
+        copy(out, returned.root(), {binary ? "transfer" : "data_base64"});
         return finish(r, out);
     }
     std::string form;
@@ -1693,17 +1698,31 @@ bool fileLocation(S url, S expectedId) {
 
 class FileBody final : public net::Handler {
 public:
-    explicit FileBody(size_t size) : _size(size) { streamBody = true; }
+    FileBody(size_t size, std::shared_ptr<AttachmentSpool> target)
+        : spool(std::move(target)), _size(size) {
+        streamBody   = true;
+        streamErrors = bool(spool);
+    }
     bool body(const char *chunk, size_t count) override {
-        if (count > _size - bytes.size()) {
+        if (count > _size - received) {
             exceeded = true;
             return false;
         }
-        bytes.append(chunk, count);
+        if (spool) {
+            if (!spool->write(chunk, count)) {
+                writeFailed = true;
+                return false;
+            }
+        } else {
+            bytes.append(chunk, count);
+        }
+        received += count;
         return true;
     }
-    std::string bytes;
-    bool        exceeded = false;
+    std::shared_ptr<AttachmentSpool> spool;
+    std::string bytes; // used only by explicitly requested base64 and legacy clients
+    size_t      received = 0;
+    bool        exceeded = false, writeFailed = false;
 
 private:
     size_t _size;
@@ -1717,7 +1736,8 @@ void fetchCatalogFile(
     int                    timeoutMs,
     const CatalogFetch    &fetch,
     prim::Fn<bool()>       fileAllowed,
-    prim::Fn<void(Result)> done
+    prim::Fn<void(Result)> done,
+    OpenAttachment         openAttachment
 ) {
     if (!validId(id, "F") || file["id"].str() != id)
         return done(error(16, "file_identity_mismatch"));
@@ -1732,7 +1752,10 @@ void fetchCatalogFile(
     if (timeoutMs <= 0)
         return done(error(15, "timeout"));
     const size_t size = size_t(file["size"].integer());
-    auto         sink = std::make_shared<FileBody>(size);
+    auto         spool = openAttachment ? openAttachment() : nullptr;
+    if (openAttachment && !spool)
+        return done(error(16, "file_spool_unavailable"));
+    auto         sink = std::make_shared<FileBody>(size, std::move(spool));
     net::Request req;
     req.url          = url;
     req.timeoutMs    = std::min(15000, timeoutMs);
@@ -1751,10 +1774,21 @@ void fetchCatalogFile(
                 return done(error(30, "local_file_permission_required"));
             if (sink->exceeded)
                 return done(error(16, "file_size_mismatch"));
+            if (sink->writeFailed)
+                return done(error(16, "file_spool_write_failed"));
             if (response.status != 200 || !response.error.empty())
                 return done(error(16, "file_download_failed"));
-            if (sink->bytes.size() != size)
+            if (sink->received != size)
                 return done(error(16, "file_size_mismatch"));
+            const auto length   = str::trim(response.header("Content-Length"));
+            const auto encoding = str::trim(response.header("Content-Encoding"));
+            if (!length.empty() && (encoding.empty() || str::iequals(encoding, "identity"))) {
+                uint64_t declared = 0;
+                const auto [end, ec] =
+                    std::from_chars(length.data(), length.data() + length.size(), declared);
+                if (ec != std::errc{} || end != length.data() + length.size() || declared != size)
+                    return done(error(16, "file_size_mismatch"));
+            }
             if (str::asciiLower(response.header("Content-Type")).starts_with("text/html") &&
                 !str::asciiLower(mime).starts_with("text/html"))
                 return done(error(16, "unexpected_file_content_type"));
@@ -1767,9 +1801,14 @@ void fetchCatalogFile(
                 .key("mime")
                 .value(mime)
                 .key("size")
-                .value(int64_t(size))
-                .key("data_base64")
-                .value(crypto::base64(sink->bytes));
+                .value(int64_t(size));
+            if (sink->spool) {
+                if (!sink->spool->commit())
+                    return done(error(16, "file_spool_commit_failed"));
+                out.key("transfer").value("spool");
+            } else {
+                out.key("data_base64").value(crypto::base64(sink->bytes));
+            }
             done({0, out.endObject().take()});
         }
     );
@@ -1781,7 +1820,8 @@ void startCatalogDownload(
     int                         timeoutMs,
     prim::Fn<bool()>            active,
     prim::Fn<bool(json::Value)> fileAllowed,
-    prim::Fn<void(Result)>      done
+    prim::Fn<void(Result)>      done,
+    OpenAttachment              openAttachment
 ) {
     if (!fileAllowed)
         return done(error(30, "local_file_permission_required"));
@@ -1802,10 +1842,11 @@ void startCatalogDownload(
         [&backend,
          alive,
          until,
-         fileId      = std::move(fileId),
-         active      = std::move(active),
-         fileAllowed = std::move(fileAllowed),
-         done        = std::move(done)](json::Document doc, std::string why) {
+         fileId         = std::move(fileId),
+         active         = std::move(active),
+         openAttachment = std::move(openAttachment),
+         fileAllowed    = std::move(fileAllowed),
+         done           = std::move(done)](json::Document doc, std::string why) {
             if (!*alive || !active())
                 return done(error(15, "cancelled"));
             if (!why.empty())
@@ -1823,12 +1864,15 @@ void startCatalogDownload(
                 fileId,
                 int(until - base::monotonicMs()),
                 fetch,
-                [metadata, fileAllowed] { return fileAllowed(metadata->root()["file"]); },
+                [metadata, fileAllowed, alive, active] {
+                    return *alive && active() && fileAllowed(metadata->root()["file"]);
+                },
                 [alive, active, done = std::move(done)](Result result) {
                     if (!*alive || !active())
                         return done(error(15, "cancelled"));
                     done(std::move(result));
-                }
+                },
+                std::move(openAttachment)
             );
         }
     );

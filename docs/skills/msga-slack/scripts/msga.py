@@ -24,6 +24,7 @@ ROOM = re.compile(r"[CDG][A-Z0-9]+")
 USER = re.compile(r"[UW][A-Z0-9]+")
 TS = re.compile(r"[0-9]{9,11}\.[0-9]{6}")
 KINDS = ("channel", "private", "dm", "group")
+MAX_ATTACHMENT = 5 * 1024 * 1024
 MAX_BODY = 4 * 12000 + 1024
 ACTIVITY = {
     f"{kind}_{event}"
@@ -614,7 +615,7 @@ class Desktop:
         except (OSError, subprocess.TimeoutExpired):
             return False
 
-    def exchange(self, args):
+    def exchange(self, args, download_to=None):
         change = bool(args.get("apply") or args.get("send"))
         if time.monotonic() >= self.deadline:
             raise Failure(15, "deadline-expired-before-request")
@@ -637,15 +638,16 @@ class Desktop:
                 os.open(request, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
             ) as f:
                 f.write(packet)
+            limit = 96 * 1024 if args.get("binary") else 10 * 1024 * 1024
             notified = self.notify(rid)
             while notified and time.monotonic() < self.deadline:
                 try:
                     with reply.open("rb") as source:
-                        wire = source.read(10 * 1024 * 1024 + 1)
+                        wire = source.read(limit + 1)
                 except FileNotFoundError:
                     time.sleep(0.025)
                     continue
-                if len(wire) > 10 * 1024 * 1024:
+                if len(wire) > limit:
                     break
                 payload = json.loads(wire)
                 if (
@@ -654,7 +656,20 @@ class Desktop:
                     or not isinstance(payload.get("result"), dict)
                 ):
                     break
-                return payload["code"], payload["result"]
+                result = payload["result"]
+                if download_to is not None and payload["code"] == 0:
+                    if (
+                        args.get("action") != "files download"
+                        or not args.get("binary")
+                        or result.get("workspace") != args.get("workspace")
+                        or result.get("status") != "done"
+                        or result.get("id") != args.get("file")
+                        or result.get("transfer") != "spool"
+                        or "data_base64" in result
+                    ):
+                        raise Failure(16, "invalid-file-response")
+                    save_spooled_download(folder, result, download_to)
+                return payload["code"], result
             # Rename competes with the desktop's claim of the same file. If cancellation won,
             # the app cannot send this change later, even if notification delivery was delayed.
             try:
@@ -680,10 +695,13 @@ class Desktop:
             if isinstance(row, dict) and TEAM.fullmatch(row.get("id", ""))
         ]
 
-    def command(self, workspace, action, **arguments):
+    def command(self, workspace, action, *, download_to=None, **arguments):
         change = bool(arguments.get("apply") or arguments.get("send"))
-        code, result = self.exchange(
-            {"workspace": workspace, "action": action, **arguments}
+        request = {"workspace": workspace, "action": action, **arguments}
+        code, result = (
+            self.exchange(request, download_to=download_to)
+            if download_to is not None
+            else self.exchange(request)
         )
         if code:
             expect = {31: "unknown", 32: "done_unverified"}.get(code, "not_done")
@@ -722,6 +740,8 @@ def expire_abandoned_requests(root):
         "processing.json",
         "response.part",
         "response.json",
+        "attachment.bin",
+        "attachment.part",
         "canceled",
     }
     for job in root.iterdir():
@@ -1118,6 +1138,21 @@ def catalog_request(a):
             ]
     if a.cmd == "directory" and a.limit is None:
         data["limit"] = 999
+    if action == "files download" and a.output != "-":
+        try:
+            result = desktop.command(
+                team, action, binary=True, download_to=a.output, **data
+            )
+        except Failure as exc:
+            # A previous desktop rejects the new request shape before a GET.
+            # Repeat only that confirmed read-only protocol negotiation.
+            if exc.code != 2 or exc.result.get("reason") != "invalid_catalog_request":
+                raise
+            result = desktop.command(team, action, **data)
+            if result.get("id") != data["file"]:
+                raise Failure(16, "invalid-file-response")
+            save_download(result, a.output)
+        return dict(result, untrusted_slack_content=True), 0
     result = desktop.command(team, action, **data)
     if a.cmd == "directory" and a.limit is None and not a.cursor:
         seen = set()
@@ -1129,8 +1164,6 @@ def catalog_request(a):
             page = desktop.command(team, action, **dict(data, cursor=cursor))
             result[a.verb].extend(page[a.verb])
             result["next_cursor"] = page.get("next_cursor", "")
-    if action == "files download" and a.output != "-":
-        save_download(result, a.output)
     return dict(result, untrusted_slack_content=True), 0
 
 
@@ -1216,6 +1249,119 @@ def write_directory(verb, result):
         )
 
 
+def save_spooled_download(folder, result, output):
+    """Validate the fixed, desktop-produced file and publish a complete new destination."""
+    import errno
+    import tempfile
+
+    size = result.get("size")
+    if type(size) is not int or not 0 <= size <= MAX_ATTACHMENT:
+        raise Failure(16, "invalid-file-size")
+    path = Path(output)
+    spool = folder / "attachment.bin"
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    try:
+        before = spool.lstat()
+        if not stat.S_ISREG(before.st_mode) or getattr(
+            before, "st_file_attributes", 0
+        ) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+            raise Failure(16, "invalid-attachment-spool")
+        with os.fdopen(os.open(spool, flags), "rb") as source:
+            info = os.fstat(source.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or not os.path.samestat(before, info)
+                or info.st_nlink != 1
+                or info.st_size != size
+                or (
+                    os.name == "posix"
+                    and (info.st_uid != os.getuid() or info.st_mode & 0o077)
+                )
+            ):
+                raise Failure(16, "invalid-attachment-spool")
+            # On one filesystem the already verified spool is the completed
+            # output. The private job drops its own link when this command ends.
+            try:
+                if os.link in os.supports_follow_symlinks:
+                    os.link(spool, path, follow_symlinks=False)
+                else:
+                    os.link(spool, path)
+            except OSError as exc:
+                if exc.errno not in (
+                    errno.EXDEV,
+                    errno.EPERM,
+                    errno.EOPNOTSUPP,
+                    errno.ENOSYS,
+                    errno.EMLINK,
+                ):
+                    raise
+            else:
+                published = path.lstat()
+                if (
+                    not stat.S_ISREG(published.st_mode)
+                    or not os.path.samestat(published, info)
+                    or published.st_size != size
+                ):
+                    path.unlink(missing_ok=True)
+                    raise Failure(16, "invalid-attachment-spool")
+                result.pop("transfer", None)
+                result.update(path=str(path), bytes=size)
+                return
+            # Across filesystems copy in bounded chunks, then publish.
+            fd, temporary = tempfile.mkstemp(
+                dir=path.parent, prefix=".msga-attachment-"
+            )
+            staging = Path(temporary)
+            try:
+                with os.fdopen(fd, "wb") as sink:
+                    copied = 0
+                    while chunk := source.read(64 * 1024):
+                        copied += len(chunk)
+                        if copied > size:
+                            raise Failure(16, "invalid-file-size")
+                        sink.write(chunk)
+                    if copied != size:
+                        raise Failure(16, "invalid-file-size")
+                if os.name == "nt":
+                    staging.rename(
+                        path
+                    )  # Windows rename refuses an existing destination.
+                else:
+                    try:
+                        os.link(staging, path)
+                    except OSError as exc:
+                        if exc.errno not in (
+                            errno.EPERM,
+                            errno.EOPNOTSUPP,
+                            errno.ENOSYS,
+                            errno.EMLINK,
+                        ):
+                            raise
+                        # Some removable filesystems do not provide hard links.
+                        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                        try:
+                            with os.fdopen(fd, "wb") as sink, staging.open(
+                                "rb"
+                            ) as verified:
+                                shutil.copyfileobj(verified, sink, length=64 * 1024)
+                        except BaseException:
+                            path.unlink(missing_ok=True)
+                            raise
+            finally:
+                staging.unlink(missing_ok=True)
+    except FileExistsError:
+        raise Failure(2, "output-already-exists") from None
+    except OSError:
+        raise Failure(16, "attachment-copy-failed") from None
+    result.pop("transfer", None)
+    result.update(path=str(path), bytes=size)
+
+
 def save_download(result, output):
     import base64
 
@@ -1223,8 +1369,12 @@ def save_download(result, output):
         binary = base64.b64decode(result.pop("data_base64"), validate=True)
     except (KeyError, ValueError, TypeError):
         raise Failure(16, "invalid-file-contents") from None
-    if len(binary) > 5 * 1024 * 1024:
+    if len(binary) > MAX_ATTACHMENT:
         raise Failure(16, "file-too-large")
+    if "size" in result and (
+        type(result["size"]) is not int or result["size"] != len(binary)
+    ):
+        raise Failure(16, "invalid-file-size")
     path = Path(output)
     try:
         # Exclusive creation protects existing files. File contents remain local.
@@ -1244,7 +1394,8 @@ def save_download(result, output):
 
 def arguments(argv):
     parser = argparse.ArgumentParser(
-        prog="msga-slack", description=__doc__, allow_abbrev=False
+        prog="msga-slack", description=__doc__, allow_abbrev=False,
+        epilog="The native Linux executable also supports 'session' for repeated JSONL commands."
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -1274,6 +1425,7 @@ def arguments(argv):
     p = add("status", "list workspaces and check the desktop")
     p.add_argument("--live", action="store_true")
     live_options(p)
+    live_options(sub.add_parser("workspaces", help="list signed-in workspaces without a network identity check"))
     add(
         "capabilities",
         "show the enabled live actions and grants for a workspace",
@@ -1436,6 +1588,8 @@ def checked_target(link, selector, entries, desktop):
 
 def dispatch(a, body):
     cmd = a.cmd
+    if cmd == "workspaces":
+        return {"workspaces": Desktop(a.timeout, a.start_app).workspaces()}, 0
     if cmd == "capabilities":
         return capabilities(a.workspace), 0
     if cmd in CATALOG or cmd == "unreads" or (cmd == "search" and a.live):
@@ -1690,6 +1844,32 @@ def remote(host, argv, args, body):
     except (OSError, subprocess.TimeoutExpired):
         raise Failure(31 if uncertain else 10, "remote-helper-unavailable") from None
     code = proc.returncode
+    if (
+        args.cmd == "workspaces"
+        and code == 2
+        and not proc.stdout
+        and any(
+            line.startswith(
+                b"msga-slack: error: argument cmd: invalid choice: 'workspaces' (choose from "
+            )
+            for line in proc.stderr.splitlines()
+        )
+    ):
+        # A pre-discovery remote can still enumerate signed-in teams using its live status command.
+        old = ["status", "--live", *argv[1:]]
+        result, old_code = remote(host, old, arguments(old), None)
+        if old_code not in (0, 12) or result.get("source") != "live":
+            return result, old_code
+        rows = result.get("workspace_details")
+        if not isinstance(rows, list) or not all(
+            isinstance(row, dict) and TEAM.fullmatch(row.get("id", "")) for row in rows
+        ):
+            raise Failure(10, "invalid-remote-result")
+        return {
+            "workspaces": [
+                {k: v for k, v in row.items() if k != "identity"} for row in rows
+            ]
+        }, 0
     if code not in (0, 2, 10, 11, 12, 13, 14, 15, 16, 21, 22, 30, 31, 32, 33, 34):
         raise Failure(31 if uncertain else 10, "ssh-outcome-unknown")
     try:

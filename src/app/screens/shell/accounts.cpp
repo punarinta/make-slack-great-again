@@ -110,7 +110,65 @@ void Accounts::handleAgentRequest(std::string_view id) {
     auto  req = agent_cli::takeRequest(identity::cacheDir(app), id);
     if (!req)
         return;
-    const auto data = req->document.root()["args"];
+    dispatchAgentRequest(
+        req->document.root()["args"],
+        req,
+        [req] { return req->active(); },
+        [req](agent_cli::Result r) { req->finish(r); }
+    );
+}
+
+void Accounts::handleAgentQuery(
+    std::string payload, std::weak_ptr<void> connection, plat::App::InstanceReply reply
+) {
+    // Keep the parsed input alive across asynchronous Slack replies. Disconnecting
+    // cancels further API calls through the same checks as the file transport.
+    auto doc  = std::make_shared<json::Document>();
+    auto done = [reply = std::move(reply)](agent_cli::Result r) {
+        // Result JSON is encoded by the desktop command handler.
+        reply("{\"v\":1,\"code\":" + std::to_string(r.code) + ",\"result\":" + r.json + "}");
+    };
+    if (!doc->parse(std::move(payload)) || !doc->root().isObject()) {
+        done(agent_cli::error(2, "invalid_request"));
+        return;
+    }
+    const auto data = doc->root();
+    if (data["action"].str() == "claim") {
+        auto file =
+            agent_cli::takeRequest(identity::cacheDir(_ctx.app.platform()), data["id"].str());
+        if (!file) {
+            done(agent_cli::error(15, "request_unavailable"));
+            return;
+        }
+        dispatchAgentRequest(
+            file->document.root()["args"],
+            file,
+            [file, connection] { return !connection.expired() && file->active(); },
+            [file, done](agent_cli::Result r) {
+                if (file->finish(r))
+                    done({0, R"({"status":"done"})"});
+                else
+                    done(agent_cli::error(15, "response_unavailable"));
+            }
+        );
+        return;
+    }
+    if (data["action"].str() != "workspaces" && data["action"].str() != "status") {
+        done(agent_cli::error(2, "unknown_query"));
+        return;
+    }
+    dispatchAgentRequest(
+        data, {}, [doc, connection] { return !connection.expired(); }, std::move(done)
+    );
+}
+
+void Accounts::dispatchAgentRequest(
+    json::Value                         data,
+    std::shared_ptr<agent_cli::Request> file,
+    prim::Fn<bool()>                    active,
+    prim::Fn<void(agent_cli::Result)>   done
+) {
+    auto &app = _ctx.app.platform();
     if (data["action"].str() == "workspaces" && data.size() == 1) {
         json::Writer out;
         out.beginObject().key("status").value("done").key("workspaces").beginArray();
@@ -132,13 +190,13 @@ void Accounts::handleAgentRequest(std::string_view id) {
                 .endObject();
         }
         out.endArray().endObject();
-        req->finish({0, out.take()});
+        done({0, out.take()});
         return;
     }
     const auto workspace = data["workspace"].str();
     const auto config    = identity::configDir(app);
     if (!agent_cli::permitted(config, data)) {
-        req->finish(agent_cli::error(30, "local_write_permission_required"));
+        done(agent_cli::error(30, "local_write_permission_required"));
         return;
     }
     for (const auto &r : _running) {
@@ -147,19 +205,17 @@ void Accounts::handleAgentRequest(std::string_view id) {
                 *r->slack,
                 workspace,
                 data,
-                [req](auto result) { req->finish(result); },
-                [req, config] {
-                    return req->active() &&
-                           agent_cli::permitted(config, req->document.root()["args"]);
+                std::move(done),
+                [active, config, data] { return active() && agent_cli::permitted(config, data); },
+                [active, config, data](json::Value metadata) {
+                    return active() && agent_cli::permittedFile(config, data, metadata);
                 },
-                [req, config](json::Value file) {
-                    return agent_cli::permittedFile(config, req->document.root()["args"], file);
-                }
+                [file] { return file ? file->openAttachment() : nullptr; }
             );
             return;
         }
     }
-    req->finish(agent_cli::error(12, "workspace_not_signed_in"));
+    done(agent_cli::error(12, "workspace_not_signed_in"));
 }
 #endif
 
