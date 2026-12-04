@@ -15,7 +15,7 @@
 
 namespace screens {
 
-enum RowKind : int { kRowFull, kRowGrouped, kRowDay, kRowSystem, kRowDivider, kRowHidden };
+enum RowKind : int { kRowFull, kRowGrouped, kRowDay, kRowSystem, kRowDivider };
 
 // Children laid out left to right, wrapping onto new lines (reaction pills).
 class FlowRow : public ui::View {
@@ -198,17 +198,6 @@ public:
 
 private:
     ui::Label *_label;
-};
-
-// Under the newest message: "3 hidden threads · Show ———" (Hide while
-// they are listed); a click calls onClick.
-class HiddenThreadsRow : public ui::Clickable {
-public:
-    HiddenThreadsRow();
-    void set(std::string label, bool shown); // "3 hidden threads", listed
-
-private:
-    ui::Label *_label, *_action;
 };
 
 } // namespace screens

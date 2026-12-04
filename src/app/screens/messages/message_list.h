@@ -31,9 +31,9 @@
 //  - opening a conversation lands on its first unread message (a third down
 //    the viewport), or where it was left when it was shown before;
 //  - Settings → Threads "Inline": a reply bar expands the thread under it;
-//  - "Hide thread" (Store::setThreadHidden) takes a thread out of the
-//    conversation's list until a newer reply comes; "N hidden threads · Show"
-//    under the newest message lists them again (until another conversation);
+//  - "Hide thread" (Store::setThreadHidden): the message stays, without its
+//    reply bar and inline replies, until a newer reply comes or "Show
+//    thread" on it;
 //  - Block Kit headers, dividers, images and tables (tables: at most ten
 //    rows, "Open full table"), shared-message cards, canvas cards, PDF
 //    previews; link previews' "×" (Remove preview / Hide preview);
@@ -133,8 +133,7 @@ public:
     ui::VirtualList &list() { return *_list; }
 
     // ── Introspection (tests, the shell's debug overlay) ───────────────────
-    // Hidden: the "N hidden threads · Show" line under the newest message.
-    enum class ItemKind : uint8_t { Message, Day, System, Divider, Hidden };
+    enum class ItemKind : uint8_t { Message, Day, System, Divider };
     struct Item {
         Ts       ts      = 0; // Message/System: the message; Day: its first message
         int64_t  day     = 0; // local calendar day (base::localDay)
@@ -143,11 +142,6 @@ public:
     };
     const std::vector<Item> &items() const { return _items; }
     std::string              itemLabel(size_t i) const; // Day: "Today"; Divider: "3 replies"
-    // The conversation's hidden threads: how many of the loaded ones, and
-    // whether they are listed anyway (the Hidden line's Show / Hide).
-    int                      hiddenThreadCount() const { return _hiddenCount; }
-    bool                     hiddenThreadsShown() const { return _showHidden; }
-    void                     setHiddenThreadsShown(bool on);
     // What the empty list shows, and its text (the hint under the ring, or
     // "No messages yet").
     enum class State : uint8_t { None, Loading, Reconnecting, Empty };
@@ -253,6 +247,9 @@ public:
     // ── Internal (rows): state the rows read and the actions they take ─────
     void               applySelection(MessageRow &row) const;
     bool               threadOpen(Ts root) const; // its reply bar says "Close thread"
+    // The conversation's list (not the thread panel) leaves out this root's
+    // thread: hidden (Store::threadHidden).
+    bool               threadHiddenHere(Ts root) const;
     bool               inlineOpen(Ts root) const { return has(_inlineThreads, root); }
     void               replyBarClicked(Ts root);
     // Link previews off (Settings), or dismissed with the "×".
@@ -298,8 +295,8 @@ private:
     void toggleQuickReaction(const std::string &name);
     void placeFileBar();
     bool applyJump();
-    // A hidden thread's root about to be scrolled to: the hidden ones listed.
-    void revealHidden(Ts ts);
+    // Rows whose thread was hidden or shown since the last look are bound again.
+    void hiddenThreadsChanged();
 
 public:
     std::vector<Ts> threadRoots(Ts except) const; // for "Move to thread…"
@@ -377,11 +374,9 @@ private:
     MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
     bool                       _loadingOlder = false, _loadingThread = false;
     State                      _workspaceState = State::None;
-    // Hidden threads: listed anyway (until another conversation), how many
-    // are loaded, the Store's local revision they were last read at.
-    bool                       _showHidden     = false;
-    int                        _hiddenCount    = 0;
-    uint64_t                   _seenLocalRev   = 0;
+    // The hidden threads' roots as last drawn, at this Store local revision.
+    std::vector<Ts>            _hiddenRoots;
+    uint64_t                   _seenLocalRev = 0;
     // Selection.
     TextPos                    _selAnchor, _selFocus;
     bool                       _selDragging = false;
