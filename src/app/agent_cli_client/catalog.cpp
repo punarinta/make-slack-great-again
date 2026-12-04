@@ -300,6 +300,55 @@ std::optional<Parsed> parse(const Args &args) {
 
 } // namespace
 
+std::vector<json::Value>
+matchingWorkspaces(json::Value listed, View selector, const MessageLink *link) {
+    std::vector<json::Value> rows;
+    const auto key = casefold(selector);
+    for (const auto row : listed) {
+        const auto id = row["id"].str();
+        if (!validId(id, "TE") ||
+            (link && (link->team.empty() ? row["host"].str() != link->host : id != link->team)))
+            continue;
+        if (!key.empty()) {
+            if (casefold(id) == key)
+                return {row};
+            const auto host = row["host"].str();
+            if (casefold(row["name"].str()) != key && host.substr(0, host.find('.')) != key)
+                continue;
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+std::optional<Reply> requireOneWorkspace(std::vector<json::Value> &rows, bool preferActive) {
+    if (rows.empty())
+        return error(12, "no-workspaces");
+    if (rows.size() == 1)
+        return {};
+    if (preferActive) {
+        json::Value active;
+        for (const auto row : rows) {
+            if (!row["active"].boolean())
+                continue;
+            if (active.exists()) {
+                active = {};
+                break;
+            }
+            active = row;
+        }
+        if (active.exists()) {
+            rows = {active};
+            return {};
+        }
+    }
+    json::Writer w;
+    w.beginObject().key("error").value("ambiguous-workspace").key("candidates").beginArray();
+    for (const auto row : rows)
+        w.value(row);
+    return Reply(14, w.endArray().endObject().take());
+}
+
 std::optional<Reply> selectLiveWorkspace(
     Desktop &desktop, View workspace, Deadline until, std::string &team, const MessageLink *link
 ) {
@@ -345,58 +394,16 @@ std::optional<Reply> selectLiveWorkspace(
     json::Document doc;
     if (!doc.parse(std::move(answer->result)) || !doc.root()["workspaces"].isArray())
         return error(16, "failed-to-list-workspaces");
-    std::vector<json::Value> rows, names;
-    const auto               selector    = casefold(workspace);
-    const auto               matchesLink = [&](json::Value row) {
-        return !link || (link->team.empty() ? row["host"].str() == link->host
-                                            : row["id"].str() == link->team);
-    };
-    for (const auto row : doc.root()["workspaces"]) {
-        const auto id = row["id"].str();
-        if (!validId(id, "TE") || !matchesLink(row))
-            continue;
-        if (selector.empty())
-            rows.push_back(row);
-        else if (casefold(id) == selector) {
-            team = id;
-            return {};
-        } else {
-            const auto host = row["host"].str();
-            if (casefold(row["name"].str()) == selector ||
-                host.substr(0, host.find('.')) == selector)
-                names.push_back(row);
-        }
-    }
-    const auto known = rows;
-    if (!selector.empty())
-        rows = std::move(names);
+    auto rows = matchingWorkspaces(doc.root()["workspaces"], workspace, link);
     if (rows.empty() && link)
         return mismatch();
-    if (rows.empty() && !selector.empty()) {
-        // Name what the caller can choose from, so that no listing call is needed.
+    if (rows.empty() && !workspace.empty()) {
         json::Writer w;
         w.beginObject().key("error").value("workspace-not-found").key("candidates").beginArray();
-        for (const auto row : known)
-            w.value(row);
         return Reply(13, w.endArray().endObject().take());
     }
-    if (rows.empty())
-        return error(12, "no-workspaces");
-    if (rows.size() > 1 && selector.empty()) {
-        std::vector<json::Value> active;
-        for (const auto row : rows)
-            if (row["active"].boolean())
-                active.push_back(row);
-        if (active.size() == 1)
-            rows = std::move(active);
-    }
-    if (rows.size() != 1) {
-        json::Writer w;
-        w.beginObject().key("error").value("ambiguous-workspace").key("candidates").beginArray();
-        for (const auto row : rows)
-            w.value(row);
-        return Reply(14, w.endArray().endObject().take());
-    }
+    if (auto failure = requireOneWorkspace(rows, workspace.empty()))
+        return failure;
     team = rows[0]["id"].str();
     return {};
 }

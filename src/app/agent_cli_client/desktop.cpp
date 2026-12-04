@@ -1,7 +1,7 @@
 #include "app/agent_cli_client/client.h"
 #include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/input.h"
-#include "app/agent_cli_client/unicode.h"
+#include "app/agent_cli_client/catalog.h"
 
 #include <algorithm>
 #include <thread>
@@ -123,22 +123,8 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
         if (!workspaces.parse(std::move(reply->result)) ||
             !workspaces.root()["workspaces"].isArray())
             return error(16, "failed-to-list-workspaces");
-        for (auto team : workspaces.root()["workspaces"])
-            if (team.isObject() && validId(team["id"].str(), "TE"))
-                selected.push_back(team);
+        selected = matchingWorkspaces(workspaces.root()["workspaces"], cmd.workspace);
         if (!cmd.workspace.empty()) {
-            const auto key   = casefold(cmd.workspace);
-            const auto exact = std::ranges::find_if(selected, [&](json::Value row) {
-                return casefold(row["id"].str()) == key;
-            });
-            if (exact != selected.end())
-                selected = {*exact};
-            else
-                std::erase_if(selected, [&](json::Value row) {
-                    const auto host = row["host"].str();
-                    return casefold(row["name"].str()) != key &&
-                           host.substr(0, host.find('.')) != key;
-                });
             if (selected.empty()) {
                 json::Writer detail;
                 detail.beginObject()
@@ -148,17 +134,8 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
                     .value(workspaces.root()["workspaces"]);
                 return Reply(13, detail.endObject().take());
             }
-            if (selected.size() > 1) {
-                json::Writer detail;
-                detail.beginObject()
-                    .key("error")
-                    .value("ambiguous-workspace")
-                    .key("candidates")
-                    .beginArray();
-                for (const auto row : selected)
-                    detail.value(row);
-                return Reply(14, detail.endArray().endObject().take());
-            }
+            if (auto failure = requireOneWorkspace(selected, false))
+                return failure;
         }
         if (cmd.kind == Command::Workspaces) {
             json::Writer out;
@@ -180,27 +157,8 @@ std::optional<Reply> Desktop::run(const Command &cmd, Deadline until) {
         selected.push_back(workspaces.root());
     }
     if (cmd.kind == Command::Download) {
-        if (selected.empty())
-            return error(12, "no-workspaces");
-        if (selected.size() > 1) {
-            std::vector<json::Value> active;
-            for (auto team : selected)
-                if (team["active"].boolean())
-                    active.push_back(team);
-            if (active.size() == 1)
-                selected = std::move(active);
-            else {
-                json::Writer w;
-                w.beginObject()
-                    .key("error")
-                    .value("ambiguous-workspace")
-                    .key("candidates")
-                    .beginArray();
-                for (auto team : selected)
-                    w.value(team);
-                return Reply(14, w.endArray().endObject().take());
-            }
-        }
+        if (auto failure = requireOneWorkspace(selected, true))
+            return failure;
         // Negotiate with a read before publishing a claim. A legacy primary never sees
         // a job; a dropped reply to a claim on a modern connection must not cause a replay.
         if (streams() && (!_socket || idlePeerClosed(_socket.get())) &&

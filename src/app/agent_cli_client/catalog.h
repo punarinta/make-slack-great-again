@@ -8,6 +8,12 @@ struct MessageLink;
 std::optional<Reply> capabilities(const Args &arguments);
 std::string          catalogHelp(std::string_view action);
 
+// Live directory matches in listing order. An exact ID takes precedence over aliases.
+std::vector<json::Value> matchingWorkspaces(
+    json::Value listed, std::string_view selector, const MessageLink *link = nullptr
+);
+std::optional<Reply> requireOneWorkspace(std::vector<json::Value> &rows, bool preferActive);
+
 std::optional<Reply> selectLiveWorkspace(
     Desktop           &desktop,
     std::string_view   selector,
