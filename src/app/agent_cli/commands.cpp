@@ -7,15 +7,124 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
+#include "prim/fn.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cstring>
 #include <deque>
 #include <optional>
 #include <set>
 #include <vector>
 
 namespace agent_cli {
+namespace detail {
+
+bool addPair(DmChannels &map, std::string_view key, std::string_view value) {
+    return map.emplace(key, value).second;
+}
+bool addId(Ids &ids, std::string_view id) {
+    return addPair(ids, id, {});
+}
+const std::string *findId(const DmChannels &map, std::string_view key) {
+    const auto found = map.find(key);
+    return found == map.end() ? nullptr : &found->second;
+}
+
+std::string_view text(json::Value object, const char *key) {
+    return object[std::string_view(key)].str();
+}
+std::string_view textOr(json::Value object, const char *key, const char *fallback) {
+    return object[std::string_view(key)].str(fallback);
+}
+bool flag(json::Value object, const char *key) {
+    return object[std::string_view(key)].boolean();
+}
+int64_t integer(json::Value object, const char *key, int64_t fallback) {
+    return object[std::string_view(key)].integer(fallback);
+}
+
+void put(json::Writer &out, const char *key, std::string_view value) {
+    out.key(key).value(value);
+}
+void putInt(json::Writer &out, const char *key, int64_t value) {
+    out.key(key).value(value);
+}
+void putBool(json::Writer &out, const char *key, bool value) {
+    out.key(key).value(value);
+}
+
+namespace {
+// The next of the space-separated words; false at the end.
+bool nextWord(const char *&at, std::string_view &word) {
+    if (!*at)
+        return false;
+    const char *end = at;
+    while (*end && *end != ' ')
+        ++end;
+    word = {at, size_t(end - at)};
+    at   = *end ? end + 1 : end;
+    return true;
+}
+} // namespace
+
+void copyFields(json::Writer &out, json::Value source, const char *keys) {
+    for (std::string_view key; nextWord(keys, key);) {
+        const auto value = source[key];
+        if (value.exists())
+            out.key(key).value(value);
+    }
+}
+
+void addForm(std::string &form, const char *key, std::string_view value) {
+    slack::addParam(form, key, value);
+}
+void addNumber(std::string &form, const char *key, int64_t value) {
+    slack::addParam(form, key, str::number(value));
+}
+
+bool validId(std::string_view text, const char *prefixes) {
+    if (text.size() < 2 || text.size() > 32 || !text.front() || !std::strchr(prefixes, text.front()))
+        return false;
+    for (const char c : text)
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+            return false;
+    return true;
+}
+
+bool decimalTs(std::string_view text, size_t secondsDigits) {
+    const auto dot = text.find('.');
+    if (dot < 1 || dot > secondsDigits || text.size() != dot + 7)
+        return false;
+    for (size_t i = 0; i < text.size(); ++i)
+        if (i != dot && (text[i] < '0' || text[i] > '9'))
+            return false;
+    return true;
+}
+
+bool hasWord(const char *words, std::string_view word) {
+    for (std::string_view candidate; nextWord(words, candidate);)
+        if (!candidate.empty() && candidate == word)
+            return true;
+    return false;
+}
+
+bool slackHost(std::string_view host) {
+    return host == "slack.com" || host.ends_with(".slack.com");
+}
+
+const char *statusName(int code, bool dryRun) {
+    return code == 0    ? (dryRun ? "dry_run" : "done")
+           : code == 31 ? "unknown"
+           : code == 32 ? "done_unverified"
+                        : "not_done";
+}
+
+void reply(const prim::Fn<void(Result)> &done, int code, const char *reason) {
+    done(error(code, reason));
+}
+
+} // namespace detail
 namespace {
 
 enum ExitCode {
