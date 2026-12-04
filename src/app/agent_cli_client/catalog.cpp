@@ -77,48 +77,56 @@ const Schema *schema(View action) {
 }
 
 bool contains(View fields, View key) {
-    for (size_t start = 0; start < fields.size();) {
-        const size_t end = fields.find(' ', start);
-        if (fields.substr(start, end == View::npos ? end : end - start) == key)
+    str::Splitter words(fields, ' ');
+    for (View word; words.next(&word);)
+        if (!word.empty() && word == key)
             return true;
-        if (end == View::npos)
-            break;
-        start = end + 1;
-    }
     return false;
 }
 
-View optionName(View field) {
-    if (field == "file")
-        return "input_file";
-    if (field == "to")
-        return "channel";
-    if (field == "file_id")
-        return "file";
-    if (field == "filter")
-        return "type";
-    if (field == "channel_types")
-        return "types";
-    if (field == "max_messages_per_channel" || field == "max_messages_per_item")
-        return "max_messages";
-    if (field == "in")
-        return "filter_in_channel";
-    if (field == "in_dm")
-        return "filter_in_im_or_mpim";
-    if (field == "with_user")
-        return "filter_users_with";
-    if (field == "from_user")
-        return "filter_users_from";
-    if (field == "before")
-        return "filter_date_before";
-    if (field == "after")
-        return "filter_date_after";
-    if (field == "on")
-        return "filter_date_on";
-    if (field == "during")
-        return "filter_date_during";
-    if (field == "threads_only")
-        return "filter_threads_only";
+bool isFlag(View field) {
+    return contains(
+        "include_messages include_count include_users include_disabled mentions_only "
+        "include_muted filter_threads_only apply send allow_broadcast", field
+    );
+}
+
+bool hasWriteFlag(const Schema &definition) {
+    return contains(definition.fields, "apply") || contains(definition.fields, "send");
+}
+
+struct Alias {
+    View option, field;
+};
+
+constexpr Alias aliases[] = {
+    {"file", "input_file"}, {"to", "channel"}, {"file_id", "file"}, {"filter", "type"},
+    {"channel_types", "types"}, {"max_messages_per_channel", "max_messages"},
+    {"max_messages_per_item", "max_messages"}, {"in", "filter_in_channel"},
+    {"in_dm", "filter_in_im_or_mpim"}, {"with_user", "filter_users_with"},
+    {"from_user", "filter_users_from"}, {"before", "filter_date_before"},
+    {"after", "filter_date_after"}, {"on", "filter_date_on"}, {"during", "filter_date_during"},
+    {"threads_only", "filter_threads_only"},
+};
+
+View optionName(View option) {
+    for (const auto &alias : aliases)
+        if (alias.option == option)
+            return alias.field;
+    return option;
+}
+
+View helpName(View field, View action) {
+    if ((field == "channel" && action != "send" && !action.starts_with("draft ")) ||
+        (field == "type" && action != "saved list"))
+        return field;
+    for (const auto &alias : aliases) {
+        if (alias.field != field)
+            continue;
+        if (alias.option == "max_messages_per_channel" && action != "unreads")
+            continue;
+        return alias.option;
+    }
     return field;
 }
 
@@ -150,8 +158,7 @@ std::optional<Parsed> parse(const Args &args) {
     bool       live = false, positional = false, done = false, stdoutDownload = false;
     bool       haveLimit = false, haveCursor = false, haveCount = false, haveMessages = false;
     Parsed     result{.action = action};
-    const bool writes =
-        contains(definition->fields, "apply") || contains(definition->fields, "send");
+    const bool   writes = hasWriteFlag(*definition);
     const bool   drafts = action.starts_with("draft ");
     json::Writer fields;
     fields.beginObject();
@@ -182,12 +189,7 @@ std::optional<Parsed> parse(const Args &args) {
         if (negative)
             cliKey.erase(0, 3);
         const View key = optionName(cliKey);
-        if (contains(
-                "include_messages include_count include_users include_disabled mentions_only "
-                "include_muted filter_threads_only apply send allow_broadcast",
-                key
-            ) &&
-            contains(definition->fields, key)) {
+        if (isFlag(key) && contains(definition->fields, key)) {
             if (eq != View::npos ||
                 (negative && key != "include_messages" && key != "include_count") ||
                 !written.emplace(key).second)
@@ -661,9 +663,7 @@ std::optional<Reply> capabilities(const Args &args) {
     }
     std::map<View, bool> actions{{"status", false}, {"read", false}};
     for (const auto &definition : options)
-        actions[definition.action] = contains(definition.fields, "apply") ||
-                                     contains(definition.fields, "send") ||
-                                     definition.action == "files download";
+        actions[definition.action] = hasWriteFlag(definition) || definition.action == "files download";
     const auto   workspace = rules.root()["workspaces"][team];
     const auto   enabled   = workspace["enabled_actions"];
     json::Writer w;
@@ -704,38 +704,10 @@ std::string catalogHelp(View action) {
     for (auto field : str::split(definition->fields, ' ')) {
         if (field.empty() || (field == "query" && definition->positionalQuery))
             continue;
-        if (field == "channel" && (action.starts_with("draft ") || action == "send"))
-            field = "to";
-        else if (field == "file")
-            field = "file_id";
-        else if (field == "input_file")
-            field = "file";
-        else if (field == "types")
-            field = "channel_types";
-        else if (field == "type" && action == "saved list")
-            field = "filter";
-        else if (field == "max_messages")
-            field = action == "unreads" ? "max_messages_per_channel" : "max_messages_per_item";
-        else if (field == "filter_in_channel")
-            field = "in";
-        else if (field == "filter_in_im_or_mpim")
-            field = "in_dm";
-        else if (field == "filter_users_with")
-            field = "with_user";
-        else if (field == "filter_users_from")
-            field = "from_user";
-        else if (field == "filter_threads_only")
-            field = "threads_only";
-        else if (field.starts_with("filter_date_"))
-            field.remove_prefix(12);
-        std::string name(field);
+        std::string name(helpName(field, action));
         std::replace(name.begin(), name.end(), '_', '-');
         usage += "  --" + name;
-        if (!contains(
-                "apply send allow_broadcast include_messages include_count include_users "
-                "include_disabled mentions_only include_muted threads_only",
-                field
-            ))
+        if (!isFlag(field))
             usage += " VALUE";
         usage += '\n';
     }
