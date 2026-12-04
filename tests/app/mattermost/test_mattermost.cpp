@@ -301,8 +301,13 @@ namespace {
 constexpr const char *kKey = "mattermost:T1";
 
 // The boot a server answers: two channels (town-square, random), a DM with
-// alice, alice and bob, one custom emoji. `channels`: the channel list.
-void scriptBoot(const std::string &channels = {}, const std::string &prefs = "[]") {
+// alice, alice and bob, one custom emoji. `channels`: the channel list,
+// `emoji`: the custom emoji list.
+void scriptBoot(
+    const std::string &channels = {},
+    const std::string &prefs    = "[]",
+    const std::string &emoji    = R"([{"id":"e1","name":"party"}])"
+) {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
     answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
     answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
@@ -327,7 +332,7 @@ void scriptBoot(const std::string &channels = {}, const std::string &prefs = "[]
             {"id":"U2","username":"alice","first_name":"Alice","last_name":"Doe"},
             {"id":"U3","username":"bob","first_name":"Bob","last_name":"Roe"}])"
     );
-    answer("/api/v4/emoji", R"([{"id":"e1","name":"party"}])");
+    answer("/api/v4/emoji", emoji);
     answer(
         "/api/v4/users/status/ids",
         R"([{"user_id":"U2","status":"online"},{"user_id":"U3","status":"offline"}])"
@@ -685,14 +690,18 @@ TEST("mattermost cache: a day-old user or emoji list is fetched again") {
     coldStart();
     ageStamp("users", 1000);
     ageStamp("emoji", 1000);
-    scriptBoot();
+    // An emoji the cache doesn't have: once it shows, the list's answer was
+    // handled and stamped (a sent request alone may still be in flight).
+    scriptBoot({}, "[]", R"([{"id":"e2","name":"fresh_party"}])");
     {
         MmEnv e;
         REQUIRE(e.warm);
         REQUIRE(e.connect());
         REQUIRE(pumpUntil([&] {
-            return requests("GET", "/api/v4/users") == 1 && requests("GET", "/api/v4/emoji") == 1;
+            return requests("GET", "/api/v4/users") == 1 &&
+                   !e.store.emojiFor("fresh_party").image.empty();
         }));
+        CHECK(requests("GET", "/api/v4/emoji") == 1);
         REQUIRE(pumpUntil([&] { return e.store.user(e.user("U2")).active; }));
     }
     // That load stamped them again: the next start skips both.
