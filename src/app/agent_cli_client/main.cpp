@@ -65,14 +65,23 @@ std::optional<Reply> runFast(
     }
     return reply ? std::move(reply) : error(11, "desktop-not-available");
 }
-// Appends text as one tab-separated field.
+// Appends text as one tab-separated field on one line, with nothing lost: a line break
+// is \n, a tab \t, a backslash \\, any other control character \xNN.
 void field(std::string &out, std::string_view text) {
     for (const char c : text) {
         if (c == '\n')
             out += "\\n";
         else if (c == '\t')
-            out += ' ';
-        else if (c != '\r')
+            out += "\\t";
+        else if (c == '\r')
+            out += "\\r";
+        else if (c == '\\')
+            out += "\\\\";
+        else if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
+            char code[8];
+            std::snprintf(code, sizeof code, "\\x%02x", static_cast<unsigned char>(c));
+            out += code;
+        } else
             out += c;
     }
 }
@@ -131,7 +140,7 @@ std::string readable(std::string_view text, json::Value mentions) {
             out += '<';
             continue;
         }
-        out += shown;
+        out += shown.find('&') == shown.npos ? shown : readable(shown, {});
         at = close + 1;
     }
     return out;
@@ -239,7 +248,7 @@ std::optional<Table> messageTable(json::Value root) {
             if (!notes.empty())
                 notes += ' ';
             notes += label;
-            field(notes, value);
+            notes += value; // escaped with the rest of the cell
         };
         if (const auto thread = row["thread_ts"].str();
             !thread.empty() && thread != ts && thread != root["thread_ts"].str())
@@ -251,7 +260,20 @@ std::optional<Table> messageTable(json::Value root) {
         for (const auto file : row["files"]) {
             note("file=", file["id"].str());
             notes += ':';
-            field(notes, file["name"].str());
+            // A name with a space or a quote goes in double quotes, a quote inside it
+            // doubled, so that it cannot pass for the next note.
+            const auto name = file["name"].str();
+            if (name.find_first_of(" \"") == name.npos)
+                notes += name;
+            else {
+                notes += '"';
+                for (const char c : name) {
+                    if (c == '"')
+                        notes += '"';
+                    notes += c;
+                }
+                notes += '"';
+            }
         }
         for (const auto reaction : row["reactions"]) {
             note(":", reaction["name"].str());
@@ -346,6 +368,11 @@ std::string render(const Table &table, Shape::Kind kind) {
         out += '"';
     };
     const auto line = [&](const std::vector<std::string> &cells) {
+        // Only the header and the closing notes start with '#', and no row is a blank line.
+        if (kind != Shape::Csv && !cells.empty() && cells[0].starts_with('#'))
+            out += '\\';
+        if (kind == Shape::Csv && cells.size() == 1 && cells[0].empty())
+            out += "\"\"";
         for (size_t i = 0; i < cells.size(); ++i) {
             if (i)
                 out += comma;

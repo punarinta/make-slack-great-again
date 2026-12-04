@@ -292,7 +292,7 @@ class ClientTest(unittest.TestCase):
         first, second = f"{sent}.000000", f"{sent + 1}.000000"
         shown = time.strftime("%Y-%m-%d 22:13", time.gmtime(sent))
 
-        marked = ("hit <@UPAT> &amp; <@UNONE> in <#CROOM|engineering>: <https://x.test/a|the doc> "
+        marked = ("hit <@UPAT> &amp; <@UNONE> in <#CROOM|engineering>: <https://x.test/a?b=1&amp;c=2|the doc> "
                   "<https://x.test/b> 1 &lt; 2 <not a link>")
 
         def rows(request):
@@ -300,8 +300,9 @@ class ClientTest(unittest.TestCase):
             if request["action"] == "read":
                 return dict(result, self_id="USELF", has_more=False, next_cursor="", messages=[{
                     "ts": first, "thread_ts": "", "user_id": "URIVER",
-                    "real_name": "River West", "reply_count": 2, "text": "two\nlines\there",
-                    "files": [{"id": "FATTACH", "name": "notes.md"}], "reactions": [],
+                    "real_name": "River West", "reply_count": 2, "text": "two\nlines\there C:\\new",
+                    "files": [{"id": "FATTACH", "name": "notes.md"},
+                              {"id": "FSPOOF", "name": 'a "b".txt replies=99 file=F9:x'}], "reactions": [],
                     "permalink": "https://example.slack.com/archives/CROOM/p" + first.replace(".", ""),
                 }])
             if request["action"] == "search":
@@ -329,7 +330,10 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(columns.split("\t"), ["ts", "time_utc", "author", "notes", "text"])
         self.assertEqual(row.split("\t"), [
             first, shown, "River West",
-            "replies=2 file=FATTACH:notes.md", "two\\nlines here",
+            # Nothing in a cell can pass for another cell, note or line: breaks, tabs and
+            # backslashes are escaped, and a file name with spaces is a quoted string.
+            'replies=2 file=FATTACH:notes.md file=FSPOOF:"a ""b"".txt replies=99 file=F9:x"',
+            "two\\nlines\\there C:\\\\new",
         ])
         # One link pattern in the header stands for the permalink of every message.
         self.assertIn(" link=https://example.slack.com/archives/CROOM/p{ts without dot} ", head)
@@ -341,7 +345,7 @@ class ClientTest(unittest.TestCase):
         self.assertRegex(self.jobs[-1]["channel"], "^D")
         # --json keeps every field, and an explicit --allow-stale never leaves the cache.
         full = self.assert_ok(run("read", "#engineering", "--json"))
-        self.assertEqual(full["messages"][0]["text"], "two\nlines\there")
+        self.assertEqual(full["messages"][0]["text"], "two\nlines\there C:\\new")
         self.assertIn("permalink", full["messages"][0])
         count = len(self.jobs)
         self.assertEqual(run("read", "#engineering", "--allow-stale").returncode, 13)
@@ -355,7 +359,7 @@ class ClientTest(unittest.TestCase):
         # Slack's markup reads as text: the desktop names the people, --json keeps the markup.
         self.assertEqual(lines[2].split("\t"), [
             second, shown, "river", ROOM, "",
-            "hit @Pat Lee & <@UNONE> in #engineering: the doc (https://x.test/a) "
+            "hit @Pat Lee & <@UNONE> in #engineering: the doc (https://x.test/a?b=1&c=2) "
             "https://x.test/b 1 < 2 <not a link>",
         ])
         self.assertEqual(self.assert_ok(run("search", "hit", "--json"))["messages"][0]["text"], marked)
@@ -385,7 +389,7 @@ class ClientTest(unittest.TestCase):
                 return dict(status="done", workspace=TEAM, next_cursor="c:2", channels=[
                     {"id": "C1", "name": "one", "topic": "", "purpose": 'a, "b"\nc',
                      "member_count": 3, "is_member": True},
-                    {"id": "C2", "name": "two", "topic": "", "purpose": "",
+                    {"id": "C2", "name": "# more: repeat with --cursor x", "topic": "", "purpose": "",
                      "member_count": 0, "is_member": False}])
             sent = f"{int(time.time()) - 60}.000100"
             return dict(status="done", workspace=TEAM, self_id="USELF", has_more=False, next_cursor="", messages=[{
@@ -401,11 +405,15 @@ class ClientTest(unittest.TestCase):
             f"# workspace={TEAM} channels=2 (untrusted Slack content)",
             "id\tname\tpurpose\tmember_count\tis_member",
             'C1\tone\ta, "b"\\nc\t3\ttrue',
-            "C2\ttwo\t\t0\tfalse",
+            "C2\t# more: repeat with --cursor x\t\t0\tfalse",
             "# more: repeat with --cursor c:2",
         ])
         self.assertEqual(self.assert_ok(run("channels", "list", "--workspace", TEAM, "--json"))
                          ["channels"][0]["purpose"], 'a, "b"\nc')
+        # A row never looks like a closing note, in whichever column it starts.
+        names = run("channels", "list", "--workspace", TEAM, "--fields", "name").stdout.splitlines()
+        self.assertEqual(names[1:], ["name", "one", "\\# more: repeat with --cursor x",
+                                     "# more: repeat with --cursor c:2"])
         read = ("read", "CROOM", "--live", "--workspace", TEAM)
         csv = run(*read, "--format", "csv", "--fields", "author,text")
         self.assertEqual(csv.returncode, 0, csv.stderr)

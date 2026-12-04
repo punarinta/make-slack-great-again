@@ -105,7 +105,7 @@ class NativeCacheTest(unittest.TestCase):
             self.assertEqual(len(cells), 5, row)
             self.assertEqual(cells[1], "2023-11-14 22:13")
             self.assertEqual(cells[2], message["user"] or message["username"] or message["user_id"])
-            self.assertEqual(cells[4], message["text"].replace("\n", "\\n").replace("\t", " "))
+            self.assertEqual(cells[4], message["text"].replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t"))
         self.assertLess(len(proc.stdout), len(json.dumps(full)) // 2)
         found = run("search", "GREEN bright", "--in", "#engineering", "--allow-stale")
         self.assertEqual(found.stdout.splitlines()[1], "ts\ttime_utc\tauthor\tchannel\tnotes\ttext")
