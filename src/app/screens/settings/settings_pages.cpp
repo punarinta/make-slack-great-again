@@ -5,6 +5,10 @@
 #include "app/cache/workspace_cache.h"
 #include "app/diag/mem_stats.h"
 #include "app/identity.h"
+#ifndef MSGA_PORT
+#include "app/agent_cli/skill_install.h"
+#include "base/process.h"
+#endif
 #include "app/llm/discussion_summary.h"
 #include "app/llm/service.h"
 #include "app/llm/wire.h"
@@ -805,6 +809,13 @@ void SettingsDialog::buildSystem() {
     }
 #endif
 
+#ifndef MSGA_PORT
+    // Not in a Flatpak: the agents run outside the sandbox, where neither
+    // this executable's path nor the sandbox's home means anything.
+    if (!identity::flatpak())
+        buildAgentSkill();
+#endif
+
     heading(_content, tr("Slack connection"));
     caption(_content, tr("Choose how msga connects to Slack."));
     static const bool startupSession = _s.slackSession;
@@ -952,6 +963,95 @@ void SettingsDialog::buildSystem() {
 
 // Where the Claude Code workspace's sessions run: here, or on a server msga
 // reaches over SSH (its relay there, docs/claude-remote-relay.md).
+#ifndef MSGA_PORT
+// The msga-slack skill for the coding agents on this computer
+// (app/agent_cli/skill_install.h): one line per location, before and after.
+void SettingsDialog::buildAgentSkill() {
+    namespace skill = agent_cli::skill;
+    heading(_content, tr("Agent skill"));
+    auto *box = group(_content);
+    caption(
+        box,
+        tr("Lets Claude Code, Codex and other coding agents on this computer use Slack "
+           "through msga.")
+    );
+    auto *buttons = row(box, 8);
+    auto *install =
+        buttons->add<Button>(tr("Install or update"), Button::Kind::Secondary, Button::Form::Small);
+    auto *remove  = buttons->add<Button>(tr("Remove"), Button::Kind::Ghost, Button::Form::Small);
+    auto *edited  = box->add<CheckBox>(tr("Also replace copies I edited"), false);
+    edited->style().alignSelf(Align::Start);
+    const auto replace = std::make_shared<bool>(false);
+    edited->onChange   = [replace](bool on) { *replace = on; };
+    auto *status       = caption(box, {});
+
+    const auto find = [] {
+        const auto run = skill::invocation(base::executablePath());
+        return skill::targets(base::homeDir(), base::env("CLAUDE_CONFIG_DIR"), run);
+    };
+    const auto show = [status](const std::vector<skill::Target> &found, const skill::Outcome *done) {
+        std::string text;
+        for (size_t i = 0; i < found.size(); ++i) {
+            const char *word = nullptr;
+            if (done)
+                switch (done[i].result) {
+                case skill::Result::Installed:
+                    word = tr("installed");
+                    break;
+                case skill::Result::Updated:
+                    word = tr("updated");
+                    break;
+                case skill::Result::Removed:
+                    word = tr("removed");
+                    break;
+                case skill::Result::Failed:
+                    word = tr("could not be written");
+                    break;
+                default:
+                    break;
+                }
+            if (!word)
+                switch (found[i].state) {
+                case skill::State::Missing:
+                    word = tr("not installed");
+                    break;
+                case skill::State::Current:
+                    word = tr("up to date");
+                    break;
+                case skill::State::Outdated:
+                    word = tr("update available");
+                    break;
+                case skill::State::Edited:
+                    word = tr("edited by you, left as it is");
+                    break;
+                }
+            text += str::concat({found[i].agents, ": ", word, "\n", found[i].file, "\n"});
+        }
+        if (found.empty())
+            text = tr("No coding agent found on this computer.");
+        status->setText(text);
+    };
+    show(find(), nullptr);
+    install->onClick = [find, show, replace] {
+        const auto found = find();
+        const auto done  = skill::install(
+            found, skill::invocation(base::executablePath()), *replace
+        );
+        std::vector<skill::Target> now;
+        for (const auto &d : done)
+            now.push_back(d.target);
+        show(now, done.data());
+    };
+    remove->onClick = [find, show, replace] {
+        const auto                 done = skill::remove(find(), *replace);
+        std::vector<skill::Target> now;
+        for (const auto &d : done)
+            now.push_back(d.target);
+        show(now, done.data());
+    };
+}
+#endif
+
 void SettingsDialog::buildClaudeHost() {
     std::string dest, msga;
     _hooks.claudeHost(&dest, &msga);

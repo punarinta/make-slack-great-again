@@ -5,7 +5,7 @@
 set(core_suites agent_cli slack_cli_catalog slack_cli_parity mrkdwn markdown_compose emoji store jobs fixture languages slack slack_write
     slack_read slack_cache slack_realtime slack_features slack_links slack_workflows)
 if(NOT MSGA_PORT)
-    list(APPEND core_suites agent_cli_request)
+    list(APPEND core_suites agent_cli_request agent_cli_skill)
 endif()
 if(NOT WIN32 AND NOT MSGA_PORT)
     list(APPEND core_suites agent_cli_live)

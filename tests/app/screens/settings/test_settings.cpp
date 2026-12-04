@@ -1287,6 +1287,45 @@ TEST("settings: System and Storage controls persist at once") {
     file::remove(path);
 }
 
+#ifndef MSGA_PORT
+TEST("settings: the agent skill is installed for the agents found, and removed") {
+    // HOME is this suite's test-home (CMakeLists.txt): never the real one.
+    const std::string home = std::getenv("HOME");
+    REQUIRE(home.find("test-home") != std::string::npos);
+    const std::string claude = file::join(home, ".claude");
+    const std::string skill  = file::join(claude, "skills/msga-slack/SKILL.md");
+    file::removeTree(claude);
+    file::removeTree(file::join(home, ".agents"));
+    file::makeDirs(claude);
+    Harness         h;
+    SettingsDialog &d = h.open();
+    d.showPage(SettingsDialog::Page::System);
+    pump();
+    REQUIRE(d.find("Agent skill") != nullptr);
+    CHECK(d.find("Claude Code: not installed\n" + skill + "\n") != nullptr);
+    auto *install = d.find("Install or update");
+    REQUIRE(install != nullptr);
+    h.click(install);
+    CHECK(d.find("Claude Code: installed\n" + skill + "\n") != nullptr);
+    std::string text;
+    REQUIRE(file::readAll(skill, &text));
+    CHECK(text.starts_with("---\nname: msga-slack\n"));
+    CHECK(!file::exists(file::join(home, ".agents"))); // only where an agent is
+    h.click(install);
+    CHECK(d.find("Claude Code: up to date\n" + skill + "\n") != nullptr);
+    // An edited copy stays until the box is ticked.
+    REQUIRE(file::writeAtomic(skill, text + "mine\n"));
+    h.click(d.find("Remove"));
+    CHECK(d.find("Claude Code: edited by you, left as it is\n" + skill + "\n") != nullptr);
+    CHECK(file::exists(skill));
+    h.click(d.find("Also replace copies I edited"));
+    h.click(d.find("Remove"));
+    CHECK(d.find("Claude Code: removed\n" + skill + "\n") != nullptr);
+    CHECK(!file::exists(skill));
+    file::removeTree(claude);
+}
+#endif
+
 #ifdef MSGA_SELF_UPDATE
 TEST("settings: the last update check reads as a relative time") {
     Harness h;

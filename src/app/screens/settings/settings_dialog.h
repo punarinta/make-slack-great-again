@@ -116,6 +116,7 @@ private:
     void buildAi();
     void buildStorage();
     void buildSystem();
+    void buildAgentSkill();
     void buildClaudeHost(); // System → Claude Code: where its sessions run
     void buildAbout();
 

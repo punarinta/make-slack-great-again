@@ -26,6 +26,20 @@ add_library(msga_app_core STATIC
     media/audio_player.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp
 )
+# The agent skill Settings installs (agent_cli/skill_install.h): the text of
+# docs/skills/msga-slack/SKILL.md compiled in. A port has no agents beside it.
+if(NOT MSGA_PORT)
+    set(_skill ${CMAKE_CURRENT_SOURCE_DIR}/../../docs/skills/msga-slack/SKILL.md)
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/skill_md.cpp
+        COMMAND ${CMAKE_COMMAND} -DIN=${_skill} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/skill_md.cpp
+                -DNAMESPACE=agent_cli::skill -DNAME=kSkillMd
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
+        DEPENDS ${_skill} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
+        VERBATIM)
+    target_sources(msga_app_core PRIVATE agent_cli/skill_install.cpp
+        ${CMAKE_CURRENT_BINARY_DIR}/skill_md.cpp)
+endif()
 # The notification chime (sfx/notify.wav) compiled in as a byte array.
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp

@@ -1,27 +1,42 @@
 # Slack CLI and agent skill
 
-`msga-slack` lets a shell or a coding agent find a conversation, read messages, work on a real Slack draft, and check whether a message was sent once. The native executable reads the workspace cache on the computer running MSGA. It has no Python runtime dependency. Live commands run through the already-running signed-in desktop. The desktop keeps control of the Slack connection.
+`msga-slack` lets a shell or a coding agent find a conversation, read messages, work on a real Slack draft, and check whether a message was sent once. It is the `msga` executable itself: started under the name `msga-slack`, or as `msga slack …`, it runs the command and exits without opening a window or connecting to anything but the running desktop. It reads the workspace cache on the computer running MSGA and has no Python runtime dependency. Live commands run through the already-running signed-in desktop. The desktop keeps control of the Slack connection.
 
 ## Install
 
-Build the desktop using the [normal build instructions](../README.md). The same build produces the `msga-slack` executable. On Windows the executable is named `msga-slack.exe`. Install the build into a prefix on your `PATH`. For example, from the checkout with a configured `build` directory:
+Build the desktop using the [normal build instructions](../README.md). There is one executable. How it was started decides what it does, before anything of the desktop starts:
+
+| Invocation | Result |
+| --- | --- |
+| `msga`, a double click, a launcher entry, `msga msga://…`, any `--flag` of the desktop | The desktop, as before. |
+| `msga-slack ARGS…` (a link to `msga`, or a copy under that name) | The command line. |
+| `msga slack ARGS…` | The command line. Use this on Windows and for an app bundle without a link. |
+| `msga --gui` | The desktop, whatever the name. |
+
+A running desktop never changes that choice: a plain launch while MSGA is open still activates its window.
+
+On Linux, the build puts a `msga-slack` link beside `msga`, and installing puts both into the prefix:
 
 ```sh
-cmake --build build --target msga msga-slack
+cmake --build build --target msga
 cmake --install build --prefix "$HOME/.local"
 msga-slack --help
 ```
 
-Agents that discover skills in `~/.agents/skills` can use the instructions from the same checkout:
+On macOS the link is inside the bundle: `msga.app/Contents/MacOS/msga-slack`. Link it into a directory on your `PATH`, or call it by its full path. On Windows `msga.exe` is a windowed program: run `msga.exe slack …`. Output reaches pipes and redirected files, which is how agents and scripts read it. Started from an interactive console it writes to that console, but the shell does not wait for it; `start /wait msga.exe slack …` does.
 
-```sh
-mkdir -p "$HOME/.agents/skills/msga-slack"
-cp -R docs/skills/msga-slack/. "$HOME/.agents/skills/msga-slack/"
-```
+### Give the skill to your coding agents
 
-For Claude Code, copy the directory to `~/.claude/skills/msga-slack/` instead. The [skill instructions](skills/msga-slack/SKILL.md) also work as a standalone reference.
+Settings → System → Agent skill → **Install or update** writes the [skill instructions](skills/msga-slack/SKILL.md), which are compiled into the executable, for the agents found on the computer:
 
-With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. On Linux the CLI can reuse that connection for replies and attachment jobs. Other platforms notify the desktop with an opaque request ID. Cached reads can also run with the desktop closed.
+| Agent | File |
+| --- | --- |
+| Claude Code (when `~/.claude` or `$CLAUDE_CONFIG_DIR` exists) | `~/.claude/skills/msga-slack/SKILL.md` |
+| Codex, OMP, pi, Gemini CLI, opencode, Cursor (when the agent's own settings directory or `~/.agents` exists) | `~/.agents/skills/msga-slack/SKILL.md` |
+
+When `msga-slack` on `PATH` is not this executable, the installed text names the full command. A copy you edited, or a skill of the same name you wrote yourself, is left alone unless you tick **Also replace copies I edited**. **Remove** deletes the copies it installed. To install by hand, copy `docs/skills/msga-slack/` to one of the directories above.
+
+With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. On Linux the CLI can reuse that connection for replies and attachment jobs. Other platforms send the desktop an opaque request ID on the same channel. Cached reads can also run with the desktop closed.
 
 ### Run multiple commands in one process
 
@@ -31,7 +46,7 @@ An agent making repeated calls can keep one `msga-slack session` process open. W
 printf '%s\n' '["workspaces"]' '["status","--live"]' | msga-slack session
 ```
 
-Pass an object such as `{"argv":["find","@alice"]}` when using the object form. Its optional `stdin` string supplies text for commands that read from standard input. For streamed SSH downloads, install the native client on both computers.
+Pass an object such as `{"argv":["find","@alice"]}` when using the object form. Its optional `stdin` string supplies text for commands that read from standard input. For streamed SSH downloads, both computers need this version.
 
 ### Attachment and write permissions
 
@@ -100,11 +115,11 @@ msga-slack draft update --workspace T0123 --to C0456 --id Dr0123 \
   --expect-updated 1700000000.0000000 --file draft.txt
 ```
 
-The cache may be incomplete. Use `--allow-stale` to read it with the desktop closed, or `--live` for current data. For older caches without workspace domain metadata, a workspace-domain permalink needs a live read until the app refreshes its roster. Thread-reply permalinks work most reliably with Slack’s original `thread_ts` query parameter. A reply omitted from channel history and the cache needs its parent timestamp. Live commands can launch the desktop when explicitly given `--start-app`. `MSGA_EXECUTABLE` overrides the executable for starting or opening links. `MSGA_CACHE_DIR` selects the directory containing `workspaces/` for a nonstandard installation.
+The cache may be incomplete. Use `--allow-stale` to read it with the desktop closed, or `--live` for current data. For older caches without workspace domain metadata, a workspace-domain permalink needs a live read until the app refreshes its roster. Thread-reply permalinks work most reliably with Slack’s original `thread_ts` query parameter. A reply omitted from channel history and the cache needs its parent timestamp. Live commands can launch the desktop when explicitly given `--start-app`. `MSGA_EXECUTABLE` names another program to start the desktop with and to deliver live requests through. `MSGA_CACHE_DIR` selects the directory containing `workspaces/` for a nonstandard installation.
 
 ### From another computer
 
-Install the CLI on both computers. Set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling computer. Its SSH host key must already be trusted, key-based login must work, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop with its own local settings. Bodies read from caller-side files travel on stdin.
+Install MSGA on both computers. Set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling computer. Its SSH host key must already be trusted, key-based login must work, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop with its own local settings. Bodies read from caller-side files travel on stdin.
 
 For agents launched outside your shell, persist the same alias in `${XDG_CONFIG_HOME:-$HOME/.config}/msga-slack/ssh-host` on the calling computer. On POSIX set its file mode to `0600`. `MSGA_SSH_HOST` takes precedence, and an empty environment value selects the local desktop. Downloads save to the caller's chosen path.
 
