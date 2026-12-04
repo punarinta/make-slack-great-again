@@ -91,6 +91,15 @@ NSEvent *wakeEvent() {
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
     return NO;
 }
+// The app menu's "Settings…": the delegate ends the responder chain.
+- (void)showSettings:(id)sender {
+    if (_owner)
+        _owner->requestSettings();
+}
+- (void)appMenuItemChosen:(NSMenuItem *)sender {
+    if (_owner)
+        _owner->appMenuItemChosen(uint32_t(sender.tag));
+}
 @end
 
 // KVO target for NSApp.effectiveAppearance (the reliable dark-mode signal;
@@ -119,12 +128,24 @@ bool isWake(NSEvent *ev) {
            ev.data1 == kWakeMagic;
 }
 
+NSString *const kAppMenuMark = @"plat.appMenuItem"; // setAppMenuItems' own
+
 void buildMainMenu() {
     NSString   *name    = NSProcessInfo.processInfo.processName;
     NSMenu     *bar     = [NSMenu new];
     NSMenuItem *appItem = [NSMenuItem new];
     [bar addItem:appItem];
     NSMenu *m = [NSMenu new];
+    // The standard About panel: the bundle's name, icon and version
+    // (CFBundleShortVersionString, with CFBundleVersion beside it).
+    [m addItemWithTitle:[@"About " stringByAppendingString:name]
+                 action:@selector(orderFrontStandardAboutPanel:)
+          keyEquivalent:@""];
+    [m addItem:[NSMenuItem separatorItem]];
+    // Cmd+, as in every Mac app; it reaches the menu before the window's
+    // own Open settings shortcut, which does the same.
+    [m addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
+    [m addItem:[NSMenuItem separatorItem]];
     [m addItemWithTitle:[@"Hide " stringByAppendingString:name]
                  action:@selector(hide:)
           keyEquivalent:@"h"];
@@ -588,6 +609,41 @@ void CocoaApp::onThemeChanged() {
 void CocoaApp::requestQuit() {
     emit({.type = EventType::QuitRequested});
     noteWork();
+}
+
+void CocoaApp::requestSettings() {
+    emit({.type = EventType::SettingsRequested});
+    noteWork();
+}
+
+void CocoaApp::appMenuItemChosen(uint32_t id) {
+    emit({.type = EventType::AppMenuItem, .id = id});
+    noteWork();
+}
+
+void CocoaApp::setAppMenuItems(std::vector<MenuItem> items) {
+    NSMenu *m = NSApp.mainMenu.itemArray.firstObject.submenu;
+    if (!m)
+        return;
+    // Ours are tagged by their representedObject; the last set goes first.
+    for (NSMenuItem *mi in [m.itemArray copy])
+        if ([mi.representedObject isEqual:kAppMenuMark])
+            [m removeItem:mi];
+    NSInteger at = [m indexOfItemWithTarget:nil andAction:@selector(showSettings:)];
+    if (at < 0)
+        return;
+    for (const MenuItem &it : items) {
+        NSMenuItem *mi =
+            it.kind == MenuItem::Kind::Separator
+                ? [NSMenuItem separatorItem]
+                : [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:it.label.c_str()]
+                                             action:@selector(appMenuItemChosen:)
+                                      keyEquivalent:@""];
+        mi.tag               = NSInteger(it.id);
+        mi.enabled           = it.enabled;
+        mi.representedObject = kAppMenuMark;
+        [m insertItem:mi atIndex:++at];
+    }
 }
 
 #ifdef PLAT_TEST_HOOKS

@@ -1622,6 +1622,12 @@ void Shell::buildRail(View *parent) {
         const RectF r = add->windowRect(); // the menu opens at its top-right
         addWorkspace({r.x + r.w, r.y});
     };
+    // macOS: the same in the app menu (AppMenuItem).
+    _ctx.app.platform().setAppMenuItems(
+        {{plat::MenuItem::Kind::Action,
+          kAppMenuAddWorkspace,
+          std::string(tr("Add workspace")) + "…"}}
+    );
     _rail->add<View>()->style().flex(1);
     auto *prefs    = _rail->add<GhostButton>(Icon::Settings2, tr("Settings"));
     _prefsBtn      = prefs;
@@ -3462,6 +3468,21 @@ void Shell::handleAppEvent(const plat::Event &e) {
         break;
     case T::QuitRequested: // macOS Cmd+Q, the Dock's Quit: the tray's Quit
         quit();
+        break;
+    case T::SettingsRequested: // the macOS app menu's Settings…
+        restore({});
+        openSettings();
+        break;
+    case T::AppMenuItem:
+        if (e.id == kAppMenuAddWorkspace) {
+            restore({});
+            // The rail's + when it shows, as if it were clicked; else the
+            // window's top-left corner.
+            const RectF r = _addBtn && _addBtn->visible() && !(_signedOut && _signedOut->visible())
+                                ? _addBtn->windowRect()
+                                : RectF{8, titleBarHeight(), 0, 0};
+            addWorkspace({r.x + r.w, r.y});
+        }
         break;
     case T::TrayActivated:
         // Like Telegram: restore the window when it is

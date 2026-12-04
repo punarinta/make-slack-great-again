@@ -446,6 +446,7 @@ private:
     bool       navInput(const plat::Event &e);        // the window's input filter
     // A workspace's tray item is kTrayWorkspace + its index on the rail.
     enum : uint32_t { kTraySettings = 1, kTrayResetSize, kTrayQuit, kTrayWorkspace = 100 };
+    enum : uint32_t { kAppMenuAddWorkspace = 1 }; // the macOS app menu's own items
     void          showWorkspaceMenu(const std::string &key, ui::PointF at);
     // Switch to the i-th workspace on the rail (0-based), as Cmd/Ctrl+1..9 do;
     // a no-op when the rail has no such tile or it is already open, and

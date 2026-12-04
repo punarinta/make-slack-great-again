@@ -346,6 +346,9 @@ enum class EventType : uint8_t {
     // Cmd+Q, the Dock's and the app menu's Quit, logout. Nothing happens
     // unless the app quits (App::quit()).
     QuitRequested,
+    // macOS: the app menu's "Settings…" (Cmd+,). Show the app's settings.
+    SettingsRequested,
+    AppMenuItem, // one of App::setAppMenuItems' items chosen (id = MenuItem::id)
 
     NetworkChanged, // online = the new state; re-check App::networkOnline()
     Suspending,     // the system is about to sleep (best effort, may not arrive)
@@ -798,6 +801,11 @@ public:
 
     // Null when this desktop has no status area we can use.
     virtual std::unique_ptr<Tray> createTray() { return nullptr; }
+
+    // macOS: the app's own commands in the app menu, under "Settings…"
+    // (Action and Separator items); a choice comes as AppMenuItem. Each call
+    // replaces the last set. Ignored elsewhere.
+    virtual void setAppMenuItems(std::vector<MenuItem> items) { (void)items; }
 
     virtual bool notificationsAvailable() const { return false; }
     // `id` (caller-chosen, > 0) is what NotificationActivated/Closed carry
