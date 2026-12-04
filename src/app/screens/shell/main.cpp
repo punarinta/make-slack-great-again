@@ -631,6 +631,10 @@ int main(int argc, char **argv) {
         sh.setClaudeHost = [&acc](const std::string &dest, const std::string &msga) {
             acc.setClaudeHost(dest, msga);
         };
+#ifdef MSGA_MCP
+        // Settings → System → MCP server: a change restarts the endpoint.
+        sh.onMcpSettingsChanged = [&acc] { acc.applyMcpSettings(); };
+#endif
         acc.start();
         for (const std::string &u : urls)
             acc.handleUrl(u);

@@ -37,6 +37,7 @@
 #include "screens/shell/quick_switcher.h"
 #include "screens/shell/shortcuts.h"
 #include "screens/shell/shell.h"
+#include "screens/shell/accounts.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/threads_page.h"
 #include "screens/shell/activity_page.h"
@@ -47,6 +48,9 @@
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
 #include "app/screens/messages/thread_panel.h"
+#endif
+#ifdef MSGA_MCP
+#include "app/mcp/server.h"
 #endif
 
 #include <algorithm>
@@ -5758,3 +5762,78 @@ TEST("title bar: controls take their presses, empty space drags the window") {
     CHECK(at({400, 11}) == H::Caption);
 #endif
 }
+
+// ── MCP server wiring ───────────────────────────────────────────────────────
+
+#ifdef MSGA_MCP
+// The accounts controller owns the MCP server: it starts one only when the
+// settings enable it, stops it when they don't, and applies a gate change in
+// place (same listener, same port).
+TEST("shell: the MCP server starts only when enabled") {
+    Harness     h;
+    net::Client client(app().platform());
+    // An ephemeral loopback port, so the test never collides with a port
+    // already in use on the machine.
+    h.settings.mcpPort = 0;
+    shell::Accounts accounts(
+        h.ctx, *h.sh, *h.win, h.settings, [] {}, h.backend, client, std::string()
+    );
+    CHECK(accounts.mcpPort() == 0); // off by default: no server
+    h.settings.mcpEnabled = true;
+    accounts.applyMcpSettings();
+    const int port = accounts.mcpPort();
+    CHECK(port > 0);
+    // Nothing changed: the same server keeps listening.
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpPort() == port);
+    // A gate change is read live: the listener is not torn down or rebound.
+    h.settings.mcpAddMessage = "true";
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpPort() == port);
+    // Compact schemas is also read live, without restarting the server.
+    CHECK_FALSE(accounts.mcpGates().compactSchemas);
+    h.settings.mcpCompactSchemas = true;
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpGates().compactSchemas);
+    CHECK(accounts.mcpPort() == port);
+    // The list carries each workspace's liveness guard (null only in tests
+    // with a synthetic host); a real running workspace's guard is alive.
+    for (const mcp::Workspace &w : accounts.list()) {
+        REQUIRE(w.alive != nullptr);
+        CHECK(w.isAlive());
+    }
+    // Disabling stops it.
+    h.settings.mcpEnabled = false;
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpPort() == 0);
+}
+
+// A port already in use fails once: later settings changes (theme, tray…) that
+// leave the port and token alone don't retry the bind or re-show the error.
+TEST("shell: a failed MCP bind is not retried on every settings change") {
+    Harness         h;
+    net::Client     client(app().platform());
+    shell::Accounts accounts(
+        h.ctx, *h.sh, *h.win, h.settings, [] {}, h.backend, client, std::string()
+    );
+    // Another listener holds an ephemeral loopback port.
+    mcp::Server blocker(&app().platform(), &client, accounts, {0, "t", nullptr});
+    std::string error;
+    REQUIRE(blocker.start(&error));
+    h.settings.mcpPort    = blocker.port();
+    h.settings.mcpEnabled = true;
+    accounts.applyMcpSettings();
+    CHECK(accounts.mcpPort() == 0);
+    CHECK(h.sh->errorBanner()->visible());
+    h.sh->hideError();
+    // Same configuration: no second attempt, so no second error.
+    accounts.applyMcpSettings();
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+    // Re-enabling is a fresh attempt.
+    h.settings.mcpEnabled = false;
+    accounts.applyMcpSettings();
+    h.settings.mcpEnabled = true;
+    accounts.applyMcpSettings();
+    CHECK(h.sh->errorBanner()->visible());
+}
+#endif

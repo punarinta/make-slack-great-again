@@ -59,6 +59,8 @@ const struct {
     {"minimizeToTray", &Settings::minimizeToTray},
     {"slackSession", &Settings::slackSession},
     {"trayMonochrome", &Settings::trayMonochrome},
+    {"mcpEnabled", &Settings::mcpEnabled},
+    {"mcpCompactSchemas", &Settings::mcpCompactSchemas},
 };
 
 // Integers, clamped: a corrupt or hand-edited file must not produce nonsense.
@@ -80,6 +82,7 @@ const struct {
     {"cacheLimitMb", &Settings::cacheLimitMb, 50, 10240},
     {"presence", &Settings::presence, 0, 2},
     {"emojiSkinTone", &Settings::emojiSkinTone, 0, 6},
+    {"mcpPort", &Settings::mcpPort, 1, 65535},
 };
 
 // `secret`: its key in the secret store (base/secret.h),
@@ -102,6 +105,14 @@ const struct {
     {"giphyKey", &Settings::giphyKey, "gif/giphy/apiKey"},
     {"claudeLastDir", &Settings::claudeLastDir},
     {"lastAttachDir", &Settings::lastAttachDir},
+    {"mcpAddMessage", &Settings::mcpAddMessage},
+    {"mcpReaction", &Settings::mcpReaction},
+    {"mcpMark", &Settings::mcpMark},
+    {"mcpAttachment", &Settings::mcpAttachment},
+    {"mcpChannelMembership", &Settings::mcpChannelMembership},
+    {"mcpUsergroupsWrite", &Settings::mcpUsergroupsWrite},
+    {"mcpSavedWrite", &Settings::mcpSavedWrite},
+    {"mcpEnabledTools", &Settings::mcpEnabledTools},
 };
 
 // Lists of strings (JSON arrays).
@@ -155,6 +166,18 @@ bool saveSecret(const std::string &key, const std::string &value) {
         return false;
     m[key] = value;
     return true;
+}
+
+// The MCP bearer token's key in the secret store: one token per install (not
+// per workspace), so a fixed key.
+constexpr const char *kMcpTokenSecret = "mcp/bearerToken";
+
+// <configDir>/mcp-token: where the token goes when the secret store refuses it
+// (a locked Keychain), so a refusal never silently drops the token. "" when the
+// OS gives no config dir.
+std::string mcpTokenPath(plat::App &app) {
+    const std::string dir = identity::configDir(app);
+    return dir.empty() ? std::string() : file::join(dir, "mcp-token");
 }
 
 const char *themeName(ui::ThemeMode m) {
@@ -252,6 +275,32 @@ std::string Settings::buildGiphyKey() {
 
 std::string Settings::effectiveGiphyKey() const {
     return giphyKey.empty() ? buildGiphyKey() : giphyKey;
+}
+
+std::string Settings::mcpToken(plat::App &app) const {
+    bool        found = false;
+    std::string token = secret::read(kMcpTokenSecret, &found);
+    if (found)
+        return token;
+    // The store refused the write (or has none): the owner-only fallback file.
+    const std::string path = mcpTokenPath(app);
+    return !path.empty() && file::readAll(path, &token) ? token : std::string();
+}
+
+void Settings::setMcpToken(plat::App &app, std::string token) const {
+    if (secret::write(kMcpTokenSecret, token)) {
+        const std::string path = mcpTokenPath(app);
+        if (!path.empty())
+            file::remove(path); // the store holds it now: no stale copy
+        return;
+    }
+    const std::string path = mcpTokenPath(app);
+    if (path.empty())
+        return;
+    if (token.empty())
+        file::remove(path);
+    else
+        file::writeAtomic(path, token, 0600);
 }
 
 namespace {

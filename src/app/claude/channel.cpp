@@ -127,12 +127,39 @@ bool ProcessChannel::open(Line onLine, Closed onClosed, std::string *error) {
     base::appendQuoted(cmd, base::wide(_exe));
     for (const auto &a : _args)
         base::appendQuoted(cmd, base::wide(a));
-    STARTUPINFOW si{};
-    si.cb         = sizeof si;
-    si.dwFlags    = STARTF_USESTDHANDLES;
-    si.hStdInput  = inR;
-    si.hStdOutput = outW;
-    si.hStdError  = errW;
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb                        = sizeof si;
+    si.StartupInfo.dwFlags                   = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput                 = inR;
+    si.StartupInfo.hStdOutput                = outW;
+    si.StartupInfo.hStdError                 = errW;
+    DWORD                        createFlags = CREATE_NO_WINDOW;
+    // Inherit exactly the three pipe ends: an explicit handle list stops the
+    // child picking up an unrelated inheritable handle (the MCP listener
+    // socket among them) that is open when it starts. If the list cannot be
+    // built, fall back to plain inheritance rather than refusing to start.
+    LPPROC_THREAD_ATTRIBUTE_LIST attrList    = nullptr;
+    SIZE_T                       attrSize    = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
+    if (auto *buf =
+            static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, attrSize))) {
+        HANDLE     inherit[3] = {inR, outW, errW};
+        const bool init       = InitializeProcThreadAttributeList(buf, 1, 0, &attrSize) != 0;
+        const bool set =
+            init &&
+            UpdateProcThreadAttribute(
+                buf, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof inherit, nullptr, nullptr
+            ) != 0;
+        if (set) {
+            attrList           = buf;
+            si.lpAttributeList = buf;
+            createFlags |= EXTENDED_STARTUPINFO_PRESENT;
+        } else {
+            if (init)
+                DeleteProcThreadAttributeList(buf);
+            HeapFree(GetProcessHeap(), 0, buf);
+        }
+    }
     PROCESS_INFORMATION pi{};
     const std::wstring  exe = base::wide(_exe);
     const BOOL          ok  = CreateProcessW(
@@ -141,12 +168,16 @@ bool ProcessChannel::open(Line onLine, Closed onClosed, std::string *error) {
         nullptr,
         nullptr,
         TRUE,
-        CREATE_NO_WINDOW,
+        createFlags,
         nullptr,
         nullptr,
-        &si,
+        &si.StartupInfo,
         &pi
     );
+    if (attrList) {
+        DeleteProcThreadAttributeList(attrList);
+        HeapFree(GetProcessHeap(), 0, attrList);
+    }
     CloseHandle(inR);
     CloseHandle(outW);
     CloseHandle(errW);

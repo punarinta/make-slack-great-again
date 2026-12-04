@@ -186,6 +186,26 @@ DEFAULTS = {
     'search.messages': lambda h, f: {'ok': True, 'messages': {'matches': []}},
     'apps.connections.open': lambda h, f: {'ok': True, 'url': ws_url(h, 'sm')},
     'rtm.connect': lambda h, f: {'ok': True, 'url': ws_url(h, 'rtm')},
+    # saved.* (session tokens only): the "Save for later" list and its writes.
+    'saved.list': lambda h, f: {'ok': True, 'saved_items': [],
+                                'response_metadata': {'next_cursor': ''}},
+    'saved.update': lambda h, f: {'ok': True},
+    'saved.clearCompleted': lambda h, f: {'ok': True},
+    # usergroups writes (reads are served from the standing table in tests).
+    'usergroups.create': lambda h, f: {'ok': True, 'usergroup': {
+        'id': 'S1', 'name': f.get('name', ''), 'handle': f.get('handle', ''),
+        'description': f.get('description', ''), 'users': []}},
+    'usergroups.update': lambda h, f: {'ok': True, 'usergroup': {
+        'id': f.get('usergroup', ''), 'name': f.get('name', ''),
+        'handle': f.get('handle', ''), 'description': f.get('description', '')}},
+    'usergroups.users.update': lambda h, f: {'ok': True, 'usergroup': {
+        'id': f.get('usergroup', ''),
+        'users': f.get('users', '').split(',') if f.get('users') else []}},
+    # files.info: metadata, with url_private served by this fake's download path.
+    'files.info': lambda h, f: {'ok': True, 'file': {
+        'id': f.get('file', ''), 'name': 'file.txt',
+        'url_private': 'http://127.0.0.1:%d/files-pri/T1-F1/file.txt'
+                       % h.server.server_address[1]}},
 }
 
 
@@ -346,21 +366,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({'version': int(version), 'updatedAt': '2026-10-01T00:00:00Z',
                             'sha256': '' if sha == '-' else sha})
         elif self.path.startswith('/files-pri/'):
+            path_only, _, query = self.path.partition('?')
+            params = parse_qs(query) if query else {}
             with lock:
-                state['log'].append({'method': 'download', 'form': {'path': self.path},
+                state['log'].append({'method': 'download', 'form': {'path': path_only},
                                      'auth': self.headers.get('Authorization', ''),
                                      'cookie': self.headers.get('Cookie', ''),
                                      'ctype': '', 'len': 0})
-            if self.path.endswith('/missing'):
+            if 'delay' in params:
+                time.sleep(float(params['delay'][0]))
+            if path_only.endswith('/missing'):
                 self.send_json({'ok': False, 'error': 'file_not_found'}, 404)
                 return
             ctype = 'text/html'
             body = b'<div class="quip-canvas-content"><h1 id="t">Plan</h1><p id="a">Hello</p></div>'
-            if self.path.endswith('.bin'):  # every byte value, 4 times
+            if path_only.endswith('.bin'):  # every byte value, 4 times
                 ctype, body = 'application/octet-stream', bytes(range(256)) * 4
-            elif not self.path.endswith('/canvas'):
+            elif not path_only.endswith('/canvas'):
                 ctype = 'application/octet-stream'
-                body = ('bytes of %s' % self.path.rsplit('/', 1)[-1]).encode()
+                body = ('bytes of %s' % path_only.rsplit('/', 1)[-1]).encode()
             self.send_response(200)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(body)))

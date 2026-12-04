@@ -16,6 +16,10 @@
 #ifdef MSGA_MULTIBACKEND
 #include "app/mattermost/backend.h"
 #endif
+#ifdef MSGA_MCP
+#include "app/mcp/server.h"
+#include "app/mcp/token.h"
+#endif
 #include "base/crypto.h"
 #include "base/file.h"
 #include "base/log.h"
@@ -29,6 +33,7 @@
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
 
+#include <atomic>
 #include <cstdlib>
 
 namespace shell {
@@ -94,6 +99,11 @@ struct Accounts::Running {
     model::ConvRef                  lastOpen       = model::kNoConv; // shown when it was left
     bool                            live           = false;          // connected once
     bool                            connectionLost = false;
+#ifdef MSGA_MCP
+    // Flipped false before the Store/Auth go, so an MCP request still in
+    // flight stops touching them (mcp::Workspace::isAlive).
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
+#endif
 #ifdef MSGA_MULTIBACKEND
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
 #endif
@@ -130,6 +140,15 @@ Accounts::Accounts(
 }
 
 Accounts::~Accounts() {
+#ifdef MSGA_MCP
+    // The MCP server stops first: it resolves workspaces out of _running, so
+    // it must never outlive a backend it could hand out.
+    _mcp.reset();
+    // Any request that was already running holds a Workspace with this guard:
+    // it must see the Stores as dead before shutdown() touches them.
+    for (const auto &r : _running)
+        r->alive->store(false, std::memory_order_release);
+#endif
     plat::App &pa = _ctx.app.platform();
     // The screens let go first (their observers move to the blank Store):
     // as on every switch, nothing may point into the old Store when the slot
@@ -164,6 +183,9 @@ void Accounts::start() {
         if (!r.hasKey(_activeKey))
             _pending.push_back(r.key());
     startNext();
+#ifdef MSGA_MCP
+    applyMcpSettings();
+#endif
 }
 
 void Accounts::startNext() {
@@ -577,6 +599,11 @@ void Accounts::drop(Running *r, bool keepCache) {
         return;
     if (r == _active)
         showSignedOut(); // the screens let go of it first
+#ifdef MSGA_MCP
+    // Before shutdown(): an MCP callback still in flight checks this and
+    // stops touching r->store / r->slack->auth() before they are torn down.
+    r->alive->store(false, std::memory_order_release);
+#endif
     shutdown(*r, keepCache);
     plat::App &pa = _ctx.app.platform();
     for (auto it = _running.begin(); it != _running.end(); ++it)
@@ -1041,5 +1068,117 @@ void Accounts::signOut(const std::string &key) {
 void Accounts::signOut() {
     signOut(std::string());
 }
+
+#ifdef MSGA_MCP
+int Accounts::mcpPort() const {
+    return _mcp ? _mcp->port() : 0;
+}
+
+void Accounts::applyMcpSettings() {
+    plat::App &pa = _ctx.app.platform();
+    if (!_settings.mcpEnabled) {
+        // Stops the listener (Server::~Server) before the backends go.
+        _mcp.reset();
+        _mcpPort = 0;
+        _mcpToken.clear();
+        _mcpScratch.clear(); // drops the workspaces' liveness guards with it
+        return;
+    }
+
+    mcp::Gates gates;
+    gates.addMessage        = _settings.mcpAddMessage;
+    gates.reaction          = _settings.mcpReaction;
+    gates.mark              = _settings.mcpMark;
+    gates.attachment        = _settings.mcpAttachment;
+    gates.channelMembership = _settings.mcpChannelMembership;
+    gates.usergroupsWrite   = _settings.mcpUsergroupsWrite;
+    gates.savedWrite        = _settings.mcpSavedWrite;
+    gates.enabledTools      = _settings.mcpEnabledTools;
+    gates.compactSchemas    = _settings.mcpCompactSchemas;
+
+    // The token is generated once and kept in the secret store; an empty one
+    // (never generated, or the CSPRNG failed) is fatal: an endpoint with no
+    // auth is a test-only configuration, never something the UI enables.
+    std::string token = _settings.mcpToken(pa);
+    if (token.empty()) {
+        token = mcp::token::generate();
+        if (token.empty()) {
+            _shell.showError(tr("Could not generate the MCP server token."));
+            return;
+        }
+        _settings.setMcpToken(pa, token);
+    }
+
+    // Already tried this port and token: nothing to rebind. The server
+    // holds a pointer to `_gates` and reads it live, so copying the new
+    // policy in place applies a gate-only edit without a restart. A failed
+    // bind isn't retried either, so its error doesn't return on every
+    // unrelated settings change; a new port or token, or re-enabling, retries.
+    if (_mcpPort == _settings.mcpPort && _mcpToken == token) {
+        _gates = std::move(gates);
+        return;
+    }
+
+    // A restart: stop and destroy the old server first, so the port is free
+    // before the new one binds it.
+    _mcp.reset();
+    _mcpPort  = _settings.mcpPort;
+    _mcpToken = token;
+    _gates    = std::move(gates);
+
+    mcp::ServerOptions opts;
+    opts.port          = _settings.mcpPort;
+    opts.token         = std::move(token);
+    opts.gates         = &_gates;
+    auto        server = std::make_unique<mcp::Server>(&pa, &_client, *this, std::move(opts));
+    std::string error;
+    if (!server->start(&error)) {
+        _shell.showError(
+            i18n::arg(
+                tr("Could not start the MCP server on port %1: %2"),
+                std::to_string(_settings.mcpPort),
+                error
+            )
+        );
+        return;
+    }
+    _mcp = std::move(server);
+}
+
+std::vector<mcp::Workspace> Accounts::list() const {
+    fillMcpScratch();
+    return _mcpScratch;
+}
+
+void Accounts::fillMcpScratch() const {
+    _mcpScratch.clear();
+    for (const auto &r : _running) {
+        if (!r->slack)
+            continue; // only Slack workspaces are MCP targets
+        mcp::Workspace w;
+        w.key    = r->key;
+        w.teamId = r->slack->credentials().teamId;
+        w.slug   = mcp::slugFromUrl(r->slack->credentials().workspaceUrl);
+        w.name   = r->slack->credentials().teamName;
+        w.auth   = &r->slack->auth();
+        w.store  = &r->store;
+        w.active = r.get() == _active;
+        w.alive  = r->alive;
+        _mcpScratch.push_back(std::move(w));
+    }
+}
+
+const mcp::Workspace *Accounts::find(std::string_view selector) const {
+    fillMcpScratch(); // not list(): its by-value copy would be thrown away
+    if (selector.empty()) {
+        // Tools with no `workspace` argument default to the active workspace.
+        for (const mcp::Workspace &w : _mcpScratch)
+            if (w.active)
+                return &w;
+        return _mcpScratch.empty() ? nullptr : &_mcpScratch.front();
+    }
+    return mcp::matchWorkspace(_mcpScratch, selector);
+}
+#endif
 
 } // namespace shell

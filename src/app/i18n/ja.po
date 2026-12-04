@@ -2524,6 +2524,142 @@ msgid "Enter the SSH destination first."
 msgstr "先に SSH の接続先を入力してください。"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "MCP server"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Let an MCP client drive your Slack workspaces over a local HTTP endpoint. It is reachable only from this computer."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Enable the MCP server"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Port"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Compact tool schemas"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Drops the prose descriptions from tools/list, so a harness that loads every tool up front spends fewer prompt tokens. Pair it with the msga-mcp skill, which explains the tools instead."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Bearer token"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Every request carries this token. Keep it secret; regenerate it if it may have leaked."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Paste a token, or regenerate"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Copy token"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Regenerate"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "No token to copy."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Token copied."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Could not generate a token."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "New token generated."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Write permissions"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "One policy per group: off, on everywhere, a channel allowlist (C1,C2), or a denylist (!C3). User groups is on or off only; a channel list does not apply. Read-only tools always run."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Add messages"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "off, on, C1,C2, !C3"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Reactions"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Mark read/unread"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Attachments"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Channel membership"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "User groups"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "off, on"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Saved items"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Enabled tools"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "all tools when empty"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "A comma-separated allowlist that pins the whole tool surface; empty exposes every tool the gates allow."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Save gates"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Permissions saved."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Add to Claude Code"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Copy command"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Command copied."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "RAM used: %1"
 msgstr "RAM使用量: %1"
 
@@ -2590,6 +2726,14 @@ msgstr "すべてのSlackワークスペースはすでにセッションを使�
 #: src/app/screens/shell/accounts.cpp
 msgid "Couldn't convert your workspaces: %1"
 msgstr "ワークスペースを切り替えられませんでした: %1"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Could not generate the MCP server token."
+msgstr ""
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Could not start the MCP server on port %1: %2"
+msgstr ""
 
 #: src/app/screens/shell/activity_page.cpp
 msgid "Mention in %1"

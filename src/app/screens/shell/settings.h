@@ -134,6 +134,22 @@ struct Settings {
     int         presence        = 0;    // 0 while running, 1 while using, 2 official apps
     bool        slackSession    = true; // false = app keys (OAuth + Socket Mode)
     std::string slackClientId, slackClientSecret, slackAppToken, giphyKey;
+
+    // ── MCP server (Settings → System → MCP server) ─────────────────────────
+    bool        mcpEnabled = false;
+    int         mcpPort    = 8765;
+    // Drop the long prose from tools/list, for harnesses that load every schema
+    // up front (docs/skills/msga-mcp/SKILL.md explains the tools instead).
+    bool        mcpCompactSchemas = false;
+    // Gate strings: ""/off, "true"/"1"/"yes", allowlist "C1,C2", denylist "!C3".
+    std::string mcpAddMessage, mcpReaction, mcpMark, mcpAttachment, mcpChannelMembership,
+        mcpUsergroupsWrite, mcpSavedWrite;
+    std::string mcpEnabledTools; // explicit allowlist; "" = all
+    // The bearer token lives in the secret store, not the file; `app` locates
+    // the owner-only fallback file for a store that refuses the write.
+    std::string mcpToken(plat::App &app) const;
+    void        setMcpToken(plat::App &app, std::string token) const;
+
     // The sidebar's visit stamps: conversation id →
     // when it was last opened here (epoch secs); "Clear state" empties it.
     std::vector<std::pair<std::string, int64_t>> visitedAt;
