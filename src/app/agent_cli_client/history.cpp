@@ -44,6 +44,16 @@ std::optional<sys_days> date(View text) {
     return day.ok() ? std::optional<sys_days>(sys_days(day)) : std::nullopt;
 }
 
+// A span such as 90d, 2w or 3m (30 days each), in days. Zero when it is not one.
+int64_t spanDays(View text) {
+    int64_t count = 0;
+    if (text.size() < 2 || text.size() > 7 || text[0] == '0' ||
+        !number(text.substr(0, text.size() - 1), count) || count < 1)
+        return 0;
+    const char unit = text.back();
+    return count * (unit == 'd' ? 1 : unit == 'w' ? 7 : unit == 'm' ? 30 : 0);
+}
+
 std::optional<ReadOptions> parse(const Args &args) {
     if (args.empty() || (args[0] != "read" && args[0] != "confirm" && args[0] != "open"))
         return {};
@@ -94,6 +104,8 @@ std::optional<ReadOptions> parse(const Args &args) {
                 options.thread = slackTimestamp(value);
             else if (key == "--since" && !options.confirm && !options.open) {
                 options.since = date(value);
+                if (const auto span = spanDays(value); !options.since && span)
+                    options.since = floor<days>(system_clock::now()) - days(span);
                 if (!options.since)
                     return {};
             } else if (key == "--timeout") {
@@ -107,15 +119,10 @@ std::optional<ReadOptions> parse(const Args &args) {
                     options.limit      = count;
                     options.windowDays = 0;
                 } else {
-                    if (value.size() < 2 || value.size() > 7 || value[0] == '0' ||
-                        !number(value.substr(0, value.size() - 1), count) || count < 1)
+                    options.windowDays = spanDays(value);
+                    if (!options.windowDays)
                         return {};
-                    const char unit = value.back();
-                    const int  days = unit == 'd' ? 1 : unit == 'w' ? 7 : unit == 'm' ? 30 : 0;
-                    if (!days)
-                        return {};
-                    options.windowDays = count * days;
-                    options.limit      = 100;
+                    options.limit = 100;
                 }
             } else
                 return {};
