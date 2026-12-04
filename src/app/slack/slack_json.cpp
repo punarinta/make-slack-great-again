@@ -2,6 +2,7 @@
 // mrkdwn, so Block Kit blocks that say more than its text become the
 // equivalent mrkdwn once, at mapping time.
 #include "app/slack/slack_json.h"
+#include "base/sort.h"
 
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/i18n.h"
@@ -956,7 +957,7 @@ std::vector<model::Bookmark> toBookmarks(const json::Value &list) {
         ranked.push_back({owned(o["rank"]), std::move(b)});
     }
     // Slack's order: rank, a string compared bytewise.
-    std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
+    base::stableSort(ranked, [](const Ranked &a, const Ranked &b) {
         return a.rank < b.rank;
     });
     std::vector<model::Bookmark> out;

@@ -1,4 +1,5 @@
 #include "app/screens/messages/emoji_picker.h"
+#include "base/sort.h"
 
 #include "app/mrkdwn/emoji.h"
 #include "app/screens/common/icon_button.h"
@@ -597,7 +598,7 @@ void EmojiPicker::filter(std::string_view q) {
             return true;
         });
         if (hits.size() > 1)
-            std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
+            base::stableSort(hits, [](const Hit &a, const Hit &b) {
                 return a.rank < b.rank;
             });
         std::vector<EmojiGrid::Cell> results;

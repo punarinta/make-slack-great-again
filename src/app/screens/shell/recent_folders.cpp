@@ -1,4 +1,5 @@
 #include "screens/shell/recent_folders.h"
+#include "base/sort.h"
 
 #include "base/time.h"
 
@@ -86,7 +87,7 @@ std::vector<Choice> rank(
             out.end()
         );
     // Stable: equal times keep the remembered (MRU) order, then first-seen.
-    std::stable_sort(out.begin(), out.end(), [](const Choice &a, const Choice &b) {
+    base::stableSort(out, [](const Choice &a, const Choice &b) {
         return a.lastUsed > b.lastUsed;
     });
     if (cap >= 0 && int(out.size()) > cap)

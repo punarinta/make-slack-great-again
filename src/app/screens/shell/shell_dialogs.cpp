@@ -1,4 +1,5 @@
 #include "screens/shell/shell_dialogs.h"
+#include "base/sort.h"
 
 #include "app/identity.h"
 #include "app/mrkdwn/markdown.h"
@@ -235,7 +236,7 @@ private:
         }
         // Stable: within a rank the workspace's order stands (people
         // without a DM after the DMs, alphabetically).
-        std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
+        base::stableSort(hits, [](const Hit &a, const Hit &b) {
             return a.rank < b.rank;
         });
         for (Hit &h : hits)
