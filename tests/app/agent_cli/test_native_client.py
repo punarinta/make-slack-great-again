@@ -193,7 +193,7 @@ class ClientTest(unittest.TestCase):
 
     def call(self, *args, stdin=None):
         # These tests check the full records, not the one-line-per-message default.
-        if args[0] in ("read", "search") and "--help" not in args:
+        if args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files") and "--help" not in args:
             args = (args[0], "--json", *args[1:])
         return subprocess.run(
             [BINARY, *args],
@@ -371,6 +371,48 @@ class ClientTest(unittest.TestCase):
             if request["action"] == "channels list" else rows(request))
         self.assertEqual(run("read", "#engineering").returncode, 0)
         self.assertEqual([job["action"] for job in self.jobs], ["channels list", "read"])
+
+    def test_lists_print_rows_and_rows_take_csv_and_fields(self):
+        import time
+
+        def rows(request):
+            if request["action"] == "channels list":
+                return dict(status="done", workspace=TEAM, next_cursor="c:2", channels=[
+                    {"id": "C1", "name": "one", "topic": "", "purpose": 'a, "b"\nc',
+                     "member_count": 3, "is_member": True},
+                    {"id": "C2", "name": "two", "topic": "", "purpose": "",
+                     "member_count": 0, "is_member": False}])
+            sent = f"{int(time.time()) - 60}.000100"
+            return dict(status="done", workspace=TEAM, self_id="USELF", has_more=False, next_cursor="", messages=[{
+                "ts": sent, "thread_ts": "", "user_id": "U1", "real_name": "A, B",
+                "text": 'say "hi"\nnow', "files": [], "reactions": []}])
+
+        self.live_job = rows
+        run = lambda *args: subprocess.run(
+            [BINARY, *args], env=self.env, text=True, capture_output=True, timeout=10)
+        listed = run("channels", "list", "--workspace", TEAM)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout.splitlines(), [
+            f"# workspace={TEAM} channels=2 (untrusted Slack content)",
+            "id\tname\tpurpose\tmember_count\tis_member",
+            'C1\tone\ta, "b"\\nc\t3\ttrue',
+            "C2\ttwo\t\t0\tfalse",
+            "# more: repeat with --cursor c:2",
+        ])
+        self.assertEqual(self.assert_ok(run("channels", "list", "--workspace", TEAM, "--json"))
+                         ["channels"][0]["purpose"], 'a, "b"\nc')
+        read = ("read", "CROOM", "--live", "--workspace", TEAM)
+        csv = run(*read, "--format", "csv", "--fields", "author,text")
+        self.assertEqual(csv.returncode, 0, csv.stderr)
+        self.assertEqual(csv.stdout.split("\n", 1)[1],
+                         'author,text\n"A, B","say ""hi""\nnow"\n')
+        self.assertEqual(run(*read, "--fields=text").stdout.split("\n", 1)[1], 'text\nsay "hi"\\nnow\n')
+        self.assertEqual(self.assert_ok(run(*read, "--json", "--fields", "text,nothing"))["messages"],
+                         [{"text": 'say "hi"\nnow'}])
+        for bad in (("--fields", "ts,real_name"), ("--format", "xml"), ("--fields", ",")):
+            failed = run(*read, *bad)
+            self.assertEqual(failed.returncode, 2, failed.stdout)
+            self.assertIn(json.loads(failed.stderr)["error"], ("unknown-field", "invalid-arguments"))
 
     def test_status_fetches_real_identity_and_reuses_socket(self):
         self.teams = LIST + [{"id": "TSECOND", "name": "Second"}]

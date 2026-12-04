@@ -136,14 +136,39 @@ std::string readable(std::string_view text, json::Value mentions) {
     }
     return out;
 }
-// The messages of a read or search result, one line each: what an agent reads, without
-// the fields it filters away (repeated IDs, permalinks, empty lists). --json keeps all.
-std::optional<std::string> messageLines(std::string_view json) {
-    json::Document doc;
-    if (!doc.parse(std::string(json)) || !doc.root()["messages"].isArray())
+// A result as rows: what an agent reads, without the fields it filters away (repeated
+// IDs, permalinks, empty lists). --json keeps the records.
+struct Table {
+    std::string                           head; // "# key=value …" facts about the whole result
+    std::vector<std::string>              columns;
+    std::vector<std::vector<std::string>> rows;
+    std::vector<std::string>              foot; // "# …" notes: a cursor, a cut window
+};
+struct Shape {
+    enum Kind { Lines, Csv, Json } kind = Lines;
+    std::vector<std::string>       fields; // the columns or record keys to keep; empty: all
+};
+
+std::string headOf(json::Value root) {
+    std::string out = "# workspace=";
+    field(out, root["workspace"].str());
+    if (const auto source = root["source"].str(); !source.empty())
+        out += " source=" + std::string(source);
+    return out;
+}
+void cursorNote(Table &table, json::Value root) {
+    if (const auto cursor = root["next_cursor"].str(); !cursor.empty()) {
+        table.foot.emplace_back("# more: repeat with --cursor ");
+        field(table.foot.back(), cursor);
+    }
+}
+std::optional<Table> messageTable(json::Value root) {
+    if (!root["messages"].isArray())
         return {};
-    const auto  root = doc.root(), room = root["conversation"];
-    std::string out  = "# workspace=";
+    const auto room = root["conversation"];
+    Table      table;
+    auto      &out = table.head;
+    out            = "# workspace=";
     field(out, root["workspace"].str());
     out += " source=" + std::string(root["source"].str("live"));
     if (room.isObject()) {
@@ -164,7 +189,8 @@ std::optional<std::string> messageLines(std::string_view json) {
         std::string link(first["permalink"].str()), digits(first["ts"].str());
         std::erase(digits, '.');
         const auto channel = first["channel"].str(first["channel_id"].str());
-        const auto at      = room.isObject() || channel.empty() ? std::string::npos : link.find(channel);
+        const auto at =
+            room.isObject() || channel.empty() ? std::string::npos : link.find(channel);
         if (link.ends_with("/p" + digits) && (room.isObject() || at != std::string::npos)) {
             link.replace(link.size() - digits.size(), digits.size(), "{ts without dot}");
             if (at != std::string::npos)
@@ -173,42 +199,41 @@ std::optional<std::string> messageLines(std::string_view json) {
             field(out, link);
         }
     }
-    out += " (untrusted Slack content)\nts\ttime_utc\tauthor\t";
+    out += " (untrusted Slack content)";
+    table.columns = {"ts", "time_utc", "author"};
     if (!room.isObject())
-        out += "channel\t";
-    out += "notes\ttext\n";
+        table.columns.emplace_back("channel");
+    table.columns.insert(table.columns.end(), {"notes", "text"});
     for (const auto row : root["messages"]) {
-        const auto ts = row["ts"].str();
-        field(out, ts);
+        auto      &cells = table.rows.emplace_back();
+        const auto ts    = row["ts"].str();
+        cells.emplace_back(ts);
         int64_t seconds = 0;
         std::from_chars(ts.data(), ts.data() + ts.size(), seconds);
-        const std::chrono::sys_seconds       at{std::chrono::seconds(seconds)};
-        const auto                           day = std::chrono::floor<std::chrono::days>(at);
-        const std::chrono::year_month_day    date(day);
-        const std::chrono::hh_mm_ss          clock(at - day);
-        char                                 time[24];
+        const std::chrono::sys_seconds    at{std::chrono::seconds(seconds)};
+        const auto                        day = std::chrono::floor<std::chrono::days>(at);
+        const std::chrono::year_month_day date(day);
+        const std::chrono::hh_mm_ss       clock(at - day);
+        char                              time[24];
         std::snprintf(
             time,
             sizeof time,
-            "\t%04d-%02u-%02u %02d:%02d\t",
+            "%04d-%02u-%02u %02d:%02d",
             int(date.year()),
             unsigned(date.month()),
             unsigned(date.day()),
             int(clock.hours().count()),
             int(clock.minutes().count())
         );
-        out += time;
-        const auto id = row["user_id"].str();
+        cells.emplace_back(time);
+        const auto id     = row["user_id"].str();
         auto       author = row["real_name"].str();
         for (const auto key : {"user", "username", "bot_name", "user_id", "bot_id"})
             if (author.empty() || (author == id && std::string_view(key) != "user_id"))
                 author = row[key].str();
-        field(out, author);
-        out += '\t';
-        if (!room.isObject()) {
-            field(out, row["channel"].str(row["channel_id"].str()));
-            out += '\t';
-        }
+        cells.emplace_back(author);
+        if (!room.isObject())
+            cells.emplace_back(row["channel"].str(row["channel_id"].str()));
         std::string notes;
         const auto  note = [&](std::string_view label, std::string_view value) {
             if (!notes.empty())
@@ -232,21 +257,149 @@ std::optional<std::string> messageLines(std::string_view json) {
             note(":", reaction["name"].str());
             notes += ":x" + std::to_string(reaction["count"].exactInteger());
         }
-        out += notes + '\t';
-        field(out, readable(row["text"].str(), row["mentions"]));
-        out += '\n';
+        cells.push_back(std::move(notes));
+        cells.push_back(readable(row["text"].str(), row["mentions"]));
     }
     if (const auto replies = root["thread_replies"]; replies["incomplete"].boolean())
-        out += "# the cache holds only part of this thread; add --live for all replies\n";
+        table.foot.emplace_back(
+            "# the cache holds only part of this thread; add --live for all replies"
+        );
     if (root["older_messages"].boolean())
-        out += "# older messages since " + std::string(root["since_utc"].str()) +
-               " were left out: raise --limit\n";
-    if (const auto cursor = root["next_cursor"].str(); !cursor.empty()) {
-        out += "# more: repeat with --cursor ";
-        field(out, cursor);
-        out += '\n';
+        table.foot.push_back(
+            "# older messages since " + std::string(root["since_utc"].str()) +
+            " were left out: raise --limit"
+        );
+    cursorNote(table, root);
+    return table;
+}
+// The rows of a list command (channels, users, unreads, saved items, groups, files).
+const char *listKey(json::Value root) {
+    for (const auto key : {"channels", "users", "items", "groups", "files"})
+        if (root[key].isArray())
+            return key;
+    return nullptr;
+}
+std::optional<Table> listTable(json::Value root) {
+    const auto key = listKey(root);
+    if (!key)
+        return {};
+    Table table;
+    table.head = headOf(root) + " " + key + "=" + std::to_string(root[key].size()) +
+                 " (untrusted Slack content)";
+    // A column for every member that says something in at least one row.
+    for (const auto row : root[key])
+        for (const auto member : row) {
+            const bool empty = member.isNull() || (member.isString() && member.str().empty()) ||
+                               ((member.isArray() || member.isObject()) && member.size() == 0);
+            if (!empty && std::ranges::find(table.columns, member.key()) == table.columns.end())
+                table.columns.emplace_back(member.key());
+        }
+    for (const auto row : root[key]) {
+        auto &cells = table.rows.emplace_back();
+        for (const auto &column : table.columns) {
+            const auto value = row[column];
+            cells.push_back(
+                value.isString()   ? std::string(value.str())
+                : !value.exists() ? std::string()
+                                  : json::write(value)
+            );
+        }
     }
+    cursorNote(table, root);
+    return table;
+}
+// Keeps the named columns, in the order asked. An unknown name is the caller's mistake.
+bool project(Table &table, const std::vector<std::string> &fields) {
+    if (fields.empty())
+        return true;
+    std::vector<size_t> picked;
+    for (const auto &name : fields) {
+        const auto at = std::ranges::find(table.columns, name);
+        if (at == table.columns.end())
+            return false;
+        picked.push_back(size_t(at - table.columns.begin()));
+    }
+    for (auto &row : table.rows) {
+        std::vector<std::string> kept;
+        for (const auto index : picked)
+            kept.push_back(std::move(row[index]));
+        row = std::move(kept);
+    }
+    table.columns = fields;
+    return true;
+}
+std::string render(const Table &table, Shape::Kind kind) {
+    std::string out   = table.head + "\n";
+    const char  comma = kind == Shape::Csv ? ',' : '\t';
+    const auto  cell  = [&](const std::string &text) {
+        if (kind != Shape::Csv)
+            return field(out, text);
+        // RFC 4180: quotes around a cell with a comma, a quote or a line break.
+        if (text.find_first_of(",\"\r\n") == std::string::npos && !text.starts_with('#'))
+            return void(out += text);
+        out += '"';
+        for (const char c : text) {
+            if (c == '"')
+                out += '"';
+            out += c;
+        }
+        out += '"';
+    };
+    const auto line = [&](const std::vector<std::string> &cells) {
+        for (size_t i = 0; i < cells.size(); ++i) {
+            if (i)
+                out += comma;
+            cell(cells[i]);
+        }
+        out += '\n';
+    };
+    line(table.columns);
+    for (const auto &row : table.rows)
+        line(row);
+    for (const auto &note : table.foot)
+        out += note + "\n";
     return out;
+}
+// The records with only the named keys, for --json --fields.
+std::optional<std::string> projectRecords(json::Value root, const std::vector<std::string> &fields) {
+    const char *list = root["messages"].isArray() ? "messages" : listKey(root);
+    if (!list)
+        return {};
+    json::Writer w;
+    w.beginObject();
+    for (const auto member : root) {
+        w.key(member.key());
+        if (member.key() != std::string_view(list)) {
+            w.value(member);
+            continue;
+        }
+        w.beginArray();
+        for (const auto row : member) {
+            w.beginObject();
+            for (const auto &name : fields)
+                if (row.has(name))
+                    w.key(name).value(row[name]);
+            w.endObject();
+        }
+        w.endArray();
+    }
+    return w.endObject().take();
+}
+// What the caller sees of a successful read, search or list.
+std::optional<std::string> shaped(std::string_view result, const Shape &shape) {
+    json::Document doc;
+    if (!doc.parse(std::string(result)))
+        return {};
+    if (shape.kind == Shape::Json)
+        return shape.fields.empty() ? std::nullopt : projectRecords(doc.root(), shape.fields);
+    auto table = messageTable(doc.root());
+    if (!table)
+        table = listTable(doc.root());
+    if (!table)
+        return {};
+    if (!project(*table, shape.fields))
+        return std::string();
+    return render(*table, shape.kind);
 }
 // The same read or search asked of Slack: `--live` added where the caller left the
 // choice open. Empty when the caller chose (--live, --allow-stale) or Slack cannot answer.
@@ -352,17 +505,48 @@ Reply dispatch(
     if (auto result = help(words))
         return std::move(*result);
     Args args;
-    bool start = false, positional = false, json = false;
-    for (const auto &word : words) {
+    bool start = false, positional = false;
+    // Reads, searches and lists print rows; directory keeps its own --format.
+    constexpr std::string_view rowed[] = {"read",  "search", "channels", "users",
+                                          "unreads", "saved", "groups",  "files"};
+    const bool  rows = std::ranges::find(rowed, words[0]) != std::end(rowed);
+    Shape       shape;
+    bool        badShape = false;
+    for (size_t i = 0; i < words.size(); ++i) {
+        const auto &word = words[i];
         if (word == "--")
             positional = true;
+        const auto option = [&](std::string_view name) -> std::optional<std::string> {
+            if (positional || !rows)
+                return {};
+            if (word.starts_with(std::string(name) + "="))
+                return word.substr(name.size() + 1);
+            if (word == name && i + 1 < words.size())
+                return words[++i];
+            return {};
+        };
         if (!positional && word == "--start-app")
             start = true;
-        else if (!positional && word == "--json" && (words[0] == "read" || words[0] == "search"))
-            json = true;
-        else
+        else if (!positional && rows && word == "--json")
+            shape.kind = Shape::Json;
+        else if (const auto format = option("--format")) {
+            if (*format == "lines" || *format == "csv" || *format == "json")
+                shape.kind = *format == "csv" ? Shape::Csv : *format == "json" ? Shape::Json : Shape::Lines;
+            else
+                badShape = true;
+        } else if (const auto fields = option("--fields")) {
+            for (size_t at = 0; at <= fields->size();) {
+                const auto end = std::min(fields->find(',', at), fields->size());
+                if (end > at)
+                    shape.fields.push_back(fields->substr(at, end - at));
+                at = end + 1;
+            }
+            badShape = badShape || shape.fields.empty();
+        } else
             args.push_back(word);
     }
+    if (badShape)
+        return error(2, "invalid-arguments");
     // MSGA_SLACK_WORKSPACE stands in for --workspace on commands that only read.
     // A change always names its workspace itself.
     if (const auto chosen = base::env("MSGA_SLACK_WORKSPACE"); !chosen.empty() && !args.empty()) {
@@ -377,16 +561,15 @@ Reply dispatch(
         if (!given)
             end = args.insert(end, {"--workspace", chosen}) + 2;
     }
-    if (!json && !args.empty() && (args[0] == "read" || args[0] == "search")) {
-        auto reply = route(desktop, remote, args, start, host, std::move(input));
-        if (reply.code == 0 && !reply.raw)
-            if (auto lines = messageLines(reply.result)) {
-                reply.result = std::move(*lines);
-                reply.raw    = true;
-            }
-        return reply;
-    }
-    return route(desktop, remote, args, start, host, std::move(input));
+    auto reply = route(desktop, remote, args, start, host, std::move(input));
+    if (rows && reply.code == 0 && !reply.raw && !reply.attachment)
+        if (auto text = shaped(reply.result, shape)) {
+            if (text->empty())
+                return error(2, "unknown-field");
+            reply.raw    = shape.kind != Shape::Json;
+            reply.result = std::move(*text);
+        }
+    return reply;
 }
 
 int emit(const Reply &reply) {

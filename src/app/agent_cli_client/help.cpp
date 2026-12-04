@@ -39,6 +39,7 @@ std::optional<Reply> help(const Args &args) {
                "  --live           ask Slack even when the cache could answer\n"
                "  --allow-stale    cache only; also works with MSGA closed\n"
                "  --json           full records: IDs, permalinks, reactions, file details\n"
+               "  --format csv     the same rows as CSV; --fields ts,author,text keeps columns\n"
                "  --page [--cursor CURSOR]  page a window 100 at a time; --limit 30d pages a span\n"
                "  --include-activity  --workspace TEAM  --timeout SECONDS  --start-app\n";
     else if (action == "find")

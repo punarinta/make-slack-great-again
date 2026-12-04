@@ -36,7 +36,7 @@ class NativeCacheTest(unittest.TestCase):
 
     def invoke(self, argv, args, **kw):
         # The native client prints one line per message; the reference always prints records.
-        if argv == [self.native] and args[0] in ("read", "search"):
+        if argv == [self.native] and args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files"):
             args = (args[0], "--json", *args[1:])
         result = subprocess.run(
             [*argv, *args], capture_output=True, text=True, encoding="utf-8",

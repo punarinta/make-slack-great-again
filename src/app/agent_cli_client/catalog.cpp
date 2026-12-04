@@ -747,7 +747,7 @@ std::string catalogHelp(View action) {
     if (action == "search")
         usage += "  --live (ask Slack even when the cache has matches)\n"
                  "  --allow-stale (cache only)\n"
-                 "  --json (full records)\n"
+                 "  --json (full records), --format csv, --fields ts,author,text\n"
                  "Prints one line per message. Dates are YYYY-MM-DD. --in takes '#channel'\n"
                  "or a channel ID.\n";
     return usage;
