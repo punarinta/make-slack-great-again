@@ -9,14 +9,9 @@
 namespace cli {
 namespace {
 
-struct WordRange {
-    uint32_t first, last;
-};
-
-struct FoldRange {
-    uint32_t first, last;
-    int32_t  delta;
-    uint8_t  stride;
+// The low 16 bits of an inclusive range inside one Unicode plane.
+struct Range16 {
+    uint16_t first, last;
 };
 
 struct Expansion {
@@ -27,17 +22,91 @@ struct NamedNumeric {
     uint32_t codePoint, replacement;
 };
 
-struct NamedEntity {
-    uint16_t offset;
-    uint8_t  length;
-    uint32_t units[2];
-};
-
 #include "cli_unicode.inc"
 
-bool inRanges(uint32_t cp, const auto &ranges) {
-    const auto range = std::ranges::lower_bound(ranges, cp, {}, &WordRange::last);
-    return range != std::end(ranges) && cp >= range->first;
+// planes[p] .. planes[p + 1] are the rows of plane p.
+bool inRanges(uint32_t cp, const Range16 *ranges, const uint16_t *planes) {
+    const uint32_t plane = cp >> 16;
+    if (plane > 16)
+        return false;
+    const auto *end   = ranges + planes[plane + 1];
+    const auto *range = std::lower_bound(ranges + planes[plane], end, uint16_t(cp),
+                                         [](const Range16 &row, uint16_t low) { return row.last < low; });
+    return range != end && uint16_t(cp) >= range->first;
+}
+
+// Named entities are sorted and stored in blocks of entityBlock names; the
+// layout is described in src/tools/cli_unicode.py. Returns the row of `name`
+// (given without a semicolon), or entityCount if it is not an entity. `bare`
+// tells whether HTML also defines the name without a semicolon.
+unsigned entityRow(std::string_view name, bool &bare) {
+    const auto byte = [](size_t at) { return uint8_t(entityNames[at]); };
+    // The last block whose first name is not after `name`.
+    const auto block = std::upper_bound(std::begin(entityBlocks), std::end(entityBlocks), name,
+                                        [&](std::string_view wanted, uint16_t at) {
+                                            for (const auto c : wanted) {
+                                                const uint8_t have = byte(++at);
+                                                if ((have & 0x7F) != uint8_t(c))
+                                                    return uint8_t(c) < (have & 0x7F);
+                                                if (have & 0x80)
+                                                    return false;
+                                            }
+                                            return true;
+                                        });
+    if (block == std::begin(entityBlocks))
+        return entityCount;
+    unsigned row     = unsigned(block - 1 - entityBlocks) * entityBlock;
+    size_t   at      = block[-1];
+    size_t   matched = 0; // leading bytes of the current table name equal to `name`
+    for (const unsigned end = std::min(row + entityBlock, entityCount); row < end; ++row) {
+        const uint8_t head   = byte(at++);
+        const size_t  shared = head & 0x1F;
+        bool          last   = false;
+        if (shared <= matched) {
+            matched = shared;
+            while (!last) {
+                const uint8_t c = byte(at++);
+                last            = c & 0x80;
+                if (matched == name.size() || (c & 0x7F) > uint8_t(name[matched]))
+                    return entityCount; // this and every later table name sort after `name`
+                if ((c & 0x7F) != uint8_t(name[matched]))
+                    break;
+                ++matched;
+                if (last && matched == name.size()) {
+                    bare = head & 0x80;
+                    return row;
+                }
+            }
+        } // else it differs from `name` where the previous table name did
+        while (!last)
+            last = byte(at++) & 0x80;
+    }
+    return entityCount;
+}
+
+// Appends the value of the longest named entity that starts `name` and returns
+// its length in bytes, 0 if there is none. `name` is the text after '&' up to a
+// delimiter; `semicolon` tells whether a ';' follows it. A name that ends
+// before the semicolon counts only if HTML defines it without one.
+size_t namedEntity(std::string &out, std::string_view name, bool semicolon) {
+    for (size_t n = semicolon ? name.size() : std::min<size_t>(name.size(), entityBareMax); n >= 2;
+         n        = std::min<size_t>(n - 1, entityBareMax)) {
+        bool           bare  = false;
+        const unsigned row   = entityRow(name.substr(0, n), bare);
+        const bool     whole = semicolon && n == name.size();
+        if (row == entityCount || !(whole || bare))
+            continue;
+        const uint32_t value = entityValues[row];
+        if (value - 0xD800 >= 0x800) {
+            utf8::append(out, value);
+        } else {
+            for (const auto cp : entityPairs[value - 0xD800])
+                if (cp)
+                    utf8::append(out, cp);
+        }
+        return n + whole;
+    }
+    return 0;
 }
 
 void numericEntity(std::string &out, uint32_t cp) {
@@ -50,7 +119,7 @@ void numericEntity(std::string &out, uint32_t cp) {
     }
     if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
         utf8::append(out, utf8::kReplacement);
-    else if (!inRanges(cp, badNumericEntity))
+    else if (!inRanges(cp, badNumericEntity, badNumericEntityPlanes))
         utf8::append(out, cp);
 }
 
@@ -60,11 +129,11 @@ bool wordCodePoint(uint32_t cp) {
     if (cp < 128)
         return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') ||
                cp == '_';
-    return inRanges(cp, wordRanges);
+    return inRanges(cp, wordRanges, wordRangesPlanes);
 }
 
 bool ignoredForConfirmationCodePoint(uint32_t cp) {
-    return inRanges(cp, ignoredForConfirmation);
+    return inRanges(cp, ignoredForConfirmation, ignoredForConfirmationPlanes);
 }
 
 std::string unescapeHtml(std::string_view text) {
@@ -100,25 +169,11 @@ std::string unescapeHtml(std::string_view text) {
             while (end < text.size() && end - start < 32 &&
                    std::string_view("\t\n\f <&#;").find(text[end]) == std::string_view::npos)
                 ++end;
-            if (end > start && end < text.size() && text[end] == ';')
-                ++end;
-            for (size_t n = end - start; n >= 2; --n) {
-                const auto name       = text.substr(start, n);
-                const auto entityName = [](const NamedEntity &entry) {
-                    return std::string_view(entityNames + entry.offset, entry.length);
-                };
-                const auto match = std::ranges::lower_bound(namedEntities, name, {}, entityName);
-                if (match != std::end(namedEntities) && entityName(*match) == name) {
-                    for (const auto cp : match->units)
-                        if (cp)
-                            utf8::append(out, cp);
-                    i   = start + n;
-                    end = 0;
-                    break;
-                }
-            }
-            if (end == 0)
+            const bool semicolon = end > start && end < text.size() && text[end] == ';';
+            if (const size_t length = namedEntity(out, text.substr(start, end - start), semicolon)) {
+                i = start + length;
                 continue;
+            }
         }
         out += text[i++];
     }
@@ -141,10 +196,14 @@ std::string casefold(std::string_view text) {
                     utf8::append(out, unit);
             continue;
         }
-        const auto range = std::ranges::lower_bound(foldRanges, cp, {}, &FoldRange::last);
-        if (range != std::end(foldRanges) && cp >= range->first &&
-            (cp - range->first) % range->stride == 0)
-            cp = uint32_t(int32_t(cp) + range->delta);
+        // A row is first << 11 | (stride - 1) << 10 | strides to the last code point.
+        const auto next = std::upper_bound(std::begin(foldRanges), std::end(foldRanges),
+                                           std::min(cp, 0x10FFFFu) << 11 | 0x7FF);
+        if (next != std::begin(foldRanges)) {
+            const uint32_t row = next[-1], offset = cp - (row >> 11), odd = row >> 10 & 1;
+            if (offset <= (row & 0x3FF) << odd && !(offset & odd))
+                cp = uint32_t(int32_t(cp) + foldDeltas[foldDeltaIndex[next - 1 - foldRanges]]);
+        }
         utf8::append(out, cp);
     }
     return out;
