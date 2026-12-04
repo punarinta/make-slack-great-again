@@ -50,6 +50,10 @@ std::string_view textOr(json::Value object, const char *key, const char *fallbac
 bool             flag(json::Value object, const char *key);
 int64_t          integer(json::Value object, const char *key, int64_t fallback = 0);
 
+// A Slack message as a person reads it: its text, then what its Block Kit blocks and
+// legacy attachments say beyond that text. Link previews are left out.
+std::string messageBody(json::Value message);
+
 void put(json::Writer &out, const char *key, std::string_view value);
 void putInt(json::Writer &out, const char *key, int64_t value);
 void putBool(json::Writer &out, const char *key, bool value);

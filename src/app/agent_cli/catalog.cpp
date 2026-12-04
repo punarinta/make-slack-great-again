@@ -418,7 +418,10 @@ bool fetchExact(Ctx &c, S channel, S ts, S thread, const char *limit, json::Docu
 
 void message(W &out, V m, S channel, S host) {
     out.beginObject();
-    copyFields(out, m, "ts thread_ts user text reply_count");
+    copyFields(out, m, "ts thread_ts user");
+    if (m.has("text") || m.has("blocks") || m.has("attachments"))
+        put(out, "text", detail::messageBody(m));
+    copyFields(out, m, "reply_count");
     const auto rawChannel = m["channel"];
     if (rawChannel.isObject())
         channel = rawChannel["id"].str(channel);

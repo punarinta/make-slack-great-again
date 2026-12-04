@@ -120,6 +120,27 @@ TEST("agent_cli_live: a read names the people its messages mention") {
     CHECK(!messages[1].has("mentions"));
 }
 
+TEST("agent_cli_live: a read includes what blocks and attachments add to the text") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop desktop;
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[
+          {"ts":"1700000000.000001","bot_id":"B01","text":"Deploy failed","attachments":[{"title":"api-gateway","text":"exit code 137","fields":[{"title":"Region","value":"eu-west"}],"fallback":"Deploy failed: api-gateway"}]},
+          {"ts":"1700000000.000002","user":"U01","text":"see https://example.com/a","attachments":[{"from_url":"https://example.com/a","title":"Example","text":"A page preview"}]},
+          {"ts":"1700000000.000003","user":"U01","text":"typed *bold* text","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"typed "},{"type":"text","text":"bold","style":{"bold":true}},{"type":"text","text":" text"}]}]}]},
+          {"ts":"1700000000.000004","bot_id":"B01","text":"Build 12","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"Build 12"}},{"type":"section","text":{"type":"mrkdwn","text":"3 tests failed"}}]}
+        ]}])"
+    );
+    desktop.start(R"("action":"read","channel":"C01","limit":4)");
+    REQUIRE(desktop.finish());
+    const auto messages = desktop.output.root()["messages"];
+    CHECK_STR(messages[0]["text"].str(), "Deploy failed\napi-gateway\nexit code 137\nRegion: eu-west");
+    CHECK_STR(messages[1]["text"].str(), "see https://example.com/a");
+    CHECK_STR(messages[2]["text"].str(), "typed *bold* text");
+    CHECK_STR(messages[3]["text"].str(), "Build 12\n3 tests failed");
+}
+
 TEST("agent_cli_live: reads share one sign-in check, changes and status repeat it") {
     REQUIRE(!fakeslack::server().empty());
     Desktop     desktop;

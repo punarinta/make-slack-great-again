@@ -9,6 +9,7 @@
 #include "base/utf8.h"
 #include "prim/fn.h"
 
+#include <cctype>
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -124,6 +125,57 @@ void reply(const prim::Fn<void(Result)> &done, int code, const char *reason) {
     done(error(code, reason));
 }
 
+std::string messageBody(json::Value msg) {
+    auto       text  = json::owned(msg["text"]);
+    // Compared without spacing and markup, so that a block repeating the text adds nothing.
+    const auto plain = [](std::string_view value) {
+        std::string out;
+        for (const char c : value)
+            if (!std::isspace(static_cast<unsigned char>(c)) && c != '*' && c != '_' && c != '`')
+                out += c;
+        return out;
+    };
+    const auto add = [&](std::string_view part) {
+        const auto key = plain(part);
+        if (key.empty() || plain(text).find(key) != std::string::npos)
+            return;
+        if (!text.empty())
+            text += '\n';
+        text += part;
+    };
+    // Blocks often open with the text itself: each line is judged alone.
+    const auto addLines = [&](const std::string &lines) {
+        for (size_t at = 0; at < lines.size();) {
+            const auto end = std::min(lines.find('\n', at), lines.size());
+            add(std::string_view(lines).substr(at, end - at));
+            at = end + 1;
+        }
+    };
+    // A rich_text block is the text itself as the author typed it.
+    bool typed = false;
+    for (const auto block : msg["blocks"])
+        typed = typed || block["type"].str() == "rich_text";
+    if (!typed || text.empty())
+        addLines(slack::mapjson::blocksToMrkdwn(msg["blocks"]));
+    for (const auto attachment : msg["attachments"]) {
+        // A preview of a link in the text says nothing the author wrote.
+        if (!text.empty() && (attachment["from_url"].isString() ||
+                              attachment["original_url"].isString() ||
+                              attachment["is_app_unfurl"].boolean()))
+            continue;
+        const auto before = text.size();
+        addLines(slack::mapjson::blocksToMrkdwn(attachment["blocks"]));
+        add(attachment["pretext"].str());
+        add(attachment["title"].str());
+        add(attachment["text"].str());
+        for (const auto field : attachment["fields"])
+            if (!field["value"].str().empty())
+                add(std::string(field["title"].str()) + ": " + std::string(field["value"].str()));
+        if (text.size() == before)
+            add(attachment["fallback"].str());
+    }
+    return text;
+}
 } // namespace detail
 namespace {
 
@@ -1203,24 +1255,7 @@ Result readPage(
             (!opts.thread.empty() && ts != opts.thread && thread != opts.thread) ||
             (msg["channel"].isString() && msg["channel"].str() != opts.channel))
             continue;
-        auto text = json::owned(msg["text"]);
-        if (text.empty()) {
-            text = slack::mapjson::blocksToMrkdwn(msg["blocks"]);
-            if (text.empty()) {
-                for (const auto attachment : msg["attachments"]) {
-                    auto part = slack::mapjson::blocksToMrkdwn(attachment["blocks"]);
-                    if (part.empty())
-                        part = attachment["text"].str();
-                    if (part.empty())
-                        part = attachment["fallback"].str(attachment["title"].str());
-                    if (!part.empty()) {
-                        if (!text.empty())
-                            text += '\n';
-                        text += part;
-                    }
-                }
-            }
-        }
+        const auto text = detail::messageBody(msg);
         out.beginObject()
             .key("channel_id")
             .value(opts.channel)
