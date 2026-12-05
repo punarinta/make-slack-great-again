@@ -138,6 +138,12 @@ std::vector<ui::MenuItem> Menus::chatItems(ConvRef c) const {
             add(items, kRename).label = tr("Rename session…");
             ui::addMenuSeparator(items);
             add(items, kLeave).label = tr("Remove from msga");
+        } else {
+            // Off the list until a new message opens it again (or + opens it).
+            ui::addMenuSeparator(items);
+            ui::MenuItem &close = add(items, kLeave);
+            close.label         = tr("Close conversation");
+            close.danger        = false;
         }
         return items;
     }

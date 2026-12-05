@@ -3183,6 +3183,10 @@ msgid "Remove from msga"
 msgstr "msgaから削除"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Close conversation"
+msgstr "会話を閉じる"
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Log out from %1"
 msgstr "%1からログアウト"
 

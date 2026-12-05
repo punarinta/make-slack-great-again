@@ -1578,7 +1578,13 @@ TEST("menus: channel, DM, group DM and workspace menus, item by item") {
         labels(m.chatItems(h.conv("C0GENERAL"))).rfind("Unstar channel|Move to section|-|", 0) == 0
     );
     // showDmContextMenu (not an agent session)
-    CHECK_STR(labels(m.chatItems(h.conv("D0MIRA"))), "Star conversation|Move to section|-|Mute");
+    CHECK_STR(
+        labels(m.chatItems(h.conv("D0MIRA"))),
+        "Star conversation|Move to section|-|Mute|-|Close conversation"
+    );
+    CHECK_FALSE(
+        m.chatItems(h.conv("D0MIRA")).back().danger
+    ); // its next message brings it back (Store::addMessage)
     // showMpdmContextMenu
     CHECK_STR(
         labels(m.chatItems(h.conv("G0TRIO"))),
@@ -1598,7 +1604,10 @@ TEST("menus: channel, DM, group DM and workspace menus, item by item") {
     h.backend.setMuted(h.conv("C0ENG"), true);
     CHECK(m.chatItems(h.conv("C0ENG"))[6].checked);
     h.backend.setMuted(h.conv("D0MIRA"), true);
-    CHECK_STR(labels(m.chatItems(h.conv("D0MIRA"))), "Star conversation|Move to section|-|Unmute");
+    CHECK_STR(
+        labels(m.chatItems(h.conv("D0MIRA"))),
+        "Star conversation|Move to section|-|Unmute|-|Close conversation"
+    );
 }
 
 TEST("menus: conversation actions go through the backend") {
@@ -1635,6 +1644,11 @@ TEST("menus: conversation actions go through the backend") {
     CHECK_FALSE(h.store.conversation(design).member);
     CHECK_FALSE(h.sh->sidebar().rowState(design).exists);
     CHECK(h.sh->current() == next);
+    // "Close conversation" on a DM: off the list.
+    m.run(shell::Menus::kLeave, mira);
+    pump();
+    CHECK_FALSE(h.store.conversation(mira).member);
+    CHECK_FALSE(h.sh->sidebar().rowState(mira).exists);
     // A group DM's local name ("Name conversation…"): the dialog saves it.
     const ConvRef trio = h.conv("G0TRIO");
     m.run(shell::Menus::kRename, trio);
