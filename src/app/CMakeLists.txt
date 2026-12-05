@@ -26,6 +26,20 @@ add_library(msga_app_core STATIC
     media/audio_player.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp
 )
+# The agent skill Settings installs (agent_cli/skill_install.h): the text of
+# docs/skills/msga-slack/SKILL.md compiled in. A port has no agents beside it.
+if(NOT MSGA_PORT)
+    set(_skill ${CMAKE_CURRENT_SOURCE_DIR}/../../docs/skills/msga-slack/SKILL.md)
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/skill_md.cpp
+        COMMAND ${CMAKE_COMMAND} -DIN=${_skill} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/skill_md.cpp
+                -DNAMESPACE=agent_cli::skill -DNAME=kSkillMd
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
+        DEPENDS ${_skill} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
+        VERBATIM)
+    target_sources(msga_app_core PRIVATE agent_cli/skill_install.cpp
+        ${CMAKE_CURRENT_BINARY_DIR}/skill_md.cpp)
+endif()
 # The notification chime (sfx/notify.wav) compiled in as a byte array.
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp
@@ -62,6 +76,9 @@ target_link_libraries(msga_app_core PUBLIC msga_base plat msga_flags PRIVATE msg
 # msga_app_slack — the Slack service: sign-in (session cookie via a driven
 # browser or a paste, OAuth app keys), the Web API, the workspace backend.
 add_library(msga_app_slack STATIC
+    agent_cli/commands.cpp
+    agent_cli/catalog.cpp
+    agent_cli/live.cpp
     slack/credentials.cpp
     slack/web_api.cpp
     slack/session.cpp
@@ -77,7 +94,16 @@ add_library(msga_app_slack STATIC
     slack/socket_mode.cpp
     slack/rtm_presence.cpp
 )
+if(NOT MSGA_PORT)
+    target_sources(msga_app_slack PRIVATE agent_cli/request.cpp)
+endif()
 target_link_libraries(msga_app_slack PUBLIC msga_app_core msga_net msga_flags)
+
+# msga_agent_cli_client — the Slack command line the msga executable also is
+# (agent_cli_client/mode.h). A port has no host shell or local transport.
+if(NOT MSGA_PORT)
+    add_subdirectory(agent_cli_client)
+endif()
 
 # msga_app_update — the in-app updater (msga.app manifests, the download, the
 # binary swap).

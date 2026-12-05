@@ -82,6 +82,25 @@ endif()
 # backend: `msga --demo <dir>` runs the demo workspace.
 add_executable(msga main.cpp)
 target_link_libraries(msga PRIVATE msga_screens_shell)
+# The same executable is the Slack command line when run as msga-slack
+# (app/agent_cli_client/mode.h): a link beside it in the build and install
+# trees, where the OS has them. `msga slack …` works everywhere.
+if(TARGET msga_agent_cli_client)
+    target_link_libraries(msga PRIVATE msga_agent_cli_client)
+    if(UNIX)
+        add_custom_command(TARGET msga POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E create_symlink msga "$<TARGET_FILE_DIR:msga>/msga-slack"
+            VERBATIM)
+    endif()
+    if(UNIX AND NOT APPLE)
+        include(GNUInstallDirs)
+        if(NOT MSGA_FLATPAK) # the Flatpak installs msga itself (../../../../CMakeLists.txt)
+            install(TARGETS msga RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        endif()
+        install(CODE "execute_process(COMMAND \"${CMAKE_COMMAND}\" -E create_symlink msga
+            \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/msga-slack\")")
+    endif()
+endif()
 if(TARGET msga_app_update)
     target_link_libraries(msga PRIVATE msga_app_update)
 endif()
@@ -116,6 +135,18 @@ if(MSGA_DEMO)
         add_test(NAME demo_tests COMMAND demo_tests)
         set_tests_properties(demo_tests PROPERTIES ENVIRONMENT "PLAT_BACKEND=headless;TZ=Europe/Stockholm")
     endif()
+endif()
+# A dynamically linked msga pays the dynamic loader for the desktop's
+# libraries on every start, the Slack command line included
+# (../../../tools/lazy_libs.cmake). Opt-in; nothing to do in a static build.
+option(MSGA_LAZY_DESKTOP_LIBS
+    "Dynamic Linux x86-64 builds: load the desktop's shared libraries at first use" OFF)
+if(MSGA_LAZY_DESKTOP_LIBS AND NOT MSGA_STATIC AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/lazy_libs.cmake)
+    msga_lazy_libraries(msga freetype2 harfbuzz dbus-1 xkbcommon xkbcommon-x11
+        wayland-client wayland-cursor
+        xcb xcb-xkb xcb-shm xcb-randr xcb-cursor xcb-xfixes xcb-xinput)
 endif()
 set_target_properties(msga PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 msga_size_map(msga)

@@ -302,7 +302,6 @@ foreach(mod ${MSGA_MODULES})
     endif()
 endforeach()
 
-# The test suites (tests/CMakeLists.txt), one directory per module.
 if(MSGA_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

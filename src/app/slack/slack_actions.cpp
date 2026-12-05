@@ -8,6 +8,7 @@
 // or may not have arrived is looked for in recent history before it is ever
 // posted again (a blind retransmit would duplicate the message).
 #include "app/model/download.h"
+#include "base/sort.h"
 #include "app/model/image_size.h"
 #include "app/model/jobs.h"
 #include "app/model/timers.h"
@@ -2277,10 +2278,7 @@ void SlackBackend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(F
                 for (json::Value f : doc.root()["files"])
                     out.files.push_back(mapjson::toSharedFile(f, _store));
                 // Newest first: the pages are, the files within one not always.
-                std::stable_sort(
-                    out.files.begin(),
-                    out.files.end(),
-                    [](const model::SharedFile &a, const model::SharedFile &b) {
+                base::stableSort(out.files, [](const model::SharedFile &a, const model::SharedFile &b) {
                         return a.created > b.created;
                     }
                 );

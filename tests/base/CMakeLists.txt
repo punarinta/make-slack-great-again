@@ -2,6 +2,7 @@
 add_executable(msga_base_tests
     test_utf8.cpp
     test_str.cpp
+    test_sort.cpp
     test_mime.cpp
     test_json.cpp
     test_file.cpp

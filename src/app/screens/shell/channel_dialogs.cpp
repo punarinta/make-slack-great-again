@@ -1,4 +1,5 @@
 #include "screens/shell/channel_dialogs.h"
+#include "base/sort.h"
 
 #include "base/i18n.h"
 #include "base/str.h"
@@ -383,7 +384,7 @@ std::vector<BrowseList::Item> channelItems(const model::Store &store) {
     std::vector<std::string> keys(store.conversationCount());
     for (ConvRef c : channels)
         keys[c] = utf8::foldCase(store.conversation(c).name);
-    std::stable_sort(channels.begin(), channels.end(), [&](ConvRef a, ConvRef b) {
+    base::stableSort(channels, [&](ConvRef a, ConvRef b) {
         return keys[a] < keys[b];
     });
     std::vector<BrowseList::Item> items;
@@ -427,7 +428,7 @@ std::vector<BrowseList::Item> peopleItems(const model::Store &store) {
         keys[u] = utf8::foldCase(
             store.user(u).displayName.empty() ? store.user(u).name : store.user(u).displayName
         );
-    std::stable_sort(people.begin(), people.end(), [&](UserRef a, UserRef b) {
+    base::stableSort(people, [&](UserRef a, UserRef b) {
         return keys[a] < keys[b];
     });
     std::vector<BrowseList::Item> items;

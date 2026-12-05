@@ -27,6 +27,11 @@ TEST("json: parse a Slack-shaped payload") {
     CHECK(r["big"].type() == json::Type::Double); // beyond int64
     CHECK(r["neg"].integer() == -7);
     CHECK(r["exp"].integer() == 1000); // integral double accepted as integer
+    CHECK(r["count"].exactInteger() == 42);
+    CHECK(r["neg"].exactInteger() == -7);
+    CHECK(r["exp"].exactInteger(-1) == -1); // An exponent is not an integer token.
+    CHECK(r["ratio"].exactInteger(-1) == -1);
+    CHECK(r["big"].exactInteger(-1) == -1);
     CHECK(r["none"].isNull());
     CHECK(r["user"]["name"].str() == "mira");
     CHECK(r["list"].size() == 5);

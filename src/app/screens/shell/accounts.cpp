@@ -1,5 +1,9 @@
 #include "screens/shell/accounts.h"
 
+#ifndef MSGA_PORT
+#include "app/agent_cli/live.h"
+#include "app/agent_cli/request.h"
+#endif
 #include "app/cache/workspace_cache.h"
 #include "app/identity.h"
 #include "app/model/jobs.h"
@@ -99,6 +103,121 @@ struct Accounts::Running {
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
 #endif
 };
+
+#ifndef MSGA_PORT
+void Accounts::handleAgentRequest(std::string_view id) {
+    auto &app = _ctx.app.platform();
+    auto  req = agent_cli::takeRequest(identity::cacheDir(app), id);
+    if (!req)
+        return;
+    dispatchAgentRequest(
+        req->document.root()["args"],
+        req,
+        [req] { return req->active(); },
+        [req](agent_cli::Result r) { req->finish(r); }
+    );
+}
+
+void Accounts::handleAgentQuery(
+    std::string payload, std::weak_ptr<void> connection, plat::App::InstanceReply reply
+) {
+    // Keep the parsed input alive across asynchronous Slack replies. Disconnecting
+    // cancels further API calls through the same checks as the file transport.
+    auto doc  = std::make_shared<json::Document>();
+    auto done = [reply = std::move(reply)](agent_cli::Result r) {
+        // Result JSON is encoded by the desktop command handler.
+        reply("{\"v\":1,\"code\":" + std::to_string(r.code) + ",\"result\":" + r.json + "}");
+    };
+    if (!doc->parse(std::move(payload)) || !doc->root().isObject()) {
+        done(agent_cli::error(2, "invalid_request"));
+        return;
+    }
+    const auto data = doc->root();
+    if (data["action"].str() == "claim") {
+        auto file =
+            agent_cli::takeRequest(identity::cacheDir(_ctx.app.platform()), data["id"].str());
+        if (!file) {
+            done(agent_cli::error(15, "request_unavailable"));
+            return;
+        }
+        dispatchAgentRequest(
+            file->document.root()["args"],
+            file,
+            [file, connection] { return !connection.expired() && file->active(); },
+            [file, done](agent_cli::Result r) {
+                if (file->finish(r))
+                    done({0, R"({"status":"done"})"});
+                else
+                    done(agent_cli::error(15, "response_unavailable"));
+            }
+        );
+        return;
+    }
+    if (data["action"].str() != "workspaces" && data["action"].str() != "status") {
+        done(agent_cli::error(2, "unknown_query"));
+        return;
+    }
+    dispatchAgentRequest(
+        data, {}, [doc, connection] { return !connection.expired(); }, std::move(done)
+    );
+}
+
+void Accounts::dispatchAgentRequest(
+    json::Value                         data,
+    std::shared_ptr<agent_cli::Request> file,
+    prim::Fn<bool()>                    active,
+    prim::Fn<void(agent_cli::Result)>   done
+) {
+    auto &app = _ctx.app.platform();
+    if (data["action"].str() == "workspaces" && data.size() == 1) {
+        json::Writer out;
+        out.beginObject().key("status").value("done").key("workspaces").beginArray();
+        for (const auto &r : _running) {
+            if (!r->slack || !r->live || r->store.workspaceId.empty())
+                continue;
+            net::Url   url;
+            const bool named = url.parse(r->store.workspaceUrl) && url.scheme == "https" &&
+                               url.port == 443 && url.host.ends_with(".slack.com");
+            out.beginObject()
+                .key("id")
+                .value(r->store.workspaceId)
+                .key("name")
+                .value(r->store.workspaceName)
+                .key("host")
+                .value(named ? url.host : "")
+                .key("active")
+                .value(r.get() == _active)
+                .endObject();
+        }
+        out.endArray().endObject();
+        done({0, out.take()});
+        return;
+    }
+    const auto workspace = data["workspace"].str();
+    const auto config    = identity::configDir(app);
+    if (!agent_cli::permitted(config, data)) {
+        done(agent_cli::error(30, "local_write_permission_required"));
+        return;
+    }
+    for (const auto &r : _running) {
+        if (r->slack && r->live && r->store.workspaceId == workspace && !workspace.empty()) {
+            agent_cli::runLive(
+                *r->slack,
+                workspace,
+                data,
+                std::move(done),
+                [active, config, data] { return active() && agent_cli::permitted(config, data); },
+                [active, config, data](json::Value metadata) {
+                    return active() && agent_cli::permittedFile(config, data, metadata);
+                },
+                [file] { return file ? file->openAttachment() : nullptr; }
+            );
+            return;
+        }
+    }
+    done(agent_cli::error(12, "workspace_not_signed_in"));
+}
+#endif
 
 Accounts::Accounts(
     screens::Context &ctx,

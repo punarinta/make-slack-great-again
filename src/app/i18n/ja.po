@@ -2512,6 +2512,58 @@ msgid "Memory"
 msgstr "メモリ"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Agent skill"
+msgstr "エージェントスキル"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Lets Claude Code, Codex and other coding agents on this computer use Slack through msga."
+msgstr "このコンピューター上の Claude Code、Codex などのコーディングエージェントが msga 経由で Slack を使えるようにします。"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Install or update"
+msgstr "インストールまたは更新"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Also replace copies I edited"
+msgstr "自分で編集したコピーも置き換える"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "installed"
+msgstr "インストールしました"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "updated"
+msgstr "更新しました"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "removed"
+msgstr "削除しました"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "could not be written"
+msgstr "書き込めませんでした"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "not installed"
+msgstr "未インストール"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "up to date"
+msgstr "最新です"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "update available"
+msgstr "更新があります"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "edited by you, left as it is"
+msgstr "編集されているため、そのままにしました"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "No coding agent found on this computer."
+msgstr "このコンピューターにコーディングエージェントが見つかりません。"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Runs on"
 msgstr "実行場所"
 

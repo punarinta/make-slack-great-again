@@ -1,4 +1,5 @@
 #include "screens/shell/quick_switcher.h"
+#include "base/sort.h"
 
 #include "base/i18n.h"
 #include "base/str.h"
@@ -185,7 +186,7 @@ QuickSwitcher::Scored scoreAll(
 
 // Best first; equal scores keep `order`.
 std::vector<ConvRef> ranked(QuickSwitcher::Scored scored) {
-    std::stable_sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) {
+    base::stableSort(scored, [](const auto &a, const auto &b) {
         return a.first > b.first;
     });
     std::vector<ConvRef> out;

@@ -5,9 +5,16 @@
 // and Wine; on macOS/Windows run it in a logged-in desktop session.
 //
 // Output is one PASS/FAIL/SKIP line per case; exit status 1 on any FAIL.
+#include "plat/instance.h"
 #include "plat/plat.h"
 #include "plat/testing.h"
 #include "test_util.h"
+
+#ifdef PLAT_TEST_INSTANCE_SOCKET
+#include "core/wire.h"
+#include "freedesktop/instance_socket.h"
+#include <sys/socket.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -1046,10 +1053,13 @@ void caseWindowPosition() {
 
 // Runs a second copy of this program as `--plat-secondary <key> args…`;
 // returns its exit status (-1 = could not start).
-int runSecondary(const std::string &key, const std::vector<std::string> &args) {
+int runSecondary(
+    const std::string &key, const std::vector<std::string> &args, bool background = false
+) {
+    const char *mode = background ? "--plat-forward-only" : "--plat-secondary";
 #if defined(_WIN32)
     auto        quote = [](const std::string &a) { return "\"" + a + "\""; };
-    std::string cmd   = quote(g_self) + " --plat-secondary " + quote(key);
+    std::string cmd   = quote(g_self) + " " + mode + " " + quote(key);
     for (auto &a : args)
         cmd += " " + quote(a);
     std::wstring        wcmd(cmd.begin(), cmd.end()); // args are ASCII here
@@ -1069,7 +1079,7 @@ int runSecondary(const std::string &key, const std::vector<std::string> &args) {
     CloseHandle(pi.hProcess);
     return code == STILL_ACTIVE ? -1 : int(code);
 #else
-    std::vector<std::string> all = {g_self, "--plat-secondary", key};
+    std::vector<std::string> all = {g_self, mode, key};
     all.insert(all.end(), args.begin(), args.end());
     std::vector<char *> argv;
     for (auto &a : all)
@@ -1090,6 +1100,66 @@ int runSecondary(const std::string &key, const std::vector<std::string> &args) {
 #endif
 }
 
+#ifdef PLAT_TEST_INSTANCE_SOCKET
+void checkInstanceRequests(const std::string &key) {
+    // Exercise the real event loop, including a request whose client disconnects
+    // before the app replies. A reused descriptor must never receive the stale reply.
+    const auto frame = [](const char *magic, const std::string &body) {
+        std::string s(magic);
+        core::putU32(s, 1);
+        core::putU32(s, uint32_t(body.size()));
+        return s + body;
+    };
+    std::weak_ptr<void> pending;
+    App::InstanceReply  late;
+    g_app->onInstanceRequest =
+        [&](std::string text, std::weak_ptr<void> alive, App::InstanceReply reply) {
+            if (text == "defer") {
+                pending = std::move(alive);
+                late    = std::move(reply);
+            } else
+                reply(std::move(text));
+        };
+    int fd = linux_instance::connectExisting(key);
+    CHECK(fd >= 0);
+    const auto request = frame("MSGC", "defer");
+    if (fd >= 0) {
+        CHECK(send(fd, request.data(), 3, 0) == 3);
+        pumpFor(20);
+        CHECK(!late);
+        CHECK(send(fd, request.data() + 3, request.size() - 3, 0) == ssize_t(request.size() - 3));
+        CHECK(pumpUntil([&] { return bool(late); }, 1000));
+        CHECK(!pending.expired());
+        close(fd);
+        CHECK(pumpUntil([&] { return pending.expired(); }, 1000));
+    }
+    fd = linux_instance::connectExisting(key);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        if (late)
+            late("stale");
+        for (const std::string body : {"first", "next"}) {
+            const auto msg = frame("MSGC", body);
+            CHECK(send(fd, msg.data(), msg.size(), 0) == ssize_t(msg.size()));
+            std::string response;
+            CHECK(pumpUntil(
+                [&] {
+                    char block[64];
+                    auto n = recv(fd, block, sizeof block, MSG_DONTWAIT);
+                    if (n > 0)
+                        response.append(block, size_t(n));
+                    return response.size() >= msg.size();
+                },
+                1000
+            ));
+            CHECK(response == frame("MSGR", body));
+        }
+        close(fd);
+    }
+    g_app->onInstanceRequest = {};
+}
+#endif
+
 void caseSingleInstance() {
     if (isHeadless()) {
         skip("headless has no cross-process instance channel");
@@ -1102,7 +1172,20 @@ void caseSingleInstance() {
                                                    getpid()
 #endif
                                                );
+    // A background secondary cannot start an absent primary.
+    CHECK(runSecondary(key, {"notify"}, true) == 11);
     CHECK(g_app->claimSingleInstance(key, {}));
+#ifdef PLAT_TEST_INSTANCE_SOCKET
+    checkInstanceRequests(key);
+#endif
+    g_events.clear();
+    CHECK(runSecondary(key, {"notify"}, true) == 0);
+    CHECK(pumpUntil([] { return find(EventType::InstanceActivated) != nullptr; }, 3000));
+    if (const auto *e = find(EventType::InstanceActivated)) {
+        CHECK(e->strings == std::vector<std::string>{"notify"});
+        CHECK(e->activationToken.empty());
+        CHECK(e->text.empty());
+    }
     const bool schemes = std::getenv("PLAT_SELFTEST_ALLOW_REGISTRATION") != nullptr;
     if (schemes)
         CHECK(g_app->registerUrlScheme("plat-selftest"));
@@ -1479,6 +1562,8 @@ static int secondaryMain(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 3 && std::string_view(argv[1]) == "--plat-forward-only")
+        return forwardToInstance(argv[2], std::vector<std::string>(argv + 3, argv + argc)) ? 0 : 11;
     if (argc >= 3 && std::string(argv[1]) == "--plat-secondary")
         return secondaryMain(argc, argv);
     {

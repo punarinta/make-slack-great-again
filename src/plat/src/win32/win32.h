@@ -560,8 +560,9 @@ public:
     HWND     systemWindow() const { return _sysHwnd; }
     // The secondary's half of claimSingleInstance: connect, check the pipe
     // belongs to this user, send, wait for the ack. For win32_tests too.
-    static bool
-    forwardToPrimary(const std::wstring &pipe, const std::string &frame, DWORD timeoutMs);
+    static bool forwardToPrimary(
+        const std::wstring &pipe, const std::string &frame, DWORD timeoutMs, bool activate = true
+    );
 
     static constexpr const wchar_t *kWindowClass = L"plat.window";
 

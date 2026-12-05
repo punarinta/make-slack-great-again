@@ -286,6 +286,9 @@ public:
     // cancels it (done never runs after ~SlackBackend). An auth error also
     // fires onAuthLost (once).
     void api(std::string_view method, std::string form, ApiDone done);
+    // Owned reply, scoped to this running account. A write gets one transport
+    // dispatch even if Slack throttles it, redirects it or rejects its token.
+    void apiOnce(std::string_view method, std::string form, int timeoutMs, OwnedApiDone done);
     // A users.channelSections.* edit: counted while in flight (no list lands
     // meanwhile), a refusal shown in the error banner and set right by a list.
     void sectionCall(

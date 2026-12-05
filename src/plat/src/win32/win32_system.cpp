@@ -12,6 +12,7 @@
 // the kernel closes it with the process). The primary serves the pipe with
 // overlapped I/O whose event sits in the loop's MsgWaitForMultipleObjectsEx,
 // so no thread is involved and it keeps working inside OS modal loops.
+#include "plat/instance.h"
 #include "win32/win32.h"
 
 #include "core/hash.h"
@@ -951,7 +952,7 @@ bool Win32App::claimSingleInstance(std::string_view key, const std::vector<std::
 }
 
 bool Win32App::forwardToPrimary(
-    const std::wstring &pipe, const std::string &frame, DWORD timeoutMs
+    const std::wstring &pipe, const std::string &frame, DWORD timeoutMs, bool activate
 ) {
     const ULONGLONG deadline = GetTickCount64() + timeoutMs;
     auto            left     = [&] {
@@ -1000,9 +1001,11 @@ bool Win32App::forwardToPrimary(
     }
     // Lets the primary raise its window when it handles InstanceActivated:
     // the foreground lock only yields to a process the foreground one names.
-    ULONG pid = 0;
-    if (!GetNamedPipeServerProcessId(h, &pid) || !AllowSetForegroundWindow(pid))
-        AllowSetForegroundWindow(ASFW_ANY);
+    if (activate) {
+        ULONG pid = 0;
+        if (!GetNamedPipeServerProcessId(h, &pid) || !AllowSetForegroundWindow(pid))
+            AllowSetForegroundWindow(ASFW_ANY);
+    }
 
     bool  ok   = true;
     DWORD sent = 0;
@@ -1160,3 +1163,52 @@ void Win32App::teardownSystem() {
 }
 
 } // namespace plat::win32
+
+namespace plat {
+
+namespace {
+
+// The primary's mutex (held open while this handle lives) and its pipe name.
+HANDLE openPrimary(std::string_view key, std::wstring *pipe) {
+    using namespace win32;
+    const UserSid user    = currentUser();
+    DWORD         session = 0;
+    if (user.text.empty() || !ProcessIdToSessionId(GetCurrentProcessId(), &session))
+        return nullptr;
+    *pipe                = instancePipeName(user.text, session, key);
+    const auto mutexName = L"Local\\" + pipe->substr(9);
+    return OpenMutexW(SYNCHRONIZE, FALSE, mutexName.c_str());
+}
+
+} // namespace
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace win32;
+    std::wstring pipe;
+    HANDLE       mutex = openPrimary(key, &pipe);
+    if (!mutex)
+        return false;
+    const bool sent = Win32App::forwardToPrimary(
+        pipe, encodeInstanceMessage({}, args), kInstanceTimeoutMs, false
+    );
+    CloseHandle(mutex);
+    return sent;
+}
+
+bool instanceRunning(std::string_view key) {
+    std::wstring pipe;
+    HANDLE       mutex = openPrimary(key, &pipe);
+    if (mutex)
+        CloseHandle(mutex);
+    return mutex != nullptr;
+}
+
+bool instanceStreams() {
+    return false;
+}
+
+int connectToInstance(std::string_view) {
+    return -1; // the pipe carries launch messages only
+}
+
+} // namespace plat

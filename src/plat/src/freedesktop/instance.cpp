@@ -14,9 +14,10 @@
 // Who is primary is decided under an flock() on a lock file next to the
 // socket: "connect refused → unlink the stale socket → bind" is otherwise a
 // race in which two simultaneous launches can both end up primary.
+#include "plat/instance.h"
 #include "freedesktop/instance.h"
 
-#include "core/hash.h"
+#include "freedesktop/instance_socket.h"
 #include "core/strings.h"
 #include "core/wire.h"
 #include "freedesktop/files.h"
@@ -41,27 +42,10 @@ namespace plat::linux_instance {
 
 namespace {
 
-// The uid of the process at the other end of a Unix socket, or false.
-// getpeereid is the BSDs' (and musl's); glibc has only SO_PEERCRED.
-bool peerUid(int fd, uid_t *uid) {
-#if defined(SO_PEERCRED) && defined(__linux__)
-    ucred     cr{};
-    socklen_t len = sizeof cr;
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &len) != 0)
-        return false;
-    *uid = cr.uid;
-    return true;
-#else
-    gid_t gid;
-    return getpeereid(fd, uid, &gid) == 0;
-#endif
-}
-
 constexpr char     kMagic[4]    = {'P', 'L', 'A', 'T'};
 constexpr uint32_t kVersion     = 1;
 constexpr size_t   kHeader      = 12;      // magic, version, payload length
 constexpr size_t   kMaxPayload  = 1 << 20; // argv of a launch, generously
-constexpr int      kSecondaryMs = 3000;    // send + ack budget for a later launch
 constexpr int      kConnIdleMs  = 5000;    // primary drops a client that stalls
 constexpr size_t   kMaxConns    = 16;
 constexpr char     kAck         = 'A';
@@ -124,50 +108,14 @@ bool privateDir(const std::string &dir) {
     return true;
 }
 
-bool isOurDir(const char *dir) {
-    struct stat st{};
-    return dir && dir[0] == '/' && stat(dir, &st) == 0 && S_ISDIR(st.st_mode) &&
-           st.st_uid == getuid();
-}
-
 std::string socketDir() {
-    const char *rt = std::getenv("XDG_RUNTIME_DIR");
-    if (isOurDir(rt)) {
-        if (const char *fp = std::getenv("FLATPAK_ID"); fp && *fp) {
-            const std::string app = std::string(rt) + "/app/" + fp;
-            if (isOurDir(app.c_str()))
-                return app;
-        }
+    auto rt = runtimeSocketDir(std::getenv("XDG_RUNTIME_DIR"));
+    if (!rt.empty())
         return rt;
-    }
-    const std::string tmp = "/tmp/plat-" + std::to_string(getuid());
+    const std::string tmp = fallbackDir();
     return privateDir(tmp) ? tmp : std::string();
 }
 
-// Key → file name: safe characters only, and short enough for sun_path
-// (108 bytes) even under a long runtime dir; long keys keep a hash suffix so
-// two of them never collide by truncation.
-std::string socketName(std::string_view key) {
-    std::string s;
-    for (char c : key)
-        s += (std::isalnum(uint8_t(c)) || c == '.' || c == '-' || c == '_') ? c : '_';
-    if (s.size() > 40) {
-        const uint64_t h = core::fnv1a(key);
-        char           hex[17];
-        std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)h);
-        s = s.substr(0, 23) + "-" + hex;
-    }
-    return "plat-" + s;
-}
-
-bool makeAddr(const std::string &path, sockaddr_un *a) {
-    std::memset(a, 0, sizeof *a);
-    a->sun_family = AF_UNIX;
-    if (path.size() >= sizeof a->sun_path)
-        return false;
-    std::memcpy(a->sun_path, path.c_str(), path.size());
-    return true;
-}
 
 std::string currentDir() {
     std::vector<char> buf(4096);
@@ -208,10 +156,15 @@ public:
 
 private:
     struct Conn {
-        int         fd    = -1;
-        uint64_t    watch = 0;
-        TimerId     timer = 0;
-        std::string buf;
+        int                   fd    = -1;
+        uint64_t              watch = 0;
+        TimerId               timer = 0;
+        std::string           buf;
+        std::string           output;
+        size_t                sent          = 0;
+        bool                  session       = false;
+        bool                  watchingWrite = false;
+        std::shared_ptr<char> request;
     };
 
     void acceptAll() {
@@ -230,13 +183,8 @@ private:
             Conn *p    = conn.get();
             p->fd      = c;
             p->watch   = _app.watchFd(c, FdRead, [this, c](uint32_t) { readFrom(c); });
-            p->timer   = _app.addTimer(kConnIdleMs, false, [this, c] {
-                if (auto it = _conns.find(c); it != _conns.end()) {
-                    it->second->timer = 0;
-                    drop(*it->second, true);
-                }
-            });
-            _conns[c]  = std::move(conn);
+            timeout(*p, kConnIdleMs);
+            _conns[c] = std::move(conn);
         }
     }
 
@@ -251,13 +199,109 @@ private:
             _conns.erase(fd);
     }
 
+    // Bound stalled frames, unanswered requests and inactive sessions separately.
+    void timeout(Conn &c, int ms) {
+        if (c.timer)
+            _app.cancelTimer(c.timer);
+        c.timer = _app.addTimer(ms, false, [this, fd = c.fd] {
+            if (auto it = _conns.find(fd); it != _conns.end()) {
+                it->second->timer = 0;
+                drop(*it->second, true);
+            }
+        });
+    }
+
+    void watch(Conn &c, bool writing) {
+        if (c.watchingWrite == writing)
+            return;
+        c.watchingWrite = writing;
+        _app.unwatchFd(c.watch);
+        c.watch = _app.watchFd(
+            c.fd, writing ? FdWrite | FdRead : FdRead, [this, fd = c.fd](uint32_t events) {
+                // EOF or a second request while the first response is outstanding.
+                if (events & FdRead)
+                    readFrom(fd);
+                else if (auto it = _conns.find(fd); it != _conns.end())
+                    writeReply(*it->second);
+            }
+        );
+    }
+
+    void writeReply(Conn &c) {
+        while (c.sent < c.output.size()) {
+            const auto n =
+                send(c.fd, c.output.data() + c.sent, c.output.size() - c.sent, MSG_NOSIGNAL);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                if (!c.watchingWrite)
+                    timeout(c, kConnIdleMs);
+                watch(c, true);
+                return;
+            }
+            if (n <= 0) {
+                drop(c, true);
+                return;
+            }
+            c.sent += size_t(n);
+        }
+        // A large response must not pin memory for the duration of an idle session.
+        std::string().swap(c.output);
+        c.sent = 0;
+        watch(c, false);
+        timeout(c, 60000);
+    }
+
+    void query(Conn &c) {
+        if (!_app.onInstanceRequest ||
+            (!c.session && std::count_if(_conns.begin(), _conns.end(), [](const auto &entry) {
+                               return entry.second->session;
+                           }) >= 8)) {
+            drop(c, true);
+            return;
+        }
+        c.session                   = true;
+        c.request                   = std::make_shared<char>();
+        std::weak_ptr<void> active  = c.request;
+        const int           fd      = c.fd;
+        auto                message = c.buf.substr(kHeader);
+        c.buf.clear();
+        _app.onInstanceRequest(
+            std::move(message),
+            active,
+            [this, fd, active, server = std::weak_ptr(_lifetime)](std::string reply) {
+                // The token belongs to this single request, even if the OS reuses its fd.
+                if (server.expired() || active.expired())
+                    return;
+                auto it = _conns.find(fd);
+                if (it == _conns.end() || it->second->request != active.lock())
+                    return;
+                auto &conn = *it->second;
+                conn.request.reset();
+                if (reply.size() > (10u << 20)) {
+                    drop(conn, true);
+                    return;
+                }
+                conn.output.assign("MSGR", 4);
+                putU32(conn.output, kVersion);
+                putU32(conn.output, uint32_t(reply.size()));
+                conn.output += reply;
+                writeReply(conn);
+            }
+        );
+        // Synchronous workspace queries have already sent their response.
+        if (auto it = _conns.find(fd); it != _conns.end() && it->second->request)
+            timeout(*it->second, 3601000);
+    }
+
     void readFrom(int fd) {
         auto it = _conns.find(fd);
         if (it == _conns.end())
             return;
-        Conn &c   = *it->second;
-        bool  eof = false;
-        char  chunk[4096];
+        Conn      &c          = *it->second;
+        bool       eof        = false;
+        const bool firstBytes = c.buf.empty();
+        char       chunk[4096];
         for (;;) {
             const ssize_t n = read(fd, chunk, sizeof chunk);
             if (n > 0) {
@@ -274,7 +318,27 @@ private:
                 eof = true;
             break;
         }
+        if (c.request || !c.output.empty()) {
+            drop(c, true);
+            return;
+        }
         if (c.buf.size() >= kHeader) {
+            if (c.buf.compare(0, 4, "MSGC") == 0) {
+                const size_t len = getU32(c.buf.data() + 8);
+                if (getU32(c.buf.data() + 4) != kVersion || len > 96 * 1024 ||
+                    c.buf.size() > kHeader + len || eof) {
+                    drop(c, true);
+                } else if (c.buf.size() == kHeader + len) {
+                    query(c);
+                } else if (firstBytes && c.session) {
+                    timeout(c, kConnIdleMs);
+                }
+                return;
+            }
+            if (c.session) {
+                drop(c, true);
+                return;
+            }
             const bool good =
                 std::memcmp(c.buf.data(), kMagic, 4) == 0 && getU32(c.buf.data() + 4) == kVersion;
             const uint32_t len = getU32(c.buf.data() + 8);
@@ -301,6 +365,8 @@ private:
         }
         if (eof || c.buf.size() > kHeader + kMaxPayload)
             drop(c, true);
+        else if (firstBytes && c.session && !c.buf.empty())
+            timeout(c, kConnIdleMs);
     }
 
     void deliver(std::string cwd, std::string token, std::vector<std::string> args) {
@@ -320,6 +386,7 @@ private:
     }
 
     BackendApp                          &_app;
+    std::shared_ptr<char>                _lifetime = std::make_shared<char>();
     int                                  _fd;
     std::string                          _path;
     dev_t                                _dev   = 0;
@@ -332,16 +399,18 @@ private:
 
 // Hand our launch to the primary on the connected socket; true once it
 // acknowledged. Blocking with timeouts: this runs before the app does anything.
-bool forward(int fd, const std::vector<std::string> &args) {
+bool forward(int fd, const std::vector<std::string> &args, bool activate = true) {
     timeval tv{kSecondaryMs / 1000, (kSecondaryMs % 1000) * 1000};
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     std::string token;
-    if (const char *t = std::getenv("XDG_ACTIVATION_TOKEN"); t && *t)
-        token = t;
-    else if (const char *s = std::getenv("DESKTOP_STARTUP_ID"); s && *s)
-        token = s;
-    const std::string msg = encode(currentDir(), token, args);
+    if (activate) {
+        if (const char *t = std::getenv("XDG_ACTIVATION_TOKEN"); t && *t)
+            token = t;
+        else if (const char *s = std::getenv("DESKTOP_STARTUP_ID"); s && *s)
+            token = s;
+    }
+    const std::string msg = encode(activate ? currentDir() : "", token, args);
     for (size_t off = 0; off < msg.size();) {
         const ssize_t n = send(fd, msg.data() + off, msg.size() - off, MSG_NOSIGNAL);
         if (n < 0 && errno == EINTR)
@@ -616,3 +685,32 @@ bool registerUrlScheme(BackendApp &app, std::string_view schemeIn) {
 }
 
 } // namespace plat::linux_instance
+
+namespace plat {
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace linux_instance;
+    const int fd = connectExisting(key);
+    if (fd < 0)
+        return false;
+    const bool sent = forward(fd, args, false);
+    close(fd);
+    return sent;
+}
+
+bool instanceStreams() {
+    return true;
+}
+
+int connectToInstance(std::string_view key) {
+    return linux_instance::connectExisting(key);
+}
+
+bool instanceRunning(std::string_view key) {
+    const int fd = connectToInstance(key);
+    if (fd >= 0)
+        close(fd);
+    return fd >= 0;
+}
+
+} // namespace plat

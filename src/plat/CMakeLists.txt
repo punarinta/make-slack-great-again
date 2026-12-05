@@ -122,6 +122,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME MATCHES "BSD")
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(PLAT_XKB REQUIRED IMPORTED_TARGET xkbcommon)
         target_sources(plat PRIVATE src/freedesktop/xkb_keyboard.cpp src/freedesktop/instance.cpp
+            src/freedesktop/instance_socket.cpp
             src/freedesktop/xdg_dirs.cpp src/freedesktop/cursor_names.cpp src/freedesktop/posix_app.cpp)
         # D-Bus desktop services (tray, notifications, badge, portal) shared by
         # both backends; src/freedesktop/services.cmake replaces the stub.

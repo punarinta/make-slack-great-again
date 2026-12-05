@@ -2,6 +2,7 @@
 // roster scans, transcripts into the Store, typing, history and threads, the
 // timers (see backend.h).
 #include "app/claude/backend.h"
+#include "base/sort.h"
 
 #include "app/claude/approvals.h"
 #include "app/claude/progress.h"
@@ -1384,7 +1385,7 @@ std::vector<Backend::Visible> Backend::visibleList(Tracked &t, Ts renderFrom) {
         branched = true;
     }
     if (branched)
-        std::stable_sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
+        base::stableSort(out, [](const Visible &a, const Visible &b) {
             return a.ts < b.ts;
         });
     applyReactions(t.convId, out);
@@ -1636,7 +1637,7 @@ Backend::subagentList(Tracked &t, Ts root, const std::vector<Visible> &shown) {
             out.push_back(std::move(v));
         }
     }
-    std::stable_sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
+    base::stableSort(out, [](const Visible &a, const Visible &b) {
         return a.ts < b.ts;
     });
     // Two transcripts, one list: a relayed reply and a subagent record in the
@@ -1770,7 +1771,7 @@ std::unordered_set<std::string> Backend::detectForks() {
             continue;
         keyed.emplace_back(familyKey(items.front()), &t);
     }
-    std::stable_sort(keyed.begin(), keyed.end(), byFirst);
+    base::stableSort(keyed, byFirst);
     std::unordered_set<std::string>     changed; // parents whose threads changed
     std::unordered_set<const Tracked *> placed;  // forks whose parent and root are set
     const auto                          setFork = [&](Tracked &f, const Tracked &parent, int at) {
@@ -1799,7 +1800,7 @@ std::unordered_set<std::string> Backend::detectForks() {
             keyed[k].second->inFamily = true;
             byAge.emplace_back(bornMicros(keyed[k].second->transcriptPath), keyed[k].second);
         }
-        std::stable_sort(byAge.begin(), byAge.end(), byFirst);
+        base::stableSort(byAge, byFirst);
         for (size_t i = 1; i < byAge.size(); ++i) {
             Tracked &f      = *byAge[i].second;
             Tracked *parent = nullptr;

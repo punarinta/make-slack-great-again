@@ -1,4 +1,5 @@
 #include "app/cache/workspace_cache.h"
+#include "app/cache/workspace_format.h"
 
 #include "app/identity.h"
 #include "app/model/jobs.h"
@@ -7,6 +8,7 @@
 #include "base/log.h"
 #include "base/str.h"
 #include "base/thread.h"
+#include "net/net.h"
 #include "plat/plat.h"
 
 #include <atomic>
@@ -23,7 +25,6 @@ using model::UserRef;
 
 namespace {
 
-constexpr int64_t kVersion = 1;
 
 // clearAll() calls so far: a cache opened before the last one writes nothing
 // (workers check it too).
@@ -938,6 +939,24 @@ void WorkspaceCache::writePending() {
     }
     const model::Store &s = _store;
     if (dirty & kConvs) {
+        // A permalink identifies a workspace by hostname. Keep just its public identity
+        // with the cached roster so a reader can verify links while the app is closed.
+        net::Url url;
+        if (s.workspaceId.starts_with("T") && url.parse(s.workspaceUrl) && url.scheme == "https" &&
+            url.port == 443 && url.host.ends_with(".slack.com")) {
+            json::Writer identity;
+            identity.beginObject()
+                .key("v")
+                .value(kVersion)
+                .key("id")
+                .value(s.workspaceId)
+                .key("name")
+                .value(s.workspaceName)
+                .key("host")
+                .value(url.host)
+                .endObject();
+            write("workspace.json", identity.take());
+        }
         // {"v":1,"c":[record,…]}, each record hashed as it goes: a later
         // Meta that leaves a record as it is writes nothing.
         json::Writer w;

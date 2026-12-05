@@ -80,7 +80,8 @@ private:
 // false ends the exchange with error "sink". `progress` counts those bytes.
 using Progress = prim::Fn<void(int64_t received, int64_t total)>;
 inline Handler *bodySink(const Request &req, int status) {
-    return req.handler && req.handler->streamBody && status >= 200 && status < 300
+    return req.handler && req.handler->streamBody &&
+                   ((status >= 200 && status < 300) || req.handler->streamErrors)
                ? req.handler.get()
                : nullptr;
 }

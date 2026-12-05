@@ -7,6 +7,7 @@
 // notifications and Apple Events are dispatched from the main run loop
 // (inside pump()'s -nextEventMatchingMask:), fd watches are CFFileDescriptor
 // sources, and the one thing on its own queue — the path monitor — posts.
+#include "plat/instance.h"
 #include "cocoa/cocoa_internal.h"
 
 #include "core/hash.h"
@@ -844,3 +845,37 @@ bool CocoaApp::simulateSystemEvent(EventType type, bool online) {
 #endif
 
 } // namespace plat::cocoa
+
+namespace plat {
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace cocoa;
+    const auto path = socketPathFor(key);
+    if (path.empty())
+        return false;
+    std::vector<std::string> strings(1); // empty working directory in the instance frame
+    strings.insert(strings.end(), args.begin(), args.end());
+    return forwardToPrimary(path, strings) == Forward::Sent;
+}
+
+bool instanceRunning(std::string_view key) {
+    using namespace cocoa;
+    const auto path = socketPathFor(key);
+    const int  fd   = path.empty() ? -1 : socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return false;
+    sockaddr_un a    = unixAddr(path);
+    const bool  live = connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+    close(fd);
+    return live;
+}
+
+bool instanceStreams() {
+    return false;
+}
+
+int connectToInstance(std::string_view) {
+    return -1; // the socket carries launch messages only
+}
+
+} // namespace plat
