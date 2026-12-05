@@ -17,11 +17,14 @@ Supported SVG subset — everything the icons in gfx/ui use, plus a little:
   <svg viewBox>, <g>, <path d> (all commands incl. arcs), <circle>, <ellipse>,
   <rect x y width height rx ry>, <line>, <polyline>, <polygon>;
   fill / stroke (none | currentColor | #rgb | #rrggbb), stroke-width,
-  transform (matrix/translate/scale/rotate). Anything else is reported.
+  transform (matrix/translate/scale/rotate). Anything else fails the run,
+  and nothing is written: an icon never silently loses a part.
 
 Blob format, per icon (offsets[i] .. offsets[i+1]):
-  varint viewBox width, height (in 1/UNIT viewBox units)
-  items: flags byte (1 fill, 2 stroke, 4 literal colour)
+  varint viewBox width, height (in 1/UNIT viewBox units); a lone 0 instead
+         means the usual DEFAULT_SIZE x DEFAULT_SIZE (no real size is 0)
+  items: flags byte (1 fill, 2 stroke, 4 literal colour,
+                     8 stroke width is DEFAULT_STROKE: no width varint)
          [varint stroke width] [4 bytes ARGB, big-endian]
          ops until End: byte = op | (repeat - 1) << 3, op in
            0 M x y, 1 L x y, 2 C x1 y1 x2 y2 x y, 3 Z, 4 circle cx cy r, 5 End
@@ -35,6 +38,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 UNIT = 32  # quantisation: 1/32 viewBox unit = 1/64 px at 48 physical px per 24 units
+DEFAULT_SIZE = 24 * UNIT   # the viewBox nearly every icon has (lucide's 0 0 24 24)
+DEFAULT_STROKE = 2 * UNIT  # and its stroke-width
 
 OP_M, OP_L, OP_C, OP_Z, OP_CIRCLE, OP_END = range(6)
 SVG_NS = '{http://www.w3.org/2000/svg}'
@@ -458,8 +463,14 @@ def varint(v, out):
 
 def encode(vb, items):
     out = bytearray()
-    varint(round(vb[2] * UNIT), out)
-    varint(round(vb[3] * UNIT), out)
+    w, h = round(vb[2] * UNIT), round(vb[3] * UNIT)
+    if w <= 0 or h <= 0:
+        raise ValueError(f'empty viewBox {vb}')
+    if w == h == DEFAULT_SIZE:
+        out.append(0)
+    else:
+        varint(w, out)
+        varint(h, out)
     pen = [0, 0]
 
     def coord(axis, v):
@@ -468,52 +479,66 @@ def encode(vb, items):
         pen[axis] = q
         varint(((-d) << 1) - 1 if d < 0 else d << 1, out)
 
+    # One colour per item: fill and stroke only share an item when they agree
+    # (bookmark-filled); otherwise split into two items.
+    parts = []  # (fill, stroke, quantised width, ops)
     for fill, stroke, width, ops in items:
         if fill is None and stroke is None:
             continue
-        # One colour per item: fill and stroke only share an item when they
-        # agree (bookmark-filled); otherwise split into two items.
-        parts = []
+        sw = round(width * UNIT)
         if fill is not None and stroke is not None and fill != stroke:
-            parts = [(fill, None), (None, stroke)]
+            parts += [(fill, None, sw, ops), (None, stroke, sw, ops)]
         else:
-            parts = [(fill, stroke)]
-        for f, s in parts:
-            col = f if f is not None else s
-            flags = (1 if f is not None else 0) | (2 if s is not None else 0) | (4 if col != 'cur' else 0)
-            out.append(flags)
-            if s is not None:
-                varint(round(width * UNIT), out)
-            if col != 'cur':
-                out.extend(col.to_bytes(4, 'big'))
-            j = 0
-            while j < len(ops):
-                op = ops[j]
-                k = op[0]
-                if k in 'LC':
-                    n = 1
-                    while j + n < len(ops) and ops[j + n][0] == k and n < 32:
-                        n += 1
-                    out.append((OP_L if k == 'L' else OP_C) | ((n - 1) << 3))
-                    for o in ops[j:j + n]:
-                        for t in range(1, len(o), 2):
-                            coord(0, o[t])
-                            coord(1, o[t + 1])
-                    j += n
-                    continue
-                if k == 'M':
-                    out.append(OP_M)
-                    coord(0, op[1])
-                    coord(1, op[2])
-                elif k == 'Z':
-                    out.append(OP_Z)
-                elif k == 'O':
-                    out.append(OP_CIRCLE)
-                    coord(0, op[1])
-                    coord(1, op[2])
-                    varint(round(op[3] * UNIT), out)
-                j += 1
-            out.append(OP_END)
+            parts.append((fill, stroke, sw, ops))
+    # Consecutive stroke-only items of one colour and width become one item:
+    # drawIcon rasterises such a run together anyway, so the pixels are the
+    # same and each merged item saves its flags, width and End bytes.
+    merged = []
+    for part in parts:
+        prev = merged[-1] if merged else None
+        if (prev and part[0] is None and prev[0] is None
+                and (part[1], part[2]) == (prev[1], prev[2])):
+            merged[-1] = (None, prev[1], prev[2], prev[3] + part[3])
+        else:
+            merged.append(part)
+    for f, s, sw, ops in merged:
+        col = f if f is not None else s
+        flags = (1 if f is not None else 0) | (2 if s is not None else 0) | (4 if col != 'cur' else 0)
+        if s is not None and sw == DEFAULT_STROKE:
+            flags |= 8
+        out.append(flags)
+        if s is not None and sw != DEFAULT_STROKE:
+            varint(sw, out)
+        if col != 'cur':
+            out.extend(col.to_bytes(4, 'big'))
+        j = 0
+        while j < len(ops):
+            op = ops[j]
+            k = op[0]
+            if k in 'LC':
+                n = 1
+                while j + n < len(ops) and ops[j + n][0] == k and n < 32:
+                    n += 1
+                out.append((OP_L if k == 'L' else OP_C) | ((n - 1) << 3))
+                for o in ops[j:j + n]:
+                    for t in range(1, len(o), 2):
+                        coord(0, o[t])
+                        coord(1, o[t + 1])
+                j += n
+                continue
+            if k == 'M':
+                out.append(OP_M)
+                coord(0, op[1])
+                coord(1, op[2])
+            elif k == 'Z':
+                out.append(OP_Z)
+            elif k == 'O':
+                out.append(OP_CIRCLE)
+                coord(0, op[1])
+                coord(1, op[2])
+                varint(round(op[3] * UNIT), out)
+            j += 1
+        out.append(OP_END)
     return bytes(out)
 
 
@@ -558,6 +583,8 @@ def main():
             '// Path data for drawIcon() (format: src/tools/icons.py).',
             'namespace iconData {',
             f'constexpr int kUnit = {UNIT}; // quanta per viewBox unit',
+            f'constexpr int kDefaultSize = {DEFAULT_SIZE}; // viewBox side when the blob says 0',
+            f'constexpr int kDefaultStroke = {DEFAULT_STROKE}; // stroke width when flags has 8',
             f'extern const uint8_t  kData[{len(blob)}];',
             f'extern const {otype} kOffsets[{len(offsets)}];',
             '} // namespace iconData', '', '} // namespace gfx', '']
@@ -573,6 +600,11 @@ def main():
         cpp.append('    ' + ', '.join(str(o) for o in offsets[i:i + 16]) + ',')
     cpp += ['};', '', '} // namespace gfx', '']
 
+    if warnings:
+        for w in sorted(set(warnings)):
+            print('icons: error:', w, file=sys.stderr)
+        print('icons: nothing written; fix the SVGs or teach icons.py the feature', file=sys.stderr)
+        return 1
     os.makedirs(dst, exist_ok=True)
     for fn, lines in (('icons_generated.h', hdr), ('icons_generated.cpp', cpp)):
         p = os.path.join(dst, fn)
@@ -582,8 +614,6 @@ def main():
             with open(p, 'w') as fh:
                 fh.write(text)
     print(f'icons: {len(names)} icons, {len(blob)} bytes of path data')
-    for w in sorted(set(warnings)):
-        print('  warning:', w)
     return 0
 
 
