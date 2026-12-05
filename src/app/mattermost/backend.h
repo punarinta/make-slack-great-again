@@ -51,6 +51,7 @@ public:
     void         loadThread(model::ConvRef conv, model::Ts root, Done done) override;
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
+    Service      service() const override { return Service::Mattermost; }
 
     // Collapsed threads: the sidebar's Threads page and entry, read marks
     // and following, all kept by the server per team.

@@ -1235,6 +1235,33 @@ TEST("actions: one-click reactions go in my skin tone and find mine under any to
     CHECK((names() == V{"raised_hands"}));
 }
 
+// A workspace of any service (the picker asks the backend which).
+struct ServiceBackend : fake::FakeBackend {
+    using fake::FakeBackend::FakeBackend;
+    Service svc = Service::Slack;
+    Service service() const override { return svc; }
+};
+
+TEST("emoji picker: custom emoji sit under the workspace's service mark") {
+    model::Store   store;
+    ServiceBackend backend{store, app().platform()};
+    ImageCache     images{app().platform()};
+    Context        ctx{app(), store, backend, images};
+    store.setCustomEmoji("partyparrot", asset("avatars/mira.png"));
+    // The last tab is Custom's.
+    auto customTab = [&] {
+        EmojiPicker p(ctx, [](const std::string &) {});
+        CHECK_STR(p.sections().back(), "Custom");
+        return p.tabIcon(p.tabCount() - 1);
+    };
+    CHECK(customTab() == gfx::Icon::SlackMark);
+    backend.svc = model::Backend::Service::Mattermost;
+    CHECK(customTab() == gfx::Icon::MattermostMark);
+    // A service without a mark of its own: a generic one.
+    backend.svc = model::Backend::Service::Other;
+    CHECK(customTab() == gfx::Icon::Sparkles);
+}
+
 TEST("thread: an agent's thread of a link has a chip back to the Slack thread") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
