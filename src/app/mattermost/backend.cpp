@@ -51,6 +51,9 @@ constexpr int     kUploadTimeoutMs      = 300000;
 constexpr int     kThreadsPageSize      = 10;
 constexpr int     kThreadCardReplies    = 2;
 constexpr int     kThreadsTotalsDelayMs = 500;
+// A view arriving this soon after "Mark unread" here is our own from
+// before it, echoed back.
+constexpr int64_t kUnreadEchoMs         = 5000;
 
 std::string own(json::Value v) {
     return std::string(v.str());
@@ -237,6 +240,9 @@ struct Backend::Impl {
     std::vector<TypingMark>              typing;
     std::unordered_map<ConvRef, int64_t> typingSent;
     std::unordered_map<ConvRef, bool>    readPending; // conv → a view to send
+    // conv → when (ms, our clock) it was marked unread here: the server's
+    // echo of a view sent before that must not read it again (viewedElsewhere).
+    std::unordered_map<ConvRef, int64_t> markedUnreadAt;
 
     Impl(Backend &owner, model::Store &st, plat::App &a, net::Client &c)
         : b(owner), store(st), app(a), client(c) {
@@ -1612,6 +1618,10 @@ struct Backend::Impl {
             setStatus(data["user_id"].str(), data["status"].str(), true);
         else if (ev == "channel_viewed")
             viewedElsewhere(data["channel_id"].str(), 0);
+        else if (ev == "post_unread")
+            unreadElsewhere(
+                chId.empty() ? data["channel_id"].str() : chId, data["last_viewed_at"].integer()
+            );
         else if (ev == "multiple_channels_viewed") {
             for (json::Value t : data["channel_times"])
                 viewedElsewhere(t.key(), t.integer());
@@ -1712,10 +1722,41 @@ struct Backend::Impl {
         const ConvRef c = store.findConversation(id);
         if (c == kNoConv)
             return;
+        // Marked unread here just now: a view arriving this soon is our own
+        // from before the mark, echoed back (by arrival, not the server's
+        // time: its clock isn't ours), and doesn't undo it.
+        if (const auto it = markedUnreadAt.find(c); it != markedUnreadAt.end()) {
+            if (base::nowMicros() / 1000 - it->second < kUnreadEchoMs) {
+                LOG_INFO("mattermost", "ignored a view of a channel marked unread here");
+                return;
+            }
+            markedUnreadAt.erase(it);
+        }
         const Ts upTo =
             ms ? ms * 1000 + 999 : std::max(store.conversation(c).latest, base::nowMicros());
         if (upTo > store.conversation(c).lastRead)
             store.markRead(c, upTo);
+    }
+
+    // Marked unread on the server (here, or another client): the cursor
+    // goes back to just after `ms`.
+    void unreadElsewhere(std::string_view id, int64_t ms) {
+        const ConvRef c = store.findConversation(id);
+        if (c != kNoConv && ms > 0 && ms * 1000 + 999 < store.conversation(c).lastRead)
+            store.markUnread(c, (ms + 1) * 1000);
+    }
+
+    // "Mark unread": the cursor goes back here at once, then on the server.
+    // A view still waiting to go out would read it again: it's dropped.
+    void markUnread(ConvRef c, Ts ts) {
+        readPending.erase(c);
+        markedUnreadAt[c]     = base::nowMicros() / 1000;
+        const std::string &id = postId(ts);
+        if (!id.empty()) // a failure is logged with the others (api)
+            fire("POST", str::concat({"/users/", meId(), "/posts/", id, "/set_unread"}));
+        else
+            LOG_WARN("mattermost", "mark unread: no post id for the message, only marked here");
+        store.markUnread(c, ts);
     }
 
     // A live post: parsed from its JSON string, its channel loaded first
@@ -2010,6 +2051,7 @@ struct Backend::Impl {
     // ── Read marks ──────────────────────────────────────────────────────────
     void markRead(ConvRef c) {
         readPending[c] = true;
+        markedUnreadAt.erase(c); // read here again: views count once more
         if (readTimer)
             return;
         readTimer = app.addTimer(kReadDelayMs, false, [this] {
@@ -2347,10 +2389,7 @@ void Backend::markRead(model::ConvRef conv, model::Ts ts) {
 }
 
 void Backend::markUnread(model::ConvRef conv, model::Ts ts) {
-    const std::string &id = _impl->postId(ts);
-    if (!id.empty())
-        _impl->fire("POST", str::concat({"/users/", _creds.userId, "/posts/", id, "/set_unread"}));
-    _store.markUnread(conv, ts);
+    _impl->markUnread(conv, ts);
 }
 
 void Backend::setStarred(model::ConvRef conv, bool starred) {
