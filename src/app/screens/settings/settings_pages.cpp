@@ -740,7 +740,7 @@ void SettingsDialog::buildSystem() {
 
     // The tray is the menu bar's status item on macOS, so it says so there.
 #ifdef __APPLE__
-    heading(_content, "macOS");
+    heading(_content, tr("Menu bar"));
 #else
     heading(_content, tr("Window"));
 #endif

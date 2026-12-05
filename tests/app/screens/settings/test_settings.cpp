@@ -545,7 +545,7 @@ TEST("settings: the pages and their sections, in order") {
           "Use tray",
           "Minimize to tray",
 #else
-          "macOS",
+          "Menu bar",
           "Keep msga in the menu bar",
 #endif
           "Presence",

@@ -2334,6 +2334,10 @@ msgstr "アップデートをダウンロード中… %1%"
 msgid "Check failed: %1"
 msgstr "確認に失敗しました: %1"
 
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Menu bar"
+msgstr "メニューバー"
+
 #: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
 msgid "Window"
 msgstr "ウィンドウ"
