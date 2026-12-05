@@ -429,6 +429,32 @@ TEST("sidebar_model: appBadge — DMs and mentions count; the dot only for \"All
     CHECK_FALSE(appBadge(sumAttention({}), true).dot);
 }
 
+TEST("sidebar_model: railDot — blue for any sidebar-bold channel only with \"All unread\"") {
+    Store   s;
+    ConvRef quiet                = addChannel(s, "C1");
+    s.conversation(quiet).unread = 4;
+    s.conversation(quiet).notify = NotifyLevel::Mentions; // mentions only, no mention
+
+    // Bold in the sidebar, but not at "All new messages": no dot by level.
+    Attention att = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(railDot(att, false) == 0);
+    CHECK(railDot(att, true) == 1);
+    // Not bold in the sidebar (highlighting mentions-only channels off): none either way.
+    att = workspaceAttention(s, NotifyLevel::All, 1'000'000, false);
+    CHECK(railDot(att, true) == 0);
+    // A mention is red either way.
+    s.conversation(quiet).mentions = 1;
+    att                            = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(railDot(att, false) == 2);
+    CHECK(railDot(att, true) == 2);
+    // A channel at "All new messages" is blue either way.
+    s.conversation(quiet).mentions = 0;
+    s.conversation(quiet).notify   = NotifyLevel::All;
+    att                            = workspaceAttention(s, NotifyLevel::Mentions, 1'000'000);
+    CHECK(railDot(att, false) == 1);
+    CHECK(railDot(att, true) == 1);
+}
+
 TEST("sidebar_model: redCount — muted/stale are 0, a DM's unread vs. a channel's mentions") {
     Store         s;
     const int64_t now = 1'000'000;

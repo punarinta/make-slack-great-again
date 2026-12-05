@@ -3627,6 +3627,7 @@ void Shell::updateAttention() {
     const model::Store      &open     = _ctx.store();
     const model::NotifyLevel fallback = defaultLevel();
     const bool               bold     = _settings.boldMentionsOnly;
+    const bool               allUnread = _settings.railDotLevel == 0;
     std::vector<Attention>   unmuted;
     bool                     attached = false;
     for (const auto &r : _running) {
@@ -3639,14 +3640,14 @@ void Shell::updateAttention() {
             r->dirty = false;
         }
         if (RailTile *t = _wsStack->find(r->key))
-            t->setDot(r->att.dot());
+            t->setDot(railDot(r->att, allUnread));
         if (!r->store->workspaceMuted)
             unmuted.push_back(r->att);
     }
     if (!attached && _signedIn) { // the demo, tests: the open Store alone
         const Attention a = workspaceAttention(open, fallback, _ctx.backend().nowSecs(), bold);
         if (RailTile *t = _wsStack->find(_activeKey))
-            t->setDot(a.dot());
+            t->setDot(railDot(a, allUnread));
         if (!open.workspaceMuted)
             unmuted.push_back(a);
     }
