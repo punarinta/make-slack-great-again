@@ -129,7 +129,8 @@ bool isWake(NSEvent *ev) {
 }
 
 NSString *const kAppMenuMark = @"plat.appMenuItem"; // setAppMenuItems' own
-NSString *const kBarMenuMark = @"plat.barMenu";     // setMenuBarMenus' own
+NSString *const kBarMenuMark  = @"plat.barMenu";    // setMenuBarMenus' own
+NSString *const kHelpMenuMark = @"plat.helpMenu";   // setHelpMenu's
 
 // A menu of plat items whose choices go to the app delegate (AppMenuItem).
 NSMenu *appMenuFrom(NSString *title, const std::vector<MenuItem> &items) {
@@ -665,6 +666,21 @@ void CocoaApp::setMenuBarMenus(std::vector<MenuItem> menus) {
         mi.representedObject = kBarMenuMark;
         [bar insertItem:mi atIndex:at++];
     }
+}
+
+void CocoaApp::setHelpMenu(MenuItem menu) {
+    NSMenu *bar = NSApp.mainMenu;
+    if (!bar || menu.kind != MenuItem::Kind::Submenu)
+        return;
+    for (NSMenuItem *mi in [bar.itemArray copy])
+        if ([mi.representedObject isEqual:kHelpMenuMark])
+            [bar removeItem:mi];
+    NSString   *title    = [NSString stringWithUTF8String:menu.label.c_str()] ?: @"";
+    NSMenuItem *mi       = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+    mi.submenu           = appMenuFrom(title, menu.children);
+    mi.representedObject = kHelpMenuMark;
+    [bar addItem:mi]; // after Window, where every Mac app keeps it
+    NSApp.helpMenu = mi.submenu;
 }
 
 void CocoaApp::setAppMenuItems(std::vector<MenuItem> items) {

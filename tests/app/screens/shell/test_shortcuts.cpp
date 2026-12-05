@@ -1242,3 +1242,52 @@ TEST("text size: View → Font size in the menu bar applies at once") {
     CHECK(h.settings.fontSize == 1);
     CHECK(app().userTextScale() == 1.f);
 }
+
+// ── Help menu ───────────────────────────────────────────────────────────────
+
+namespace {
+// How many shown texts read `text` in `v`'s tree.
+int countText(ui::View *v, const std::string &text) {
+    if (!v->visible())
+        return 0;
+    int n = v->role() == ui::Role::Text && static_cast<ui::Label *>(v)->text() == text;
+    for (size_t i = 0; i < v->childCount(); ++i)
+        n += countText(v->child(i), text);
+    return n;
+}
+} // namespace
+
+TEST("help menu: Keyboard shortcuts opens the table over the conversation") {
+    Harness h;
+    // The first row the panel lists, by its action's name.
+    std::string first;
+    for (size_t i = 0; i < shell::shortcuts::tableSize() && first.empty(); ++i)
+        if (shell::shortcuts::table()[i].inHelp)
+            first = shell::shortcuts::table()[i].label;
+    CHECK(!h.win->topPopup());
+    // Shell's kAppMenuShortcuts; a second choice keeps the one dialog.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    ui::Popup *p = h.win->topPopup();
+    CHECK(p);
+    if (p)
+        CHECK(countText(p, first) == 1);
+    CHECK(h.sh->current() == h.conv("C0DESIGN")); // the conversation stays open
+    if (p)
+        p->close();
+    pump();
+    // Closed, it opens again.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    CHECK(h.win->topPopup());
+}
+
+TEST("help menu: the website opens msga.app") {
+    Harness h;
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 22}); // kAppMenuWebsite
+    std::string url;
+    CHECK(hooks().lastOpenedUrl(&url));
+    CHECK_STR(url, "https://msga.app");
+}

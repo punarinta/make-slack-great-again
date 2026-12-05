@@ -752,10 +752,37 @@ public:
     Ts              root     = 0;
 };
 
+// The shortcuts table's rows (shortcuts.h inHelp rows, in table order),
+// added to `into`: each an action name and its keys as chips. The welcome
+// screen and Help → Keyboard shortcuts both list them.
+std::vector<View *> addShortcutRows(View *into) {
+    std::vector<View *> rows;
+    for (size_t i = 0; i < shortcuts::tableSize(); ++i) {
+        const shortcuts::Def &d = shortcuts::table()[i];
+        if (!d.inHelp)
+            continue;
+        auto *row = into->add<View>();
+        row->style().row().height(36).spacing(8).items(Align::Center);
+        row->add<Label>(tr(d.label), Font::Body)->style().flex(1);
+        bool first = true;
+        for (const std::string &k : shortcuts::keyChips(d.id)) {
+            if (!first)
+                row->add<Label>("+", Font::Small, C::Border);
+            first      = false;
+            auto *chip = row->add<View>();
+            chip->setBackground(C::Hover, 5);
+            chip->setBorder(C::Border);
+            chip->style().padding(9, 3);
+            chip->add<Label>(k, Font::Caption);
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
 // The welcome screen: "Keyboard shortcuts", generated from the table
-// (shortcuts.h inHelp rows, in table order), each row an action name and its
-// keys as chips. Rows that do not fit drop from the bottom (the table lists
-// them in descending usefulness) instead of being clipped.
+// (addShortcutRows). Rows that do not fit drop from the bottom (the table
+// lists them in descending usefulness) instead of being clipped.
 class ShortcutsPanel final : public View {
 public:
     ShortcutsPanel() {
@@ -772,27 +799,7 @@ public:
     void rebuild() {
         while (_content->childCount() > 2)
             _content->remove(_content->child(2));
-        _rows.clear();
-        for (size_t i = 0; i < shortcuts::tableSize(); ++i) {
-            const shortcuts::Def &d = shortcuts::table()[i];
-            if (!d.inHelp)
-                continue;
-            auto *row = _content->add<View>();
-            row->style().row().height(36).spacing(8).items(Align::Center);
-            row->add<Label>(tr(d.label), Font::Body)->style().flex(1);
-            bool first = true;
-            for (const std::string &k : shortcuts::keyChips(d.id)) {
-                if (!first)
-                    row->add<Label>("+", Font::Small, C::Border);
-                first      = false;
-                auto *chip = row->add<View>();
-                chip->setBackground(C::Hover, 5);
-                chip->setBorder(C::Border);
-                chip->style().padding(9, 3);
-                chip->add<Label>(k, Font::Caption);
-            }
-            _rows.push_back(row);
-        }
+        _rows = addShortcutRows(_content);
         invalidateLayout();
     }
     void layout() override {
@@ -1415,6 +1422,8 @@ Shell::~Shell() {
     // may answer a store change once the tree below is cleared.
     _ctx.store.unobserve(_observer);
     _ctx.app.cancelTimer(_textScaleTimer);
+    if (_shortcutsDlg)
+        _shortcutsDlg->onClosed = nullptr;
     // Settings' own window goes first, without telling us it closed.
     _ctx.app.cancelTimer(_settingsWinTimer);
     if (_settingsWin) {
@@ -3450,6 +3459,7 @@ void Shell::setUpdater(update::Updater *u) {
     if (_updater)
         _updater->unlisten(_updateListener);
     _updater = u;
+    rebuildMenuBar(); // Help → Check for updates comes and goes with it
     if (!u)
         return;
     _updateListener = u->listen([this](const update::Updater::Event &e) {
@@ -3540,6 +3550,14 @@ void Shell::handleAppEvent(const plat::Event &e) {
             addWorkspace({r.x + r.w, r.y});
         } else if (e.id >= kAppMenuFontSize && e.id < kAppMenuFontSize + 4) {
             setFontSize(int(e.id - kAppMenuFontSize));
+        } else if (e.id == kAppMenuShortcuts) {
+            showShortcutsDialog();
+#ifdef MSGA_SELF_UPDATE
+        } else if (e.id == kAppMenuCheckUpdates) {
+            checkForUpdates();
+#endif
+        } else if (e.id == kAppMenuWebsite) {
+            _ctx.app.platform().openUrl("https://msga.app");
         }
         break;
     case T::TrayActivated:
@@ -4248,7 +4266,47 @@ void Shell::rebuildMenuBar() {
     plat::MenuItem view{K::Submenu, 0, tr("View")};
     view.children = {std::move(fontSize)};
     _ctx.app.platform().setMenuBarMenus({std::move(view)});
+    // Help: the shortcuts, an update check where this build updates itself,
+    // and the website.
+    plat::MenuItem help{K::Submenu, 0, tr("Help")};
+    help.children.push_back({K::Action, kAppMenuShortcuts, tr("Keyboard shortcuts")});
+#ifdef MSGA_SELF_UPDATE
+    if (_updater)
+        help.children.push_back(
+            {K::Action, kAppMenuCheckUpdates, str::concat({tr("Check for updates"), "\xE2\x80\xA6"})}
+        );
+#endif
+    help.children.push_back({K::Separator});
+    help.children.push_back({K::Action, kAppMenuWebsite, tr("msga website")});
+    _ctx.app.platform().setHelpMenu(std::move(help));
 }
+
+void Shell::showShortcutsDialog() {
+    if (_shortcutsDlg)
+        return; // already up
+    auto d = std::make_unique<Dialog>(tr("Keyboard shortcuts"), 460.f);
+    addShortcutRows(d->content());
+    _shortcutsDlg           = _win.showPopup(std::move(d));
+    _shortcutsDlg->onClosed = [this, p = _shortcutsDlg] {
+        if (_shortcutsDlg == p)
+            _shortcutsDlg = nullptr;
+    };
+}
+
+#ifdef MSGA_SELF_UPDATE
+void Shell::checkForUpdates() {
+    using P = settings::SettingsDialog::Page;
+    if (_settingsDlg) {
+        _settingsDlg->showPage(P::System);
+        if (_settingsWin)
+            _settingsWin->native().activate();
+    } else {
+        openSettingsAt(uint8_t(P::System));
+    }
+    if (_updater && !_updater->busy())
+        _updater->checkNow(); // the page shows it from Started on
+}
+#endif
 
 void Shell::setFontSize(int size) {
     if (size == _settings.fontSize)

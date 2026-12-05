@@ -451,10 +451,21 @@ private:
     bool       navInput(const plat::Event &e);        // the window's input filter
     // A workspace's tray item is kTrayWorkspace + its index on the rail.
     enum : uint32_t { kTraySettings = 1, kTrayResetSize, kTrayQuit, kTrayWorkspace = 100 };
-    // The macOS menu bar's own items: the app menu's, then View → Font size
-    // (kAppMenuFontSize + Settings::fontSize).
-    enum : uint32_t { kAppMenuAddWorkspace = 1, kAppMenuFontSize = 10 };
-    void          rebuildMenuBar();      // View → Font size, its tick on the current size
+    // The macOS menu bar's own items: the app menu's, View → Font size
+    // (kAppMenuFontSize + Settings::fontSize), then Help's.
+    enum : uint32_t {
+        kAppMenuAddWorkspace = 1,
+        kAppMenuFontSize     = 10,
+        kAppMenuShortcuts    = 20,
+        kAppMenuCheckUpdates,
+        kAppMenuWebsite,
+    };
+    void          rebuildMenuBar();      // View → Font size (its tick on the current size), Help
+    void          showShortcutsDialog(); // Help → Keyboard shortcuts
+    ui::Popup    *_shortcutsDlg = nullptr;
+#ifdef MSGA_SELF_UPDATE
+    void          checkForUpdates(); // Help → Check for updates: Settings' System page shows it
+#endif
     void          setFontSize(int size); // from the menu: applied, saved and shown at once
     void          showWorkspaceMenu(const std::string &key, ui::PointF at);
     // Switch to the i-th workspace on the rail (0-based), as Cmd/Ctrl+1..9 do;

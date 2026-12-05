@@ -2294,7 +2294,7 @@ msgstr ""
 "オフにすると、msga は自動で更新サーバーに接続しません。\n"
 "新しいバージョンを探すときは下のボタンを使ってください。"
 
-#: src/app/screens/settings/settings_pages.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
 msgid "Check for updates"
 msgstr "アップデートを確認"
 
@@ -3655,6 +3655,14 @@ msgstr "通知の状態: %1"
 #: src/app/screens/shell/shell.cpp
 msgid "View"
 msgstr "表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Help"
+msgstr "ヘルプ"
+
+#: src/app/screens/shell/shell.cpp
+msgid "msga website"
+msgstr "msga ウェブサイト"
 
 #: src/app/screens/shell/shell_agents.cpp
 msgid "That session is gone: Claude Code no longer has it."

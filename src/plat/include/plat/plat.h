@@ -811,6 +811,10 @@ public:
     // below it (Checkbox shows a tick); a choice comes as AppMenuItem. Each
     // call replaces the last set. Ignored elsewhere.
     virtual void setMenuBarMenus(std::vector<MenuItem> menus) { (void)menus; }
+    // macOS: the Help menu, last in the menu bar (AppKit adds its search
+    // field): a Submenu item, its label the title; a choice comes as
+    // AppMenuItem. Each call replaces the last. Ignored elsewhere.
+    virtual void setHelpMenu(MenuItem menu) { (void)menu; }
 
     virtual bool notificationsAvailable() const { return false; }
     // `id` (caller-chosen, > 0) is what NotificationActivated/Closed carry
