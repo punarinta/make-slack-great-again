@@ -107,7 +107,7 @@ constexpr int kIconCount = 94;
 // Path data for drawIcon() (format: src/tools/icons.py).
 namespace iconData {
 constexpr int kUnit = 32; // quanta per viewBox unit
-extern const uint8_t  kData[9219];
+extern const uint8_t  kData[9171];
 extern const uint16_t kOffsets[95];
 } // namespace iconData
 
