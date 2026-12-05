@@ -348,6 +348,8 @@ enum class EventType : uint8_t {
     QuitRequested,
     // macOS: the app menu's "Settings…" (Cmd+,). Show the app's settings.
     SettingsRequested,
+    // macOS: the app menu's "About <app>". Show the app's own About page.
+    AboutRequested,
     AppMenuItem, // one of App::setAppMenuItems' items chosen (id = MenuItem::id)
 
     NetworkChanged, // online = the new state; re-check App::networkOnline()

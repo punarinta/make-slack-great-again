@@ -3539,6 +3539,10 @@ void Shell::handleAppEvent(const plat::Event &e) {
         restore({});
         openSettings();
         break;
+    case T::AboutRequested: // the macOS app menu's About msga
+        restore({});
+        openSettingsPage(uint8_t(settings::SettingsDialog::Page::About));
+        break;
     case T::AppMenuItem:
         if (e.id == kAppMenuAddWorkspace) {
             restore({});
@@ -4293,16 +4297,19 @@ void Shell::showShortcutsDialog() {
     };
 }
 
-#ifdef MSGA_SELF_UPDATE
-void Shell::checkForUpdates() {
-    using P = settings::SettingsDialog::Page;
+void Shell::openSettingsPage(uint8_t page) {
     if (_settingsDlg) {
-        _settingsDlg->showPage(P::System);
+        _settingsDlg->showPage(settings::SettingsDialog::Page(page));
         if (_settingsWin)
             _settingsWin->native().activate();
     } else {
-        openSettingsAt(uint8_t(P::System));
+        openSettingsAt(page);
     }
+}
+
+#ifdef MSGA_SELF_UPDATE
+void Shell::checkForUpdates() {
+    openSettingsPage(uint8_t(settings::SettingsDialog::Page::System));
     if (_updater && !_updater->busy())
         _updater->checkNow(); // the page shows it from Started on
 }

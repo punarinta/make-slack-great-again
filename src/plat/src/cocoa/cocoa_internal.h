@@ -330,6 +330,7 @@ public:
     void onThemeChanged();
     void requestQuit();                  // Cmd+Q / Dock "Quit" / logout: QuitRequested
     void requestSettings();              // the app menu's "Settings…": SettingsRequested
+    void requestAbout();                 // the app menu's "About …": AboutRequested
     void appMenuItemChosen(uint32_t id); // AppMenuItem
     void setAppMenuItems(std::vector<MenuItem> items) override;
     void setMenuBarMenus(std::vector<MenuItem> menus) override;

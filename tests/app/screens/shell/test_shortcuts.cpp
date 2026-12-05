@@ -1291,3 +1291,18 @@ TEST("help menu: the website opens msga.app") {
     CHECK(hooks().lastOpenedUrl(&url));
     CHECK_STR(url, "https://msga.app");
 }
+
+TEST("app menu: About opens Settings on its About page") {
+    Harness h;
+    h.sh->handleAppEvent({.type = plat::EventType::AboutRequested});
+    pump();
+    settings::SettingsDialog *d = h.sh->settingsDialog();
+    REQUIRE(d != nullptr);
+    CHECK(d->page() == settings::SettingsDialog::Page::About);
+    // Already open on another page: it turns to About.
+    d->showPage(settings::SettingsDialog::Page::Appearance);
+    h.sh->handleAppEvent({.type = plat::EventType::AboutRequested});
+    pump();
+    CHECK(h.sh->settingsDialog() == d);
+    CHECK(d->page() == settings::SettingsDialog::Page::About);
+}

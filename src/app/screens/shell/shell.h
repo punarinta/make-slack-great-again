@@ -370,6 +370,8 @@ private:
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
 #endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
+    // Settings on that page: an open one turns to it (and comes forward).
+    void        openSettingsPage(uint8_t page);
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);
     void        buildMain(ui::View *parent, bool flushEdges);

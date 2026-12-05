@@ -96,6 +96,11 @@ NSEvent *wakeEvent() {
     if (_owner)
         _owner->requestSettings();
 }
+// The app menu's "About …": the app shows its own About page.
+- (void)showAbout:(id)sender {
+    if (_owner)
+        _owner->requestAbout();
+}
 - (void)appMenuItemChosen:(NSMenuItem *)sender {
     if (_owner)
         _owner->appMenuItemChosen(uint32_t(sender.tag));
@@ -163,10 +168,9 @@ void buildMainMenu() {
     NSMenuItem *appItem = [NSMenuItem new];
     [bar addItem:appItem];
     NSMenu *m = [NSMenu new];
-    // The standard About panel: the bundle's name, icon and version
-    // (CFBundleShortVersionString, with CFBundleVersion beside it).
+    // About: the app's own About page (AboutRequested), not AppKit's panel.
     [m addItemWithTitle:[@"About " stringByAppendingString:name]
-                 action:@selector(orderFrontStandardAboutPanel:)
+                 action:@selector(showAbout:)
           keyEquivalent:@""];
     [m addItem:[NSMenuItem separatorItem]];
     // Cmd+, as in every Mac app; it reaches the menu before the window's
@@ -640,6 +644,11 @@ void CocoaApp::requestQuit() {
 
 void CocoaApp::requestSettings() {
     emit({.type = EventType::SettingsRequested});
+    noteWork();
+}
+
+void CocoaApp::requestAbout() {
+    emit({.type = EventType::AboutRequested});
     noteWork();
 }
 
