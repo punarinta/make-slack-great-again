@@ -2339,6 +2339,10 @@ msgid "Window"
 msgstr "ウィンドウ"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Keep msga in the menubar"
+msgstr "msga をメニューバーに表示"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Use tray"
 msgstr "トレイを使用"
 

@@ -540,10 +540,13 @@ TEST("settings: the pages and their sections, in order") {
           "Check for updates automatically",
           "Check for updates",
 #endif
+#ifndef __APPLE__ // macOS minimizes to the Dock; the tray is the menu bar's
           "Window",
           "Use tray",
-#ifndef __APPLE__ // macOS minimizes to the Dock
           "Minimize to tray",
+#else
+          "macOS",
+          "Keep msga in the menubar",
 #endif
           "Presence",
           "Slack connection",
@@ -1231,9 +1234,11 @@ TEST("settings: System and Storage controls persist at once") {
     CHECK(minimize->enabled());
     CHECK(minimize->checked());
 #else
-    h.click(d.find("Use tray"));
+    CHECK(d.find("Use tray") == nullptr); // the menu bar's wording instead
+    h.click(d.find("Keep msga in the menubar"));
     CHECK_FALSE(h.settings.useTray);
-    h.click(d.find("Use tray"));
+    h.click(d.find("Keep msga in the menubar"));
+    CHECK(h.settings.useTray);
 #endif
     h.click(d.find("Leave my presence to the official Slack apps"));
     CHECK(h.settings.presence == 2);
