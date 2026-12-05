@@ -295,6 +295,10 @@ public:
 
     void             accept(); // closes, then onAccepted
     void             reject(); // closes, then onRejected
+    // The panel fills the window, square, with no backdrop or shadow: the
+    // dialog is the whole content of a window of its own (Escape still
+    // rejects). The fixed-size form (Dialog(w, h)) only.
+    void             setFillsWindow(bool on);
     prim::Fn<void()> onAccepted, onRejected;
 
     SizeF measureContent(float availW, float availH) override;
@@ -306,7 +310,7 @@ private:
     View       *_panel, *_content = nullptr;
     ScrollView *_scroll = nullptr;
     float       _w, _h; // _h 0: the titled card, as tall as its content
-    bool        _done = false;
+    bool        _done = false, _fills = false;
 };
 
 // A label in one text::Style (pxFont sizes).

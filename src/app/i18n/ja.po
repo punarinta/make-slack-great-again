@@ -914,7 +914,7 @@ msgstr "検索結果"
 msgid "Frequently used"
 msgstr "よく使う絵文字"
 
-#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Custom"
 msgstr "カスタム"
 
@@ -1619,19 +1619,19 @@ msgstr "ダーク"
 msgid "Color theme"
 msgstr "カラーテーマ"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Font size"
 msgstr "文字サイズ"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Small"
 msgstr "小"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Medium (default)"
 msgstr "中（デフォルト）"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Large"
 msgstr "大"
 
@@ -2294,7 +2294,7 @@ msgstr ""
 "オフにすると、msga は自動で更新サーバーに接続しません。\n"
 "新しいバージョンを探すときは下のボタンを使ってください。"
 
-#: src/app/screens/settings/settings_pages.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
 msgid "Check for updates"
 msgstr "アップデートを確認"
 
@@ -2335,8 +2335,16 @@ msgid "Check failed: %1"
 msgstr "確認に失敗しました: %1"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Menu bar"
+msgstr "メニューバー"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
 msgid "Window"
 msgstr "ウィンドウ"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Keep msga in the menu bar"
+msgstr "msga をメニューバーに表示"
 
 #: src/app/screens/settings/settings_pages.cpp
 msgid "Use tray"
@@ -3703,6 +3711,46 @@ msgstr "終了"
 #: src/app/screens/shell/shell.cpp
 msgid "Notification status: %1"
 msgstr "通知の状態: %1"
+
+#: src/app/screens/shell/shell.cpp
+msgid "View"
+msgstr "表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Help"
+msgstr "ヘルプ"
+
+#: src/app/screens/shell/shell.cpp
+msgid "msga website"
+msgstr "msga ウェブサイト"
+
+#: src/app/screens/shell/shell.cpp
+msgid "About %1"
+msgstr "%1について"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Hide %1"
+msgstr "%1を非表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Hide others"
+msgstr "ほかを非表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Show all"
+msgstr "すべてを表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Quit %1"
+msgstr "%1を終了"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Zoom"
+msgstr "拡大/縮小"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Toggle full screen"
+msgstr "フルスクリーンにする"
 
 #: src/app/screens/shell/shell_agents.cpp
 msgid "That session is gone: Claude Code no longer has it."

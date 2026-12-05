@@ -97,6 +97,8 @@ public:
     // broadcast replies or scheduled sends. I look phantom-away (no official
     // client); the toggle and status round-trip but change nothing.
     Capabilities capabilities() const override;
+    // The fixture stands in for a Slack workspace (its mark on custom emoji).
+    Service      service() const override { return Service::Slack; }
     SelfPresence selfPresence() const override { return {true, false, false, false}; }
     void         setPresence(bool away, Done done) override;
     void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;

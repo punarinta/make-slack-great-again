@@ -44,6 +44,18 @@ struct Reader {
 
 enum Op : uint8_t { OpMove, OpLine, OpCubic, OpClose, OpCircle, OpEnd };
 
+// Reads an icon's viewBox (in quanta) and leaves rd at its first item. A lone 0
+// stands for the usual kDefaultSize square. False when the data is broken.
+bool readViewBox(Reader &rd, float *w, float *h) {
+    uint32_t vw = rd.u(), vh = vw;
+    if (vw == 0)
+        vw = vh = iconData::kDefaultSize;
+    else
+        vh = rd.u();
+    *w = float(vw), *h = float(vh);
+    return rd.ok && vh > 0;
+}
+
 // Rasterises icon i with its viewBox origin at physical (ox, oy), k physical
 // px per quantum. Returns false (drawing nothing) when `plainOnly` is set and
 // the icon has fixed-colour parts, which an A8 mask cannot hold. `rot`, when
@@ -59,7 +71,8 @@ bool paintIcon(
     const float *rot = nullptr
 ) {
     Reader rd{iconData::kData + iconData::kOffsets[i], iconData::kData + iconData::kOffsets[i + 1]};
-    rd.u(), rd.u(); // viewBox, read by the caller
+    float  vbw, vbh; // read (and checked) by the caller
+    readViewBox(rd, &vbw, &vbh);
     const float         opacity = PainterImpl::opacity(p);
     // Geometry in the painter's scratch: a spinner repaints this every frame.
     PaintScratch::Data &sc      = PainterImpl::scratch(p);
@@ -70,9 +83,10 @@ bool paintIcon(
     uint32_t segsPm = 0;
     int32_t  px = 0, py = 0;
     while (rd.ok && rd.p < rd.end) {
-        const uint8_t flags = rd.byte();
-        const float   hw    = (flags & 2) ? float(rd.u()) * k * 0.5f : 0;
-        uint32_t      pm    = premultiply(tint, opacity);
+        const uint8_t  flags = rd.byte();
+        const uint32_t sw    = !(flags & 2) ? 0 : (flags & 8) ? iconData::kDefaultStroke : rd.u();
+        const float    hw    = float(sw) * k * 0.5f;
+        uint32_t       pm    = premultiply(tint, opacity);
         if (flags & 4) {
             if (plainOnly)
                 return false;
@@ -179,8 +193,8 @@ void drawIcon(Painter &p, Icon icon, RectF r, Color tint) {
     if (i < 0 || i >= kIconCount || r.w <= 0 || r.h <= 0)
         return;
     Reader rd{iconData::kData + iconData::kOffsets[i], iconData::kData + iconData::kOffsets[i + 1]};
-    const float vbw = float(rd.u()), vbh = float(rd.u()); // in quanta
-    if (!rd.ok || vbw <= 0 || vbh <= 0)
+    float  vbw, vbh; // in quanta
+    if (!readViewBox(rd, &vbw, &vbh))
         return;
     const float  scale = PainterImpl::scale(p);
     const float  k     = std::fmin(r.w / vbw, r.h / vbh) * scale; // physical px per quantum
@@ -266,8 +280,8 @@ void drawIconRotated(Painter &p, Icon icon, RectF r, Color tint, float degrees) 
     if (i < 0 || i >= kIconCount || r.w <= 0 || r.h <= 0)
         return;
     Reader rd{iconData::kData + iconData::kOffsets[i], iconData::kData + iconData::kOffsets[i + 1]};
-    const float vbw = float(rd.u()), vbh = float(rd.u());
-    if (!rd.ok || vbw <= 0 || vbh <= 0)
+    float  vbw, vbh;
+    if (!readViewBox(rd, &vbw, &vbh))
         return;
     const float  scale  = PainterImpl::scale(p);
     const float  k      = std::fmin(r.w / vbw, r.h / vbh) * scale;

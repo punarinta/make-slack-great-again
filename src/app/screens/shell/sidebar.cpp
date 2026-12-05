@@ -41,8 +41,11 @@ namespace {
 constexpr float kRowHBase = 30, kTopPad = 6, kPill = 8, kPadH = 12, kContentX = 32;
 constexpr int   kAvatarPx = 40; // 20 logical, sharp at 2x
 
+// The text's scale (ui::font's: the OS's and the app's own).
 float rowH() {
-    return std::round(kRowHBase * (app() ? app()->userTextScale() : 1.f));
+    const double ts = app() ? app()->settings().textScale : 1.0;
+    const double us = app() ? app()->userTextScale() : 1.0;
+    return std::round(float(kRowHBase * (ts > 0 ? ts : 1.0) * us));
 }
 
 // A row's label and icon: the selected pill's ink, bright, or dim.
@@ -1091,7 +1094,15 @@ bool Sidebar::relevant(ConvRef ref) const {
     );
 }
 
+void Sidebar::styleChanged() {
+    View::styleChanged();
+    // Not now: styleChanged runs inside the window's walk over the tree.
+    if (_builtRowH > 0 && rowH() != _builtRowH)
+        rebuildSoon(false);
+}
+
 void Sidebar::rebuild() {
+    _builtRowH        = rowH();
     // Keyboard focus on a row survives: it moves to the same conversation's new row.
     Window *win       = window();
     ConvRef focusConv = kNoConv;

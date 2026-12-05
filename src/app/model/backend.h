@@ -392,6 +392,13 @@ public:
     };
     virtual Capabilities capabilities() const { return {}; }
 
+    // The service it talks to. The UI shows that service's mark (its logo)
+    // where it stands for the service (the emoji picker's custom emoji):
+    // screens/common/service_mark.h maps it to the icon, so a new service
+    // adds itself here and its logo there.
+    enum class Service : uint8_t { Other, Slack, Mattermost };
+    virtual Service service() const { return Service::Other; }
+
     // How I look to others: phantom away = away only
     // because no official client holds a connection.
     struct SelfPresence {

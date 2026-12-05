@@ -80,6 +80,7 @@ public:
     void         loadThread(model::ConvRef conv, model::Ts root, Done done) override;
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
+    Service      service() const override { return Service::Slack; }
     SelfPresence selfPresence() const override;
     int64_t      nowSecs() const override;
     // The Threads page: subscriptions.thread.getView (session tokens only).

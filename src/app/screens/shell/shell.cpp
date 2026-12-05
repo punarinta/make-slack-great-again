@@ -517,6 +517,7 @@ private:
 // The windowed frame: the right panel keeps 4 px off the window's right and
 // bottom edges unless maximized, full screen or flush (window decorations
 // turned off), and the rail colour shows there (a nav-coloured margin).
+// macOS goes without: the window's own rounded frame edges the panel.
 class InsetPane final : public View {
 public:
     explicit InsetPane(bool flushEdges) : _flushEdges(flushEdges) {}
@@ -528,8 +529,13 @@ public:
         p.fillRect({0, 0, width() - pad.r, height() - pad.b}, color(C::Surface));
     }
     void layout() override {
+#ifdef __APPLE__
+        constexpr bool kNoMargin = true;
+#else
+        constexpr bool kNoMargin = false;
+#endif
         const bool edge =
-            _flushEdges ||
+            kNoMargin || _flushEdges ||
             (window() && (window()->native().isMaximized() || window()->native().isFullscreen()));
         const float want = edge ? 0 : 4;
         if (currentStyle().pad.r != want || currentStyle().pad.b != want) {
@@ -746,10 +752,37 @@ public:
     Ts              root     = 0;
 };
 
+// The shortcuts table's rows (shortcuts.h inHelp rows, in table order),
+// added to `into`: each an action name and its keys as chips. The welcome
+// screen and Help → Keyboard shortcuts both list them.
+std::vector<View *> addShortcutRows(View *into) {
+    std::vector<View *> rows;
+    for (size_t i = 0; i < shortcuts::tableSize(); ++i) {
+        const shortcuts::Def &d = shortcuts::table()[i];
+        if (!d.inHelp)
+            continue;
+        auto *row = into->add<View>();
+        row->style().row().height(36).spacing(8).items(Align::Center);
+        row->add<Label>(tr(d.label), Font::Body)->style().flex(1);
+        bool first = true;
+        for (const std::string &k : shortcuts::keyChips(d.id)) {
+            if (!first)
+                row->add<Label>("+", Font::Small, C::Border);
+            first      = false;
+            auto *chip = row->add<View>();
+            chip->setBackground(C::Hover, 5);
+            chip->setBorder(C::Border);
+            chip->style().padding(9, 3);
+            chip->add<Label>(k, Font::Caption);
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
 // The welcome screen: "Keyboard shortcuts", generated from the table
-// (shortcuts.h inHelp rows, in table order), each row an action name and its
-// keys as chips. Rows that do not fit drop from the bottom (the table lists
-// them in descending usefulness) instead of being clipped.
+// (addShortcutRows). Rows that do not fit drop from the bottom (the table
+// lists them in descending usefulness) instead of being clipped.
 class ShortcutsPanel final : public View {
 public:
     ShortcutsPanel() {
@@ -766,27 +799,7 @@ public:
     void rebuild() {
         while (_content->childCount() > 2)
             _content->remove(_content->child(2));
-        _rows.clear();
-        for (size_t i = 0; i < shortcuts::tableSize(); ++i) {
-            const shortcuts::Def &d = shortcuts::table()[i];
-            if (!d.inHelp)
-                continue;
-            auto *row = _content->add<View>();
-            row->style().row().height(36).spacing(8).items(Align::Center);
-            row->add<Label>(tr(d.label), Font::Body)->style().flex(1);
-            bool first = true;
-            for (const std::string &k : shortcuts::keyChips(d.id)) {
-                if (!first)
-                    row->add<Label>("+", Font::Small, C::Border);
-                first      = false;
-                auto *chip = row->add<View>();
-                chip->setBackground(C::Hover, 5);
-                chip->setBorder(C::Border);
-                chip->style().padding(9, 3);
-                chip->add<Label>(k, Font::Caption);
-            }
-            _rows.push_back(row);
-        }
+        _rows = addShortcutRows(_content);
         invalidateLayout();
     }
     void layout() override {
@@ -1408,6 +1421,17 @@ Shell::~Shell() {
     // their drafts into the store from their destructors, so nothing of ours
     // may answer a store change once the tree below is cleared.
     _ctx.store.unobserve(_observer);
+    _ctx.app.cancelTimer(_textScaleTimer);
+    if (_shortcutsDlg)
+        _shortcutsDlg->onClosed = nullptr;
+    // Settings' own window goes first, without telling us it closed.
+    _ctx.app.cancelTimer(_settingsWinTimer);
+    if (_settingsWin) {
+        if (_settingsDlg)
+            _settingsDlg->onClosed = nullptr;
+        _settingsWin.reset();
+        _settingsDlg = nullptr;
+    }
     _win.closeAllPopups();
     _win.keyFilter = nullptr;
     _win.root().clearChildren();
@@ -1480,7 +1504,8 @@ void Shell::buildTitleBar(View *parent) {
     _titleBar->style().row().height(kTitleBarH).noShrink().items(Align::Center);
     _titleBar->add<View>()->style().flex(1);
 #endif
-    strip->onStyleChanged = [this] { syncChrome(); };
+    strip->onStyleChanged = [this] { styleChanged(); };
+    _builtTextScale       = textScale();
     syncChrome();
 #ifndef __APPLE__ // macOS keeps its traffic lights
     auto chrome = [&](Icon icon, const char *tip, bool danger) {
@@ -1543,15 +1568,54 @@ void Shell::buildTitleBar(View *parent) {
     };
 }
 
+// What is shown in the message list and the thread panel, built again: the
+// rows bake the time format, link previews and their text sizes in.
+void Shell::rebuildMessageViews() {
+    if (_current == kNoConv)
+        return;
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->showConversation(_current);
+#else
+    static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
+#endif
+    if (threadOpen())
+        _thread->show(_thread->conv, _thread->root);
+}
+
+// The text's scale as ui::font applies it (the OS's and the app's own).
+float Shell::textScale() const {
+    const double ts = _ctx.app.settings().textScale;
+    return float((ts > 0 ? ts : 1.0) * _ctx.app.userTextScale());
+}
+
+// A style change (theme, text size) reached the window. A new text size
+// rebuilds the message views, once the window's walk over the tree is done.
+void Shell::styleChanged() {
+    syncChrome();
+    if (textScale() == _builtTextScale || _textScaleTimer)
+        return;
+    _textScaleTimer = _ctx.app.addTimer(0, false, [this] {
+        _textScaleTimer = 0;
+        if (textScale() == _builtTextScale)
+            return;
+        _builtTextScale = textScale();
+        rebuildMessageViews();
+    });
+}
+
 // The native chrome (macOS's title-bar rim and
 // traffic lights) dark when the content surface is, whatever the system's
 // own appearance — a dark theme on a light-mode Mac would otherwise get a
 // bright rim along the top edge. Custom palettes included.
 void Shell::syncChrome() {
-    const Color c = color(C::Surface);
-    const int   r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
-    const int   hsl = std::max({r, g, b}) + std::min({r, g, b}); // HSL lightness * 2
-    _win.native().setDarkChrome(hsl < 255);
+    const auto dark = [](Color c) {
+        const int r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
+        return std::max({r, g, b}) + std::min({r, g, b}) < 255; // HSL lightness * 2
+    };
+    _win.native().setDarkChrome(dark(color(C::Surface)));
+    // Settings' own window by its panel's colour.
+    if (_settingsWin)
+        _settingsWin->native().setDarkChrome(dark(color(C::FormBg)));
 }
 
 void Shell::syncFullScreenChrome() {
@@ -1622,6 +1686,7 @@ void Shell::buildRail(View *parent) {
         const RectF r = add->windowRect(); // the menu opens at its top-right
         addWorkspace({r.x + r.w, r.y});
     };
+    rebuildAppMenu(); // macOS: the same in the app menu
     _rail->add<View>()->style().flex(1);
     auto *prefs    = _rail->add<GhostButton>(Icon::Settings2, tr("Settings"));
     _prefsBtn      = prefs;
@@ -2250,7 +2315,7 @@ void Shell::closeFrontmost() {
         d->close();
         return;
     }
-    if (_settingsDlg) {
+    if (settingsOverWindow()) {
         _settingsDlg->close();
         return;
     }
@@ -2316,7 +2381,7 @@ bool typesText(const Event &e) {
 // on a message (or on the list to bring the window back after dropping a
 // file on it) typing just goes on.
 void Shell::typeIntoComposer(const Event &e) {
-    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || _settingsDlg)
+    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || settingsOverWindow())
         return;
     View *f = _win.focusView();
     if (!f || f->role() == Role::TextInput)
@@ -2331,7 +2396,8 @@ void Shell::typeIntoComposer(const Event &e) {
 }
 
 bool Shell::removeIdleSession(const Event &e) {
-    if (!shortcuts::matches(shortcuts::Id::RemoveIdleSession, e) || topDialog() || _settingsDlg)
+    if (!shortcuts::matches(shortcuts::Id::RemoveIdleSession, e) || topDialog() ||
+        settingsOverWindow())
         return false;
     if (View *f = _win.focusView();
         f && f->role() == Role::TextInput && static_cast<const TextEdit *>(f)->hasSelection())
@@ -3388,6 +3454,7 @@ void Shell::setUpdater(update::Updater *u) {
     if (_updater)
         _updater->unlisten(_updateListener);
     _updater = u;
+    rebuildMenuBar(); // Help → Check for updates comes and goes with it
     if (!u)
         return;
     _updateListener = u->listen([this](const update::Updater::Event &e) {
@@ -3462,6 +3529,40 @@ void Shell::handleAppEvent(const plat::Event &e) {
         break;
     case T::QuitRequested: // macOS Cmd+Q, the Dock's Quit: the tray's Quit
         quit();
+        break;
+    case T::SettingsRequested: // the macOS app menu's Settings…
+        restore({});
+        openSettings();
+        break;
+    case T::AboutRequested: // the macOS app menu's About msga
+        restore({});
+        openSettingsPage(uint8_t(settings::SettingsDialog::Page::About));
+        break;
+    case T::AppMenuItem:
+        if (e.id == kAppMenuAddWorkspace) {
+            restore({});
+            // The rail's + when it shows, as if it were clicked; else the
+            // window's top-left corner.
+            const RectF r = _addBtn && _addBtn->visible() && !(_signedOut && _signedOut->visible())
+                                ? _addBtn->windowRect()
+                                : RectF{8, titleBarHeight(), 0, 0};
+            addWorkspace({r.x + r.w, r.y});
+        } else if (e.id >= kAppMenuFontSize && e.id < kAppMenuFontSize + 4) {
+            setFontSize(int(e.id - kAppMenuFontSize));
+        } else if (e.id >= kAppMenuAddService) {
+            if (onAddService) {
+                restore({});
+                onAddService(int(e.id - kAppMenuAddService));
+            }
+        } else if (e.id == kAppMenuShortcuts) {
+            showShortcutsDialog();
+#ifdef MSGA_SELF_UPDATE
+        } else if (e.id == kAppMenuCheckUpdates) {
+            checkForUpdates();
+#endif
+        } else if (e.id == kAppMenuWebsite) {
+            _ctx.app.platform().openUrl("https://msga.app");
+        }
         break;
     case T::TrayActivated:
         // Like Telegram: restore the window when it is
@@ -3664,8 +3765,11 @@ void Shell::openAiSettings() {
 }
 
 void Shell::openSettingsAt(uint8_t page) {
-    if (_settingsDlg)
+    if (_settingsDlg) {
+        if (_settingsWin) // in its own window: bring that forward
+            _settingsWin->native().activate();
         return;
+    }
     settings::SettingsDialog::Hooks hooks;
     // What the dialog changes is on disk at once (its pages say so).
     hooks.changed = [this] {
@@ -3682,7 +3786,7 @@ void Shell::openSettingsAt(uint8_t page) {
     hooks.pickTrayIcon     = [this](prim::Fn<void()> after) {
         Popup *d = showTrayIconDialog(
             _ctx,
-            _win,
+            _settingsWin ? *_settingsWin : _win,
             _settings.customTrayIcon ? _settings.trayIconPath : std::string(),
             _settings.trayMonochrome,
             [this, after](const std::string &path, bool mono) {
@@ -3740,6 +3844,11 @@ void Shell::openSettingsAt(uint8_t page) {
     auto *dlg = new settings::SettingsDialog(
         _ctx, _settings, std::move(hooks), settings::SettingsDialog::Page(page)
     );
+    _settingsDlg = dlg;
+    if (settingsInWindow) {
+        openSettingsWindow(dlg);
+        return;
+    }
     dlg->onClosed = [this, dlg] {
         if (_settingsDlg == dlg)
             _settingsDlg = nullptr;
@@ -3747,13 +3856,57 @@ void Shell::openSettingsAt(uint8_t page) {
         _header->setEnabled(true);
 #endif
     };
-    _settingsDlg = dlg;
 #ifdef __APPLE__
     // Settings covers the body, but the unified header is in the title bar:
     // its actions are blocked while Settings is open.
     _header->setEnabled(false);
 #endif
     _win.showPopup(std::unique_ptr<Popup>(dlg));
+    dlg->sections().focus();
+}
+
+void Shell::openSettingsWindow(settings::SettingsDialog *dlg) {
+    // A plain titled window the size of the panel, centred on the main one.
+    const ui::SizeF  sz = settings::SettingsDialog::panelSize();
+    const int        w0 = int(sz.w), h0 = int(sz.h);
+    plat::WindowDesc desc;
+    desc.title   = tr("Settings");
+    desc.size    = {w0, h0};
+    desc.minSize = {w0 * 4 / 5, h0 * 4 / 5};
+    if (const auto at = _win.native().position()) {
+        const plat::Size main = _win.native().size();
+        desc.position         = plat::Point{
+            at->x + std::max(0, (main.w - w0) / 2), at->y + std::max(0, (main.h - h0) / 2)
+        };
+    }
+    _ctx.app.cancelTimer(_settingsWinTimer);
+    _settingsWinTimer  = 0;
+    _settingsWin       = std::make_unique<ui::Window>(desc);
+    ui::Window &w      = *_settingsWin;
+    // Its close button and Cmd+W close Settings; the window goes after.
+    w.onCloseRequested = [this] {
+        if (_settingsDlg)
+            _settingsDlg->close();
+    };
+    w.addShortcut(plat::Key::W, ui::Window::kPrimary, [this] {
+        if (_settingsDlg)
+            _settingsDlg->close();
+    });
+    dlg->onClosed = [this, dlg] {
+        if (_settingsDlg == dlg)
+            _settingsDlg = nullptr;
+        // Not from inside its own event: once this one is through.
+        _ctx.app.cancelTimer(_settingsWinTimer);
+        _settingsWinTimer = _ctx.app.addTimer(0, false, [this] {
+            _settingsWinTimer = 0;
+            if (!_settingsDlg)
+                _settingsWin.reset();
+        });
+    };
+    dlg->fillWindow();
+    syncChrome();
+    w.showPopup(std::unique_ptr<Popup>(dlg));
+    w.native().activate();
     dlg->sections().focus();
 }
 
@@ -3773,6 +3926,7 @@ void Shell::setWorkspaces(std::vector<Workspace> list, std::string activeKey) {
     _drafts.setScope(_activeKey); // its drafts, not another workspace's
     refreshRail();
     rebuildTrayMenu();
+    rebuildAppMenu(); // Claude Code greys out once added
 }
 
 std::vector<std::string> Shell::railOrder() const {
@@ -4013,7 +4167,7 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
 void Shell::switchToWorkspaceIndex(size_t i) {
     // Not under a dialog or Settings: they cover the rail, so a click could
     // not switch either.
-    if (topDialog() || _settingsDlg)
+    if (topDialog() || settingsOverWindow())
         return;
     // Rail order, so a drag-reordered rail switches as it reads top to bottom.
     const std::vector<std::string> keys = railOrder();
@@ -4091,7 +4245,129 @@ void Shell::openCreateChannel() {
     );
 }
 
+void Shell::rebuildMenuBar() {
+    using K = plat::MenuItem::Kind;
+    std::vector<plat::MenuItem> sizes;
+    const char *const           names[] = {N_("Small"), N_("Medium (default)"), N_("Large")};
+    for (int i = 0; i < 3; ++i)
+        sizes.push_back(
+            {K::Checkbox,
+             uint32_t(kAppMenuFontSize + i),
+             tr(names[i]),
+             true,
+             _settings.fontSize == i}
+        );
+    // Custom only while it is the one in use (Settings sets its percentage).
+    if (_settings.fontSize == 3)
+        sizes.push_back(
+            {K::Checkbox,
+             uint32_t(kAppMenuFontSize + 3),
+             str::concat({tr("Custom"), " (", str::number(int64_t(_settings.fontPercent)), "%)"}),
+             true,
+             true}
+        );
+    plat::MenuItem fontSize{K::Submenu, 0, tr("Font size")};
+    fontSize.children = std::move(sizes);
+    plat::MenuItem view{K::Submenu, 0, tr("View")};
+    view.children = {std::move(fontSize)};
+    _ctx.app.platform().setMenuBarMenus({std::move(view)});
+    // Help: the shortcuts, an update check where this build updates itself,
+    // and the website.
+    plat::MenuItem help{K::Submenu, 0, tr("Help")};
+    help.children.push_back({K::Action, kAppMenuShortcuts, tr("Keyboard shortcuts")});
+#ifdef MSGA_SELF_UPDATE
+    if (_updater)
+        help.children.push_back(
+            {K::Action,
+             kAppMenuCheckUpdates,
+             str::concat({tr("Check for updates"), "\xE2\x80\xA6"})}
+        );
+#endif
+    help.children.push_back({K::Separator});
+    help.children.push_back({K::Action, kAppMenuWebsite, tr("msga website")});
+    _ctx.app.platform().setHelpMenu(std::move(help));
+#ifdef __APPLE__
+    // The standard items in the same language as ours.
+    plat::App::MenuTitles t;
+    t.about      = i18n::arg(tr("About %1"), "msga");
+    t.settings   = str::concat({tr("Settings"), "\xE2\x80\xA6"});
+    t.hide       = i18n::arg(tr("Hide %1"), "msga");
+    t.hideOthers = tr("Hide others");
+    t.showAll    = tr("Show all");
+    t.quit       = i18n::arg(tr("Quit %1"), "msga");
+    t.window     = tr("Window");
+    t.minimize   = tr("Minimize");
+    t.zoom       = tr("Zoom");
+    t.fullScreen = tr("Toggle full screen");
+    _ctx.app.platform().setMenuTitles(t);
+#endif
+}
+
+// The app menu's Add workspace: a submenu of the services to sign in to;
+// without the list (no accounts controller), the rail's menu at the +.
+void Shell::rebuildAppMenu() {
+    using K = plat::MenuItem::Kind;
+    std::vector<ui::MenuItem> choices;
+    if (addChoices)
+        choices = addChoices();
+    if (choices.empty()) {
+        _ctx.app.platform().setAppMenuItems(
+            {{K::Action, kAppMenuAddWorkspace, std::string(tr("Add workspace")) + "\xE2\x80\xA6"}}
+        );
+        return;
+    }
+    plat::MenuItem add{K::Submenu, 0, tr("Add workspace")};
+    for (const ui::MenuItem &c : choices)
+        add.children.push_back(
+            {K::Action, uint32_t(kAppMenuAddService + c.id), c.label, c.enabled}
+        );
+    _ctx.app.platform().setAppMenuItems({std::move(add)});
+}
+
+void Shell::showShortcutsDialog() {
+    if (_shortcutsDlg)
+        return; // already up
+    auto d = std::make_unique<Dialog>(tr("Keyboard shortcuts"), 460.f);
+    addShortcutRows(d->content());
+    _shortcutsDlg           = _win.showPopup(std::move(d));
+    _shortcutsDlg->onClosed = [this, p = _shortcutsDlg] {
+        if (_shortcutsDlg == p)
+            _shortcutsDlg = nullptr;
+    };
+}
+
+void Shell::openSettingsPage(uint8_t page) {
+    if (_settingsDlg) {
+        _settingsDlg->showPage(settings::SettingsDialog::Page(page));
+        if (_settingsWin)
+            _settingsWin->native().activate();
+    } else {
+        openSettingsAt(page);
+    }
+}
+
+#ifdef MSGA_SELF_UPDATE
+void Shell::checkForUpdates() {
+    openSettingsPage(uint8_t(settings::SettingsDialog::Page::System));
+    if (_updater && !_updater->busy())
+        _updater->checkNow(); // the page shows it from Started on
+}
+#endif
+
+void Shell::setFontSize(int size) {
+    if (size == _settings.fontSize)
+        return;
+    _settings.fontSize = size;
+    saveSettingsAsync();
+    applySettings(); // the text size, the menu's tick
+    if (_settingsDlg)
+        _settingsDlg->fontSizeChanged();
+}
+
 void Shell::applySettings() {
+    // The text size: every window restyles; what bakes sizes in rebuilds.
+    _ctx.app.setUserTextScale(_settings.fontScale());
+    rebuildMenuBar();
     // The send key: the composers read the table on every key; the tooltips
     // and the shortcuts panel show it.
     if (_settings.ctrlEnterSends != shortcuts::ctrlEnterSends()) {
@@ -4182,15 +4458,7 @@ void Shell::applySettings() {
         _builtLanguage = _settings.language;
         _builtAnimate  = _settings.animateMedia;
         _builtEmoji    = _settings.animateEmoji;
-        if (_current != kNoConv) {
-#ifdef MSGA_HAVE_MESSAGES
-            static_cast<screens::MessageList *>(_messages)->showConversation(_current);
-#else
-            static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
-#endif
-            if (threadOpen())
-                _thread->show(_thread->conv, _thread->root);
-        }
+        rebuildMessageViews();
     }
     // Settings → Appearance (relevant days, Agents & apps, External
     // connections, DMs and external conversations first, unreads only and
@@ -4267,10 +4535,11 @@ plat::HitArea Shell::hitTest(plat::Point p) const {
     plat::Window &nat = _win.native();
     const SizeF   sz  = _win.size();
 #ifdef __APPLE__
-    // AppKit resizes from its own edge zone (on and just outside the frame);
-    // ours would only leave a dead band along the unified header's edges,
-    // where the whole title bar drags.
-    const bool resizable = p.y >= titleBarHeight();
+    // AppKit resizes from its own edge zone (on and just outside the frame,
+    // wider at the corners) and takes those presses before the view sees
+    // them; a band of ours would only be a dead strip next to it, where a
+    // press starts nothing (AppKit has no public "begin interactive resize").
+    const bool resizable = false;
 #else
     const bool resizable = true;
 #endif

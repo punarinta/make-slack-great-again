@@ -36,6 +36,7 @@ public:
     std::vector<std::string> sections() const;
     // The category tabs (one per section with an icon; hidden while searching).
     size_t                   tabCount() const { return _tabs.size(); }
+    gfx::Icon                tabIcon(size_t i) const;
     int                      activeTab() const;
     void                     setSkinTone(int tone); // 0 default, 2-6
     int                      skinTone() const;

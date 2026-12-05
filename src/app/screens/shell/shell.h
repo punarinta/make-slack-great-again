@@ -70,14 +70,18 @@ public:
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
     // sidebar and the conversation.
-    void                              setSignedIn(bool on);
-    bool                              signedIn() const { return _signedIn; }
+    void                                  setSignedIn(bool on);
+    bool                                  signedIn() const { return _signedIn; }
     // The rail's "+" and "Log in to workspace";
     // `anchor` is where the service menu opens (window coordinates).
-    prim::Fn<void(ui::PointF anchor)> onAddWorkspace;
+    prim::Fn<void(ui::PointF anchor)>     onAddWorkspace;
+    // The services Add workspace offers (the accounts controller's ids), and
+    // one chosen from the macOS app menu's Add workspace submenu.
+    prim::Fn<std::vector<ui::MenuItem>()> addChoices;
+    prim::Fn<void(int id)>                onAddService;
     // The workspace's name, icon or URL changed (signed in, switched): the
     // rail tile, the tray menu and the header follow.
-    void                              workspaceChanged();
+    void                                  workspaceChanged();
     // The rail: every signed-in workspace, in the
     // saved order, and the one the Store holds ("" when signed out). The
     // active tile shows the Store's name and icon; the others these.
@@ -277,6 +281,11 @@ public:
     // …on its AI assistance page (the Summarize notice's "Open settings").
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
+    // Settings opens in a window of its own (macOS: main sets it) instead
+    // of over the main window, which stays in use meanwhile. Set before the
+    // first openSettings().
+    bool                      settingsInWindow = false;
+    ui::Window               *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
     // ends the first-load state (waiting()).
@@ -365,6 +374,8 @@ private:
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
 #endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
+    // Settings on that page: an open one turns to it (and comes forward).
+    void        openSettingsPage(uint8_t page);
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);
     void        buildMain(ui::View *parent, bool flushEdges);
@@ -446,6 +457,24 @@ private:
     bool       navInput(const plat::Event &e);        // the window's input filter
     // A workspace's tray item is kTrayWorkspace + its index on the rail.
     enum : uint32_t { kTraySettings = 1, kTrayResetSize, kTrayQuit, kTrayWorkspace = 100 };
+    // The macOS menu bar's own items: the app menu's, View → Font size
+    // (kAppMenuFontSize + Settings::fontSize), then Help's.
+    enum : uint32_t {
+        kAppMenuAddWorkspace = 1,
+        kAppMenuFontSize     = 10,
+        kAppMenuShortcuts    = 20,
+        kAppMenuCheckUpdates,
+        kAppMenuWebsite,
+        kAppMenuAddService = 100, // + the service's id (addChoices)
+    };
+    void       rebuildAppMenu();      // Add workspace: a submenu of the services
+    void       rebuildMenuBar();      // View → Font size (its tick on the current size), Help
+    void       showShortcutsDialog(); // Help → Keyboard shortcuts
+    ui::Popup *_shortcutsDlg = nullptr;
+#ifdef MSGA_SELF_UPDATE
+    void checkForUpdates(); // Help → Check for updates: Settings' System page shows it
+#endif
+    void          setFontSize(int size); // from the menu: applied, saved and shown at once
     void          showWorkspaceMenu(const std::string &key, ui::PointF at);
     // Switch to the i-th workspace on the rail (0-based), as Cmd/Ctrl+1..9 do;
     // a no-op when the rail has no such tile or it is already open, and
@@ -642,13 +671,23 @@ private:
     plat::TimerId                            _attentionTimer = 0;
     ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
-    settings::SettingsDialog *_settingsDlg   = nullptr;
+    settings::SettingsDialog   *_settingsDlg = nullptr;
+    std::unique_ptr<ui::Window> _settingsWin;          // settingsInWindow: the dialog's own
+    plat::TimerId               _settingsWinTimer = 0; // drops it after the dialog closed
+    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    // Settings covers the main window (in it, not in a window of its own).
+    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
+    float                    textScale() const;     // as ui::font applies it
+    void                     styleChanged();        // theme or text size: the window's style walk
+    float                    _builtTextScale = 1;
+    plat::TimerId            _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
-    bool                      _builtPreviews = true, _built24h = false, _builtAnimate = true;
-    std::string               _builtLanguage; // the date language the rows were built in
-    bool                      _builtEmoji = true;
-    std::string               _trayImagePath; // the custom tray picture, decoded
-    std::vector<std::string>  _quickShown;    // the one-click reactions last shown
+    bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
+    std::string              _builtLanguage; // the date language the rows were built in
+    bool                     _builtEmoji = true;
+    std::string              _trayImagePath; // the custom tray picture, decoded
+    std::vector<std::string> _quickShown;    // the one-click reactions last shown
     std::shared_ptr<const gfx::Bitmap> _trayImage;
     // While it decodes off the UI thread the tray keeps what it shows; the
     // last state asked for is drawn once the picture is in.

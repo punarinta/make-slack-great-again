@@ -540,10 +540,13 @@ TEST("settings: the pages and their sections, in order") {
           "Check for updates automatically",
           "Check for updates",
 #endif
+#ifndef __APPLE__ // macOS minimizes to the Dock; the tray is the menu bar's
           "Window",
           "Use tray",
-#ifndef __APPLE__ // macOS minimizes to the Dock
           "Minimize to tray",
+#else
+          "Menu bar",
+          "Keep msga in the menu bar",
 #endif
           "Presence",
           "Slack connection",
@@ -767,11 +770,12 @@ TEST("settings: Appearance changes wait for Save, which applies them and closes"
     lang->onChange(2); // 日本語
     pump();
     CHECK_STR(d.draft().language, "ja");
-    // Nothing applied or saved yet.
+    // Nothing applied or saved yet, but for the font size: it applies at
+    // once, like the menu bar's View → Font size.
     CHECK_STR(base::dateLanguage(), "en");
-    CHECK(h.settings.fontSize == 1);
+    CHECK(h.settings.fontSize == 2);
+    CHECK(app().userTextScale() > 1.1f);
     CHECK_FALSE(h.settings.use24h);
-    CHECK(app().userTextScale() == 1.f);
     // The draft survives switching pages.
     d.showPage(SettingsDialog::Page::About);
     pump();
@@ -1230,9 +1234,11 @@ TEST("settings: System and Storage controls persist at once") {
     CHECK(minimize->enabled());
     CHECK(minimize->checked());
 #else
-    h.click(d.find("Use tray"));
+    CHECK(d.find("Use tray") == nullptr); // the menu bar's wording instead
+    h.click(d.find("Keep msga in the menu bar"));
     CHECK_FALSE(h.settings.useTray);
-    h.click(d.find("Use tray"));
+    h.click(d.find("Keep msga in the menu bar"));
+    CHECK(h.settings.useTray);
 #endif
     h.click(d.find("Leave my presence to the official Slack apps"));
     CHECK(h.settings.presence == 2);

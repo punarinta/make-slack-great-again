@@ -9,6 +9,7 @@
 #include "plat/testing.h"
 #include "base/utf8.h"
 #include "screens/common/message_text.h"
+#include "screens/settings/settings_dialog.h"
 #include "screens/shell/activity_page.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/header.h"
@@ -24,7 +25,9 @@
 #endif
 
 #include <cstring>
+#include <map>
 #include <memory>
+#include <set>
 
 using namespace model;
 using shell::shortcuts::Id;
@@ -76,7 +79,8 @@ struct Harness {
     std::unique_ptr<shell::Shell> sh;
     int                           closeRequests = 0;
 
-    Harness() {
+    explicit Harness(int fontSize = 1) {
+        settings.fontSize = fontSize;
         backend.setFixture(MSGA_TEST_ASSETS, base::fromLocal(2026, 9, 21, 16, 0));
         bool done = false;
         backend.connect([&](bool ok, const std::string &) { done = ok; });
@@ -94,11 +98,15 @@ struct Harness {
         sh->open(store.findConversation("C0DESIGN"));
         pump();
     }
-    ~Harness() { shell::shortcuts::setCtrlEnterSends(false); }
+    ~Harness() {
+        shell::shortcuts::setCtrlEnterSends(false);
+        app().setUserTextScale(1); // the App outlives every case
+    }
     ConvRef conv(const char *id) const { return store.findConversation(id); }
 
     // A key with portable modifiers (shortcuts::Ctrl = the primary key).
-    void chord(uint8_t mods, K k) {
+    void chord(uint8_t mods, K k) { chordIn(*win, mods, k); }
+    void chordIn(ui::Window &w, uint8_t mods, K k) {
         const K       ctrl   = plat::primaryMod() == plat::ModSuper ? K::SuperLeft : K::ControlLeft;
         const K       held[] = {ctrl, K::AltLeft, K::ShiftLeft};
         const uint8_t bit[]  = {
@@ -106,12 +114,12 @@ struct Harness {
         };
         for (int i = 0; i < 3; ++i)
             if (mods & bit[i])
-                hooks().injectKey(win->native(), held[i], true);
-        hooks().injectKey(win->native(), k, true);
-        hooks().injectKey(win->native(), k, false);
+                hooks().injectKey(w.native(), held[i], true);
+        hooks().injectKey(w.native(), k, true);
+        hooks().injectKey(w.native(), k, false);
         for (int i = 3; i-- > 0;)
             if (mods & bit[i])
-                hooks().injectKey(win->native(), held[i], false);
+                hooks().injectKey(w.native(), held[i], false);
         pump(10);
     }
     void             key(K k) { chord(0, k); }
@@ -274,6 +282,60 @@ TEST("switcher: after the wheel scrolls its results, Down still moves the pick")
     h.key(K::Enter);
     pump();
     CHECK(h.sh->current() == want);
+}
+
+TEST("shortcuts: Settings in a window of its own leaves the main one in use") {
+    Harness h;
+    h.sh->settingsInWindow = true;
+    h.chord(kCtrl, K::Comma);
+    settings::SettingsDialog *d = h.sh->settingsDialog();
+    REQUIRE(d != nullptr);
+    ui::Window *sw = h.sh->settingsWindow();
+    REQUIRE(sw != nullptr);
+    CHECK(sw != h.win.get());
+    CHECK(sw->topPopup() == d);
+    CHECK(h.win->topPopup() == nullptr); // nothing over the main window
+    // The panel is the whole window: no backdrop, no margin.
+    const ui::SizeF size = settings::SettingsDialog::panelSize();
+    CHECK(sw->size().w == size.w);
+    CHECK(sw->size().h == size.h);
+    CHECK(d->panel()->frame().x == 0);
+    CHECK(d->panel()->frame().y == 0);
+    CHECK(d->panel()->frame().w == size.w);
+    CHECK(d->panel()->frame().h == size.h);
+    h.chord(kCtrl, K::Comma); // already open: the same one
+    CHECK(h.sh->settingsDialog() == d);
+    CHECK(h.sh->settingsWindow() == sw);
+
+    // The main window's Ctrl+W closes the main window, not Settings.
+    h.chord(kCtrl, K::W);
+    CHECK(h.closeRequests == 1);
+    CHECK(h.sh->settingsDialog() == d);
+    // Settings' own Ctrl+W closes it, and its window goes too.
+    h.chordIn(*sw, kCtrl, K::W);
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+
+    // Its close button and Escape do the same.
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.sh->settingsWindow()->onCloseRequested();
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.chordIn(*h.sh->settingsWindow(), 0, K::Escape);
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+
+    // Closing the shell with Settings open takes its window along.
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.sh.reset();
+    pump();
 }
 
 TEST("shortcuts: Ctrl+, opens Settings, Ctrl+W closes it, then the window") {
@@ -1092,4 +1154,168 @@ TEST("shortcuts: the panel shows while no conversation is open") {
     };
     walk(walk, &win.root());
     CHECK(found);
+}
+
+// ── Text size ───────────────────────────────────────────────────────────────
+
+namespace {
+// Every shown text's size, by its text (rows scrolled off have none).
+void textSizes(ui::View *v, std::map<std::string, std::set<std::pair<float, float>>> &out) {
+    if (!v->visible())
+        return;
+    const ui::RectF r = v->windowRect();
+    if (v->role() == ui::Role::Text && !v->accessibleName().empty() && r.w > 0)
+        out[v->accessibleName()].insert({r.w, r.h});
+    for (size_t i = 0; i < v->childCount(); ++i)
+        textSizes(v->child(i), out);
+}
+} // namespace
+
+TEST("text size: a change while running lays out like a start at that size") {
+    std::map<std::string, std::set<std::pair<float, float>>> live, fresh, before;
+    float                                                    rowLive = 0, rowFresh = 0;
+    // The sidebar row holding the "design" channel's label.
+    const auto                                               rowOf = [](Harness &h) -> ui::View                                               *{
+        std::vector<ui::View *> stack{&h.sh->sidebar()};
+        while (!stack.empty()) {
+            ui::View *v = stack.back();
+            stack.pop_back();
+            if (v->role() == ui::Role::Text && v->accessibleName() == "design")
+                return v->parent();
+            for (size_t i = 0; i < v->childCount(); ++i)
+                stack.push_back(v->child(i));
+        }
+        return nullptr;
+    };
+    {
+        Harness h;
+        textSizes(&h.win->root(), before);
+        // View → Font size → Large (Shell's kAppMenuFontSize + 2).
+        h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 12});
+        pump(40); // the rebuilds wait for the style walk to end
+        textSizes(&h.win->root(), live);
+        if (ui::View *r = rowOf(h))
+            rowLive = r->frame().h;
+    }
+    {
+        Harness h(2); // started at Large
+        pump(40);
+        textSizes(&h.win->root(), fresh);
+        if (ui::View *r = rowOf(h))
+            rowFresh = r->frame().h;
+    }
+    app().setUserTextScale(1.f);
+    pump();
+    CHECK(rowFresh > 30);       // 30 at Medium
+    CHECK(rowLive == rowFresh); // the sidebar's rows
+    int compared = 0, grew = 0;
+    for (const auto &[text, sizes] : live) {
+        const auto f = fresh.find(text);
+        if (f == fresh.end())
+            continue;
+        ++compared;
+        bool same = false;
+        for (const auto &s : sizes)
+            same = same || f->second.count(s);
+        if (!CHECK(same))
+            std::fprintf(stderr, "  stale after a live change: \"%s\"\n", text.c_str());
+        const auto b = before.find(text);
+        grew += b != before.end() && *b->second.begin() != *sizes.begin();
+    }
+    CHECK(compared > 30); // the header, the sidebar and the messages
+    CHECK(grew > 30);
+}
+
+TEST("text size: View → Font size in the menu bar applies at once") {
+    Harness h;
+    // Shell's kAppMenuFontSize + Settings::fontSize: 12 is Large.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 12});
+    pump();
+    CHECK(h.settings.fontSize == 2);
+    CHECK(app().userTextScale() > 1.1f);
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 10});
+    pump();
+    CHECK(h.settings.fontSize == 0);
+    CHECK(app().userTextScale() < 1.f);
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 11});
+    pump();
+    CHECK(h.settings.fontSize == 1);
+    CHECK(app().userTextScale() == 1.f);
+}
+
+// ── Help menu ───────────────────────────────────────────────────────────────
+
+namespace {
+// How many shown texts read `text` in `v`'s tree.
+int countText(ui::View *v, const std::string &text) {
+    if (!v->visible())
+        return 0;
+    int n = v->role() == ui::Role::Text && static_cast<ui::Label *>(v)->text() == text;
+    for (size_t i = 0; i < v->childCount(); ++i)
+        n += countText(v->child(i), text);
+    return n;
+}
+} // namespace
+
+TEST("help menu: Keyboard shortcuts opens the table over the conversation") {
+    Harness     h;
+    // The first row the panel lists, by its action's name.
+    std::string first;
+    for (size_t i = 0; i < shell::shortcuts::tableSize() && first.empty(); ++i)
+        if (shell::shortcuts::table()[i].inHelp)
+            first = shell::shortcuts::table()[i].label;
+    CHECK(!h.win->topPopup());
+    // Shell's kAppMenuShortcuts; a second choice keeps the one dialog.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    ui::Popup *p = h.win->topPopup();
+    CHECK(p);
+    if (p)
+        CHECK(countText(p, first) == 1);
+    CHECK(h.sh->current() == h.conv("C0DESIGN")); // the conversation stays open
+    if (p)
+        p->close();
+    pump();
+    // Closed, it opens again.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    CHECK(h.win->topPopup());
+}
+
+TEST("help menu: the website opens msga.app") {
+    Harness h;
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 22}); // kAppMenuWebsite
+    std::string url;
+    CHECK(hooks().lastOpenedUrl(&url));
+    CHECK_STR(url, "https://msga.app");
+}
+
+TEST("app menu: About opens Settings on its About page") {
+    Harness h;
+    h.sh->handleAppEvent({.type = plat::EventType::AboutRequested});
+    pump();
+    settings::SettingsDialog *d = h.sh->settingsDialog();
+    REQUIRE(d != nullptr);
+    CHECK(d->page() == settings::SettingsDialog::Page::About);
+    // Already open on another page: it turns to About.
+    d->showPage(settings::SettingsDialog::Page::Appearance);
+    h.sh->handleAppEvent({.type = plat::EventType::AboutRequested});
+    pump();
+    CHECK(h.sh->settingsDialog() == d);
+    CHECK(d->page() == settings::SettingsDialog::Page::About);
+}
+
+TEST("app menu: Add workspace's submenu signs in to the chosen service") {
+    Harness          h;
+    std::vector<int> chosen;
+    h.sh->addChoices   = [] { return std::vector<ui::MenuItem>{{1, "Slack"}, {2, "Claude Code"}}; };
+    h.sh->onAddService = [&](int id) { chosen.push_back(id); };
+    // Shell's kAppMenuAddService + the service's id.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 102});
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 101});
+    pump();
+    CHECK(chosen == std::vector<int>({2, 1}));
+    CHECK(!h.win->topPopup()); // no menu at the rail's + on the way
 }

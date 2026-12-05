@@ -55,6 +55,7 @@ enum class Icon : uint16_t {
     Lock,
     LogOut,
     Mail,
+    MattermostMark,
     Maximize2,
     Megaphone,
     MessageCircle,
@@ -101,13 +102,15 @@ enum class Icon : uint16_t {
     Tray,
     Logo,
 };
-constexpr int kIconCount = 93;
+constexpr int kIconCount = 94;
 
 // Path data for drawIcon() (format: src/tools/icons.py).
 namespace iconData {
 constexpr int kUnit = 32; // quanta per viewBox unit
-extern const uint8_t  kData[9012];
-extern const uint16_t kOffsets[94];
+constexpr int kDefaultSize = 768; // viewBox side when the blob says 0
+constexpr int kDefaultStroke = 64; // stroke width when flags has 8
+extern const uint8_t  kData[8351];
+extern const uint16_t kOffsets[95];
 } // namespace iconData
 
 } // namespace gfx

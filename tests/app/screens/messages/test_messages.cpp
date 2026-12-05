@@ -220,6 +220,18 @@ ConvRef addConv(model::Store &st, std::vector<model::Message> msgs) {
     return ref;
 }
 
+// `ago` seconds before now, moved earlier when a midnight falls between it
+// and now, so that the next `ago` seconds stay on one local day. The tests
+// that lay messages out from there count on a single day divider, which
+// that midnight would split. (TZ is pinned to Stockholm, so this matters
+// to anyone running the tests near 23:00 UTC.)
+int64_t sameDayStart(int64_t ago) {
+    int64_t t = base::nowSecs() - ago;
+    while (base::localDay(t) != base::localDay(t + ago))
+        t -= 60;
+    return t;
+}
+
 model::Message msg(model::UserRef u, int64_t secs, const char *text) {
     model::Message m;
     m.user = u;
@@ -558,7 +570,7 @@ TEST("image: a GIPHY .webp picture paints and animates where WebP is compiled in
 
 TEST("grouping: same author within 5 minutes; roots and system lines stand alone") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(msg(0, t0, "one"));
     ms.push_back(msg(0, t0 + 60, "two (grouped)"));
@@ -686,7 +698,7 @@ TEST("grouping: the rules — system lines, bots, authors, GIF paths") {
 
 TEST("users: a presence flip re-binds no row; a name re-binds only the rows showing it") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(msg(0, t0, "one :party: for <!subteam^S1>"));
     ms.push_back(msg(0, t0 + 400, "hi <@U3> in <#C9>"));
@@ -771,7 +783,7 @@ TEST("users: a presence flip re-binds no row; a name re-binds only the rows show
 
 TEST("actions: Copy message is the text as read, with full URLs, and asks the backend nothing") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(
         msg(0,
@@ -818,7 +830,7 @@ TEST("rows: a mention shows the display name in either Names mode") {
 
 TEST("rows: scrolling back over seen messages rebuilds nothing; edits and reactions do") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 7200;
+    const int64_t               t0 = sameDayStart(7200);
     std::vector<model::Message> ms;
     for (int i = 0; i < 60; ++i)
         ms.push_back(
@@ -888,7 +900,7 @@ TEST("rows: scrolling back over seen messages rebuilds nothing; edits and reacti
 
 TEST("rows: a reaction keeps the row's body as built; an edit or a name rebuilds it") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(msg(1, t0, "*bold* words with <https://x.test|a link>"));
     const ConvRef c = addConv(e.store, std::move(ms));
@@ -953,7 +965,9 @@ TEST("dates: separators say Today, Yesterday, then the date") {
     ms.push_back(msg(0, at(9, 10), "old"));
     ms.push_back(msg(0, at(1, 10), "yesterday"));
     ms.push_back(msg(1, at(1, 11), "yesterday later"));
-    ms.push_back(msg(0, std::min(now - 60, at(0, 0) + 60), "today"));
+    // A minute ago, or the first minute of today, whichever is earlier;
+    // midnight itself in the first minute after it.
+    ms.push_back(msg(0, std::max(at(0, 0), std::min(now - 60, at(0, 0) + 60)), "today"));
     const ConvRef c = addConv(e.store, std::move(ms));
     e.list->showConversation(c);
     pump();
@@ -1049,7 +1063,7 @@ TEST(
 
 TEST("anchoring: a jump before the first layout takes priority over the saved position") {
     Env                         e(false);
-    const int64_t               start = base::nowSecs() - 3600;
+    const int64_t               start = sameDayStart(3600);
     std::vector<model::Message> messages;
     for (int i = 0; i < 80; ++i)
         messages.push_back(msg(0, start + i, "A message from the conversation"));
@@ -1221,6 +1235,33 @@ TEST("actions: one-click reactions go in my skin tone and find mine under any to
     CHECK((names() == V{"raised_hands"}));
 }
 
+// A workspace of any service (the picker asks the backend which).
+struct ServiceBackend : fake::FakeBackend {
+    using fake::FakeBackend::FakeBackend;
+    Service svc = Service::Slack;
+    Service service() const override { return svc; }
+};
+
+TEST("emoji picker: custom emoji sit under the workspace's service mark") {
+    model::Store   store;
+    ServiceBackend backend{store, app().platform()};
+    ImageCache     images{app().platform()};
+    Context        ctx{app(), store, backend, images};
+    store.setCustomEmoji("partyparrot", asset("avatars/mira.png"));
+    // The last tab is Custom's.
+    auto customTab = [&] {
+        EmojiPicker p(ctx, [](const std::string &) {});
+        CHECK_STR(p.sections().back(), "Custom");
+        return p.tabIcon(p.tabCount() - 1);
+    };
+    CHECK(customTab() == gfx::Icon::SlackMark);
+    backend.svc = model::Backend::Service::Mattermost;
+    CHECK(customTab() == gfx::Icon::MattermostMark);
+    // A service without a mark of its own: a generic one.
+    backend.svc = model::Backend::Service::Other;
+    CHECK(customTab() == gfx::Icon::Sparkles);
+}
+
 TEST("thread: an agent's thread of a link has a chip back to the Slack thread") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
@@ -1372,7 +1413,7 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
     Env                         e(false);
-    const int64_t               start = base::nowSecs() - 7200;
+    const int64_t               start = sameDayStart(7200);
     const Ts                    root  = start * 1000000;
     std::vector<model::Message> channel;
     channel.push_back(msg(0, start, "Thread root"));
@@ -2040,7 +2081,7 @@ TEST("actions: the link and file menus") {
 TEST("actions: a shared message's files open in the viewer, never deleted or forwarded") {
     Env e(false);
     e.ctx.forwardMessage = [](ConvRef, Ts, const std::string &) {};
-    const int64_t     t0 = base::nowSecs() - 3600;
+    const int64_t     t0 = sameDayStart(3600);
     model::Attachment un;
     un.msgUnfurl   = true;
     un.linkPreview = true;
@@ -2081,7 +2122,7 @@ TEST("actions: a shared message's files open in the viewer, never deleted or for
 
 TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #201)") {
     Env           e(false);
-    const int64_t t0 = base::nowSecs() - 3600;
+    const int64_t t0 = sameDayStart(3600);
     // Slack's shape: path = url_private (the GIF itself, no thumbnail),
     // original = url_private_download.
     model::File   gif;
@@ -2221,7 +2262,7 @@ TEST("actions: right click on a message opens its menu, and R opens the reaction
 
 TEST("actions: right clicking a link keeps the message menu and offers the clicked address") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     const Ts                    ts = t0 * 1000000;
     std::vector<model::Message> ms;
     ms.push_back(msg(0, t0, "<https://first.test|First> and <https://second.test|Second>"));
@@ -2458,7 +2499,7 @@ TEST("actions: the file bar on hovered files; right click opens the message menu
 
 TEST("actions: the file bar reacts to an image thumbnail too") {
     Env           e(false);
-    const int64_t t0 = base::nowSecs() - 600;
+    const int64_t t0 = sameDayStart(600);
     model::File   img;
     img.id           = "FIMG";
     img.name         = "mira.png";
@@ -2519,7 +2560,7 @@ TEST("actions: the file bar reacts to an image thumbnail too") {
 
 TEST("actions: the file bar on a file narrower than it stays inside the list") {
     Env           e(false);
-    const int64_t t0 = base::nowSecs() - 600;
+    const int64_t t0 = sameDayStart(600);
     model::File   img;
     img.id           = "FTINY";
     img.name         = "dot.png";
@@ -2565,7 +2606,7 @@ TEST("actions: the file bar on a file narrower than it stays inside the list") {
 
 TEST("actions: the file bar goes with its file: a message deleted under the pointer") {
     Env           e(false);
-    const int64_t t0 = base::nowSecs() - 600;
+    const int64_t t0 = sameDayStart(600);
     model::File   img;
     img.id           = "FGONE";
     img.name         = "mira.png";
@@ -3521,7 +3562,7 @@ ui::Event key(plat::Key k, uint32_t mods) {
 
 TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Escape clears") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(msg(0, t0, "first message here"));
     ms.push_back(msg(1, t0 + 600, "second one\n```with code```"));
@@ -3596,7 +3637,7 @@ TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Esca
 
 TEST("selection: bot alert text in a legacy attachment can be dragged and copied") {
     Env            e(false);
-    const int64_t  t0                              = base::nowSecs() - 3600;
+    const int64_t  t0                              = sameDayStart(3600);
     model::Message alert                           = msg(model::kNoUser, t0, "");
     alert.extras().botName                         = "Monitor";
     alert.extras().attachments.emplace_back().text = "*Service alert*";
@@ -3660,7 +3701,7 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
 
 TEST("selection: a pointer drag runs from one message's text into the next ones") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(msg(0, t0, "first message here"));
     ms.push_back(msg(0, t0 + 60, "second one"));
@@ -3705,7 +3746,7 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
 
 TEST("selection: a click copies inline code or a whole code block; a drag still selects") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     std::vector<model::Message> ms;
     ms.push_back(msg(0, t0, "run `npm i` first\n```cd app\nmake test```"));
     const ConvRef c = addConv(e.store, std::move(ms));
@@ -3766,7 +3807,7 @@ TEST("selection: a click copies inline code or a whole code block; a drag still 
 
 TEST("selection: a drag held past the list's top scrolls it up, selecting on") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 7200;
+    const int64_t               t0 = sameDayStart(7200);
     std::vector<model::Message> ms;
     for (int i = 0; i < 60; ++i)
         ms.push_back(msg(i % 2, t0 + i * 60, ("message " + std::to_string(i)).c_str()));
@@ -3810,7 +3851,7 @@ TEST("selection: a drag held past the list's top scrolls it up, selecting on") {
 
 TEST("selection: in a message taller than the list, its end scrolled out") {
     Env           e(false);
-    const int64_t t0 = base::nowSecs() - 3600;
+    const int64_t t0 = sameDayStart(3600);
     std::string   body;
     for (int i = 0; i < 40; ++i)
         body += "paragraph " + std::to_string(i) + "\n> quoted " + std::to_string(i) + "\n";
@@ -3853,7 +3894,7 @@ TEST("selection: in a message taller than the list, its end scrolled out") {
 
 TEST("opening: the first unread a third down, the saved position on return") {
     Env                         e(false);
-    const int64_t               t0 = base::nowSecs() - 7200;
+    const int64_t               t0 = sameDayStart(7200);
     std::vector<model::Message> ms;
     for (int i = 0; i < 60; ++i)
         ms.push_back(msg(i % 2, t0 + i * 60, "a message long enough to take one line"));
@@ -3894,7 +3935,7 @@ TEST("opening: the first unread a third down, the saved position on return") {
 
 TEST("blocks: headers, dividers, images and tables; ten rows and the pill; cards") {
     Env            e(false);
-    const int64_t  t0 = base::nowSecs() - 3600;
+    const int64_t  t0 = sameDayStart(3600);
     model::Message m  = msg(1, t0, "fallback");
     using K           = model::Block::Kind;
     auto &x           = m.extras();
@@ -3983,7 +4024,7 @@ TEST("blocks: headers, dividers, images and tables; ten rows and the pill; cards
 TEST("blocks: a click on the × beside a link preview hides it") {
     Env                         e(false);
     auto                       *h  = app().platform().testHooks();
-    const int64_t               t0 = base::nowSecs() - 3600;
+    const int64_t               t0 = sameDayStart(3600);
     // A message with its author's header, then one grouped under it.
     std::vector<model::Message> ms;
     for (int i = 0; i < 2; ++i) {
@@ -4028,7 +4069,7 @@ TEST("blocks: a click on the × beside a link preview hides it") {
 
 TEST("selection: runs over a table's cells, tab apart, a row per line") {
     Env            e(false);
-    const int64_t  t0 = base::nowSecs() - 3600;
+    const int64_t  t0 = sameDayStart(3600);
     model::Message m  = msg(0, t0, "fallback");
     using K           = model::Block::Kind;
     m.extras().blocks.push_back({K::Text, "Intro", {}, {}, 0, 0, {}});
@@ -4270,7 +4311,7 @@ TEST("blocks: a table, a canvas card and a selection as rendered (MSGA_TEST_DUMP
     auto  win  = std::make_unique<ui::Window>(d);
     auto *list = win->root().add<MessageList>(ctx);
     store.setCustomEmoji("partyparrot", asset("avatars/mira.png"));
-    const int64_t  t0 = base::nowSecs() - 3600;
+    const int64_t  t0 = sameDayStart(3600);
     const ConvRef  c  = addConv(store, {});
     model::Message m  = msg(1, t0, "fallback");
     model::Block   tb;
@@ -4320,7 +4361,7 @@ TEST("blocks: a forwarded message's \"Posted in\" jumps to it, a reply in its th
     };
     std::vector<Jump> jumps;
     e.ctx.openMessage    = [&](ConvRef c, Ts ts, Ts th) { jumps.push_back({c, ts, th}); };
-    const int64_t     t0 = base::nowSecs() - 3600;
+    const int64_t     t0 = sameDayStart(3600);
     model::Attachment root;
     root.msgUnfurl          = true;
     root.linkPreview        = true;
@@ -4376,7 +4417,7 @@ TEST("blocks: a forwarded canvas's card re-binds once its preview is in") {
     d.size                 = {800, 600};
     auto              win  = std::make_unique<ui::Window>(d);
     auto             *list = win->root().add<MessageList>(ctx);
-    const int64_t     t0   = base::nowSecs() - 3600;
+    const int64_t     t0   = sameDayStart(3600);
     const ConvRef     c    = addConv(store, {});
     model::Attachment un;
     un.msgUnfurl   = true;
@@ -4418,7 +4459,7 @@ TEST("blocks: a bot card's mrkdwn title, Show more and its own buttons (MSGA_TES
     d.size                 = {800, 600};
     auto              win  = std::make_unique<ui::Window>(d);
     auto             *list = win->root().add<MessageList>(ctx);
-    const int64_t     t0   = base::nowSecs() - 3600;
+    const int64_t     t0   = sameDayStart(3600);
     const ConvRef     c    = addConv(store, {});
     model::Message    m    = msg(1, t0, "");
     model::Attachment a;

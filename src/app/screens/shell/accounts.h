@@ -67,12 +67,15 @@ public:
     );
 #endif
     // The rail's "+" / "Log in to workspace": the service menu at `anchor`.
-    void promptAdd(ui::PointF anchor);
+    void                      promptAdd(ui::PointF anchor);
+    // What that menu offers (ids for add()); the macOS app menu lists them too.
+    std::vector<ui::MenuItem> addChoices() const;
+    void                      add(int id); // sign in to that service
     // Slack's sign-in (the session-import dialog first).
-    void connectSlack();
+    void                      connectSlack();
     // The Claude Code workspace: nothing to sign in to — the CLI must be
     // there and logged in.
-    void connectClaudeCode();
+    void                      connectClaudeCode();
 #ifdef MSGA_MULTIBACKEND
     // A Mattermost server: every team of the account becomes a workspace.
     void connectMattermost();
