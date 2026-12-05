@@ -174,4 +174,9 @@ struct AppBadge {
 };
 AppBadge appBadge(const Attention &sum, bool allUnread);
 
+// A workspace icon's dot on the rail (0 none, 1 blue, 2 red): its dot();
+// with "All unread messages" (`allUnread`), blue too for anything else the
+// sidebar paints unread.
+int railDot(const Attention &a, bool allUnread);
+
 } // namespace shell
