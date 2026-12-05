@@ -1582,9 +1582,17 @@ TEST("menus: channel, DM, group DM and workspace menus, item by item") {
         labels(m.chatItems(h.conv("D0MIRA"))),
         "Star conversation|Move to section|-|Mute|-|Close conversation"
     );
-    CHECK_FALSE(
-        m.chatItems(h.conv("D0MIRA")).back().danger
-    ); // its next message brings it back (Store::addMessage)
+    // Not red: its next message brings it back (Store::addMessage).
+    CHECK_FALSE(m.chatItems(h.conv("D0MIRA")).back().danger);
+    // An app's DM (Agents & apps): that list is shown or hidden as a whole.
+    {
+        const model::UserRef u = h.store.conversation(h.conv("D0MIRA")).dmUser;
+        h.store.user(u).bot    = true;
+        CHECK_STR(
+            labels(m.chatItems(h.conv("D0MIRA"))), "Star conversation|Move to section|-|Mute"
+        );
+        h.store.user(u).bot = false;
+    }
     // showMpdmContextMenu
     CHECK_STR(
         labels(m.chatItems(h.conv("G0TRIO"))),
