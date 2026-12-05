@@ -51,7 +51,9 @@ extern "C" {
  * bits, event types). The core refuses a port whose major differs or whose
  * minor is lower than the one it was built against (port_check_abi). */
 #define PORT_ABI_MAJOR 1
-#define PORT_ABI_MINOR 2 /* 1: PORT_PATH_FONTS, PORT_PATH_RESOURCES, port_pid_*; 2: port_font_* */
+/* Minor 1: PORT_PATH_FONTS, PORT_PATH_RESOURCES, port_pid_*; 2: port_font_*;
+ * 3: PORT_EV_SETTINGS_REQUESTED, PORT_EV_ABOUT_REQUESTED, PORT_EV_APP_MENU_ITEM. */
+#define PORT_ABI_MINOR 3
 #define PORT_ABI_VERSION ((PORT_ABI_MAJOR << 16) | PORT_ABI_MINOR)
 
 /* ── Errors ──────────────────────────────────────────────────────────────── */

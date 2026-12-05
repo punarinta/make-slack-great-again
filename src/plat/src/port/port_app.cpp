@@ -22,6 +22,7 @@ namespace plat {
 static_assert(PORT_KEY_COUNT == int(Key::Count), "port keys out of step with plat::Key");
 static_assert(PORT_KEY_KP_EQUAL == int(Key::KpEqual) && PORT_KEY_SPACE == int(Key::Space));
 static_assert(PORT_EV_RESUMED == int(EventType::Resumed), "port events out of step");
+static_assert(PORT_EV_APP_MENU_ITEM == int(EventType::AppMenuItem), "port events out of step");
 static_assert(PORT_EV_DRAG_FINISHED == int(EventType::DragFinished));
 static_assert(PORT_CURSOR_HIDDEN == int(Cursor::Hidden), "port cursors out of step");
 static_assert(PORT_HIT_CLOSE_BUTTON == int(HitArea::CloseButton), "port hit areas out of step");

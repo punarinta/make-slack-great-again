@@ -346,15 +346,18 @@ enum class EventType : uint8_t {
     // Cmd+Q, the Dock's and the app menu's Quit, logout. Nothing happens
     // unless the app quits (App::quit()).
     QuitRequested,
+
+    NetworkChanged, // online = the new state; re-check App::networkOnline()
+    Suspending,     // the system is about to sleep (best effort, may not arrive)
+    Resumed,        // woke from sleep: sockets are probably dead, reconnect
+
     // macOS: the app menu's "Settings…" (Cmd+,). Show the app's settings.
     SettingsRequested,
     // macOS: the app menu's "About <app>". Show the app's own About page.
     AboutRequested,
     AppMenuItem, // one of App::setAppMenuItems' items chosen (id = MenuItem::id)
-
-    NetworkChanged, // online = the new state; re-check App::networkOnline()
-    Suspending,     // the system is about to sleep (best effort, may not arrive)
-    Resumed,        // woke from sleep: sockets are probably dead, reconnect
+    // New types go last: the port contract's PORT_EV_* follow this order
+    // and only grow at the end (a minor ABI bump).
 };
 
 struct Event {
