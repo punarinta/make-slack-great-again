@@ -536,6 +536,9 @@ int main(int argc, char **argv) {
         win.native().setMaximized(true);
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
+#ifdef __APPLE__
+    sh.settingsInWindow = true; // a window of its own, as Mac apps have
+#endif
     // A restart (an applied update, new Slack app keys) runs with the same
     // arguments, minus a one-off deep link, OAuth callback, or notification click.
     for (const std::string &a : args)
@@ -645,6 +648,8 @@ int main(int argc, char **argv) {
         );
         shell::Accounts &acc           = *accounts;
         sh.onAddWorkspace              = [&acc](ui::PointF at) { acc.promptAdd(at); };
+        sh.addChoices                  = [&acc] { return acc.addChoices(); };
+        sh.onAddService                = [&acc](int id) { acc.add(id); };
         sh.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
         sh.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
             acc.setMuted(key, on);

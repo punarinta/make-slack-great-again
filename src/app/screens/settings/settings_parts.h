@@ -39,6 +39,9 @@ struct SettingsDialog::Parts {
     ui::CheckBox                *inverted = nullptr, *gradient = nullptr;
     ui::Label                   *daysLabel = nullptr, *daysDesc = nullptr;
     ui::SpinBox                 *days          = nullptr;
+    ui::RadioGroup              *fontSizes     = nullptr;
+    ui::SpinBox                 *fontPct       = nullptr;
+    ui::View                    *fontCustom    = nullptr;
     ui::CheckBox                *trayCheck     = nullptr;
     ui::Button                  *trayChange    = nullptr;
     ui::View                    *spellGrid     = nullptr;

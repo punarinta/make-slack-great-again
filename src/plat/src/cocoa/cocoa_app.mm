@@ -91,6 +91,20 @@ NSEvent *wakeEvent() {
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
     return NO;
 }
+// The app menu's "Settings…": the delegate ends the responder chain.
+- (void)showSettings:(id)sender {
+    if (_owner)
+        _owner->requestSettings();
+}
+// The app menu's "About …": the app shows its own About page.
+- (void)showAbout:(id)sender {
+    if (_owner)
+        _owner->requestAbout();
+}
+- (void)appMenuItemChosen:(NSMenuItem *)sender {
+    if (_owner)
+        _owner->appMenuItemChosen(uint32_t(sender.tag));
+}
 @end
 
 // KVO target for NSApp.effectiveAppearance (the reliable dark-mode signal;
@@ -119,12 +133,50 @@ bool isWake(NSEvent *ev) {
            ev.data1 == kWakeMagic;
 }
 
+NSString *const kAppMenuMark = @"plat.appMenuItem"; // setAppMenuItems' own
+NSString *const kBarMenuMark  = @"plat.barMenu";    // setMenuBarMenus' own
+NSString *const kHelpMenuMark = @"plat.helpMenu";   // setHelpMenu's
+
+// A menu of plat items whose choices go to the app delegate (AppMenuItem).
+NSMenu *appMenuFrom(NSString *title, const std::vector<MenuItem> &items) {
+    NSMenu *m          = [[NSMenu alloc] initWithTitle:title];
+    m.autoenablesItems = NO; // enabled is the app's to say
+    for (const MenuItem &it : items) {
+        if (it.kind == MenuItem::Kind::Separator) {
+            [m addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        NSString   *label = [NSString stringWithUTF8String:it.label.c_str()] ?: @"";
+        NSMenuItem *mi    = [[NSMenuItem alloc] initWithTitle:label action:nil keyEquivalent:@""];
+        mi.enabled        = it.enabled;
+        if (it.kind == MenuItem::Kind::Submenu) {
+            mi.submenu = appMenuFrom(label, it.children);
+        } else {
+            mi.action = NSSelectorFromString(@"appMenuItemChosen:");
+            mi.tag    = NSInteger(it.id);
+            if (it.kind == MenuItem::Kind::Checkbox)
+                mi.state = it.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        }
+        [m addItem:mi];
+    }
+    return m;
+}
+
 void buildMainMenu() {
     NSString   *name    = NSProcessInfo.processInfo.processName;
     NSMenu     *bar     = [NSMenu new];
     NSMenuItem *appItem = [NSMenuItem new];
     [bar addItem:appItem];
     NSMenu *m = [NSMenu new];
+    // About: the app's own About page (AboutRequested), not AppKit's panel.
+    [m addItemWithTitle:[@"About " stringByAppendingString:name]
+                 action:@selector(showAbout:)
+          keyEquivalent:@""];
+    [m addItem:[NSMenuItem separatorItem]];
+    // Cmd+, as in every Mac app; it reaches the menu before the window's
+    // own Open settings shortcut, which does the same.
+    [m addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
+    [m addItem:[NSMenuItem separatorItem]];
     [m addItemWithTitle:[@"Hide " stringByAppendingString:name]
                  action:@selector(hide:)
           keyEquivalent:@"h"];
@@ -588,6 +640,119 @@ void CocoaApp::onThemeChanged() {
 void CocoaApp::requestQuit() {
     emit({.type = EventType::QuitRequested});
     noteWork();
+}
+
+void CocoaApp::requestSettings() {
+    emit({.type = EventType::SettingsRequested});
+    noteWork();
+}
+
+void CocoaApp::requestAbout() {
+    emit({.type = EventType::AboutRequested});
+    noteWork();
+}
+
+void CocoaApp::appMenuItemChosen(uint32_t id) {
+    emit({.type = EventType::AppMenuItem, .id = id});
+    noteWork();
+}
+
+void CocoaApp::setMenuBarMenus(std::vector<MenuItem> menus) {
+    NSMenu *bar = NSApp.mainMenu;
+    if (!bar)
+        return;
+    // The last set goes; the new one goes in after the app menu, in order.
+    for (NSMenuItem *mi in [bar.itemArray copy])
+        if ([mi.representedObject isEqual:kBarMenuMark])
+            [bar removeItem:mi];
+    NSInteger at = 1;
+    for (const MenuItem &menu : menus) {
+        if (menu.kind != MenuItem::Kind::Submenu)
+            continue;
+        NSString   *title = [NSString stringWithUTF8String:menu.label.c_str()] ?: @"";
+        NSMenuItem *mi    = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+        mi.submenu        = appMenuFrom(title, menu.children);
+        mi.representedObject = kBarMenuMark;
+        [bar insertItem:mi atIndex:at++];
+    }
+}
+
+void CocoaApp::setHelpMenu(MenuItem menu) {
+    NSMenu *bar = NSApp.mainMenu;
+    if (!bar || menu.kind != MenuItem::Kind::Submenu)
+        return;
+    for (NSMenuItem *mi in [bar.itemArray copy])
+        if ([mi.representedObject isEqual:kHelpMenuMark])
+            [bar removeItem:mi];
+    NSString   *title    = [NSString stringWithUTF8String:menu.label.c_str()] ?: @"";
+    NSMenuItem *mi       = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+    mi.submenu           = appMenuFrom(title, menu.children);
+    mi.representedObject = kHelpMenuMark;
+    [bar addItem:mi]; // after Window, where every Mac app keeps it
+    NSApp.helpMenu = mi.submenu;
+}
+
+void CocoaApp::setMenuTitles(const MenuTitles &t) {
+    NSMenu *app = NSApp.mainMenu.itemArray.firstObject.submenu, *win = NSApp.windowsMenu;
+    // buildMainMenu's items, found by their actions.
+    const struct {
+        NSMenu            *menu;
+        SEL                action;
+        const std::string &title;
+    } items[] = {
+        {app, @selector(showAbout:), t.about},
+        {app, @selector(showSettings:), t.settings},
+        {app, @selector(hide:), t.hide},
+        {app, @selector(hideOtherApplications:), t.hideOthers},
+        {app, @selector(unhideAllApplications:), t.showAll},
+        {app, @selector(terminate:), t.quit},
+        {win, @selector(performMiniaturize:), t.minimize},
+        {win, @selector(performZoom:), t.zoom},
+        {win, @selector(toggleFullScreen:), t.fullScreen},
+    };
+    for (const auto &it : items) {
+        if (!it.menu || it.title.empty())
+            continue;
+        const NSInteger i = [it.menu indexOfItemWithTarget:nil andAction:it.action];
+        if (i >= 0)
+            [it.menu itemAtIndex:i].title = nsString(it.title);
+    }
+    if (win && !t.window.empty()) {
+        win.title = nsString(t.window);
+        for (NSMenuItem *mi in NSApp.mainMenu.itemArray) // the bar shows its item's title
+            if (mi.submenu == win)
+                mi.title = win.title;
+    }
+}
+
+void CocoaApp::setAppMenuItems(std::vector<MenuItem> items) {
+    NSMenu *m = NSApp.mainMenu.itemArray.firstObject.submenu;
+    if (!m)
+        return;
+    // Ours are tagged by their representedObject; the last set goes first.
+    for (NSMenuItem *mi in [m.itemArray copy])
+        if ([mi.representedObject isEqual:kAppMenuMark])
+            [m removeItem:mi];
+    NSInteger at = [m indexOfItemWithTarget:nil andAction:@selector(showSettings:)];
+    if (at < 0)
+        return;
+    for (const MenuItem &it : items) {
+        NSString   *label = [NSString stringWithUTF8String:it.label.c_str()] ?: @"";
+        NSMenuItem *mi =
+            it.kind == MenuItem::Kind::Separator
+                ? [NSMenuItem separatorItem]
+                : [[NSMenuItem alloc] initWithTitle:label
+                                             action:@selector(appMenuItemChosen:)
+                                      keyEquivalent:@""];
+        if (it.kind == MenuItem::Kind::Submenu) {
+            mi.action  = nil;
+            mi.submenu = appMenuFrom(label, it.children);
+        }
+        mi.tag               = NSInteger(it.id);
+        mi.enabled           = it.enabled;
+        mi.representedObject = kAppMenuMark;
+        [m insertItem:mi atIndex:++at];
+    }
 }
 
 #ifdef PLAT_TEST_HOOKS

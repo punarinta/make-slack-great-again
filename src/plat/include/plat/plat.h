@@ -346,6 +346,11 @@ enum class EventType : uint8_t {
     // Cmd+Q, the Dock's and the app menu's Quit, logout. Nothing happens
     // unless the app quits (App::quit()).
     QuitRequested,
+    // macOS: the app menu's "Settings…" (Cmd+,). Show the app's settings.
+    SettingsRequested,
+    // macOS: the app menu's "About <app>". Show the app's own About page.
+    AboutRequested,
+    AppMenuItem, // one of App::setAppMenuItems' items chosen (id = MenuItem::id)
 
     NetworkChanged, // online = the new state; re-check App::networkOnline()
     Suspending,     // the system is about to sleep (best effort, may not arrive)
@@ -798,6 +803,27 @@ public:
 
     // Null when this desktop has no status area we can use.
     virtual std::unique_ptr<Tray> createTray() { return nullptr; }
+
+    // macOS: the app's own commands in the app menu, under "Settings…"
+    // (Action, Separator and Submenu items); a choice comes as AppMenuItem.
+    // Each call replaces the last set. Ignored elsewhere.
+    virtual void setAppMenuItems(std::vector<MenuItem> items) { (void)items; }
+    // macOS: the app's own menus in the menu bar, between the app menu and
+    // Window: one Submenu item per menu (its label the title), any kinds
+    // below it (Checkbox shows a tick); a choice comes as AppMenuItem. Each
+    // call replaces the last set. Ignored elsewhere.
+    virtual void setMenuBarMenus(std::vector<MenuItem> menus) { (void)menus; }
+    // macOS: the Help menu, last in the menu bar (AppKit adds its search
+    // field): a Submenu item, its label the title; a choice comes as
+    // AppMenuItem. Each call replaces the last. Ignored elsewhere.
+    virtual void setHelpMenu(MenuItem menu) { (void)menu; }
+    // macOS: the standard menu items in the app's language (UTF-8); an empty
+    // one keeps its English title. Ignored elsewhere.
+    struct MenuTitles {
+        std::string about, settings, hide, hideOthers, showAll, quit; // the app menu
+        std::string window, minimize, zoom, fullScreen;               // Window
+    };
+    virtual void setMenuTitles(const MenuTitles &titles) { (void)titles; }
 
     virtual bool notificationsAvailable() const { return false; }
     // `id` (caller-chosen, > 0) is what NotificationActivated/Closed carry

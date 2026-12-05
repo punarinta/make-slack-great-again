@@ -738,10 +738,19 @@ void SettingsDialog::buildSystem() {
 #endif
     }
 
+    // The tray is the menu bar's status item on macOS, so it says so there.
+#ifdef __APPLE__
+    heading(_content, tr("Menu bar"));
+#else
     heading(_content, tr("Window"));
+#endif
     {
-        auto *g       = group(_content);
+        auto *g = group(_content);
+#ifdef __APPLE__
+        auto *useTray = check(g, tr("Keep msga in the menu bar"), &_s.useTray, false);
+#else
         auto *useTray = check(g, tr("Use tray"), &_s.useTray, false);
+#endif
 #ifndef __APPLE__ // macOS minimizes to the Dock; hiding the window there would surprise
         // Needs the tray: greyed out and shown off without one, the choice
         // kept for when it is back.
