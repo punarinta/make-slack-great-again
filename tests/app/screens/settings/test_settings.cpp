@@ -546,7 +546,7 @@ TEST("settings: the pages and their sections, in order") {
           "Minimize to tray",
 #else
           "macOS",
-          "Keep msga in the menubar",
+          "Keep msga in the menu bar",
 #endif
           "Presence",
           "Slack connection",
@@ -1235,9 +1235,9 @@ TEST("settings: System and Storage controls persist at once") {
     CHECK(minimize->checked());
 #else
     CHECK(d.find("Use tray") == nullptr); // the menu bar's wording instead
-    h.click(d.find("Keep msga in the menubar"));
+    h.click(d.find("Keep msga in the menu bar"));
     CHECK_FALSE(h.settings.useTray);
-    h.click(d.find("Keep msga in the menubar"));
+    h.click(d.find("Keep msga in the menu bar"));
     CHECK(h.settings.useTray);
 #endif
     h.click(d.find("Leave my presence to the official Slack apps"));

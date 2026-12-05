@@ -335,6 +335,7 @@ public:
     void setAppMenuItems(std::vector<MenuItem> items) override;
     void setMenuBarMenus(std::vector<MenuItem> menus) override;
     void setHelpMenu(MenuItem menu) override;
+    void setMenuTitles(const MenuTitles &titles) override;
     // The NSApplication launch (menu bar, Dock icon, activation) happens on
     // first need — a window, tray, dialog or pump — so a second instance
     // that only calls claimSingleInstance() and exits never shows up in the

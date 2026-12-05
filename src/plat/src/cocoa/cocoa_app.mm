@@ -692,6 +692,39 @@ void CocoaApp::setHelpMenu(MenuItem menu) {
     NSApp.helpMenu = mi.submenu;
 }
 
+void CocoaApp::setMenuTitles(const MenuTitles &t) {
+    NSMenu *app = NSApp.mainMenu.itemArray.firstObject.submenu, *win = NSApp.windowsMenu;
+    // buildMainMenu's items, found by their actions.
+    const struct {
+        NSMenu            *menu;
+        SEL                action;
+        const std::string &title;
+    } items[] = {
+        {app, @selector(showAbout:), t.about},
+        {app, @selector(showSettings:), t.settings},
+        {app, @selector(hide:), t.hide},
+        {app, @selector(hideOtherApplications:), t.hideOthers},
+        {app, @selector(unhideAllApplications:), t.showAll},
+        {app, @selector(terminate:), t.quit},
+        {win, @selector(performMiniaturize:), t.minimize},
+        {win, @selector(performZoom:), t.zoom},
+        {win, @selector(toggleFullScreen:), t.fullScreen},
+    };
+    for (const auto &it : items) {
+        if (!it.menu || it.title.empty())
+            continue;
+        const NSInteger i = [it.menu indexOfItemWithTarget:nil andAction:it.action];
+        if (i >= 0)
+            [it.menu itemAtIndex:i].title = nsString(it.title);
+    }
+    if (win && !t.window.empty()) {
+        win.title = nsString(t.window);
+        for (NSMenuItem *mi in NSApp.mainMenu.itemArray) // the bar shows its item's title
+            if (mi.submenu == win)
+                mi.title = win.title;
+    }
+}
+
 void CocoaApp::setAppMenuItems(std::vector<MenuItem> items) {
     NSMenu *m = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (!m)

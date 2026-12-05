@@ -747,7 +747,7 @@ void SettingsDialog::buildSystem() {
     {
         auto *g = group(_content);
 #ifdef __APPLE__
-        auto *useTray = check(g, tr("Keep msga in the menubar"), &_s.useTray, false);
+        auto *useTray = check(g, tr("Keep msga in the menu bar"), &_s.useTray, false);
 #else
         auto *useTray = check(g, tr("Use tray"), &_s.useTray, false);
 #endif

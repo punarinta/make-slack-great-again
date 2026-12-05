@@ -4286,6 +4286,21 @@ void Shell::rebuildMenuBar() {
     help.children.push_back({K::Separator});
     help.children.push_back({K::Action, kAppMenuWebsite, tr("msga website")});
     _ctx.app.platform().setHelpMenu(std::move(help));
+#ifdef __APPLE__
+    // The standard items in the same language as ours.
+    plat::App::MenuTitles t;
+    t.about      = i18n::arg(tr("About %1"), "msga");
+    t.settings   = str::concat({tr("Settings"), "\xE2\x80\xA6"});
+    t.hide       = i18n::arg(tr("Hide %1"), "msga");
+    t.hideOthers = tr("Hide others");
+    t.showAll    = tr("Show all");
+    t.quit       = i18n::arg(tr("Quit %1"), "msga");
+    t.window     = tr("Window");
+    t.minimize   = tr("Minimize");
+    t.zoom       = tr("Zoom");
+    t.fullScreen = tr("Toggle full screen");
+    _ctx.app.platform().setMenuTitles(t);
+#endif
 }
 
 // The app menu's Add workspace: a submenu of the services to sign in to;

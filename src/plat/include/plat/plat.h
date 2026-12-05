@@ -817,6 +817,13 @@ public:
     // field): a Submenu item, its label the title; a choice comes as
     // AppMenuItem. Each call replaces the last. Ignored elsewhere.
     virtual void setHelpMenu(MenuItem menu) { (void)menu; }
+    // macOS: the standard menu items in the app's language (UTF-8); an empty
+    // one keeps its English title. Ignored elsewhere.
+    struct MenuTitles {
+        std::string about, settings, hide, hideOthers, showAll, quit; // the app menu
+        std::string window, minimize, zoom, fullScreen;               // Window
+    };
+    virtual void setMenuTitles(const MenuTitles &titles) { (void)titles; }
 
     virtual bool notificationsAvailable() const { return false; }
     // `id` (caller-chosen, > 0) is what NotificationActivated/Closed carry
