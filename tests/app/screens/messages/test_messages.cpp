@@ -4515,6 +4515,47 @@ TEST("blocks: a bot card's mrkdwn title, Show more and its own buttons (MSGA_TES
     win.reset();
 }
 
+TEST("actions: right clicking a link button offers the button's URL") {
+    Env            e(false);
+    const int64_t  t0 = sameDayStart(3600);
+    const Ts       ts = t0 * 1000000;
+    model::Message m  = msg(1, t0, "see <https://text.test|the text link>");
+    model::Button  b;
+    b.label = "Open in admin";
+    b.url   = "https://button.test/admin";
+    b.style = model::Button::Style::Primary;
+    m.extras().buttons.push_back(b);
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    const ConvRef ch = addConv(e.store, std::move(ms));
+    e.list->showConversation(ch);
+    pump(10);
+    ui::View *label = findLeaf(e.row(ts), "Open in admin");
+    REQUIRE(label != nullptr);
+    auto           *button = label->parent(); // the BotButton
+    const ui::RectF r      = button->windowRect();
+    auto           *h      = app().platform().testHooks();
+    h->injectPointerMove(e.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump(4);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    // The menu is the message menu plus the button's link items; "Copy link
+    // from message" copies the button's URL, not the message text's first link.
+    const auto &items = menu->items();
+    const auto  item  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+        return mi.id == MessageList::kCopyLinkInText;
+    });
+    REQUIRE(item != items.end());
+    menu->setCurrent(int(item - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK_STR(clipboard(), "https://button.test/admin");
+}
+
 TEST("blocks: a remove preview on my own message goes to the backend") {
     struct RemovingBackend : DownloadingBackend {
         using DownloadingBackend::DownloadingBackend;

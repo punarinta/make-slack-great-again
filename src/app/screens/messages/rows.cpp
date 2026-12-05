@@ -512,6 +512,15 @@ public:
             _list.pressButton(_ts, b, {r.x + r.w / 2, r.y});
         };
     }
+    bool onEvent(ui::Event &e) override {
+        // A link button, right-clicked, offers its URL as a link does: the
+        // message menu plus "Open link" and "Copy link address".
+        if (e.type == ui::EventType::ContextMenu && !_url.empty() && window())
+            return showTargetMenu(
+                _list.ctx(), {mrkdwn::Kind::Link, _url}, *window(), e.windowPos, {&_list, _ts}
+            );
+        return ui::Clickable::onEvent(e);
+    }
     void paint(gfx::Painter &p) override {
         const bool      dark = ui::app()->dark();
         const bool      hov  = hovered();
