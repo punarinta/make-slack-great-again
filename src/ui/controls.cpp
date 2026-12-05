@@ -106,16 +106,22 @@ void CheckBox::styleChanged() {
 }
 
 const text::Layout *CheckBox::labelFor(float w) {
-    const float tw = std::max(1.f, w - kBox - kBoxGap);
+    const float tw    = std::max(1.f, w - kBox - kBoxGap);
+    // One physical pixel of slack, as Label has: snapping flex edges to the
+    // pixel grid can give the box a frame that much narrower than it
+    // measured, which must not wrap the label's last word (issue #240).
+    const float slack = 1.f / windowScale();
     // Wrapped text that fits lays out the same at any width between its own
     // and the one it was built for (wider too, as a single line).
     const bool  same =
         _l && _builtW >= 0 &&
-        (tw == _builtW ||
-         (_l->width() + 0.01f < tw && (tw <= _builtW || _l->lineCount() <= 1) && !_l->truncated()));
+        (tw == _builtW || (_l->width() <= tw + slack + 0.01f &&
+                           (tw <= _builtW || _l->lineCount() <= 1) && !_l->truncated()));
     if (!same) {
         _builtW = tw;
-        _l = layoutText(_label, _font, enabled() ? _color : C::FormTextFaint, windowScale(), tw);
+        _l      = layoutText(
+            _label, _font, enabled() ? _color : C::FormTextFaint, windowScale(), tw + slack
+        );
     }
     return _l.get();
 }

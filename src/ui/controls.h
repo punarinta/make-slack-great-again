@@ -50,11 +50,13 @@ public:
 
     prim::Fn<void(bool on)> onChange;
 
-    void        activate() override;
-    SizeF       measureContent(float availW, float availH) override;
-    void        paint(gfx::Painter &p) override;
-    void        styleChanged() override;
-    std::string accessibleName() const override { return _label; }
+    void                activate() override;
+    SizeF               measureContent(float availW, float availH) override;
+    void                paint(gfx::Painter &p) override;
+    void                styleChanged() override;
+    std::string         accessibleName() const override { return _label; }
+    // The label's current layout (null before the first measure or paint).
+    const text::Layout *labelLayout() const { return _l.get(); }
 
 protected:
     virtual void paintIndicator(gfx::Painter &p, RectF r);

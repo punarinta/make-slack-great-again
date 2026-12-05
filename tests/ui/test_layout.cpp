@@ -380,6 +380,31 @@ TEST("layout: a label never re-wraps because its frame was snapped to the pixel 
     }
 }
 
+TEST("layout: a check box or radio label never re-wraps because its frame was snapped") {
+    // Issue #240 (at 1.75x on GNOME Wayland): Settings' "Large" radio painted
+    // as "Larg" over "e", and "Animate emoji" broke in two over the next row,
+    // the same one-physical-pixel shortfall as the label case above.
+    static const char *const texts[] = {"Large", "Animate emoji", "Small", "Use tray"};
+    for (double scale : {1.25, 1.5, 1.75}) {
+        Win w(400, 200);
+        plat::testing_internal::setHeadlessScale(w.native(), scale);
+        auto                       *col = w.root().add<ui::View>();
+        std::vector<ui::CheckBox *> boxes;
+        for (int i = 0; i < 32; ++i) {
+            auto *row = col->add<ui::View>();
+            row->style().row().items(ui::Align::Center);
+            row->style().pad.l = 0.29f * float(i); // every sub-pixel phase
+            const char *t      = texts[i % 4];
+            boxes.push_back(i % 2 ? row->add<ui::Radio>(t) : row->add<ui::CheckBox>(t));
+        }
+        w.frame();
+        for (ui::CheckBox *b : boxes) {
+            REQUIRE(b->labelLayout() != nullptr);
+            CHECK(b->labelLayout()->lineCount() == 1);
+        }
+    }
+}
+
 namespace {
 struct HideWatcher : Box {
     int hidden = 0;
