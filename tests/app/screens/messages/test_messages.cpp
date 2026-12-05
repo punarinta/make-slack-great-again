@@ -4411,6 +4411,36 @@ TEST("blocks: a forwarded message's \"Posted in\" jumps to it, a reply in its th
     CHECK(jumps[0].ts == root.ts && jumps[0].thread == 0);
     click((t0 + 60) * 1000000);
     CHECK(jumps[0].ts == reply.ts && jumps[0].thread == root.ts);
+
+    // Right-clicking it offers its permalink, as any other link.
+    ui::View *row = e.row(t0 * 1000000);
+    REQUIRE(row != nullptr);
+    auto *posted = static_cast<RichLabel *>(findLeaf(row, "Posted in #design"));
+    REQUIRE(posted != nullptr);
+    const auto rects = posted->textLayout()->selectionRects(0, 1);
+    REQUIRE(!rects.empty());
+    const auto p = posted->mapToWindow(
+        {posted->textOrigin().x + rects[0].x + rects[0].w / 2,
+         posted->textOrigin().y + rects[0].y + rects[0].h / 2}
+    );
+    auto *h = app().platform().testHooks();
+    h->injectPointerMove(e.win->native(), {p.x, p.y});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump(4);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    const auto &items = menu->items();
+    const auto  copy  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+        return mi.id == MessageList::kCopyLinkUrl;
+    });
+    REQUIRE(copy != items.end());
+    menu->setCurrent(int(copy - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK_STR(clipboard(), "https://acme.slack.com/archives/C1/p1700000000000100");
 }
 
 TEST("blocks: a forwarded canvas's card re-binds once its preview is in") {
