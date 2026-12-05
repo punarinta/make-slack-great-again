@@ -2279,23 +2279,35 @@ TEST("actions: right clicking a link keeps the message menu and offers the click
         {label->textOrigin().x + hit[0].x + hit[0].w / 2,
          label->textOrigin().y + hit[0].y + hit[0].h / 2}
     );
-    h->injectPointerMove(e.win->native(), {p.x, p.y});
-    pump(2);
-    h->injectButton(e.win->native(), plat::Button::Right, true);
-    h->injectButton(e.win->native(), plat::Button::Right, false);
-    pump(4);
-    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    auto openLinkMenu = [&] {
+        h->injectPointerMove(e.win->native(), {p.x, p.y});
+        pump(2);
+        h->injectButton(e.win->native(), plat::Button::Right, true);
+        h->injectButton(e.win->native(), plat::Button::Right, false);
+        pump(4);
+        return static_cast<ui::Menu *>(e.win->topPopup());
+    };
+    auto pick = [&](ui::Menu *menu, int id) {
+        const auto &items = menu->items();
+        const auto  item  = std::find_if(items.begin(), items.end(), [id](const ui::MenuItem &m) {
+            return m.id == id;
+        });
+        REQUIRE(item != items.end());
+        menu->setCurrent(int(item - items.begin()));
+        h->injectKey(e.win->native(), plat::Key::Enter, true);
+        h->injectKey(e.win->native(), plat::Key::Enter, false);
+        pump(2);
+    };
+    auto *menu = openLinkMenu();
     REQUIRE(menu != nullptr);
     CHECK(menuLabels(menu->items()).starts_with(menuLabels(e.list->menuItems(ts))));
-    const auto &items = menu->items();
-    const auto  copy  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &item) {
-        return item.id == MessageList::kCopyLinkUrl;
-    });
-    REQUIRE(copy != items.end());
-    menu->setCurrent(int(copy - items.begin()));
-    h->injectKey(e.win->native(), plat::Key::Enter, true);
-    h->injectKey(e.win->native(), plat::Key::Enter, false);
-    pump(2);
+    pick(menu, MessageList::kCopyLinkUrl);
+    CHECK_STR(clipboard(), "https://second.test");
+    // "Copy link from message" from a link's menu copies the link that was
+    // clicked, not the message's first one.
+    menu = openLinkMenu();
+    REQUIRE(menu != nullptr);
+    pick(menu, MessageList::kCopyLinkInText);
     CHECK_STR(clipboard(), "https://second.test");
 }
 

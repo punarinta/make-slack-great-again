@@ -2166,7 +2166,9 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         copy = _ctx.store().permalink(conv, ts, msg->isReply() ? msg->threadTs : 0);
         break;
     case kCopyLinkInText:
-        copy = firstLink(msg->text);
+        // From a link's menu (a right click on it) the link that was clicked
+        // is the one to copy; from the message menu, its first link.
+        copy = path.empty() ? firstLink(msg->text) : path;
         break;
     case kCopySelection:
         copy = selectedText();
