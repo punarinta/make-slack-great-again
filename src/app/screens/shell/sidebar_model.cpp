@@ -281,4 +281,9 @@ AppBadge appBadge(const Attention &sum, bool allUnread) {
     return {sum.important, sum.important == 0 && allUnread && sum.anyUnread};
 }
 
+int railDot(const Attention &a, bool allUnread) {
+    const int d = a.dot();
+    return d == 0 && allUnread && a.anyUnread ? 1 : d;
+}
+
 } // namespace shell
