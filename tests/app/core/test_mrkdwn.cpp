@@ -367,7 +367,9 @@ TEST("mrkdwn: date token long and time formats") {
     CHECK_STR(r.text, "Sunday, March 15, 2020 2:34 PM");
     const int64_t now = base::nowSecs();
     r = mrkdwn::parse("<!date^" + std::to_string(now - 120) + "^{date_pretty}, {ago}|fb>");
-    CHECK_STR(r.text, "Today, 2 minutes ago");
+    // Yesterday in the first two minutes after midnight.
+    const bool today = base::localDay(now - 120) == base::localDay(now);
+    CHECK_STR(r.text, today ? "Today, 2 minutes ago" : "Yesterday, 2 minutes ago");
 }
 
 TEST("mrkdwn: resolveTokens expands a date token") {
