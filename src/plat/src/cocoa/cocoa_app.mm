@@ -704,12 +704,17 @@ void CocoaApp::setAppMenuItems(std::vector<MenuItem> items) {
     if (at < 0)
         return;
     for (const MenuItem &it : items) {
+        NSString   *label = [NSString stringWithUTF8String:it.label.c_str()] ?: @"";
         NSMenuItem *mi =
             it.kind == MenuItem::Kind::Separator
                 ? [NSMenuItem separatorItem]
-                : [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:it.label.c_str()]
+                : [[NSMenuItem alloc] initWithTitle:label
                                              action:@selector(appMenuItemChosen:)
                                       keyEquivalent:@""];
+        if (it.kind == MenuItem::Kind::Submenu) {
+            mi.action  = nil;
+            mi.submenu = appMenuFrom(label, it.children);
+        }
         mi.tag               = NSInteger(it.id);
         mi.enabled           = it.enabled;
         mi.representedObject = kAppMenuMark;

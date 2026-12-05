@@ -1306,3 +1306,16 @@ TEST("app menu: About opens Settings on its About page") {
     CHECK(h.sh->settingsDialog() == d);
     CHECK(d->page() == settings::SettingsDialog::Page::About);
 }
+
+TEST("app menu: Add workspace's submenu signs in to the chosen service") {
+    Harness h;
+    std::vector<int> chosen;
+    h.sh->addChoices   = [] { return std::vector<ui::MenuItem>{{1, "Slack"}, {2, "Claude Code"}}; };
+    h.sh->onAddService = [&](int id) { chosen.push_back(id); };
+    // Shell's kAppMenuAddService + the service's id.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 102});
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 101});
+    pump();
+    CHECK(chosen == std::vector<int>({2, 1}));
+    CHECK(!h.win->topPopup()); // no menu at the rail's + on the way
+}

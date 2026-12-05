@@ -1686,12 +1686,7 @@ void Shell::buildRail(View *parent) {
         const RectF r = add->windowRect(); // the menu opens at its top-right
         addWorkspace({r.x + r.w, r.y});
     };
-    // macOS: the same in the app menu (AppMenuItem).
-    _ctx.app.platform().setAppMenuItems(
-        {{plat::MenuItem::Kind::Action,
-          kAppMenuAddWorkspace,
-          std::string(tr("Add workspace")) + "…"}}
-    );
+    rebuildAppMenu(); // macOS: the same in the app menu
     _rail->add<View>()->style().flex(1);
     auto *prefs    = _rail->add<GhostButton>(Icon::Settings2, tr("Settings"));
     _prefsBtn      = prefs;
@@ -3554,6 +3549,11 @@ void Shell::handleAppEvent(const plat::Event &e) {
             addWorkspace({r.x + r.w, r.y});
         } else if (e.id >= kAppMenuFontSize && e.id < kAppMenuFontSize + 4) {
             setFontSize(int(e.id - kAppMenuFontSize));
+        } else if (e.id >= kAppMenuAddService) {
+            if (onAddService) {
+                restore({});
+                onAddService(int(e.id - kAppMenuAddService));
+            }
         } else if (e.id == kAppMenuShortcuts) {
             showShortcutsDialog();
 #ifdef MSGA_SELF_UPDATE
@@ -3926,6 +3926,7 @@ void Shell::setWorkspaces(std::vector<Workspace> list, std::string activeKey) {
     _drafts.setScope(_activeKey); // its drafts, not another workspace's
     refreshRail();
     rebuildTrayMenu();
+    rebuildAppMenu(); // Claude Code greys out once added
 }
 
 std::vector<std::string> Shell::railOrder() const {
@@ -4283,6 +4284,27 @@ void Shell::rebuildMenuBar() {
     help.children.push_back({K::Separator});
     help.children.push_back({K::Action, kAppMenuWebsite, tr("msga website")});
     _ctx.app.platform().setHelpMenu(std::move(help));
+}
+
+// The app menu's Add workspace: a submenu of the services to sign in to;
+// without the list (no accounts controller), the rail's menu at the +.
+void Shell::rebuildAppMenu() {
+    using K = plat::MenuItem::Kind;
+    std::vector<ui::MenuItem> choices;
+    if (addChoices)
+        choices = addChoices();
+    if (choices.empty()) {
+        _ctx.app.platform().setAppMenuItems(
+            {{K::Action, kAppMenuAddWorkspace, std::string(tr("Add workspace")) + "\xE2\x80\xA6"}}
+        );
+        return;
+    }
+    plat::MenuItem add{K::Submenu, 0, tr("Add workspace")};
+    for (const ui::MenuItem &c : choices)
+        add.children.push_back(
+            {K::Action, uint32_t(kAppMenuAddService + c.id), c.label, c.enabled}
+        );
+    _ctx.app.platform().setAppMenuItems({std::move(add)});
 }
 
 void Shell::showShortcutsDialog() {

@@ -648,6 +648,8 @@ int main(int argc, char **argv) {
         );
         shell::Accounts &acc           = *accounts;
         sh.onAddWorkspace              = [&acc](ui::PointF at) { acc.promptAdd(at); };
+        sh.addChoices                  = [&acc] { return acc.addChoices(); };
+        sh.onAddService                = [&acc](int id) { acc.add(id); };
         sh.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
         sh.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
             acc.setMuted(key, on);

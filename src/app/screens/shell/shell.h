@@ -75,6 +75,10 @@ public:
     // The rail's "+" and "Log in to workspace";
     // `anchor` is where the service menu opens (window coordinates).
     prim::Fn<void(ui::PointF anchor)> onAddWorkspace;
+    // The services Add workspace offers (the accounts controller's ids), and
+    // one chosen from the macOS app menu's Add workspace submenu.
+    prim::Fn<std::vector<ui::MenuItem>()> addChoices;
+    prim::Fn<void(int id)>                onAddService;
     // The workspace's name, icon or URL changed (signed in, switched): the
     // rail tile, the tray menu and the header follow.
     void                              workspaceChanged();
@@ -461,7 +465,9 @@ private:
         kAppMenuShortcuts    = 20,
         kAppMenuCheckUpdates,
         kAppMenuWebsite,
+        kAppMenuAddService = 100, // + the service's id (addChoices)
     };
+    void          rebuildAppMenu(); // Add workspace: a submenu of the services
     void          rebuildMenuBar();      // View → Font size (its tick on the current size), Help
     void          showShortcutsDialog(); // Help → Keyboard shortcuts
     ui::Popup    *_shortcutsDlg = nullptr;

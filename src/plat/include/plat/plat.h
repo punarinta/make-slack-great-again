@@ -805,8 +805,8 @@ public:
     virtual std::unique_ptr<Tray> createTray() { return nullptr; }
 
     // macOS: the app's own commands in the app menu, under "Settings…"
-    // (Action and Separator items); a choice comes as AppMenuItem. Each call
-    // replaces the last set. Ignored elsewhere.
+    // (Action, Separator and Submenu items); a choice comes as AppMenuItem.
+    // Each call replaces the last set. Ignored elsewhere.
     virtual void setAppMenuItems(std::vector<MenuItem> items) { (void)items; }
     // macOS: the app's own menus in the menu bar, between the app menu and
     // Window: one Submenu item per menu (its label the title), any kinds
