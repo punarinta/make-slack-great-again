@@ -70,18 +70,18 @@ public:
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
     // sidebar and the conversation.
-    void                              setSignedIn(bool on);
-    bool                              signedIn() const { return _signedIn; }
+    void                                  setSignedIn(bool on);
+    bool                                  signedIn() const { return _signedIn; }
     // The rail's "+" and "Log in to workspace";
     // `anchor` is where the service menu opens (window coordinates).
-    prim::Fn<void(ui::PointF anchor)> onAddWorkspace;
+    prim::Fn<void(ui::PointF anchor)>     onAddWorkspace;
     // The services Add workspace offers (the accounts controller's ids), and
     // one chosen from the macOS app menu's Add workspace submenu.
     prim::Fn<std::vector<ui::MenuItem>()> addChoices;
     prim::Fn<void(int id)>                onAddService;
     // The workspace's name, icon or URL changed (signed in, switched): the
     // rail tile, the tray menu and the header follow.
-    void                              workspaceChanged();
+    void                                  workspaceChanged();
     // The rail: every signed-in workspace, in the
     // saved order, and the one the Store holds ("" when signed out). The
     // active tile shows the Store's name and icon; the others these.
@@ -467,12 +467,12 @@ private:
         kAppMenuWebsite,
         kAppMenuAddService = 100, // + the service's id (addChoices)
     };
-    void          rebuildAppMenu(); // Add workspace: a submenu of the services
-    void          rebuildMenuBar();      // View → Font size (its tick on the current size), Help
-    void          showShortcutsDialog(); // Help → Keyboard shortcuts
-    ui::Popup    *_shortcutsDlg = nullptr;
+    void       rebuildAppMenu();      // Add workspace: a submenu of the services
+    void       rebuildMenuBar();      // View → Font size (its tick on the current size), Help
+    void       showShortcutsDialog(); // Help → Keyboard shortcuts
+    ui::Popup *_shortcutsDlg = nullptr;
 #ifdef MSGA_SELF_UPDATE
-    void          checkForUpdates(); // Help → Check for updates: Settings' System page shows it
+    void checkForUpdates(); // Help → Check for updates: Settings' System page shows it
 #endif
     void          setFontSize(int size); // from the menu: applied, saved and shown at once
     void          showWorkspaceMenu(const std::string &key, ui::PointF at);

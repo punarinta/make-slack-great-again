@@ -1258,7 +1258,7 @@ int countText(ui::View *v, const std::string &text) {
 } // namespace
 
 TEST("help menu: Keyboard shortcuts opens the table over the conversation") {
-    Harness h;
+    Harness     h;
     // The first row the panel lists, by its action's name.
     std::string first;
     for (size_t i = 0; i < shell::shortcuts::tableSize() && first.empty(); ++i)
@@ -1308,7 +1308,7 @@ TEST("app menu: About opens Settings on its About page") {
 }
 
 TEST("app menu: Add workspace's submenu signs in to the chosen service") {
-    Harness h;
+    Harness          h;
     std::vector<int> chosen;
     h.sh->addChoices   = [] { return std::vector<ui::MenuItem>{{1, "Slack"}, {2, "Claude Code"}}; };
     h.sh->onAddService = [&](int id) { chosen.push_back(id); };
