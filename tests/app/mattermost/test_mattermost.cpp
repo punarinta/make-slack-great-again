@@ -684,6 +684,41 @@ TEST("backend: a linked image is shown under the post") {
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
+// "Mark unread" right after reading: the read still waiting to go out
+// (kReadDelayMs) is dropped, or the server would read it all again.
+TEST("backend: mark unread goes to the server, and drops a read not sent yet") {
+    if (!haveMmServer())
+        return;
+    coldStart();
+    scriptBoot();
+    answer(
+        "/api/v4/channels/c1/posts",
+        R"({"order":["p2","p1"],"posts":{
+            "p1":{"id":"p1","channel_id":"c1","user_id":"U3","message":"one","create_at":1700000000000},
+            "p2":{"id":"p2","channel_id":"c1","user_id":"U3","message":"two","create_at":1700000001000}}})"
+    );
+    answer("/api/v4/users/U1/posts/p1/set_unread", "{}");
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1   = e.store.findConversation("c1");
+    bool                 done = false;
+    e.be->loadHistory(c1, 0, [&](bool, const std::string &) { done = true; });
+    REQUIRE(pumpUntil([&] { return done; }));
+    const auto &msgs = e.store.conversation(c1).messages;
+    REQUIRE(msgs.size() == 2);
+    e.be->markRead(c1, msgs.back().ts);
+    e.be->markUnread(c1, msgs.front().ts);
+    CHECK(e.store.conversation(c1).unread == 2);
+    CHECK(pumpUntil([&] { return requests("POST", "/api/v4/users/U1/posts/p1/set_unread") == 1; }));
+    // Past the read delay: no view went out.
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
+    while (std::chrono::steady_clock::now() < end)
+        app().pump(10);
+    CHECK(requests("POST", "/api/v4/channels/members/me/view") == 0);
+    CHECK(e.store.conversation(c1).unread == 2);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
 TEST("mattermost cache: a day-old user or emoji list is fetched again") {
     if (!haveMmServer())
         return;
