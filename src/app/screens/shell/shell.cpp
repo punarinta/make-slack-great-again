@@ -3624,9 +3624,9 @@ void Shell::updateAttention() {
         _ctx.app.cancelTimer(_attentionTimer);
         _attentionTimer = 0;
     }
-    const model::Store      &open     = _ctx.store();
-    const model::NotifyLevel fallback = defaultLevel();
-    const bool               bold     = _settings.boldMentionsOnly;
+    const model::Store      &open      = _ctx.store();
+    const model::NotifyLevel fallback  = defaultLevel();
+    const bool               bold      = _settings.boldMentionsOnly;
     const bool               allUnread = _settings.railDotLevel == 0;
     std::vector<Attention>   unmuted;
     bool                     attached = false;

@@ -1288,10 +1288,10 @@ void SettingsDialog::syncNotifyEnabled() {
 void SettingsDialog::saveNotifications() {
     for (bool shell::Settings::*f : kNotifyBools)
         _s.*f = _draft.*f;
-    _s.notifyLevel = _draft.notifyLevel;
-    _s.badgeLevel  = _draft.badgeLevel;
+    _s.notifyLevel  = _draft.notifyLevel;
+    _s.badgeLevel   = _draft.badgeLevel;
     _s.railDotLevel = _draft.railDotLevel;
-    _s.soundId     = _draft.soundId;
+    _s.soundId      = _draft.soundId;
     changed();
     close();
 }
