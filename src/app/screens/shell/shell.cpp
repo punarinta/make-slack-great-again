@@ -934,13 +934,17 @@ Shell::Shell(
     auto *screen = win.root().add<View>();
     screen->style().column();
     buildTitleBar(screen);
-    bool hideDecorations = false;
+    // A single-surface system (a port without PORT_CAP_WINDOWS: PEOS) has
+    // nothing to minimise, maximise or pin, and its own switcher closes the
+    // app: no title strip, no frame margin. Every desktop backend has windows
+    // and keeps the strip.
+    bool hideDecorations = !ctx.app.platform().hasWindows();
 #ifdef MSGA_FREEDESKTOP
     // On Wayland, QT_WAYLAND_DISABLE_WINDOWDECORATION=1 (set by tiling-WM
     // users for all their apps) drops the title strip and the frame margin.
     if (std::strcmp(ctx.app.platform().backendName(), "wayland") == 0) {
         const char *v   = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
-        hideDecorations = v && std::strcmp(v, "1") == 0;
+        hideDecorations = hideDecorations || (v && std::strcmp(v, "1") == 0);
     }
 #endif
     if (hideDecorations)

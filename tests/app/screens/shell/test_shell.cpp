@@ -5112,6 +5112,33 @@ TEST("window: full screen drops the title bar strip and puts the header over the
 }
 #endif
 
+TEST("title strip: every desktop keeps it and its buttons; a single surface (PEOS) has none") {
+    Harness h;
+    pump();
+    const bool windows = app().platform().hasWindows();
+    CHECK(h.sh->titleStripShown() == windows);
+    // The rail and the sidebar start under the strip, or at the top without it.
+    if (windows)
+        CHECK(h.sh->sidebar().windowRect().y > 0);
+    else
+        CHECK(h.sh->sidebar().windowRect().y == 0);
+#ifndef __APPLE__ // macOS draws its own traffic lights
+    // The strip's Minimize and Close, shown only where it is.
+    prim::Fn<bool(const ui::View &, const char *)> shown = [&](const ui::View &v, const char *tip) {
+        if (!v.visible())
+            return false;
+        if (v.tooltip() == tip)
+            return true;
+        for (size_t i = 0; i < v.childCount(); ++i)
+            if (shown(*v.child(i), tip))
+                return true;
+        return false;
+    };
+    CHECK(shown(h.win->root(), "Minimize") == windows);
+    CHECK(shown(h.win->root(), "Close") == windows);
+#endif
+}
+
 TEST("window: fit to screen — shrink to the work area, pull back, refit (issue #45)") {
     if (!app().platform().hasWindows())
         return; // it resizes the window: a single surface keeps the size the OS gives
@@ -6402,6 +6429,8 @@ TEST("quit: an app-level quit request (Cmd+Q, the Dock's Quit) quits like the tr
 }
 
 TEST("title bar: controls take their presses, empty space drags the window") {
+    if (!app().platform().hasWindows())
+        return; // a single surface has no title strip ("title strip" case)
     Harness h;
     using H                   = plat::HitArea;
     shell::ConvHeader &hd     = h.sh->header();
