@@ -32,6 +32,7 @@ enum class Id : uint8_t {
     CloseThread, // Esc in the thread, after the focused view passes on it
     SearchMessages,
     QuickSwitch,
+    OpenThreads, // the Threads page, where the workspace has one
     OpenSettings,
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     SwitchWorkspace1,
@@ -68,8 +69,12 @@ enum class Id : uint8_t {
     EditLastMessage,
     CancelOrExitEdit,
     // Filtered window-wide ahead of the focused view (the composer keeps focus
-    // and would take Shift+Del as a delete).
+    // and would take Shift+Del as a delete, Alt+Up/Down as a cursor move).
     RemoveIdleSession,
+    PrevConversation, // the sidebar's rows, in on-screen order
+    NextConversation,
+    PrevUnread,
+    NextUnread,
     Count
 };
 

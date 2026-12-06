@@ -1117,6 +1117,10 @@ Shell::Shell(
     shortcuts::install(win, Id::CloseThread, [this] { closeThreadOnEscape(); });
     shortcuts::install(win, Id::SearchMessages, [this] { openSearch(); });
     shortcuts::install(win, Id::QuickSwitch, [this] { showQuickSwitcher(); });
+    shortcuts::install(win, Id::OpenThreads, [this] {
+        if (pageAvailable(Page::Threads))
+            showPage(Page::Threads);
+    });
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
@@ -1124,7 +1128,7 @@ Shell::Shell(
         });
     win.keyFilter = [this](const Event &e) {
         noteActivity();
-        if (removeIdleSession(e))
+        if (removeIdleSession(e) || moveInSidebar(e))
             return true;
         typeIntoComposer(e);
         return false;
@@ -2416,6 +2420,52 @@ bool Shell::removeIdleSession(const Event &e) {
         _ctx.store().user(cv.dmUser).active || _ctx.store().user(cv.dmUser).unavailable)
         return false;
     _menus->run(Menus::kLeave, c);
+    return true;
+}
+
+// Alt+Up/Down: the previous/next row of the sidebar, in on-screen order
+// (collapsed sections skipped), stopping at the ends. With Shift, the
+// previous/next row painted unread (bold or badged), round the end.
+// From a page (no conversation open): the first or last row.
+bool Shell::moveInSidebar(const Event &e) {
+    using shortcuts::Id;
+    const bool prev =
+        shortcuts::matches(Id::PrevConversation, e) || shortcuts::matches(Id::PrevUnread, e);
+    const bool next = !prev && (shortcuts::matches(Id::NextConversation, e) ||
+                                shortcuts::matches(Id::NextUnread, e));
+    // A menu, a picker, the @ list or a dialog keeps its arrows.
+    if ((!prev && !next) || !_signedIn || _win.topPopup() || settingsOverWindow())
+        return false;
+    const bool unread =
+        shortcuts::matches(Id::PrevUnread, e) || shortcuts::matches(Id::NextUnread, e);
+    const std::vector<ConvRef> order = _sidebar->order();
+    if (order.empty())
+        return true;
+    const int n      = int(order.size());
+    const int at     = int(std::find(order.begin(), order.end(), _current) - order.begin());
+    const int dir    = prev ? -1 : 1;
+    bool      onPage = false;
+    for (Page p : {Page::Activity, Page::Threads, Page::Saved, Page::Scheduled})
+        onPage = onPage || pageOpen(p);
+    const int from = at < n && !onPage ? at : prev ? n : -1;
+    for (int step = 1; step <= n; ++step) {
+        int i = from + dir * step;
+        if (unread)
+            i = ((i % n) + n) % n; // round the end
+        else if (i < 0 || i >= n)
+            break;
+        if (!unread) {
+            open(order[size_t(i)]);
+            break;
+        }
+        if (i == from)
+            break; // all the way round: nothing else unread
+        const Sidebar::RowState r = _sidebar->rowState(order[size_t(i)]);
+        if (r.bold || r.badge > 0) {
+            open(order[size_t(i)]);
+            break;
+        }
+    }
     return true;
 }
 
