@@ -1663,7 +1663,7 @@ msgstr "12時間表示（午後2:34）"
 msgid "24-hour clock (14:34)"
 msgstr "24時間表示（14:34）"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
 msgid "Threads"
 msgstr "スレッド"
 
@@ -3864,6 +3864,22 @@ msgstr "メッセージのリマインダーを設定していました。"
 #: src/app/screens/shell/shortcuts.cpp
 msgid "Jump to a conversation"
 msgstr "会話にジャンプ"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous channel or DM"
+msgstr "前のチャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next channel or DM"
+msgstr "次のチャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous unread channel or DM"
+msgstr "前の未読チャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next unread channel or DM"
+msgstr "次の未読チャンネルまたは DM"
 
 #: src/app/screens/shell/shortcuts.cpp
 msgid "Switch to 1st workspace"
