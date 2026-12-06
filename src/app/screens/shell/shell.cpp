@@ -1115,6 +1115,10 @@ Shell::Shell(
     shortcuts::install(win, Id::NavForward, [this] { navigateHistory(false); });
     shortcuts::install(win, Id::CloseFrontmost, [this] { closeFrontmost(); });
     shortcuts::install(win, Id::CloseThread, [this] { closeThreadOnEscape(); });
+    shortcuts::install(win, Id::CloseRightPanel, [this] {
+        if (!topDialog() && !settingsOverWindow())
+            closeThread();
+    });
     shortcuts::install(win, Id::SearchMessages, [this] { openSearch(); });
     shortcuts::install(win, Id::QuickSwitch, [this] { showQuickSwitcher(); });
     shortcuts::install(win, Id::OpenThreads, [this] {

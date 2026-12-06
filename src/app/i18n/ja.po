@@ -3894,6 +3894,10 @@ msgid "Next unread channel or DM"
 msgstr "次の未読チャンネルまたは DM"
 
 #: src/app/screens/shell/shortcuts.cpp
+msgid "Close right panel"
+msgstr "右パネルを閉じる"
+
+#: src/app/screens/shell/shortcuts.cpp
 msgid "Switch to 1st workspace"
 msgstr "1番目のワークスペースに切り替え"
 

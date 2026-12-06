@@ -32,7 +32,8 @@ enum class Id : uint8_t {
     CloseThread, // Esc in the thread, after the focused view passes on it
     SearchMessages,
     QuickSwitch,
-    OpenThreads, // the Threads page, where the workspace has one
+    OpenThreads,     // the Threads page, where the workspace has one
+    CloseRightPanel, // the thread panel, from anywhere (Slack's Cmd+.)
     OpenSettings,
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     SwitchWorkspace1,

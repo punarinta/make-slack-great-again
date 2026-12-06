@@ -148,6 +148,7 @@ TEST("shortcuts: one row per action, the help panel's rows in order") {
         "Previous unread channel or DM",
         "Next unread channel or DM",
         "Threads",
+        "Close right panel",
         "Search messages",
         "Send message",
         "New line in message",
@@ -845,6 +846,30 @@ TEST("typing: opening a thread leaves its editor unfocused until the first print
     h.sh->openThread(conv, root);
     CHECK(!reply.focused());
     h.key(K::Escape);
+    CHECK(!h.sh->threadOpen());
+}
+
+TEST("shortcuts: Ctrl+. closes the thread panel wherever the focus is") {
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    const Ts      root = h.store.conversation(conv).messages.front().ts;
+    // From the channel's composer (where Escape leaves the thread be).
+    h.sh->openThread(conv, root);
+    pump();
+    h.edit().focus();
+    REQUIRE(h.sh->threadOpen());
+    h.chord(kCtrl, K::Period);
+    CHECK(!h.sh->threadOpen());
+    CHECK(h.edit().focused());
+    // From the thread's own composer, mid-reply.
+    h.sh->openThread(conv, root);
+    pump();
+    h.key(K::H);
+    REQUIRE(h.sh->threadComposer()->edit().focused());
+    h.chord(kCtrl, K::Period);
+    CHECK(!h.sh->threadOpen());
+    // Nothing open: nothing happens.
+    h.chord(kCtrl, K::Period);
     CHECK(!h.sh->threadOpen());
 }
 

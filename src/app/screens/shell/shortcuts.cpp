@@ -39,6 +39,9 @@ const Def kDefs[] = {
      N_("Next unread channel or DM"),
      {{K::Down, Alt | Shift}, kNone}},
     {Id::OpenThreads, Scope::Window, true, N_("Threads"), {{K::T, Ctrl | Shift}, kNone}},
+    // Slack's Cmd+. (Ctrl+. elsewhere): the right-hand panel closes wherever
+    // the focus is, unlike Escape, which only closes it from inside.
+    {Id::CloseRightPanel, Scope::Window, true, N_("Close right panel"), {{K::Period, Ctrl}, kNone}},
     // Cmd/Ctrl+1..9: switch to the Nth workspace on the rail, like Slack.
     {Id::SwitchWorkspace1,
      Scope::Window,
