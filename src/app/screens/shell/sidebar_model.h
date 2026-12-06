@@ -140,9 +140,11 @@ SidebarLists buildSidebarLists(
 
 // The workspace's share of the tray dot, launcher badge and rail tile dot.
 // - `important`: unread DMs + mentions (agent workspace: only its answers, what needs you)
-// - `unread`: other unread activity in "All new posts" channels (`fallback`: the global level)
-// - `anyUnread`: some conversation the sidebar paints unread (sidebarPaintsUnread,
-//   `highlightMentionsOnly` as there): the app icon badge's dot, "All unread messages"
+// - `unread`: other unread activity in "All new posts" channels (`fallback`: the global level),
+//   or unread replies in followed threads (Store::unreadThreads, the Threads entry)
+// - `anyUnread`: some conversation (or the Threads entry) the sidebar paints unread
+//   (sidebarPaintsUnread, `highlightMentionsOnly` as there): the app icon badge's dot,
+//   "All unread messages"
 // - muted, "Nothing", left, closed, and idle past kMaxNotifyAgeSecs count for none
 struct Attention {
     int  important = 0;

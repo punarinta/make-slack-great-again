@@ -264,6 +264,10 @@ Attention workspaceAttention(
             a.unread = a.unread || (level == model::NotifyLevel::All && cv.unread > cv.mentions);
         }
     }
+    // Replies in threads I follow: collapsed threads keep them out of their
+    // channel's counts, so only the Threads entry (and this) shows them.
+    if (st.unreadThreads() > 0 && !st.answersAreMentions)
+        a.unread = a.anyUnread = true;
     return a;
 }
 
