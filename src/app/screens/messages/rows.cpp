@@ -512,6 +512,15 @@ public:
             _list.pressButton(_ts, b, {r.x + r.w / 2, r.y});
         };
     }
+    bool onEvent(ui::Event &e) override {
+        // A link button, right-clicked, offers its URL as a link does: the
+        // message menu plus "Open link" and "Copy link address".
+        if (e.type == ui::EventType::ContextMenu && !_url.empty() && window())
+            return showTargetMenu(
+                _list.ctx(), {mrkdwn::Kind::Link, _url}, *window(), e.windowPos, {&_list, _ts}
+            );
+        return ui::Clickable::onEvent(e);
+    }
     void paint(gfx::Painter &p) override {
         const bool      dark = ui::app()->dark();
         const bool      hov  = hovered();
@@ -1861,17 +1870,16 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         // Jumps to the quoted message, same as a permalink link (rich.cpp).
         // Muted, underlines on hover like Slack's own client --
         // Kind::Link targets already get that for free (RichLabel::hoverLink).
-        auto *posted = lines->add<RichLabel>(ctx, this);
+        // The permalink rides the target too, so a right click offers it
+        // ("Open link" / "Copy link address") like any other link.
+        const std::string permalink = mrkdwn::messagePermalink(ref);
+        auto             *posted    = lines->add<RichLabel>(ctx, this);
         posted->setContent(
             styled(arg(tr("Posted in %1"), place), Font::Small, C::TextMuted, 1),
-            {{mrkdwn::Kind::Link, {}}},
+            {{mrkdwn::Kind::Link, permalink}},
             {}
         );
-        posted->onLink = [this,
-                          channel = a.channel,
-                          ts      = a.ts,
-                          thread,
-                          permalink = mrkdwn::messagePermalink(ref)](uint32_t) {
+        posted->onLink = [this, channel = a.channel, ts = a.ts, thread, permalink](uint32_t) {
             Context &ctx = _list.ctx();
             if (!permalink.empty() && ctx.openSlackLink) {
                 openLink(ctx, permalink, window(), {});

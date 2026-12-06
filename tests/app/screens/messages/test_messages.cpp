@@ -2286,9 +2286,18 @@ TEST("actions: right clicking a link keeps the message menu and offers the click
     pump(4);
     auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
     REQUIRE(menu != nullptr);
-    CHECK(menuLabels(menu->items()).starts_with(menuLabels(e.list->menuItems(ts))));
+    // The message menu without "Copy link from message": "Copy link address"
+    // is the one copy of a link here, the clicked one.
+    auto messageItems = e.list->menuItems(ts);
+    REQUIRE(std::erase_if(messageItems, [](const ui::MenuItem &item) {
+                return item.id == MessageList::kCopyLinkInText;
+            }) == 1);
+    CHECK(menuLabels(menu->items()).starts_with(menuLabels(messageItems)));
     const auto &items = menu->items();
-    const auto  copy  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &item) {
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kCopyLinkInText;
+    }));
+    const auto copy = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &item) {
         return item.id == MessageList::kCopyLinkUrl;
     });
     REQUIRE(copy != items.end());
@@ -4399,6 +4408,36 @@ TEST("blocks: a forwarded message's \"Posted in\" jumps to it, a reply in its th
     CHECK(jumps[0].ts == root.ts && jumps[0].thread == 0);
     click((t0 + 60) * 1000000);
     CHECK(jumps[0].ts == reply.ts && jumps[0].thread == root.ts);
+
+    // Right-clicking it offers its permalink, as any other link.
+    ui::View *row = e.row(t0 * 1000000);
+    REQUIRE(row != nullptr);
+    auto *posted = static_cast<RichLabel *>(findLeaf(row, "Posted in #design"));
+    REQUIRE(posted != nullptr);
+    const auto rects = posted->textLayout()->selectionRects(0, 1);
+    REQUIRE(!rects.empty());
+    const auto p = posted->mapToWindow(
+        {posted->textOrigin().x + rects[0].x + rects[0].w / 2,
+         posted->textOrigin().y + rects[0].y + rects[0].h / 2}
+    );
+    auto *h = app().platform().testHooks();
+    h->injectPointerMove(e.win->native(), {p.x, p.y});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump(4);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    const auto &items = menu->items();
+    const auto  copy  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+        return mi.id == MessageList::kCopyLinkUrl;
+    });
+    REQUIRE(copy != items.end());
+    menu->setCurrent(int(copy - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK_STR(clipboard(), "https://acme.slack.com/archives/C1/p1700000000000100");
 }
 
 TEST("blocks: a forwarded canvas's card re-binds once its preview is in") {
@@ -4501,6 +4540,50 @@ TEST("blocks: a bot card's mrkdwn title, Show more and its own buttons (MSGA_TES
     if (const char *dir = std::getenv("MSGA_TEST_DUMP"))
         win->dumpFullRepaint(std::string(dir) + "/bot_card.ppm");
     win.reset();
+}
+
+TEST("actions: right clicking a link button offers the button's URL") {
+    Env            e(false);
+    const int64_t  t0 = sameDayStart(3600);
+    const Ts       ts = t0 * 1000000;
+    model::Message m  = msg(1, t0, "see <https://text.test|the text link>");
+    model::Button  b;
+    b.label = "Open in admin";
+    b.url   = "https://button.test/admin";
+    b.style = model::Button::Style::Primary;
+    m.extras().buttons.push_back(b);
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    const ConvRef ch = addConv(e.store, std::move(ms));
+    e.list->showConversation(ch);
+    pump(10);
+    ui::View *label = findLeaf(e.row(ts), "Open in admin");
+    REQUIRE(label != nullptr);
+    auto           *button = label->parent(); // the BotButton
+    const ui::RectF r      = button->windowRect();
+    auto           *h      = app().platform().testHooks();
+    h->injectPointerMove(e.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump(4);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
+    REQUIRE(menu != nullptr);
+    // The message menu plus the button's link items; "Copy link address"
+    // copies the button's URL, and the text's link isn't offered beside it.
+    const auto &items = menu->items();
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+        return mi.id == MessageList::kCopyLinkInText;
+    }));
+    const auto item = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+        return mi.id == MessageList::kCopyLinkUrl;
+    });
+    REQUIRE(item != items.end());
+    menu->setCurrent(int(item - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK_STR(clipboard(), "https://button.test/admin");
 }
 
 TEST("blocks: a remove preview on my own message goes to the backend") {

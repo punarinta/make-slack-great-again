@@ -934,13 +934,17 @@ Shell::Shell(
     auto *screen = win.root().add<View>();
     screen->style().column();
     buildTitleBar(screen);
-    bool hideDecorations = false;
+    // A single-surface system (a port without PORT_CAP_WINDOWS: PEOS) has
+    // nothing to minimise, maximise or pin, and its own switcher closes the
+    // app: no title strip, no frame margin. Every desktop backend has windows
+    // and keeps the strip.
+    bool hideDecorations = !ctx.app.platform().hasWindows();
 #ifdef MSGA_FREEDESKTOP
     // On Wayland, QT_WAYLAND_DISABLE_WINDOWDECORATION=1 (set by tiling-WM
     // users for all their apps) drops the title strip and the frame margin.
     if (std::strcmp(ctx.app.platform().backendName(), "wayland") == 0) {
         const char *v   = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
-        hideDecorations = v && std::strcmp(v, "1") == 0;
+        hideDecorations = hideDecorations || (v && std::strcmp(v, "1") == 0);
     }
 #endif
     if (hideDecorations)
@@ -3624,9 +3628,10 @@ void Shell::updateAttention() {
         _ctx.app.cancelTimer(_attentionTimer);
         _attentionTimer = 0;
     }
-    const model::Store      &open     = _ctx.store();
-    const model::NotifyLevel fallback = defaultLevel();
-    const bool               bold     = _settings.boldMentionsOnly;
+    const model::Store      &open      = _ctx.store();
+    const model::NotifyLevel fallback  = defaultLevel();
+    const bool               bold      = _settings.boldMentionsOnly;
+    const bool               allUnread = _settings.railDotLevel == 0;
     std::vector<Attention>   unmuted;
     bool                     attached = false;
     for (const auto &r : _running) {
@@ -3639,14 +3644,14 @@ void Shell::updateAttention() {
             r->dirty = false;
         }
         if (RailTile *t = _wsStack->find(r->key))
-            t->setDot(r->att.dot());
+            t->setDot(railDot(r->att, allUnread));
         if (!r->store->workspaceMuted)
             unmuted.push_back(r->att);
     }
     if (!attached && _signedIn) { // the demo, tests: the open Store alone
         const Attention a = workspaceAttention(open, fallback, _ctx.backend().nowSecs(), bold);
         if (RailTile *t = _wsStack->find(_activeKey))
-            t->setDot(a.dot());
+            t->setDot(railDot(a, allUnread));
         if (!open.workspaceMuted)
             unmuted.push_back(a);
     }

@@ -152,6 +152,8 @@ public:
     void               showError(const std::string &message);
     void               hideError();                                 // its close button
     ui::Label         *errorBanner() const { return _errorBanner; } // tests
+    // tests: the title strip shows (not on a single surface, PEOS)
+    bool               titleStripShown() const { return titleBarHeight() > 0; }
     // The parallel-usage banner: the same app keys run on another device and
     // keep interrupting the realtime connection. Stays until closed.
     void               showParallelUsage();
