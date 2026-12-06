@@ -354,6 +354,9 @@ private:
     // Merges a conversation the server just described (channel_created,
     // conversations.info) keeping what only this client knows.
     model::ConvRef       mergeConversation(model::Conversation fresh);
+    // A DM or group DM closed here (on), or Slack refused it (off): a
+    // reload keeps it closed until something newer comes.
+    void                 closedHere(model::ConvRef c, bool on);
     // Merges a user the server just described (users.list, users.info,
     // user_change) keeping presence and DND: polled separately, never in
     // the user object. The caller notifies (usersChanged).
