@@ -2279,35 +2279,32 @@ TEST("actions: right clicking a link keeps the message menu and offers the click
         {label->textOrigin().x + hit[0].x + hit[0].w / 2,
          label->textOrigin().y + hit[0].y + hit[0].h / 2}
     );
-    auto openLinkMenu = [&] {
-        h->injectPointerMove(e.win->native(), {p.x, p.y});
-        pump(2);
-        h->injectButton(e.win->native(), plat::Button::Right, true);
-        h->injectButton(e.win->native(), plat::Button::Right, false);
-        pump(4);
-        return static_cast<ui::Menu *>(e.win->topPopup());
-    };
-    auto pick = [&](ui::Menu *menu, int id) {
-        const auto &items = menu->items();
-        const auto  item  = std::find_if(items.begin(), items.end(), [id](const ui::MenuItem &m) {
-            return m.id == id;
-        });
-        REQUIRE(item != items.end());
-        menu->setCurrent(int(item - items.begin()));
-        h->injectKey(e.win->native(), plat::Key::Enter, true);
-        h->injectKey(e.win->native(), plat::Key::Enter, false);
-        pump(2);
-    };
-    auto *menu = openLinkMenu();
+    h->injectPointerMove(e.win->native(), {p.x, p.y});
+    pump(2);
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump(4);
+    auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
     REQUIRE(menu != nullptr);
-    CHECK(menuLabels(menu->items()).starts_with(menuLabels(e.list->menuItems(ts))));
-    pick(menu, MessageList::kCopyLinkUrl);
-    CHECK_STR(clipboard(), "https://second.test");
-    // "Copy link from message" from a link's menu copies the link that was
-    // clicked, not the message's first one.
-    menu = openLinkMenu();
-    REQUIRE(menu != nullptr);
-    pick(menu, MessageList::kCopyLinkInText);
+    // The message menu without "Copy link from message": "Copy link address"
+    // is the one copy of a link here, the clicked one.
+    auto messageItems = e.list->menuItems(ts);
+    REQUIRE(std::erase_if(messageItems, [](const ui::MenuItem &item) {
+                return item.id == MessageList::kCopyLinkInText;
+            }) == 1);
+    CHECK(menuLabels(menu->items()).starts_with(menuLabels(messageItems)));
+    const auto &items = menu->items();
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kCopyLinkInText;
+    }));
+    const auto copy = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kCopyLinkUrl;
+    });
+    REQUIRE(copy != items.end());
+    menu->setCurrent(int(copy - items.begin()));
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
     CHECK_STR(clipboard(), "https://second.test");
 }
 
@@ -4572,11 +4569,14 @@ TEST("actions: right clicking a link button offers the button's URL") {
     pump(4);
     auto *menu = static_cast<ui::Menu *>(e.win->topPopup());
     REQUIRE(menu != nullptr);
-    // The menu is the message menu plus the button's link items; "Copy link
-    // from message" copies the button's URL, not the message text's first link.
+    // The message menu plus the button's link items; "Copy link address"
+    // copies the button's URL, and the text's link isn't offered beside it.
     const auto &items = menu->items();
-    const auto  item  = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::MenuItem &mi) {
         return mi.id == MessageList::kCopyLinkInText;
+    }));
+    const auto item = std::find_if(items.begin(), items.end(), [](const ui::MenuItem &mi) {
+        return mi.id == MessageList::kCopyLinkUrl;
     });
     REQUIRE(item != items.end());
     menu->setCurrent(int(item - items.begin()));
