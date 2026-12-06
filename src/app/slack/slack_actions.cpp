@@ -1826,10 +1826,15 @@ void SlackBackend::leave(ConvRef conv) {
         c.starred = false; // Slack drops a left channel from Starred too
     });
     // A DM or group DM is closed, not left (conversations.leave refuses IMs).
+    const bool direct = _store.conversation(conv).isDirect();
+    if (direct)
+        closedHere(conv, true);
     _write->write(
-        _store.conversation(conv).isDirect() ? "conversations.close" : "conversations.leave",
+        direct ? "conversations.close" : "conversations.leave",
         net::formEncode({{"channel", convId(conv)}}),
-        [this, conv, wasStarred] {
+        [this, conv, wasStarred, direct] {
+            if (direct)
+                closedHere(conv, false);
             _store.updateConversation(conv, [wasStarred](model::Conversation &c) {
                 c.member  = true;
                 c.starred = wasStarred;

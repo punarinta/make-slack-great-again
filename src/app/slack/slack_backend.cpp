@@ -351,6 +351,14 @@ struct SlackBackend::Read {
     void                            markAlive(const std::string &id);
     void                            reconcileDead();
 
+    // ── DMs and group DMs closed here ("Close conversation"), with when (as
+    // a message ts: nothing older reopens one). Slack's listings still carry
+    // a closed one, so a reload keeps it off the list until something newer
+    // comes. Persisted.
+    std::unordered_map<std::string, Ts> closed;
+    void                                keepClosed(model::Conversation &fresh, ConvRef r);
+    void                                reopenIfNewer(ConvRef r, Ts latest);
+
     // ── Mentioned channels the roster lacks ─────────────────────────────────
     std::unordered_set<std::string> pendingChannels;
 
@@ -1342,13 +1350,15 @@ void SlackBackend::Read::applyRoster(std::vector<model::Conversation> convs) {
     std::unordered_set<std::string> listed;
     for (model::Conversation &fresh : convs) {
         listed.insert(fresh.id);
-        if (const ConvRef r = s.findConversation(fresh.id); r != kNoConv) {
+        const ConvRef r = s.findConversation(fresh.id);
+        if (r != kNoConv) {
             carryLocal(fresh, s.conversation(r));
         } else {
             if (starsPrimed && serverStars.count(fresh.id))
                 fresh.starred = true; // stars.list answered before the roster did
             fresh.muted = b.mutedNow(fresh.id, fresh.muted);
         }
+        keepClosed(fresh, r);
     }
     s.addConversations(std::move(convs)); // a cold start: one Roster emit, not one per row
     // The list is replaced: what is no longer listed (left, archived) is
@@ -1363,6 +1373,39 @@ void SlackBackend::Read::applyRoster(std::vector<model::Conversation> convs) {
     fixGroupMembers();
     fetchMissingDmUsers();
     enrichDmActivity();
+}
+
+// A DM closed here stays off the list; open here again since (its next
+// message, or + opened it) or newer than the close, it is open.
+void SlackBackend::Read::keepClosed(model::Conversation &fresh, ConvRef r) {
+    const auto it = closed.find(fresh.id);
+    if (it == closed.end())
+        return;
+    if ((r != kNoConv && s.conversation(r).member) || fresh.latest > it->second) {
+        closed.erase(it);
+        extrasChanged();
+    } else {
+        fresh.member = false;
+    }
+}
+
+// Activity newer than a close here: Slack opened the conversation again.
+void SlackBackend::Read::reopenIfNewer(ConvRef r, Ts latest) {
+    const auto it = closed.find(s.conversation(r).id);
+    if (it == closed.end() || latest <= it->second)
+        return;
+    closed.erase(it);
+    extrasChanged();
+    s.updateConversation(r, [](model::Conversation &x) { x.member = true; });
+}
+
+void SlackBackend::closedHere(ConvRef c, bool on) {
+    const model::Conversation &cv = _store.conversation(c);
+    if (on) // the close's moment: what the store has may not be loaded yet
+        _read->closed[cv.id] = std::max(cv.latest, Ts(nowSecs()) * 1000000);
+    else
+        _read->closed.erase(cv.id);
+    _read->extrasChanged();
 }
 
 void SlackBackend::Read::carryLocal(
@@ -1467,6 +1510,7 @@ void SlackBackend::Read::enrichDmActivity() {
                 x.lastRead = std::max(x.lastRead, info->lastRead);
                 x.latest   = std::max(x.latest, info->latest);
             });
+            reopenIfNewer(r, info->latest);
         });
 }
 
@@ -2591,7 +2635,8 @@ std::string previewText(const std::string &text) {
 // (the saved flag of a message not loaded yet, and
 // what to unsave when the server's list drops it), the threads I follow
 // (a reply right after a start still badges as a followed-thread one), when
-// each off-roster user was last re-probed, and the DM activity sweep.
+// each off-roster user was last re-probed, the DM activity sweep, and the
+// DMs closed here.
 void SlackBackend::Read::saveExtras(json::Writer &w) {
     const auto conv = [this](const std::string &k) -> const std::string & {
         return b.convId(keyConv(k));
@@ -2634,6 +2679,9 @@ void SlackBackend::Read::saveExtras(json::Writer &w) {
     w.key("dead").beginArray();
     for (const std::string &id : dead)
         w.value(id);
+    w.endArray().key("closed").beginArray();
+    for (const auto &[id, at] : closed)
+        w.beginArray().value(id).value(int64_t(at)).endArray();
     w.endArray();
     if (b._muteSynced) { // Slack's mute list was read here once: the local leftovers
         w.key("mute").beginObject().key("synced").value(true).key("local").beginArray();
@@ -2687,6 +2735,9 @@ void SlackBackend::Read::loadExtras(const json::Value &x) {
     for (const json::Value v : x["dead"])
         if (!v.str().empty())
             dead.emplace(v.str());
+    for (const json::Value v : x["closed"])
+        if (s.findConversation(v[0].str()) != kNoConv) // the gone ones drop out
+            closed[std::string(v[0].str())] = v[1].integer();
     if (x["mute"]["synced"].boolean()) {
         b._muteSynced = true;
         for (const json::Value v : x["mute"]["local"])
@@ -2942,6 +2993,7 @@ void SlackBackend::Read::applyActivity(
         const bool    firstSeen = priming || it == activity.end();
         const ConvRef r         = s.findConversation(c.id);
         if (r != kNoConv) {
+            reopenIfNewer(r, c.latest); // before the badges: they count members
             const model::Conversation &x      = s.conversation(r);
             uint32_t                   unread = x.unread, mentions = x.mentions;
             if (firstSeen && x.member && r != openConv) {
