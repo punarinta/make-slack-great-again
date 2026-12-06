@@ -2010,6 +2010,14 @@ msgid "All unread messages"
 msgstr "すべての未読メッセージ"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Workspace icon dots"
+msgstr "ワークスペースアイコンのドット"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Follow each channel's notification level"
+msgstr "各チャンネルの通知レベルに従う"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Sample notifications"
 msgstr "通知のサンプル"
 

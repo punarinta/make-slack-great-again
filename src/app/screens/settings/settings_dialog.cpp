@@ -1216,6 +1216,14 @@ void SettingsDialog::buildNotifications() {
         &d.badgeLevel
     );
 
+    // The dots on the workspace icons down the left.
+    heading(_content, tr("Workspace icon dots"));
+    radios(
+        _content,
+        {tr("All unread messages"), tr("Follow each channel's notification level")},
+        &d.railDotLevel
+    );
+
     heading(_content, tr("Sample notifications"));
     auto *sr = row(_content);
     _p->sample =
@@ -1280,9 +1288,10 @@ void SettingsDialog::syncNotifyEnabled() {
 void SettingsDialog::saveNotifications() {
     for (bool shell::Settings::*f : kNotifyBools)
         _s.*f = _draft.*f;
-    _s.notifyLevel = _draft.notifyLevel;
-    _s.badgeLevel  = _draft.badgeLevel;
-    _s.soundId     = _draft.soundId;
+    _s.notifyLevel  = _draft.notifyLevel;
+    _s.badgeLevel   = _draft.badgeLevel;
+    _s.railDotLevel = _draft.railDotLevel;
+    _s.soundId      = _draft.soundId;
     changed();
     close();
 }

@@ -108,6 +108,10 @@ struct Settings {
     // The app icon badge (Dock, taskbar, launcher): 0 all unread messages (a
     // dot when there is no DM or mention to count), 1 DMs and mentions only.
     int         badgeLevel    = 1;
+    // The workspace icons' dots on the rail: 0 all unread messages (blue for
+    // anything the sidebar paints unread), 1 by notification level (blue
+    // only for channels at "All new messages"). Red, DMs and mentions, either way.
+    int         railDotLevel  = 1;
     bool        notifyHuddles = true, boldMentionsOnly = true, notifySound = true;
     // Off: no OS notification at all, only the sound (when that's on).
     bool        notifyPopups        = true;
