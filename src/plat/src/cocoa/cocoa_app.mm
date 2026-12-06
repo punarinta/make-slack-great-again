@@ -416,6 +416,18 @@ void CocoaApp::dispatch(NSEvent *ev) {
         return;
     const bool key = ev.type == NSEventTypeKeyDown || ev.type == NSEventTypeKeyUp ||
                      ev.type == NSEventTypeFlagsChanged;
+    if (ev.type == NSEventTypeKeyDown && (ev.modifierFlags & NSEventModifierFlagCommand) &&
+        ev.keyCode == kVK_ANSI_Period) {
+        // AppKit turns Command-period (its old "stop" chord) into
+        // cancelOperation: instead of keyDown:, sent through NSApp or the
+        // window alike; the view gets it as the key it is, like every other
+        // Command chord (Cmd+. closes the thread panel).
+        NSWindow *w = ev.window ?: NSApp.keyWindow;
+        if ([w.contentView isKindOfClass:[PlatView class]]) {
+            [(PlatView *)w.contentView keyDown:ev];
+            return;
+        }
+    }
     if (key && ev.window && ev.window != NSApp.keyWindow) {
         // Key events aimed at one of our windows that is not key (only
         // injected ones: the window server sends real keys to the key
