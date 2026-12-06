@@ -1244,8 +1244,10 @@ struct Backend::Impl {
         store.capabilitiesChanged();
         if (on)
             refreshUnreadThreads();
-        else
+        else {
             store.setUnreadThreads(0);
+            store.setUnreadThreadMentions(0);
+        }
     }
 
     void noteFollowing(std::string_view rootId, bool on) {
@@ -1270,8 +1272,14 @@ struct Backend::Impl {
                 str::concat({threadsPath(), "?totalsOnly=true&threadsOnly=true", dmFilter()}),
                 {},
                 [this](const json::Document &doc, const std::string &err) {
-                    if (err.empty() && crtOn()) // still on when it answered
-                        store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
+                    if (!err.empty() || !crtOn()) // still on when it answered
+                        return;
+                    // Mentions in threads: not in the channels' counts
+                    // (mention_count_root), so counted here.
+                    store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
+                    store.setUnreadThreadMentions(
+                        int(doc.root()["total_unread_mentions"].integer())
+                    );
                 });
         });
     }

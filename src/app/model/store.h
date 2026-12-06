@@ -298,6 +298,11 @@ public:
     // sidebar's Threads entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadThreads() const { return _unreadThreads; }
     void           setUnreadThreads(int n);
+    // Unread mentions of me in those threads, where the service counts them
+    // apart from its channels' (Mattermost with collapsed threads): red on
+    // the rail, tray and app badge. Fires Meta (kNoConv).
+    int            unreadThreadMentions() const { return _unreadThreadMentions; }
+    void           setUnreadThreadMentions(int n);
     // Unread items in the service's activity feed (the sidebar's Activity
     // entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadActivity() const { return _unreadActivity; }
@@ -506,10 +511,11 @@ private:
     std::vector<Usergroup>                       _usergroups;
     std::unordered_map<std::string, std::string> _channelNames;
     std::unordered_map<std::string, UserRef>     _linkedAuthors; // "conv/ts"
-    const Message                               *_arrived        = nullptr;
-    int                                          _unreadThreads  = 0;
-    int                                          _unreadActivity = 0;
-    bool                                         _realNames      = true;
+    const Message                               *_arrived              = nullptr;
+    int                                          _unreadThreads        = 0;
+    int                                          _unreadThreadMentions = 0;
+    int                                          _unreadActivity       = 0;
+    bool                                         _realNames            = true;
 
     std::unordered_map<std::string, AiTranscript> _aiTranscripts;
 

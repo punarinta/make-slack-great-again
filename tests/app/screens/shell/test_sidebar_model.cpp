@@ -394,6 +394,11 @@ TEST("sidebar_model: workspaceAttention — unread followed threads are unread a
     CHECK(att.important == 0);
     CHECK(att.unread && att.anyUnread);
     CHECK(att.dot() == 1); // blue
+    // A mention in one, counted apart from the channels' (Mattermost): red.
+    s.setUnreadThreadMentions(2);
+    att = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(att.important == 2);
+    CHECK(att.dot() == 2);
     // An agent session counts only what needs an answer.
     s.answersAreMentions = true;
     CHECK(workspaceAttention(s, NotifyLevel::All, 1'000'000).dot() == 0);
