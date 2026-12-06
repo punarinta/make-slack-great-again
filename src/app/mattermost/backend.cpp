@@ -240,7 +240,7 @@ struct Backend::Impl {
     std::vector<TypingMark>              typing;
     std::unordered_map<ConvRef, int64_t> typingSent;
     std::unordered_map<ConvRef, bool>    readPending; // conv → a view to send
-    // conv → when (ms, our clock) it was marked unread here: the server's
+    // conv → when (monotonic ms) it was marked unread here: the server's
     // echo of a view sent before that must not read it again (viewedElsewhere).
     std::unordered_map<ConvRef, int64_t> markedUnreadAt;
 
@@ -1726,7 +1726,7 @@ struct Backend::Impl {
         // from before the mark, echoed back (by arrival, not the server's
         // time: its clock isn't ours), and doesn't undo it.
         if (const auto it = markedUnreadAt.find(c); it != markedUnreadAt.end()) {
-            if (base::nowMicros() / 1000 - it->second < kUnreadEchoMs) {
+            if (base::monotonicMs() - it->second < kUnreadEchoMs) {
                 LOG_INFO("mattermost", "ignored a view of a channel marked unread here");
                 return;
             }
@@ -1750,7 +1750,7 @@ struct Backend::Impl {
     // A view still waiting to go out would read it again: it's dropped.
     void markUnread(ConvRef c, Ts ts) {
         readPending.erase(c);
-        markedUnreadAt[c]     = base::nowMicros() / 1000;
+        markedUnreadAt[c]     = base::monotonicMs();
         const std::string &id = postId(ts);
         if (!id.empty()) // a failure is logged with the others (api)
             fire("POST", str::concat({"/users/", meId(), "/posts/", id, "/set_unread"}));
