@@ -1321,8 +1321,10 @@ struct Backend::Impl {
         store.capabilitiesChanged();
         if (on)
             refreshUnreadThreads();
-        else
+        else {
             store.setUnreadThreads(0);
+            store.setUnreadThreadMentions(0);
+        }
     }
 
     void noteFollowing(std::string_view rootId, bool on) {
@@ -1337,18 +1339,25 @@ struct Backend::Impl {
 
     // The Threads entry's unread state: the server's count of followed
     // threads with unread replies, asked for again shortly after anything
-    // that may change it (several changes, one request).
+    // that may change it (several changes, one request). totalsOnly alone:
+    // with threadsOnly too the server answers 400 ("mutually exclusive").
     void refreshUnreadThreads() {
         if (threadsTimer || !crtOn())
             return;
         threadsTimer = app.addTimer(kThreadsTotalsDelayMs, false, [this] {
             threadsTimer = 0;
             api("GET",
-                str::concat({threadsPath(), "?totalsOnly=true&threadsOnly=true", dmFilter()}),
+                str::concat({threadsPath(), "?totalsOnly=true", dmFilter()}),
                 {},
                 [this](const json::Document &doc, const std::string &err) {
-                    if (err.empty() && crtOn()) // still on when it answered
-                        store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
+                    if (!err.empty() || !crtOn()) // still on when it answered
+                        return;
+                    // Mentions in threads: not in the channels' counts
+                    // (mention_count_root), so counted here.
+                    store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
+                    store.setUnreadThreadMentions(
+                        int(doc.root()["total_unread_mentions"].integer())
+                    );
                 });
         });
     }

@@ -1405,6 +1405,14 @@ void Store::setUnreadThreads(int n) {
     emit({ChangeKind::Meta, kNoConv});
 }
 
+void Store::setUnreadThreadMentions(int n) {
+    n = std::max(n, 0);
+    if (n == _unreadThreadMentions)
+        return;
+    _unreadThreadMentions = n;
+    emit({ChangeKind::Meta, kNoConv});
+}
+
 void Store::setUnreadActivity(int n) {
     n = std::max(n, 0);
     if (n == _unreadActivity)

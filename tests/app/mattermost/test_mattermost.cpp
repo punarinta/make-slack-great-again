@@ -612,7 +612,7 @@ TEST("mattermost threads: the server's mode and my preference turn the Threads v
             "/api/v4/config/client",
             *k.mode ? str::concat({R"({"CollapsedThreads":")", k.mode, R"("})"}) : "{}"
         );
-        answer(kThreads, R"({"total_unread_threads":1})");
+        answer(kThreads, R"({"total_unread_threads":1,"total_unread_mentions":2})");
         // A root the server says I follow.
         answer(
             "/api/v4/channels/c1/posts",
@@ -634,6 +634,7 @@ TEST("mattermost threads: the server's mode and my preference turn the Threads v
         CHECK(e.be->canMarkThreadUnread(c1, root) == k.on);
         if (k.on) {
             CHECK(pumpUntil([&] { return e.store.unreadThreads() == 1; }));
+            CHECK(e.store.unreadThreadMentions() == 2); // not in the channels' counts
             continue;
         }
         // Off: the page gets nothing and the server's threads are never
@@ -648,6 +649,7 @@ TEST("mattermost threads: the server's mode and my preference turn the Threads v
         app().pump(700); // past the unread total's gathering delay
         CHECK(requests("GET", kThreads) == 0);
         CHECK(e.store.unreadThreads() == 0);
+        CHECK(e.store.unreadThreadMentions() == 0);
     }
     cache::WorkspaceCache::remove(app(), kKey);
 }
