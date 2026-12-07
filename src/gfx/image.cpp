@@ -3,6 +3,7 @@
 // Windows/macOS builds can swap it for WIC/ImageIO.
 #include "gfx/internal.h"
 
+#include "base/exif.h"
 #include "base/mime.h"
 
 #include "stb/stb_config.h"
@@ -32,6 +33,48 @@ void premultiplyRgba(const uint8_t *src, uint32_t *dst, size_t n) {
             dst[i] = (a << 24) | (div255(src[0] * a) << 16) | (div255(src[1] * a) << 8) |
                      div255(src[2] * a);
     }
+}
+
+// The stored pixels turned upright by an EXIF orientation (exif.h): each
+// destination pixel read from where the source has it. 1 leaves it be.
+void orient(Bitmap *b, int o) {
+    if (o <= 1 || o > 8)
+        return;
+    const int       w = b->width(), h = b->height();
+    const bool      swap = exif::swapsSides(o);
+    Bitmap          out(swap ? h : w, swap ? w : h);
+    const uint32_t *src = b->pixels();
+    uint32_t       *dst = out.pixels();
+    const int       ow = out.width(), oh = out.height();
+    for (int y = 0; y < oh; ++y)
+        for (int x = 0; x < ow; ++x) {
+            int sx = x, sy = y;
+            switch (o) {
+            case 2:
+                sx = w - 1 - x;
+                break;
+            case 3:
+                sx = w - 1 - x, sy = h - 1 - y;
+                break;
+            case 4:
+                sy = h - 1 - y;
+                break;
+            case 5:
+                sx = y, sy = x;
+                break;
+            case 6:
+                sx = y, sy = h - 1 - x;
+                break;
+            case 7:
+                sx = w - 1 - y, sy = h - 1 - x;
+                break;
+            case 8:
+                sx = w - 1 - y, sy = x;
+                break;
+            }
+            dst[size_t(y) * ow + x] = src[size_t(sy) * w + sx];
+        }
+    *b = std::move(out);
 }
 
 bool tooBig(int w, int h) {
@@ -109,6 +152,7 @@ bool decodeWebp(std::string_view bytes, Bitmap *out) {
     *out = Bitmap(w, h);
     premultiplyRgba(rgba, out->pixels(), size_t(w) * size_t(h));
     WebPFree(rgba);
+    orient(out, exif::orientation(bytes));
     return true;
 }
 
@@ -196,6 +240,9 @@ bool decodeImage(std::string_view bytes, Bitmap *out) {
     *out = Bitmap(w, h);
     premultiplyRgba(rgba, out->pixels(), size_t(w) * size_t(h));
     stbi_image_free(rgba);
+    // A phone's photo comes as the sensor saw it, with a tag saying how to
+    // turn it upright (a server's preview of it is turned already).
+    orient(out, exif::orientation(bytes));
     return true;
 }
 

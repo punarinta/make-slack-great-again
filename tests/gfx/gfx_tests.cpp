@@ -763,6 +763,45 @@ void testDecode() {
             CHECK(((r >> 16) & 255) < 16 && (r & 255) > 240);
         }
     }
+    {
+        // The same JPEG with an EXIF orientation (a phone's photo): turned
+        // upright, so where the red half ends up says which way.
+        const std::string jpeg(reinterpret_cast<const char *>(kJpeg), sizeof kJpeg);
+        struct Case {
+            int  o;
+            bool tall;  // 8×32 once turned
+            char redAt; // the red half: l(eft) r(ight) t(op) b(ottom)
+        };
+        for (const Case k :
+             {Case{1, false, 'l'},
+              Case{2, false, 'r'},
+              Case{3, false, 'r'},
+              Case{4, false, 'l'},
+              Case{5, true, 't'},
+              Case{6, true, 't'},
+              Case{7, true, 'b'},
+              Case{8, true, 'b'}}) {
+            // APP1: "Exif\0\0", a big-endian TIFF header, one IFD entry.
+            const std::string tiff =
+                std::string("Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0", 25) +
+                char(k.o) + std::string("\0\0\0\0\0\0", 6);
+            const size_t      len = tiff.size() + 2;
+            const std::string app1 =
+                std::string("\xff\xe1") + char(len >> 8) + char(len & 255) + tiff;
+            const std::string bytes = jpeg.substr(0, 2) + app1 + jpeg.substr(2);
+            Bitmap            b;
+            CHECK(decodeImage(bytes, &b));
+            CHECK(b.width() == (k.tall ? 8 : 32) && b.height() == (k.tall ? 32 : 8));
+            if (b.width() != (k.tall ? 8 : 32))
+                continue;
+            const uint32_t first = px(b, 4, 4), last = k.tall ? px(b, 4, 28) : px(b, 28, 4);
+            const auto red  = [](uint32_t c) { return ((c >> 16) & 255) > 240 && (c & 255) < 16; };
+            const auto blue = [](uint32_t c) { return ((c >> 16) & 255) < 16 && (c & 255) > 240; };
+            const bool redFirst = k.redAt == 'l' || k.redAt == 't';
+            CHECK(red(redFirst ? first : last));
+            CHECK(blue(redFirst ? last : first));
+        }
+    }
     Bitmap junk;
     CHECK(!decodeImage("not an image at all", &junk));
     CHECK(!decodeImage("", &junk));

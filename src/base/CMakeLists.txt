@@ -9,6 +9,7 @@ add_library(msga_base STATIC
     i18n.cpp
     str.cpp
     mime.cpp
+    exif.cpp
     crypto.cpp
     process.cpp
     host.cpp
