@@ -496,11 +496,16 @@ struct Backend::Impl {
             // Menus aren't: their options can't be shown yet.
             const int32_t index = int32_t(m.extra->attachments.size());
             for (json::Value act : a["actions"]) {
-                const std::string_view type = act["type"].str();
-                if ((!type.empty() && type != "button") || act["id"].str().empty())
+                const std::string_view type = act["type"].str(), id = act["id"].str();
+                // Only ids the server routes: the id goes into the action's
+                // path, so another would reach a different endpoint.
+                if ((!type.empty() && type != "button") || id.empty() ||
+                    id.find_first_not_of(
+                        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-"
+                    ) != id.npos)
                     continue;
                 model::Button bt;
-                bt.id                        = own(act["id"]);
+                bt.id                        = std::string(id);
                 bt.label                     = own(act["name"]);
                 bt.value                     = own(act["cookie"]); // an ephemeral post's
                 bt.attachment                = index;
@@ -1131,9 +1136,11 @@ struct Backend::Impl {
         if (ts && store.findMessage(c, ts)) // sent again: as an edit
             return updateEphemeral(c, ts, p);
         if (!id.empty()) {
-            const Ts local = nextLocalTs(c);
-            tsOf.emplace(id, local);
-            idOf.emplace(local, id);
+            if (!ts) {
+                const Ts local = nextLocalTs(c);
+                tsOf.emplace(id, local);
+                idOf.emplace(local, id);
+            }
             ephemeralConv[id] = c;
         }
         model::Message m = ephemeralMessage(p);
@@ -1164,6 +1171,7 @@ struct Backend::Impl {
         model::Message m = ephemeralMessage(p);
         if (blank(m)) {
             store.removeMessage(c, ts);
+            ephemeralConv.erase(std::string(p["id"].str()));
             return;
         }
         store.updateMessage(c, ts, [&](model::Message &x) {

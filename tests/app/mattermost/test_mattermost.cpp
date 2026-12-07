@@ -772,7 +772,8 @@ TEST("mattermost: an ephemeral post with only attachments shows, with its button
               {"actions":[
                 {"id":"next","name":"Next","type":"button","style":"primary"},
                 {"id":"close","name":"Close","type":"button","style":"danger"},
-                {"id":"pick","name":"Pick","type":"select"}]}]}})"
+                {"id":"pick","name":"Pick","type":"select"},
+                {"id":"../../users/me","name":"Path","type":"button"}]}]}})"
     ));
     const auto &msgs = e.store.conversation(c1).messages;
     REQUIRE(msgs.size() == before + 1);
@@ -783,7 +784,7 @@ TEST("mattermost: an ephemeral post with only attachments shows, with its button
     CHECK_STR(m.extra->botName, "Mattermost");
     CHECK(m.extra->attachments.size() == 3);
     CHECK_STR(m.extra->attachments[1].image, "https://gifs.example/a.gif");
-    REQUIRE(m.extra->buttons.size() == 3); // the menu is left out
+    REQUIRE(m.extra->buttons.size() == 3); // the menu and the unroutable id are left out
     CHECK_STR(m.extra->buttons[0].id, "gif0");
     CHECK_STR(m.extra->buttons[0].label, "cats");
     CHECK_STR(m.extra->buttons[0].value, "CK0");
