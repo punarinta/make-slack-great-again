@@ -60,6 +60,7 @@ public:
     // and following, all kept by the server per team.
     void loadThreadsView(std::string cursor, ThreadsViewDone done) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     bool threadFollowed(model::ConvRef conv, model::Ts root) const override;

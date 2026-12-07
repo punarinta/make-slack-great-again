@@ -1534,6 +1534,26 @@ struct Backend::Impl {
             });
     }
 
+    // One call for all of them; the Threads entry and its mentions go dark
+    // before the answer, and the server's totals settle it after.
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) {
+        if (!crtOn()) {
+            if (done)
+                done(false);
+            return;
+        }
+        store.setUnreadThreads(0);
+        store.setUnreadThreadMentions(0);
+        api("PUT",
+            str::concat({threadsPath(), "/read"}),
+            {},
+            [this, done = std::move(done)](const json::Document &, const std::string &err) {
+                refreshUnreadThreads();
+                if (done)
+                    done(err.empty());
+            });
+    }
+
     void markThreadUnread(ConvRef conv, Ts root, Ts ts) {
         const std::string &rootId = postId(root), &replyId = postId(ts);
         if (conv >= store.conversationCount() || ts <= root || rootId.empty() || replyId.empty())
@@ -2283,6 +2303,10 @@ void Backend::loadThreadsView(std::string cursor, ThreadsViewDone done) {
 
 void Backend::markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) {
     _impl->markThreadRead(conv, root, ts);
+}
+
+void Backend::markAllThreadsRead(prim::Fn<void(bool ok)> done) {
+    _impl->markAllThreadsRead(std::move(done));
 }
 
 bool Backend::canMarkThreadUnread(model::ConvRef conv, model::Ts root) const {

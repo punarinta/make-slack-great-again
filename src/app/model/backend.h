@@ -820,6 +820,15 @@ public:
     }
     // My read cursor in a followed thread moves to ts (best effort).
     virtual void markThreadRead(ConvRef conv, Ts root, Ts ts) { (void)conv, (void)root, (void)ts; }
+    // The Threads page's "Mark all as read": every followed thread with
+    // unread replies is read up to its newest one, and the Threads entry
+    // (with the rail dot and app badge it lights) goes dark at once. done
+    // (ok = false: the service refused; its next count brings the unread
+    // state back).
+    virtual void markAllThreadsRead(prim::Fn<void(bool ok)> done) {
+        if (done)
+            done(true);
+    }
     // "Mark unread" on a reply: the thread's read cursor moves back to just
     // before ts, so the thread is unread again from that reply (the Threads
     // entry, the Threads page); the channel's own cursor stays. Only where

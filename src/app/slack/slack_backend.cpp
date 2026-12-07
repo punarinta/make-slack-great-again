@@ -4129,6 +4129,22 @@ void SlackBackend::threadRead(ConvRef c, Ts root, Ts upTo) {
     _read->threadRead(c, root, upTo);
 }
 
+// Slack has no call for all of them: each thread the Threads entry counts
+// is marked up to its newest reply, as opening it would. That includes
+// threads the feed no longer lists (read on another client, a mention in
+// one I don't follow), which nothing else clears.
+void SlackBackend::markAllThreadsRead(prim::Fn<void(bool ok)> done) {
+    std::vector<std::pair<std::string, Ts>> unread(
+        _read->unreadThreads.begin(), _read->unreadThreads.end()
+    );
+    for (const auto &[key, newest] : unread)
+        markThreadRead(keyConv(key), keyTs(key), newest);
+    _read->unreadThreads.clear(); // what markThreadRead skipped (a gone conversation)
+    _read->publishUnreadThreads();
+    if (done)
+        done(true);
+}
+
 void SlackBackend::threadUnread(ConvRef c, Ts root, Ts to) {
     _read->threadUnread(c, root, to);
 }

@@ -613,6 +613,7 @@ TEST("mattermost threads: the server's mode and my preference turn the Threads v
             *k.mode ? str::concat({R"({"CollapsedThreads":")", k.mode, R"("})"}) : "{}"
         );
         answer(kThreads, R"({"total_unread_threads":1,"total_unread_mentions":2})");
+        answer(str::concat({kThreads, "/read"}), R"({"status":"OK"})");
         // A root the server says I follow.
         answer(
             "/api/v4/channels/c1/posts",
@@ -635,6 +636,17 @@ TEST("mattermost threads: the server's mode and my preference turn the Threads v
         if (k.on) {
             CHECK(pumpUntil([&] { return e.store.unreadThreads() == 1; }));
             CHECK(e.store.unreadThreadMentions() == 2); // not in the channels' counts
+            // "Mark all as read": dark at once, one call for every thread.
+            bool done = false, ok = false;
+            e.be->markAllThreadsRead([&](bool o) {
+                done = true;
+                ok   = o;
+            });
+            CHECK(e.store.unreadThreads() == 0);
+            CHECK(e.store.unreadThreadMentions() == 0);
+            REQUIRE(pumpUntil([&] { return done; }));
+            CHECK(ok);
+            CHECK(requests("PUT", str::concat({kThreads, "/read"}).c_str()) == 1);
             continue;
         }
         // Off: the page gets nothing and the server's threads are never
