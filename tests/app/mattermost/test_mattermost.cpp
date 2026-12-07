@@ -770,4 +770,129 @@ TEST("mattermost cache: a channel left while msga was closed leaves the sidebar"
     CHECK(e.store.conversation(e.store.findConversation("d1")).member);
     cache::WorkspaceCache::remove(app(), kKey);
 }
+// ── Ephemeral posts and their buttons ───────────────────────────────────────
+// A plugin's command answer: attachments and buttons, no text (a GIF
+// picker). Shown with its buttons; a press posts the action with the
+// button's cookie; the plugin's edit and delete of it reach it by its id.
+namespace {
+
+std::string frame(const char *event, const std::string &post) {
+    json::Writer w;
+    w.beginObject();
+    w.key("event").value(event);
+    w.key("data").beginObject().key("post").value(post).endObject();
+    w.key("broadcast").beginObject().key("user_id").value("U1").endObject();
+    w.endObject();
+    return w.take();
+}
+
+} // namespace
+
+TEST("mattermost: an ephemeral post with only attachments shows, with its buttons") {
+    if (!haveMmServer())
+        return;
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    REQUIRE(c1 != model::kNoConv);
+    const size_t before = e.store.conversation(c1).messages.size();
+    e.be->socketFrameForTest(frame(
+        "ephemeral_message",
+        R"({"id":"e1","channel_id":"c1","user_id":"U1","type":"system_ephemeral",
+            "message":"","create_at":1700000000000,"props":{"attachments":[
+              {"text":"Showing 1-1 of 1 GIF(s) for 'cats'"},
+              {"image_url":"https://gifs.example/a.gif","actions":[
+                {"id":"gif0","name":"cats","type":"button","cookie":"CK0"}]},
+              {"actions":[
+                {"id":"next","name":"Next","type":"button","style":"primary"},
+                {"id":"close","name":"Close","type":"button","style":"danger"},
+                {"id":"pick","name":"Pick","type":"select"},
+                {"id":"../../users/me","name":"Path","type":"button"}]}]}})"
+    ));
+    const auto &msgs = e.store.conversation(c1).messages;
+    REQUIRE(msgs.size() == before + 1);
+    const model::Message &m  = msgs.back();
+    const model::Ts       ts = m.ts;
+    REQUIRE(m.extra != nullptr);
+    CHECK(m.user == model::kNoUser);
+    CHECK_STR(m.extra->botName, "Mattermost");
+    CHECK(m.extra->attachments.size() == 3);
+    CHECK_STR(m.extra->attachments[1].image, "https://gifs.example/a.gif");
+    REQUIRE(m.extra->buttons.size() == 3); // the menu and the unroutable id are left out
+    CHECK_STR(m.extra->buttons[0].id, "gif0");
+    CHECK_STR(m.extra->buttons[0].label, "cats");
+    CHECK_STR(m.extra->buttons[0].value, "CK0");
+    CHECK(m.extra->buttons[0].attachment == 2);
+    CHECK(m.extra->buttons[1].attachment == 3);
+    CHECK(m.extra->buttons[1].style == model::Button::Style::Primary);
+    CHECK(m.extra->buttons[2].style == model::Button::Style::Danger);
+    CHECK(e.store.conversation(c1).lastRead >= m.ts); // no unread badge for it
+
+    // Pressed: the action, with the button's cookie.
+    answer("/api/v4/posts/e1/actions/gif0", R"({"status":"OK"})");
+    bool pressed = false, ok = false;
+    e.be->pressButton(c1, ts, "gif0", [&](bool o, const std::string &) {
+        pressed = true;
+        ok      = o;
+    });
+    REQUIRE(pumpUntil([&] { return pressed; }));
+    CHECK(ok);
+    json::Document log;
+    log.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    std::string body;
+    for (json::Value r : log.root())
+        if (r["path"].str() == "/api/v4/posts/e1/actions/gif0" && r["method"].str() == "POST")
+            body = r["body"].str();
+    json::Document sent;
+    REQUIRE(sent.parse(body, nullptr));
+    CHECK_STR(sent.root()["cookie"].str(), "CK0");
+
+    // The plugin's edit (UpdateEphemeralPost): the new page, in its place.
+    e.be->socketFrameForTest(frame(
+        "post_edited",
+        R"({"id":"e1","channel_id":"c1","user_id":"","type":"system_ephemeral",
+            "message":"Search dismissed.","create_at":1700000000000,"props":{}})"
+    ));
+    {
+        const model::Message *x = e.store.findMessage(c1, ts);
+        REQUIRE(x != nullptr);
+        CHECK_STR(x->text, "Search dismissed.");
+        CHECK(!x->edited);
+        CHECK(x->extra == nullptr || x->extra->buttons.empty());
+    }
+
+    // Its deletion (DeleteEphemeralPost) names no channel.
+    e.be->socketFrameForTest(frame("post_deleted", R"({"id":"e1","type":"system_ephemeral"})"));
+    CHECK(e.store.findMessage(c1, ts) == nullptr);
+    CHECK(e.store.conversation(c1).messages.size() == before);
+}
+
+TEST("mattermost: an ephemeral post from a bot shows as the bot; an empty one doesn't show") {
+    if (!haveMmServer())
+        return;
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    REQUIRE(c1 != model::kNoConv);
+    const size_t before = e.store.conversation(c1).messages.size();
+    e.be->socketFrameForTest(frame(
+        "ephemeral_message",
+        R"({"id":"e2","channel_id":"c1","user_id":"U1","type":"system_ephemeral",
+            "message":"","props":{}})"
+    ));
+    CHECK(e.store.conversation(c1).messages.size() == before);
+    e.be->socketFrameForTest(frame(
+        "ephemeral_message",
+        R"({"id":"e3","channel_id":"c1","user_id":"U3","type":"system_ephemeral",
+            "message":"You are now **away**","props":{"from_bot":"true"}})"
+    ));
+    const auto &msgs = e.store.conversation(c1).messages;
+    REQUIRE(msgs.size() == before + 1);
+    REQUIRE(msgs.back().user != model::kNoUser);
+    CHECK_STR(e.store.user(msgs.back().user).id, "U3");
+    CHECK_STR(msgs.back().text, "You are now *away*");
+}
+
 #endif
