@@ -1262,14 +1262,15 @@ struct Backend::Impl {
 
     // The Threads entry's unread state: the server's count of followed
     // threads with unread replies, asked for again shortly after anything
-    // that may change it (several changes, one request).
+    // that may change it (several changes, one request). totalsOnly alone:
+    // with threadsOnly too the server answers 400 ("mutually exclusive").
     void refreshUnreadThreads() {
         if (threadsTimer || !crtOn())
             return;
         threadsTimer = app.addTimer(kThreadsTotalsDelayMs, false, [this] {
             threadsTimer = 0;
             api("GET",
-                str::concat({threadsPath(), "?totalsOnly=true&threadsOnly=true", dmFilter()}),
+                str::concat({threadsPath(), "?totalsOnly=true", dmFilter()}),
                 {},
                 [this](const json::Document &doc, const std::string &err) {
                     if (!err.empty() || !crtOn()) // still on when it answered
