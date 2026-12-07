@@ -108,7 +108,7 @@ bool imageSize(const std::string &path, int32_t *w, int32_t *h) {
                 const size_t take = std::min<size_t>(len - 2, 4096);
                 if (const unsigned char *e = win.at(i + 4, take))
                     if (std::memcmp(e, "Exif\0\0", 6) == 0)
-                        orientation = exif::orientationOfTiff(
+                        orientation = exif::orientationOfExif(
                             std::string_view(reinterpret_cast<const char *>(e), take)
                         );
             }

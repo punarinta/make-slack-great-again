@@ -807,13 +807,13 @@ void testDecode() {
               Case{6, true, 't'},
               Case{7, true, 'b'},
               Case{8, true, 'b'}}) {
-            // APP1: "Exif\0\0", a big-endian TIFF header, one IFD entry.
-            const std::string tiff =
+            // APP1: "Exif\0\0", a big-endian byte-order header, one entry.
+            const std::string exif =
                 std::string("Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0", 25) +
                 char(k.o) + std::string("\0\0\0\0\0\0", 6);
-            const size_t      len = tiff.size() + 2;
+            const size_t      len = exif.size() + 2;
             const std::string app1 =
-                std::string("\xff\xe1") + char(len >> 8) + char(len & 255) + tiff;
+                std::string("\xff\xe1") + char(len >> 8) + char(len & 255) + exif;
             const std::string bytes = jpeg.substr(0, 2) + app1 + jpeg.substr(2);
             Bitmap            b;
             CHECK(decodeImage(bytes, &b));

@@ -39,7 +39,7 @@ int jpeg(std::string_view b) {
             return 1;
         const std::string_view body = b.substr(i + 4, len - 2);
         if (marker == 0xE1 && body.substr(0, 6) == std::string_view("Exif\0\0", 6))
-            return orientationOfTiff(body);
+            return orientationOfExif(body);
         i += 2 + len;
     }
     return 1;
@@ -54,7 +54,7 @@ int png(std::string_view b) {
         if (type == "IDAT" || type == "IEND" || len > b.size() - i - 12)
             return 1;
         if (type == "eXIf")
-            return orientationOfTiff(b.substr(i + 8, len));
+            return orientationOfExif(b.substr(i + 8, len));
         i += 12 + len;
     }
     return 1;
@@ -68,7 +68,7 @@ int webp(std::string_view b) {
         if (len > b.size() - i - 8)
             return 1;
         if (b.substr(i, 4) == "EXIF")
-            return orientationOfTiff(b.substr(i + 8, len));
+            return orientationOfExif(b.substr(i + 8, len));
         i += 8 + len + (len & 1);
     }
     return 1;
@@ -76,7 +76,7 @@ int webp(std::string_view b) {
 
 } // namespace
 
-int orientationOfTiff(std::string_view t) {
+int orientationOfExif(std::string_view t) {
     if (t.substr(0, 6) == std::string_view("Exif\0\0", 6))
         t.remove_prefix(6);
     if (t.size() < 8)
