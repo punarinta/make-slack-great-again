@@ -369,6 +369,8 @@ public:
 
 private:
     void        openSlackFile(const std::string &id, bool share);
+    // Holds p as _forward until it closes (detachWorkspace closes it).
+    void        trackForward(ui::Popup *p);
     std::string _pendingSlackLink;
     void        cancelMessageJump();
     uint64_t    _messageJump = 0;

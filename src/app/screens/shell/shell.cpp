@@ -1029,7 +1029,7 @@ Shell::Shell(
                      return r && r->store == st;
                  }}
             );
-        _forward = showForwardDialog(
+        trackForward(showForwardDialog(
             _ctx,
             _win,
             c,
@@ -1053,12 +1053,7 @@ Shell::Shell(
                 }
                 prefillTeammate(role, std::move(text), std::move(paths));
             }
-        );
-        if (_forward)
-            _forward->onClosed = [this, f = _forward] {
-                if (_forward == f)
-                    _forward = nullptr;
-            };
+        ));
     };
     ctx.openAiSettings = [this] { openAiSettings(); };
     // What the screens report through their backend slot (a failed move, a
@@ -2806,7 +2801,7 @@ void Shell::openSlackFile(const std::string &id, bool share) {
                     showError(tr("This Slack file has no shareable link."));
                     return;
                 }
-                _forward = showSlackFileShareDialog(
+                trackForward(showSlackFileShareDialog(
                     _ctx,
                     _win,
                     file.name,
@@ -2826,7 +2821,7 @@ void Shell::openSlackFile(const std::string &id, bool share) {
                         else if (user != model::kNoUser)
                             _ctx.backend().openDm(user, std::move(send));
                     }
-                );
+                ));
                 return;
             }
 #ifdef MSGA_HAVE_MESSAGES
@@ -2838,6 +2833,15 @@ void Shell::openSlackFile(const std::string &id, bool share) {
             screens::openFileContent(_ctx, file, alive, true);
         }
     );
+}
+
+void Shell::trackForward(ui::Popup *p) {
+    _forward = p;
+    if (p)
+        p->onClosed = [this, p] {
+            if (_forward == p)
+                _forward = nullptr;
+        };
 }
 
 void Shell::cancelMessageJump() {

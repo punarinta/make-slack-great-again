@@ -317,7 +317,9 @@ struct SlackBackend::Read {
     // `partners`: the half-hourly pass, DM partners too (see
     // kMaxPartnerReprobes); otherwise only the daily refresh.
     void reprobeOffRoster(bool partners = false);
-    void requestPresence(UserRef u, bool background);
+    // round: part of a sweep (pollDmPresence), dropped if the window hides
+    // before its turn on the paced lane.
+    void requestPresence(UserRef u, bool background, bool round = false);
     void pollDmPresence();
     void refreshSelfPresence(prim::Fn<void()> then = {});
 
@@ -560,6 +562,8 @@ void SlackBackend::Read::call(
         // The same call is already waiting (a presence round while the lane
         // is held): one request answers both callers.
         Call &queued = *it->second;
+        if (!c.stale)
+            queued.stale = nullptr; // this caller wants it whatever happens
         if (c.done) {
             if (!queued.done) {
                 queued.done = std::move(c.done);
@@ -1864,7 +1868,7 @@ void SlackBackend::Read::reprobeOffRoster(bool partners) {
 // users.getPresence answers internal_error for bots,
 // system accounts and users not presence-visible to us — skip those, and
 // stop sweeping someone after a failed sweep probe.
-void SlackBackend::Read::requestPresence(UserRef ref, bool background) {
+void SlackBackend::Read::requestPresence(UserRef ref, bool background, bool round) {
     const model::User &u = s.user(ref);
     if (ref == kNoUser || u.placeholder || u.bot || mapjson::isSlackSystemUser(u.id))
         return;
@@ -1875,6 +1879,8 @@ void SlackBackend::Read::requestPresence(UserRef ref, bool background) {
         "users.getPresence",
         net::formEncode({{"user", id}}),
         [this, id, background](const json::Document &doc, const std::string &err) {
+            if (err == "cancelled")
+                return;
             if (!err.empty()) {
                 if (background)
                     presenceUnavailable.insert(id);
@@ -1888,7 +1894,11 @@ void SlackBackend::Read::requestPresence(UserRef ref, bool background) {
             s.user(r).active = active;
             s.usersChanged(r);
         },
-        background ? Lane::Background : Lane::Normal
+        background ? Lane::Background : Lane::Normal,
+        false,
+        // Others' presence draws only in the window: a round still queued
+        // when it hides goes unsent (showing it again starts a round).
+        round ? prim::Fn<bool()>([this] { return !visible; }) : prim::Fn<bool()>()
     );
 }
 
@@ -1915,7 +1925,7 @@ void SlackBackend::Read::pollDmPresence() {
     b.subscribePresence(std::move(subs));
     const size_t n = dms.size(), hot = std::min<size_t>(kPresenceHot, n);
     for (size_t i = 0; i < hot; ++i)
-        requestPresence(dms[i].second, true);
+        requestPresence(dms[i].second, true, true);
     const size_t rest = n - hot;
     if (rest == 0) {
         presenceIdx = 0;
@@ -1924,7 +1934,7 @@ void SlackBackend::Read::pollDmPresence() {
     presenceIdx %= rest;
     const size_t batch = std::min<size_t>(kPresenceRotate, rest);
     for (size_t i = 0; i < batch; ++i)
-        requestPresence(dms[hot + (presenceIdx + i) % rest].second, true);
+        requestPresence(dms[hot + (presenceIdx + i) % rest].second, true, true);
     presenceIdx = (presenceIdx + batch) % rest;
 }
 
