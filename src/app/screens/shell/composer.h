@@ -34,7 +34,9 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -87,7 +89,7 @@ public:
     };
     // The Store of a workspace key, for a draft touched while it is not the
     // open one. The shell's: nullptr for a workspace that is gone.
-    void                     setStoreOf(std::function<model::Store *(const std::string &scope)> fn);
+    void                     setStoreOf(prim::Fn<model::Store *(const std::string &scope)> fn);
     // The open workspace's key.
     void                     setScope(std::string scope) { _scope = std::move(scope); }
     const std::string       &scope() const { return _scope; }
@@ -111,8 +113,8 @@ public:
 private:
     model::Store *storeOf(const std::string &scope) const;
 
-    std::function<model::Store *(const std::string &scope)> _storeOf;
-    std::string                                             _scope;
+    prim::Fn<model::Store *(const std::string &scope)> _storeOf;
+    std::string                                        _scope;
 };
 
 class Composer : public ui::View {
@@ -180,20 +182,20 @@ public:
     // While a start waits for its form: the buttons hold (no second start).
     void setWorkflowBusy(bool busy);
     // A ▶ pressed: the workflow's trigger.
-    std::function<void(const std::string &trigger)> onStartWorkflow;
+    prim::Fn<void(const std::string &trigger)> onStartWorkflow;
     // The bar's and the strip's buttons (tests).
-    ui::View                                       *workflowBar() const { return _wfBar; }
-    ui::View                                       *workflowStrip() const { return _wfStrip; }
+    ui::View                                  *workflowBar() const { return _wfBar; }
+    ui::View                                  *workflowStrip() const { return _wfStrip; }
 
     // ── Agent sessions ──────────────────────────────────────────────────────
     // The prompt history source (newest first): ↑ / ↓ from an empty
     // editor step through it, Ctrl+R searches it. Unset: no history.
-    std::function<std::vector<std::string>()> historySource;
-    HistorySearch                            *historySearch() const { return _historySearch; }
+    prim::Fn<std::vector<std::string>()> historySource;
+    HistorySearch                       *historySearch() const { return _historySearch; }
     // "/name args" for a known command msga runs itself (Command::local,
     // Capabilities::slashCommands): asked instead of sending; others go out
     // as messages (Claude Code's commandsAreMessages).
-    std::function<void(const std::string &name, const std::string &args)> onCommand;
+    prim::Fn<void(const std::string &name, const std::string &args)> onCommand;
     // What the history search dims above the box (the message
     // area; default the composer's parent).
     void setPopupArea(ui::View *v) { _popupArea = v; }
@@ -224,7 +226,7 @@ public:
     // Tests: user labels folded into the @ filter's cache so far (each one
     // once, again only when it changes), and the pick list recomputes (an
     // edit's onChange + onSelectionChange count once).
-    size_t    mentionFolds() const { return _mentionFolds; }
+    size_t    mentionFolds() const { return _ctx.people.folds(); }
     size_t    pickRecomputes() const { return _pickRecomputes; }
     // Undo send: after a send, for 5 s, Ctrl+Z in the empty editor (or the
     // chip) deletes the message and puts the text and files back.
@@ -236,14 +238,14 @@ public:
     void      giveBack(std::string_view mrkdwn, const std::vector<std::string> &files);
 
     // Avatars for the @ list (the shell's).
-    void                                     setAvatars(Avatars *a) { _avatars = a; }
+    void                                setAvatars(Avatars *a) { _avatars = a; }
     // GIF picker hooks (the GIPHY key lives in Settings).
-    std::function<std::string()>             gifKey;
-    std::function<void(const std::string &)> setGifKey;
+    prim::Fn<std::string()>             gifKey;
+    prim::Fn<void(const std::string &)> setGifKey;
     // The attach chooser's start folder, and where the last pick came from
     // (the shell keeps it in Settings).
-    std::function<std::string()>             attachDir;
-    std::function<void(const std::string &)> setAttachDir;
+    prim::Fn<std::string()>             attachDir;
+    prim::Fn<void(const std::string &)> setAttachDir;
 
     // ── Voice input ─────────────────────────────────────────────────────────
     // Dictation (llm::VoiceInput): the mic beside Send — shown while a
@@ -277,14 +279,16 @@ public:
     // found nothing yet) is looked up again.
     void commandsChanged();
 
-    std::function<void()> onSent;
+    prim::Fn<void()> onSent;
     // The thread panel's "Also send to channel" tick, read at send.
-    std::function<bool()> broadcastWanted;
+    prim::Fn<bool()> broadcastWanted;
     // Edit mode entered or left, attachments went from none to some or back.
-    std::function<void()> onCompositionChanged;
+    prim::Fn<void()> onCompositionChanged;
     // Set: Enter / Send call it instead of sending (the
     // forward dialog's composer).
-    std::function<bool()> onSendRequest;
+    prim::Fn<bool()> onSendRequest;
+    // The messages above: PageUp/PageDown typed here scroll them.
+    ui::ScrollArea  *pageTarget = nullptr;
 
 private:
     void rebuildChips();
@@ -389,18 +393,8 @@ private:
     PickInputs  _pickIn;
     std::string _pickText;
     bool        _pickInValid = false, _pickShown = false;
-    // The @ filter's folded user names, by UserRef: one buffer per user,
-    // "label\nname\nreal name\nprofile name" folded, with where the label
-    // and the name end. An entry refolds only when its user changed
-    // (Store::userRevision; the id guards a slot reused by another user),
-    // and all of them for another Store.
-    struct FoldedUser {
-        uint64_t    rev = ~uint64_t(0); // none yet
-        std::string id, folded;
-        uint32_t    labelEnd = 0, nameEnd = 0;
-    };
-    std::vector<FoldedUser> _folded;
-    const model::Store     *_foldedStore = nullptr;
+    // The @ filter's folded user names: screens::Context::people, shared
+    // with the other people pickers.
     // The # filter's folded channel names, by ConvRef (refolded on a rename).
     struct FoldedName {
         std::string name, folded;
@@ -416,6 +410,20 @@ private:
     };
     std::vector<FoldedGroup> _foldedGroups;
 
+    // The @ list's channel members (they rank people who are here first),
+    // by conversation id: loaded on the first @ there, again after
+    // kMembersMaxAgeSecs, never for a channel past kMembersMax.
+    struct ChannelMembers {
+        std::vector<model::UserRef> users;
+        int64_t                     at      = 0; // when asked (epoch secs)
+        bool                        pending = false;
+    };
+    std::unordered_map<std::string, ChannelMembers> _channelMembers;
+    const model::Store                             *_membersStore      = nullptr;
+    static constexpr int64_t                        kMembersMaxAgeSecs = 30 * 60;
+    static constexpr uint32_t                       kMembersMax        = 1000;
+    const std::vector<model::UserRef>              *mentionMembers();
+
     // The / list: the conversation's commands as last fetched, and the same
     // sorted by name with their names folded (redone when the list changes).
     model::ConvRef                       _cmdConv = model::kNoConv;
@@ -423,7 +431,7 @@ private:
     std::vector<std::string>             _cmdNames;
     std::vector<model::Backend::Command> _cmdSorted;
     std::vector<std::string>             _cmdFolded;
-    size_t                               _mentionFolds = 0, _pickRecomputes = 0;
+    size_t                               _pickRecomputes = 0;
     void                                 computePickList();
     void                                 refreshCommands();
     std::vector<std::string>             _files;

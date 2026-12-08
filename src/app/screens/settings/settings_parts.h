@@ -39,6 +39,9 @@ struct SettingsDialog::Parts {
     ui::CheckBox                *inverted = nullptr, *gradient = nullptr;
     ui::Label                   *daysLabel = nullptr, *daysDesc = nullptr;
     ui::SpinBox                 *days          = nullptr;
+    ui::RadioGroup              *fontSizes     = nullptr;
+    ui::SpinBox                 *fontPct       = nullptr;
+    ui::View                    *fontCustom    = nullptr;
     ui::CheckBox                *trayCheck     = nullptr;
     ui::Button                  *trayChange    = nullptr;
     ui::View                    *spellGrid     = nullptr;
@@ -48,8 +51,10 @@ struct SettingsDialog::Parts {
     // Notifications
     ui::RadioGroup              *notifyLevel   = nullptr;
     ui::CheckBox                *notifyHuddles = nullptr, *notifySound = nullptr;
-    ui::View                    *soundRow = nullptr;
-    ui::Dropdown                *sound    = nullptr;
+    ui::CheckBox                *notifyPopups = nullptr, *notifyOnce = nullptr;
+    ui::CheckBox                *notifyInPlace = nullptr; // Wayland only
+    ui::View                    *soundRow      = nullptr;
+    ui::Dropdown                *sound         = nullptr;
     std::vector<std::string>     soundIds; // the dropdown's options' ids
     ui::Dropdown                *sample       = nullptr;
     ui::Button                  *sampleTest   = nullptr;

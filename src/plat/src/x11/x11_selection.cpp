@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include "prim/fn.h"
 
 namespace plat::x11 {
 
@@ -360,7 +361,7 @@ bool X11App::onSelectionProperty(xcb_property_notify_event_t *e) {
 // ── reading ─────────────────────────────────────────────────────────────────
 
 void X11App::requestClipboard(
-    std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+    std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
 ) {
     // Always through the server, even when we own it: it is asynchronous
     // anyway, and it keeps one code path (and proves what other clients see).
@@ -377,9 +378,7 @@ void X11App::requestClipboard(
     );
 }
 
-void X11App::requestClipboardMimes(
-    std::function<void(std::vector<std::string>)> cb, Selection sel
-) {
+void X11App::requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) {
     fetch(
         sel == Selection::Primary ? xcb_atom_t(XCB_ATOM_PRIMARY) : _atoms[Clipboard],
         {_atoms[Targets]},
@@ -404,10 +403,10 @@ void X11App::requestClipboardMimes(
 }
 
 void X11App::fetch(
-    xcb_atom_t                                                  selection,
-    std::vector<xcb_atom_t>                                     targets,
-    xcb_timestamp_t                                             time,
-    std::function<void(std::optional<std::string>, xcb_atom_t)> done
+    xcb_atom_t                                             selection,
+    std::vector<xcb_atom_t>                                targets,
+    xcb_timestamp_t                                        time,
+    prim::Fn<void(std::optional<std::string>, xcb_atom_t)> done
 ) {
     Transfer t;
     t.selection = selection;

@@ -9,8 +9,11 @@
 # Dockerfile below, so editing it rebuilds the image by itself.
 #
 # Usage:
-#   scripts/release-linux-static.sh [--skip-tests] [--rebuild-image]
+#   scripts/release-linux-static.sh [--multi] [--skip-tests] [--rebuild-image]
 #
+#   --multi          The Multibackend build (-DMSGA_MULTIBACKEND=ON, adds
+#                    Mattermost) → dist/msga-linux-x86_64-multi, in its own
+#                    build trees (build-static-multi*).
 #   --skip-tests     Skip the test suite (it runs in the container, on musl).
 #   --rebuild-image  Rebuild the builder image even if it exists.
 #
@@ -19,7 +22,8 @@
 # (Wayland smoke launch).
 #
 # Build trees (kept between runs, incremental): build-static/ (msga),
-# build-static-tests/ (the test suite).
+# build-static-tests/ (the test suite); with --multi build-static-multi/ and
+# build-static-multi-tests/.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,9 +33,11 @@ OUTPUT_NAME="msga-linux-x86_64"
 NPROC="${NPROC:-$(nproc)}"
 SKIP_TESTS=0
 REBUILD_IMAGE=0
+VARIANT="" # "-multi": the Multibackend build
 
 for arg in "$@"; do
     case "$arg" in
+        --multi) VARIANT="-multi"; OUTPUT_NAME="msga-linux-x86_64-multi" ;;
         --skip-tests) SKIP_TESTS=1 ;;
         --rebuild-image) REBUILD_IMAGE=1 ;;
         *) echo "error: unknown argument: $arg" >&2; exit 2 ;;
@@ -129,8 +135,13 @@ fi
 # and UI tests render with real fonts: the host's, mounted read-only.
 CONFIGURE="-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DMSGA_STATIC=ON -DMSGA_DEMO=OFF"
 CONFIGURE+=" -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g -DMSGA_LINK_STRIP=OFF -DMSGA_SIZE_MAP=ON"
+if [[ -n "$VARIANT" ]]; then
+    CONFIGURE+=" -DMSGA_MULTIBACKEND=ON"
+fi
+BUILD="build-static${VARIANT}"
+BUILD_TESTS="build-static${VARIANT}-tests"
 # A new image can have other libraries: drop the CMake caches that found them.
-for dir in build-static build-static-tests; do
+for dir in "$BUILD" "$BUILD_TESTS"; do
     mkdir -p "${PROJECT_ROOT}/${dir}"
     if [[ "$(cat "${PROJECT_ROOT}/${dir}/.builder-image" 2>/dev/null)" != "$IMAGE" ]]; then
         rm -f "${PROJECT_ROOT}/${dir}/CMakeCache.txt"
@@ -141,8 +152,8 @@ docker run --rm \
     --user "$(id -u):$(id -g)" \
     --env HOME=/tmp \
     --volume "${PROJECT_ROOT}:/src:ro" \
-    --volume "${PROJECT_ROOT}/build-static:/build" \
-    --volume "${PROJECT_ROOT}/build-static-tests:/build-tests" \
+    --volume "${PROJECT_ROOT}/${BUILD}:/build" \
+    --volume "${PROJECT_ROOT}/${BUILD_TESTS}:/build-tests" \
     --volume /usr/share/fonts:/usr/share/fonts:ro \
     "$IMAGE" sh -euc "
         if [ ${SKIP_TESTS} -eq 0 ]; then
@@ -157,7 +168,7 @@ docker run --rm \
         python3 /src/src/tools/size_report.py /build/msga.map
     "
 
-BIN="${PROJECT_ROOT}/build-static/msga"
+BIN="${PROJECT_ROOT}/${BUILD}/msga"
 
 # ── Checks on the linked binary ───────────────────────────────────────────────
 # Static: no interpreter, no shared libraries.

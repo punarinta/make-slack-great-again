@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include "prim/fn.h"
 
 namespace net::detail {
 
@@ -77,7 +78,7 @@ private:
 // A 2xx answer's body goes to bodySink(req, status) instead of resp.body
 // when that is not null (Handler::streamBody): in order, on this thread; its
 // false ends the exchange with error "sink". `progress` counts those bytes.
-using Progress = std::function<void(int64_t received, int64_t total)>;
+using Progress = prim::Fn<void(int64_t received, int64_t total)>;
 inline Handler *bodySink(const Request &req, int status) {
     return req.handler && req.handler->streamBody && status >= 200 && status < 300
                ? req.handler.get()

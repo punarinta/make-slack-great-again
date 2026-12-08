@@ -309,3 +309,66 @@ TEST("menu: table-driven items and separators") {
     CHECK_STR(v[3].hint, "T");
     CHECK(v[3].icon == 7 && v[3].checked && !v[3].danger);
 }
+
+TEST("menu: one taller than the window scrolls; a dropdown shows its choice (issue #202)") {
+    Win                      w(400, 300);
+    std::vector<std::string> opts;
+    for (int i = 0; i < 60; ++i)
+        opts.push_back("Sound " + std::to_string(i));
+    auto *dd = w.root().add<ui::Dropdown>(opts, 40);
+    dd->style().size(200, 28);
+    w.frame();
+    int chosen        = -1;
+    dd->onChange      = [&](int i) { chosen = i; };
+    const ui::RectF a = dd->windowRect();
+    w.click(a.x + 20, a.y + 10);
+    auto *m = static_cast<ui::Menu *>(w.w->topPopup());
+    REQUIRE(m != nullptr);
+    w.frame();
+    // Clamped inside the window, scrolled so the choice is in the middle.
+    const ui::RectF r = m->windowRect();
+    CHECK(r.y >= 8 && r.y + r.h <= 300 - 8 + 0.5f);
+    CHECK(m->current() == 40);
+    CHECK(m->scrollOffset() > 0);
+    ui::RectF row = m->itemRect("Sound 40");
+    CHECK(row.y >= 6 && row.y + row.h <= r.h - 6);
+    CHECK(near(row.y + row.h / 2, r.h / 2, 20));
+    // End/Home bring the last/first row into view.
+    w.key(plat::Key::End);
+    w.frame();
+    CHECK(m->current() == 59);
+    row = m->itemRect("Sound 59");
+    CHECK(near(row.y + row.h, r.h - 6, 1));
+    w.key(plat::Key::Home);
+    w.frame();
+    CHECK(m->current() == 0);
+    CHECK(m->scrollOffset() == 0);
+    w.key(plat::Key::PageDown);
+    CHECK(m->current() > 1);
+    CHECK(m->scrollOffset() > 0);
+    w.key(plat::Key::PageUp);
+    CHECK(m->current() == 0);
+    CHECK(m->scrollOffset() == 0);
+    // Hovering a row doesn't scroll; the wheel does, and the highlight
+    // follows the row now under the still pointer.
+    w.move(r.x + 40, r.y + r.h - 20);
+    CHECK(m->current() > 0);
+    CHECK(m->scrollOffset() == 0);
+    const float end = 60 * 36 - (r.h - 12);
+    for (int i = 0; i < 40 && m->scrollOffset() < end - 0.5f; ++i) {
+        hooks().injectScroll(w.native(), 0, 3); // notches down
+        w.until([&] { return false; }, 30);
+    }
+    CHECK(near(m->scrollOffset(), end, 0.5f));
+    CHECK(m->current() == 59);
+    // A click chooses the row it lands on.
+    row = m->itemRect("Sound 58");
+    w.click(r.x + 40, r.y + row.y + row.h / 2);
+    CHECK(chosen == 58);
+    CHECK(w.w->topPopup() == nullptr);
+    // A short menu does not scroll.
+    ui::Menu *s = ui::Menu::popupAt(*w.w, {40, 40}, items(), nullptr);
+    w.frame();
+    w.key(plat::Key::End);
+    CHECK(s->scrollOffset() == 0);
+}

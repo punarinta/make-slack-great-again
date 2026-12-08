@@ -42,12 +42,15 @@ its media, the SVG fixtures).
   `<iostream>`/`<fstream>`/`<sstream>`, no `std::locale`, no `std::filesystem`,
   no floating-point `std::to_chars`/`from_chars`: in a static binary each pulls
   in 50–350 KB of libstdc++). `std::vector`/`std::string`/`std::string_view`
-  /`std::unique_ptr`/`std::function` are fine; don't instantiate a container for
+  /`std::unique_ptr` are fine; don't instantiate a container for
   every tiny type when an index or a flat array would do.
 - Prefer a `switch` on an enum over `std::variant` visitors, and data tables
   over hand-written code (UI descriptions, JSON field mapping, settings).
-- Lambdas stored in `std::function` are fine where they carry real behaviour;
-  don't wrap every trivial handler in its own type-erased object.
+- Store callbacks in `prim::Fn` (`prim/fn.h`), not `std::function`: it has no
+  per-lambda manager and keeps `[this]`-sized lambdas off the heap (switching
+  the tree over saved ~100 KB). A parameter that is only called before the
+  function returns takes a `prim::FnRef`. Lambdas are fine where they carry
+  real behaviour; don't wrap every trivial handler in its own object.
 - No bundled data the OS already has (fonts, emoji, spell dictionaries, CAs).
   Rarely used tables are stored compressed and unpacked on first use.
 - Every module reports its size; growth beyond the module budget fails CI.

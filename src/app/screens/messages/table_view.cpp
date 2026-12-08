@@ -19,30 +19,60 @@ constexpr float kMarginV = 8;          // the table's 8-px margins
 constexpr float kPadX = 12, kPadY = 5; // cell padding
 constexpr float kPillH = 28, kPillIconPad = 40;
 
-// The rows an inline table shows, rich (mentions, links, emoji) as the body
-// draws them: the header bold, the last row dimmed when rows were cut ("more
-// below"). Custom emoji boxes and, with `targets`, links are numbered across
-// the table.
+// The rows an inline table shows ("more below": the last one dimmed).
 std::vector<std::vector<text::AttributedText>> inlineCells(
     Context                                     &ctx,
     const std::vector<std::vector<std::string>> &cells,
     std::vector<std::string>                    *images,
     std::vector<LinkTarget>                     *targets = nullptr
 ) {
-    const size_t total = cells.size();
-    const size_t shown = std::min(total, size_t(kMaxInlineTableRows));
+    return tableCells(ctx, cells, kMaxInlineTableRows, C::Text, images, targets);
+}
+
+} // namespace
+
+std::vector<std::vector<text::AttributedText>> tableCells(
+    Context                                     &ctx,
+    const std::vector<std::vector<std::string>> &cells,
+    size_t                                       maxRows,
+    ui::C                                        color,
+    std::vector<std::string>                    *images,
+    std::vector<LinkTarget>                     *targets
+) {
+    const size_t                                   total = cells.size();
+    const size_t                                   shown = std::min(total, maxRows);
     std::vector<std::vector<text::AttributedText>> texts(shown);
     for (size_t r = 0; r < shown; ++r)
         for (size_t c = 0; c < cells[r].size(); ++c) {
             RichOptions o;
             o.font  = r == 0 ? ui::Font::BodyBold : ui::Font::Body;
-            o.color = shown < total && r + 1 == shown ? C::TextFaint : C::Text;
+            o.color = shown < total && r + 1 == shown ? C::TextFaint : color;
             texts[r].push_back(richText(ctx, cells[r][c], o, images, targets));
         }
     return texts;
 }
 
-} // namespace
+const LinkTarget *tableTarget(const std::vector<LinkTarget> &targets, uint32_t id) {
+    return id && id <= targets.size() ? &targets[id - 1] : nullptr;
+}
+
+void tableHover(
+    ui::View                      &v,
+    Context                       *ctx,
+    TargetHover                   &hover,
+    TableGrid                     &grid,
+    const std::vector<LinkTarget> &targets,
+    uint32_t                       id,
+    ui::PointF                     windowPos,
+    ui::RectF                      cell
+) {
+    if (!ctx || !hover.move(*ctx, targets, id, windowPos, cell, [&] { return grid.linkText(id); }))
+        return;
+    grid.setUnderlinedLink(hover.underlined());
+    v.update();
+    if (v.window())
+        v.window()->rearmTooltip();
+}
 
 std::string tableText(Context &ctx, const std::vector<std::vector<std::string>> &cells) {
     std::vector<std::string> images;
@@ -290,8 +320,10 @@ void TableGrid::paint(
 
 // ── TableView ───────────────────────────────────────────────────────────────
 
-TableView::TableView(Context &ctx, std::vector<std::vector<std::string>> cells)
-    : _ctx(ctx), _cells(std::move(cells)) {
+TableView::TableView(
+    Context &ctx, std::vector<std::vector<std::string>> cells, MessageMenuTarget message
+)
+    : _ctx(ctx), _message(message), _cells(std::move(cells)) {
     setHoverRepaint(true);
     setRole(ui::Role::Group);
     _anim = std::make_unique<EmojiFrameTimer>(ctx, *this);
@@ -461,14 +493,7 @@ bool TableView::onEvent(ui::Event &e) {
         }
         ui::RectF      cell = windowRect();
         const uint32_t id   = move ? linkAt(e.pos, &cell) : 0;
-        if (_hover.move(_ctx, _targets, id, e.windowPos, cell, [&] {
-                return _grid.linkText(id);
-            })) {
-            _grid.setUnderlinedLink(_hover.underlined());
-            update();
-            if (window())
-                window()->rearmTooltip();
-        }
+        tableHover(*this, &_ctx, _hover, _grid, _targets, id, e.windowPos, cell);
         return false;
     }
     case ui::EventType::PointerDown:
@@ -477,10 +502,11 @@ bool TableView::onEvent(ui::Event &e) {
         _pressedLink = linkAt(e.pos);
         return _pressedLink || pillRect().contains(e.pos);
     case ui::EventType::PointerUp: {
-        const uint32_t pressed = std::exchange(_pressedLink, 0);
-        ui::RectF      cell;
-        if (pressed && linkAt(e.pos, &cell) == pressed && pressed <= _targets.size()) {
-            activateTarget(_ctx, _targets[pressed - 1], window(), e.windowPos, cell);
+        const uint32_t    pressed = std::exchange(_pressedLink, 0);
+        ui::RectF         cell;
+        const LinkTarget *tg = tableTarget(_targets, pressed);
+        if (tg && linkAt(e.pos, &cell) == pressed) {
+            activateTarget(_ctx, *tg, window(), e.windowPos, cell);
         } else if (!pressed && pillRect().contains(e.pos) && onOpenFull) {
             auto fn = onOpenFull;
             fn();
@@ -489,9 +515,8 @@ bool TableView::onEvent(ui::Event &e) {
     }
     case ui::EventType::ContextMenu: {
         // Only from a right click (raw set), as RichLabel's.
-        const uint32_t id = e.raw ? linkAt(e.pos) : 0;
-        return id && id <= _targets.size() && window() &&
-               showTargetMenu(_ctx, _targets[id - 1], *window(), e.windowPos);
+        const LinkTarget *tg = tableTarget(_targets, e.raw ? linkAt(e.pos) : 0);
+        return tg && window() && showTargetMenu(_ctx, *tg, *window(), e.windowPos, _message);
     }
     default:
         return false;

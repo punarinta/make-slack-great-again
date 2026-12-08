@@ -892,6 +892,32 @@ void testAnimBudget() {
     );
     // The default budget is about frames × canvas: a 240×160 animation fits.
     CHECK(AnimOptions{}.maxPixels >= int64_t(240) * 160 * int64_t(full.size()));
+    // Asked bigger than the canvas: never enlarged, the asked aspect kept
+    // (the painter scales up), so frames cost what the canvas does at most.
+    const int   cw = full[0].frame.width(), ch = full[0].frame.height();
+    AnimOptions big;
+    big.width  = cw * 3;
+    big.height = ch * 2;
+    std::vector<AnimFrame> clamped;
+    CHECK(decodeAnimation(bytes, &clamped, big) && clamped.size() == full.size());
+    bool fits = !clamped.empty();
+    for (const AnimFrame &f : clamped)
+        fits &= f.frame.width() <= cw && f.frame.height() <= ch;
+    CHECK(fits);
+    if (!clamped.empty()) // 3w × 2h shrunk by a third: the full width, two thirds of the height
+        CHECK(
+            clamped[0].frame.width() == cw && std::abs(clamped[0].frame.height() - ch * 2 / 3) <= 1
+        );
+    // maxFrames 1: the first frame alone, as decoded with all of them.
+    AnimOptions first = o;
+    first.maxPixels   = AnimOptions{}.maxPixels;
+    first.maxFrames   = 1;
+    std::vector<AnimFrame> one;
+    CHECK(decodeAnimation(bytes, &one, first) && one.size() == 1);
+    CHECK(
+        one.size() == 1 &&
+        std::memcmp(one[0].frame.pixels(), fit[0].frame.pixels(), 80 * 60 * 4) == 0
+    );
 }
 
 // Regression: a real GIF stopped animating partway through because its LZW
@@ -995,7 +1021,7 @@ void testSnapped() {
 }
 
 void testIcons() {
-    CHECK(kIconCount == 93); // gfx/ui/*.svg + the tray plane + the logo
+    CHECK(kIconCount == 94); // gfx/ui/*.svg + the tray plane + the logo
     for (int size : {16, 20, 24, 48}) {
         int bad = 0;
         for (int i = 0; i < kIconCount; ++i) {

@@ -48,17 +48,6 @@ TEST("emoji: expand, complete, iterate") {
         emoji::expandShortcodes("Hello :palm_tree: world :nope: 14:30"),
         "Hello 🌴 world :nope: 14:30"
     );
-    std::vector<std::string> out;
-    emoji::complete("thu", 10, out);
-    REQUIRE(out.size() >= 2);
-    CHECK_STR(out[0], "thumbsdown");
-    CHECK_STR(out[1], "thumbsup");
-    out.clear();
-    emoji::complete("zzzz", 5, out);
-    CHECK(out.empty());
-    out.clear();
-    emoji::complete("", 3, out);
-    CHECK(out.size() == 3);
     int         seen = 0;
     std::string prevOwned;
     bool        sorted = true;

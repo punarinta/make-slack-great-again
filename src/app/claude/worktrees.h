@@ -14,7 +14,7 @@
 
 #include "app/claude/roster.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,10 +68,10 @@ std::vector<WorktreeEntry> parseWorktreeList(std::string_view porcelain);
 // on the loop, never from inside this call (not even for no `refs`). `app`
 // must outlive the run.
 void reapWorktrees(
-    plat::App                                               &app,
-    std::vector<WorktreeRef>                                 refs,
-    std::function<bool(const std::string &path)>             inUse,
-    std::function<void(std::vector<std::string> notDeleted)> done
+    plat::App                                          &app,
+    std::vector<WorktreeRef>                            refs,
+    prim::Fn<bool(const std::string &path)>             inUse,
+    prim::Fn<void(std::vector<std::string> notDeleted)> done
 );
 
 } // namespace claude

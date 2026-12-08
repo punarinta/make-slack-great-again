@@ -9,6 +9,7 @@
 // Chromium stored in the Secret Service (looked up over D-Bus). Newer
 // Chromium (cookie meta version >= 24) prepends SHA-256(host_key) to the
 // plaintext; we strip it when it matches.
+#include "app/identity.h"
 #include "app/slack/local_import.h"
 #include "app/slack/session.h"
 #include "app/slack/sqlite_reader.h"
@@ -292,7 +293,8 @@ std::vector<TeamSession> discoverWorkspaces(const std::string &configDir) {
 } // namespace
 
 bool localImportSupported() {
-    return true;
+    // A Flatpak reaches neither Slack's files nor the keyring holding its key.
+    return !identity::flatpak();
 }
 
 LocalImport importLocalSession() {

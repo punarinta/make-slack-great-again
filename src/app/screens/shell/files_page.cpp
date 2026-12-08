@@ -1,7 +1,7 @@
 #include "screens/shell/files_page.h"
 
 #include "app/screens/common/file_badge.h"
-#include "app/screens/common/message_text.h"
+#include "app/screens/common/downloads.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -170,8 +170,8 @@ void FilesPage::load(int page) {
                 // A file can move to an earlier page while paging (a new
                 // one shared): shown once.
                 bool seen = false;
-                for (const model::SharedFile &g : _files)
-                    seen = seen || (!f.file.id.empty() && g.file.id == f.file.id);
+                for (size_t i = 0; i < _files.size() && !f.file.id.empty() && !seen; ++i)
+                    seen = _files[i].file.id == f.file.id;
                 if (!seen)
                     _files.push_back(std::move(f));
             }
@@ -263,9 +263,7 @@ void FilesPage::activate(size_t i) {
         return;
     }
 #endif
-    const std::string &where = f.webUrl();
-    if (_ctx.openUrl && !where.empty())
-        _ctx.openUrl(screens::fileUrl(where));
+    screens::openFileContent(_ctx, f, _alive);
 }
 
 } // namespace shell

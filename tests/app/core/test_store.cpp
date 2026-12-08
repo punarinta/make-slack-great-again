@@ -3,6 +3,7 @@
 #include "app/model/store_slot.h"
 #include "support/test.h"
 
+#include <algorithm>
 #include <utility>
 
 using namespace model;
@@ -195,6 +196,62 @@ TEST("store: user revisions tell profile changes from presence flips") {
     s.setCustomEmoji("party", "https://e/p.png");
     s.setChannelName("C9", "nine");
     CHECK(s.textRevision() != t0);
+}
+
+TEST("store: messagesRevision moves with every change to a conversation's messages") {
+    Fixture        f;
+    const uint64_t r0 = f.s.messagesRevision(f.c);
+    f.s.addMessage(f.c, msg(100, f.mira, "hello"));
+    const uint64_t r1 = f.s.messagesRevision(f.c);
+    CHECK(r1 != r0);
+    f.s.setReaction(f.c, 100, "wave", f.me, true);
+    const uint64_t r2 = f.s.messagesRevision(f.c);
+    CHECK(r2 != r1);
+    f.s.addMessage(f.c, msg(200, f.mira, "a reply", 100)); // a thread's reply
+    const uint64_t r3 = f.s.messagesRevision(f.c);
+    CHECK(r3 != r2);
+    f.s.removeMessage(f.c, 100);
+    const uint64_t r4 = f.s.messagesRevision(f.c);
+    CHECK(r4 != r3);
+    // Meta alone (unread, topic) isn't a message change.
+    f.s.updateConversation(f.c, [](Conversation &x) { x.topic = "t"; });
+    CHECK(f.s.messagesRevision(f.c) == r4);
+    // After a clear no earlier value comes back for the same ConvRef.
+    f.s.clear();
+    Conversation again;
+    again.id         = "C1";
+    const ConvRef c2 = f.s.addConversation(std::move(again));
+    f.s.addMessage(c2, msg(100, f.s.internUser("U2"), "hello"));
+    const uint64_t r5 = f.s.messagesRevision(c2);
+    for (uint64_t old : {r0, r1, r2, r3, r4})
+        CHECK(r5 != old);
+}
+
+TEST("store: usersTouched re-hashes only the users addUser touched") {
+    Store s;
+    User  a, b, c;
+    a.id = "UA";
+    b.id = "UB";
+    c.id = "UC";
+    s.addUser(a);
+    const UserRef rb = s.addUser(b);
+    s.addUser(c);
+    s.usersChanged();
+    const uint64_t p0      = s.profileRevision();
+    // b changed in place without saying so; a users page brings a again.
+    s.user(rb).displayName = "Bee";
+    a.displayName          = "Ay";
+    const UserRef ra       = s.addUser(a);
+    int           emits    = 0;
+    const auto    id       = s.observe(Store::kAnyConv, [&](const Change &ch) {
+        emits += ch.kind == ChangeKind::Users;
+    });
+    s.usersTouched();
+    s.unobserve(id);
+    CHECK(emits == 1);
+    CHECK(s.profileRevision() > p0);
+    CHECK(s.userRevision(ra) == s.profileRevision());
+    CHECK(s.userRevision(rb) == p0); // not looked at: only touched users are
 }
 
 TEST("store: pages prepend, append and insert with the right change kinds") {
@@ -482,6 +539,49 @@ TEST("store: thread replies update their root") {
     CHECK(f.s.findMessage(f.c, 100)->replyCount == 0);
     CHECK((r.log[0].kind == ChangeKind::Remove && r.log[0].thread == 100 && r.log[0].ts == 150));
     CHECK((r.log[1].kind == ChangeKind::Update && r.log[1].ts == 100));
+}
+
+TEST("store: a hidden thread stays hidden until a newer reply, mine too") {
+    Fixture f;
+    f.s.addPage(f.c, page({100, 200}, f.mira));
+    f.s.addMessage(f.c, msg(150, f.mira, "reply", 100));
+    Recorder r;
+    f.s.observe(f.c, r.fn());
+    const uint64_t rev = f.s.localRevision();
+    f.s.setThreadHidden(f.c, 100, true);
+    CHECK(f.s.threadHidden(f.c, 100));
+    CHECK_FALSE(f.s.threadHidden(f.c, 200));
+    CHECK(f.s.localRevision() > rev);
+    REQUIRE(r.log.size() == 1);
+    CHECK(r.log[0].kind == ChangeKind::Meta);
+    CHECK((f.s.hiddenThreads(f.c) == std::vector<Ts>{100}));
+    f.s.setThreadHidden(f.c, 100, true); // already: nothing
+    CHECK(r.log.size() == 1);
+    // A reaction or an edit doesn't bring it back; a reply of mine does.
+    f.s.updateMessage(f.c, 100, [](Message &m) { m.edited = true; });
+    CHECK(f.s.threadHidden(f.c, 100));
+    f.s.addMessage(f.c, msg(300, f.me, "back to it", 100));
+    CHECK_FALSE(f.s.threadHidden(f.c, 100));
+    CHECK(f.s.hiddenThreads(f.c).empty());
+    // Hidden again: up to the newest reply now.
+    f.s.setThreadHidden(f.c, 100, true);
+    CHECK(f.s.threadHidden(f.c, 100));
+    REQUIRE(f.s.hiddenThreadMarks().size() == 1);
+    CHECK(f.s.hiddenThreadMarks()[0].value == 300);
+    f.s.setThreadHidden(f.c, 100, false);
+    CHECK_FALSE(f.s.threadHidden(f.c, 100));
+    CHECK(f.s.hiddenThreadMarks().empty());
+    // A root that isn't loaded stays hidden (the cache's marks at a start).
+    f.s.setThreadHidden(f.c, 900, true, 950);
+    CHECK(f.s.threadHidden(f.c, 900));
+    CHECK(f.s.hiddenThreadMarks()[0].value == 950);
+    // At most kMaxHiddenThreads: the oldest goes.
+    for (Ts t = 1; t <= Ts(Store::kMaxHiddenThreads); ++t)
+        f.s.setThreadHidden(f.c, 10000 + t, true, 0);
+    CHECK(f.s.hiddenThreadMarks().size() == Store::kMaxHiddenThreads);
+    CHECK_FALSE(f.s.threadHidden(f.c, 900));
+    f.s.clear();
+    CHECK(f.s.hiddenThreadMarks().empty());
 }
 
 TEST("store: a thread root older than the loaded history is kept beside its replies") {
@@ -889,4 +989,91 @@ TEST("store: setSaved sets the flag, the reminder and the item with one Update")
     CHECK(f.s.reminderAt(f.c, 100) == 0);
     CHECK_FALSE(f.s.findSaved(f.c, 100));
     CHECK(r.log.size() == 2);
+}
+
+TEST("store: trimHistory keeps the newest and every unread, drops quiet old threads") {
+    Fixture              f;
+    std::vector<Message> msgs;
+    for (Ts t = 1; t <= 300; ++t)
+        msgs.push_back(msg(t * 10, f.mira));
+    f.s.addPage(f.c, std::move(msgs));
+    f.s.markRead(f.c, 2900); // 10 unread: 2910..3000
+    REQUIRE(f.s.conversation(f.c).unread == 10);
+    // A quiet thread on an old root, a moving one on another old root, one
+    // on a root that stays.
+    f.s.addMessage(f.c, msg(15, f.mira, "quiet reply", 10));
+    f.s.addMessage(f.c, msg(5000, f.mira, "recent reply", 20));
+    f.s.addMessage(f.c, msg(2995, f.mira, "kept root's reply", 2990));
+    Recorder r;
+    f.s.observe(Store::kAnyConv, r.fn());
+    std::vector<Ts>     dropped;
+    // keep 5: but the 10 unread stay.
+    const size_t        gone = f.s.trimHistory(f.c, 5, 1000, &dropped);
+    const Conversation &c    = f.s.conversation(f.c);
+    CHECK(c.messages.size() == 10);
+    CHECK(c.messages.front().ts == 2910);
+    CHECK(c.unread == 10);
+    CHECK(c.hasMoreBefore);
+    CHECK(gone == 289 + 1); // 290 older ones but root 20 (kept beside its thread), reply 15
+    CHECK(f.s.replies(f.c, 10) == nullptr);     // quiet: gone
+    REQUIRE(f.s.replies(f.c, 20) != nullptr);   // still moving: stays
+    CHECK(f.s.findMessage(f.c, 20) != nullptr); // its root beside it
+    CHECK(f.s.replies(f.c, 2990) != nullptr);   // its root stays
+    CHECK(std::find(dropped.begin(), dropped.end(), 15) != dropped.end());
+    CHECK(std::find(dropped.begin(), dropped.end(), 10) != dropped.end());
+    CHECK(std::find(dropped.begin(), dropped.end(), 20) == dropped.end());
+    CHECK(dropped.size() == gone);
+    bool reset = false;
+    for (const Change &ch : r.log)
+        reset |= ch.kind == ChangeKind::Reset && ch.conv == f.c;
+    CHECK(reset);
+    // Nothing more to drop: no emit.
+    r.log.clear();
+    CHECK(f.s.trimHistory(f.c, 5, 1000) == 0);
+    CHECK(r.log.empty());
+}
+
+TEST("store: trimHistory leaves a pending send's conversation alone") {
+    Fixture              f;
+    std::vector<Message> msgs;
+    for (Ts t = 1; t <= 100; ++t)
+        msgs.push_back(msg(t * 10, f.mira));
+    f.s.addPage(f.c, std::move(msgs));
+    f.s.markRead(f.c, 1000);
+    Message mine = msg(2000, f.me, "sending");
+    mine.pending = true;
+    f.s.addMessage(f.c, std::move(mine));
+    CHECK(f.s.trimHistory(f.c, 5, 0) == 0);
+    CHECK(f.s.conversation(f.c).messages.size() == 101);
+}
+
+TEST("store: the idle sweep skips a watched conversation and a short one") {
+    Fixture      f;
+    Conversation other;
+    other.id         = "C2";
+    const ConvRef c2 = f.s.addConversation(std::move(other));
+    Conversation  small;
+    small.id         = "C3";
+    const ConvRef c3 = f.s.addConversation(std::move(small));
+    for (ConvRef ref : {f.c, c2}) {
+        std::vector<Message> msgs;
+        for (Ts t = 1; t <= Ts(Store::kTrimOver) + 10; ++t)
+            msgs.push_back(msg(t * 10, f.mira));
+        f.s.addPage(ref, std::move(msgs));
+        f.s.markRead(ref, 1'000'000);
+    }
+    f.s.addPage(c3, page({10, 20, 30}, f.mira));
+    f.s.markRead(c3, 1'000'000);
+    const Store::ObserverId shown = f.s.observe(f.c, [](const Change &) {});
+    CHECK(f.s.watched(f.c));
+    CHECK(!f.s.watched(c2));
+    std::vector<std::pair<ConvRef, Ts>> dropped;
+    f.s.trimIdleHistory(0, &dropped);
+    CHECK(f.s.conversation(f.c).messages.size() == Store::kTrimOver + 10);
+    CHECK(f.s.conversation(c2).messages.size() == Store::kTrimKeep);
+    CHECK(f.s.conversation(c3).messages.size() == 3);
+    CHECK(dropped.size() == Store::kTrimOver + 10 - Store::kTrimKeep);
+    CHECK(!dropped.empty() && dropped.front().first == c2);
+    f.s.unobserve(shown);
+    CHECK(!f.s.watched(f.c));
 }

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -225,7 +226,8 @@ void appendEdited(text::AttributedText &t) {
 
 // ── RichLabel ───────────────────────────────────────────────────────────────
 
-RichLabel::RichLabel(Context &ctx, ui::View *waiter) : _ctx(ctx), _waiter(waiter ? waiter : this) {
+RichLabel::RichLabel(Context &ctx, ui::View *waiter, MessageMenuTarget message)
+    : _ctx(ctx), _waiter(waiter ? waiter : this), _message(message) {
     onLink = [this](uint32_t id) { activate(id); };
 }
 
@@ -242,9 +244,11 @@ void RichLabel::windowChanged() {
 
 uint8_t RichLabel::cursorAt(ui::PointF local) const {
     // Code copies on a click: the hand over it.
-    if (!linkAt(local) && !codeAt(mapToWindow(local)).empty())
+    const bool link = linkAt(local) != 0;
+    uint32_t   from = 0, to = 0;
+    if (!link && codeRangeAt(mapToWindow(local), &from, &to) && to > from)
         return uint8_t(plat::Cursor::Hand);
-    if (_selectable && !linkAt(local))
+    if (_selectable && !link)
         return uint8_t(plat::Cursor::IBeam);
     return ui::Label::cursorAt(local);
 }
@@ -268,12 +272,22 @@ void RichLabel::lineAt(ui::PointF local, uint32_t *from, uint32_t *to) const {
 }
 
 std::string RichLabel::codeAt(ui::PointF wp) const {
-    if (_codeBlock)
-        return windowRect().contains(wp) ? text() : std::string();
+    uint32_t from = 0, to = 0;
+    if (!codeRangeAt(wp, &from, &to))
+        return {};
+    return _codeBlock ? text() : richText()->text.substr(from, to - from);
+}
+
+bool RichLabel::codeRangeAt(ui::PointF wp, uint32_t *from, uint32_t *to) const {
+    if (_codeBlock) {
+        *from = 0;
+        *to   = uint32_t(text().size());
+        return windowRect().contains(wp);
+    }
     const text::Layout         *l = textLayout();
     const text::AttributedText *t = richText();
     if (!l || !t)
-        return {};
+        return false;
     // Inline code: each run of mono spans (a style change inside code
     // splits it), hit by its highlight boxes.
     const ui::PointF o = textOrigin();
@@ -284,15 +298,18 @@ std::string RichLabel::codeAt(ui::PointF wp) const {
             ++i;
             continue;
         }
-        const uint32_t from = t->spans[i].start;
+        const uint32_t start = t->spans[i].start;
         while (i + 1 < t->spans.size() && t->spans[i + 1].style.mono)
             ++i;
-        const uint32_t to = t->spans[i++].end;
-        for (const gfx::RectF &r : l->selectionRects(from, to))
-            if (r.contains(at))
-                return t->text.substr(from, to - from);
+        const uint32_t end = t->spans[i++].end;
+        for (const gfx::RectF &r : l->selectionRects(start, end))
+            if (r.contains(at)) {
+                *from = start;
+                *to   = end;
+                return true;
+            }
     }
-    return {};
+    return false;
 }
 
 void RichLabel::setContent(
@@ -365,7 +382,7 @@ bool RichLabel::onEvent(ui::Event &e) {
         // The link menu, for links only (mentions, channels: nothing), and
         // only from a right click (raw set) — no Menu key or long press.
         const Target *tg = e.raw ? targetAt(e.pos) : nullptr;
-        return tg && window() && showTargetMenu(_ctx, *tg, *window(), e.windowPos);
+        return tg && window() && showTargetMenu(_ctx, *tg, *window(), e.windowPos, _message);
     }
     default:
         return ui::Label::onEvent(e);
@@ -376,25 +393,21 @@ bool RichLabel::onEvent(ui::Event &e) {
 
 namespace {
 
-// A message link's permalink ("" for the app's own links, or a
-// conversation this workspace can't see).
-std::string messageLinkUrl(Context &ctx, const std::string &token) {
-    const mrkdwn::MessageRef ref = mrkdwn::refFromToken(token);
-    const model::ConvRef     c   = ctx.store().findConversation(ref.conv);
-    if (c == model::kNoConv || ref.host.empty())
-        return {};
-    return ctx.store().permalink(c, model::parseTs(ref.ts), model::parseTs(ref.threadTs));
+// Keep the original workspace in the link, including when the same channel
+// is in more than one workspace.
+std::string messageLinkUrl(const std::string &token) {
+    return mrkdwn::messagePermalink(mrkdwn::refFromToken(token));
 }
 
 } // namespace
 
 bool TargetHover::move(
-    Context                            &ctx,
-    const std::vector<LinkTarget>      &targets,
-    uint32_t                            id,
-    ui::PointF                          at,
-    ui::RectF                           card,
-    const std::function<std::string()> &shown
+    Context                       &ctx,
+    const std::vector<LinkTarget> &targets,
+    uint32_t                       id,
+    ui::PointF                     at,
+    ui::RectF                      card,
+    prim::FnRef<std::string()>     shown
 ) {
     _at                       = at;
     const bool           same = id && id == _link;
@@ -424,7 +437,7 @@ bool TargetHover::move(
     if (tg && tg->kind == Kind::Link)
         url = net::percentDecode(tg->data);
     else if (tg && tg->kind == Kind::MessageLink)
-        url = messageLinkUrl(ctx, tg->data);
+        url = messageLinkUrl(tg->data);
     _tip = url.empty() || url == shown() ? std::string() : url;
     return true;
 }
@@ -441,6 +454,10 @@ void activateTarget(
         const model::ConvRef     c      = ctx.store().findConversation(ref.conv);
         const model::Ts          thread = model::parseTs(ref.threadTs);
         if (!ref.host.empty()) {
+            if (ctx.openSlackLink) {
+                openLink(ctx, mrkdwn::messagePermalink(ref), w, at);
+                break;
+            }
             // Only this workspace's conversations can be jumped to; a
             // link into another team (or one we can't see) is still a link.
             if (c == model::kNoConv) {
@@ -478,12 +495,20 @@ void activateTarget(
     }
 }
 
-bool showTargetMenu(Context &ctx, const LinkTarget &tg, ui::Window &w, ui::PointF windowPos) {
+bool showTargetMenu(
+    Context          &ctx,
+    const LinkTarget &tg,
+    ui::Window       &w,
+    ui::PointF        windowPos,
+    MessageMenuTarget message
+) {
     const std::string url = tg.kind == Kind::Link          ? tg.data
-                            : tg.kind == Kind::MessageLink ? messageLinkUrl(ctx, tg.data)
+                            : tg.kind == Kind::MessageLink ? messageLinkUrl(tg.data)
                                                            : std::string();
     if (url.empty())
         return false;
+    if (message.list && message.list->openMenu(message.ts, windowPos, url))
+        return true;
     showLinkMenu(ctx, w, windowPos, url);
     return true;
 }
@@ -604,7 +629,8 @@ uint32_t walkBody(
     std::string_view          text,
     const RichOptions        &o,
     ui::View                 *waiter,
-    std::vector<std::string> *texts
+    std::vector<std::string> *texts,
+    MessageMenuTarget         message = {}
 ) {
     const mrkdwn::Rich               r      = mrkdwn::parse(text);
     const std::vector<mrkdwn::Block> blocks = mrkdwn::blocks(r);
@@ -615,7 +641,7 @@ uint32_t walkBody(
     auto label = [&](ui::View *parent) -> RichLabel * {
         if (!parent)
             return nullptr;
-        auto *l = parent->add<RichLabel>(ctx, waiter);
+        auto *l = parent->add<RichLabel>(ctx, waiter, message);
         if (o.maxLines > 0)
             l->setMaxLines(o.maxLines);
         if (o.labels) {
@@ -681,7 +707,7 @@ uint32_t walkBody(
             if (parent) {
                 auto *row = parent->add<ui::View>();
                 row->style().row().margins(float(bl.indent) * 22, 0, 0, 0);
-                std::string marker = bl.ordinal ? str::number(bl.ordinal) + "." : "•";
+                std::string marker = mrkdwn::listMarkerText(bl);
                 auto       *m      = row->add<ui::Label>(std::move(marker), o.font, o.color);
                 // At the top: stretched to a wrapped item's height, the label
                 // would centre the bullet halfway down it.
@@ -729,9 +755,14 @@ uint32_t walkBody(
 } // namespace
 
 uint32_t buildBody(
-    Context &ctx, ui::View *column, std::string_view text, const RichOptions &o, ui::View *waiter
+    Context           &ctx,
+    ui::View          *column,
+    std::string_view   text,
+    const RichOptions &o,
+    ui::View          *waiter,
+    MessageMenuTarget  message
 ) {
-    return walkBody(ctx, column, text, o, waiter, nullptr);
+    return walkBody(ctx, column, text, o, waiter, nullptr, message);
 }
 
 text::AttributedText richText(
@@ -807,6 +838,8 @@ void copyAddress(Context &ctx, const std::string &url, ui::Window *w, ui::PointF
 
 void openLink(Context &ctx, const std::string &url, ui::Window *w, ui::PointF at) {
     if (url.size() <= 7 || !str::iequals(std::string_view(url).substr(0, 7), "mailto:")) {
+        if (ctx.openSlackLink && ctx.openSlackLink(url))
+            return;
         if (ctx.openUrl)
             ctx.openUrl(url);
         return;

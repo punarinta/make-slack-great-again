@@ -32,7 +32,7 @@
 #include "ui/ui.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -104,7 +104,7 @@ public:
     // `done` on the UI thread — empty when it can't be read as an image.
     // Nothing is cached here (the caller keeps it: shell::Avatars); `urgent`
     // jumps the queue (small pictures a window waits for).
-    void decodeOnce(Request r, std::function<void(gfx::Bitmap)> done, bool urgent = false);
+    void decodeOnce(Request r, prim::Fn<void(gfx::Bitmap)> done, bool urgent = false);
 
     // Where URLs come from (main's; may stay null).
     void setRemote(RemoteImages *r) { _remote = r; }
@@ -159,8 +159,8 @@ private:
     std::unordered_map<Key, std::shared_ptr<Entry>, KeyHash> _entries;
     std::unordered_map<uint64_t, Entry *>                    _loading; // by id, until delivered
     std::unordered_set<Entry *>                              _waited;  // entries with waiters
-    std::vector<std::weak_ptr<Entry>> _failed; // failed entries, oldest first
-    std::unordered_map<uint64_t, std::function<void(gfx::Bitmap)>> _once; // decodeOnce
+    std::vector<std::weak_ptr<Entry>> _failed;                       // failed entries, oldest first
+    std::unordered_map<uint64_t, prim::Fn<void(gfx::Bitmap)>> _once; // decodeOnce
     Entry *_lruHead = nullptr, *_lruTail = nullptr; // ready entries, most recent first
     struct SizeMemo {
         int     w = 0, h = 0;
@@ -192,6 +192,7 @@ public:
     void               setShape(ImageCache::Shape s, float radius = 0); // radius logical px
     // Play GIF frames; `emoji`: gated by animateEmoji(), not animate().
     void               setAnimated(bool on, bool emoji = false);
+    bool               animated() const { return _animated; }
     void               setPlaceholder(ui::C c) { _placeholder = c; }
     // "Loading image…": text centred over the placeholder until the
     // picture is there (Font::Body in `color`).
@@ -210,6 +211,7 @@ private:
     ImageCache::Ref ref() const;
     void            drop(); // forget the picture held (path, shape or mode changed)
     void            scheduleFrame();
+    bool            animating() const; // animated, and animation is on
     // Whether to ask for size w×h now while another size is painted (see paint).
     bool            askNow(int w, int h);
 
@@ -230,10 +232,12 @@ private:
     float              _radius = 0;
     int                _frame  = 0;
     ImageCache::Shape  _shape;
-    ui::C              _placeholder = ui::C::Border;
-    bool               _animated    = false;
-    bool               _emoji       = false;
-    bool               _waiter      = false; // asked for one not ready yet (forget on exit)
+    ui::C              _placeholder    = ui::C::Border;
+    bool               _animated       = false;
+    bool               _emoji          = false;
+    bool               _waiter         = false; // asked for one not ready yet (forget on exit)
+    bool               _painted        = false; // a frame painted since the clock's last step
+    uint8_t            _unpaintedSteps = 0;     // steps in a row without one
 };
 
 } // namespace screens

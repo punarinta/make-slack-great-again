@@ -292,10 +292,15 @@ void View::invalidateLayout() {
     v->_flags &= ~MeasureValid;
     // A boundary's size does not depend on its content, so the dirtiness
     // stops there; ancestors only learn that something below needs a pass.
+    // An ancestor with fixed width and height is one too (measure() never
+    // asks its content); this view's own change still goes up, since its
+    // style may be what changed.
     while (!v->flag(LayoutBoundary) && v->_parent) {
         v = v->_parent;
         v->_flags |= NeedsLayout;
         v->_flags &= ~MeasureValid;
+        if (v->_style.w >= 0 && v->_style.h >= 0)
+            break;
     }
     v->markParentsDirty();
     if (_window)

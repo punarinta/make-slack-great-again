@@ -15,10 +15,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -94,9 +96,11 @@ struct Settings {
     std::string              trayIconPath; // the picture for the custom tray icon
 
     // ── Composer state ──────────────────────────────────────────────────────
-    std::vector<std::string> emojiRecent;       // picked emoji names, newest first
-    int                      emojiSkinTone = 0; // 0 default, 2-6
-    std::string              lastAttachDir;     // the attach chooser's last folder
+    std::vector<std::string>                emojiRecent;       // picked emoji names, newest first
+    std::map<std::string, int, std::less<>> emojiUsage;        // counts for picker searches
+    std::map<std::string, int, std::less<>> mentionUsage;      // @ list picks, by user id
+    int                                     emojiSkinTone = 0; // 0 default, 2-6
+    std::string                             lastAttachDir;     // the attach chooser's last folder
 
     // ── Notifications ───────────────────────────────────────────────────────
     bool        notifications = true;
@@ -104,8 +108,21 @@ struct Settings {
     // The app icon badge (Dock, taskbar, launcher): 0 all unread messages (a
     // dot when there is no DM or mention to count), 1 DMs and mentions only.
     int         badgeLevel    = 1;
+    // The workspace icons' dots on the rail: 0 all unread messages (blue for
+    // anything the sidebar paints unread), 1 by notification level (blue
+    // only for channels at "All new messages"). Red, DMs and mentions, either way.
+    int         railDotLevel  = 1;
     bool        notifyHuddles = true, boldMentionsOnly = true, notifySound = true;
-    std::string soundId = "bundled:notify";
+    // Off: no OS notification at all, only the sound (when that's on).
+    bool        notifyPopups        = true;
+    // On: a conversation (a thread on its own) alerts once, then stays
+    // quiet until it's read (or kNotifyOnceExpirySecs passes).
+    bool        notifyOnceUntilRead = false;
+    // On (Wayland): clicking a notification focuses msga where it already is
+    // instead of recreating its toplevel, which the compositor would open on
+    // the current workspace (Window::activateInPlace).
+    bool        notifyKeepInPlace   = false;
+    std::string soundId             = "bundled:notify";
 
     // ── AI assistance ───────────────────────────────────────────────────────
     std::vector<AiProvider> ai;            // presets first
@@ -171,7 +188,7 @@ struct Settings {
     // The three one-click reactions the toolbar shows (none when off), topped
     // up with :white_check_mark: :eyes: :raised_hands:. With `usable`, only
     // the names it accepts (the open workspace's emoji) are taken.
-    using EmojiFilter = std::function<bool(std::string_view)>;
+    using EmojiFilter = prim::Fn<bool(std::string_view)>;
     std::vector<std::string> oneClickReactions(const EmojiFilter &usable = {}) const;
     // Keeps each of `before`'s names that `names` still has in its place, the
     // rest filling the freed places in order: the toolbar's buttons don't

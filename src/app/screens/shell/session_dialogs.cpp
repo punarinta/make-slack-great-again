@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -154,10 +155,10 @@ public:
 class SessionFinder final : public Dialog {
 public:
     SessionFinder(
-        screens::Context                        &ctx,
-        Avatars                                 &avatars,
-        std::function<void(const std::string &)> pick,
-        std::function<void()>                    create
+        screens::Context                   &ctx,
+        Avatars                            &avatars,
+        prim::Fn<void(const std::string &)> pick,
+        prim::Fn<void()>                    create
     )
         : Dialog(std::string(), 720), _ctx(ctx), _pick(std::move(pick)) {
         // A bare card: its own chrome, the list edge to edge.
@@ -222,12 +223,12 @@ private:
         _list->setSelectedRow(0);
     }
 
-    screens::Context                        &_ctx;
-    std::function<void(const std::string &)> _pick;
-    TextField                               *_search = nullptr;
-    Label                                   *_status = nullptr;
-    BrowseList                              *_list   = nullptr;
-    bool                                     _loaded = false;
+    screens::Context                   &_ctx;
+    prim::Fn<void(const std::string &)> _pick;
+    TextField                          *_search = nullptr;
+    Label                              *_status = nullptr;
+    BrowseList                         *_list   = nullptr;
+    bool                                _loaded = false;
 };
 
 // ── Teammate editor ─────────────────────────────────────────────────────────
@@ -291,7 +292,7 @@ private:
 
 class TeammateDialog final : public Dialog {
 public:
-    TeammateDialog(const AgentRole &role, std::function<void(const AgentRole &, bool)> done)
+    TeammateDialog(const AgentRole &role, prim::Fn<void(const AgentRole &, bool)> done)
         : Dialog(role.id.empty() ? tr("Add a teammate") : tr("Edit teammate")), _role(role),
           _done(std::move(done)) {
         namespace ag = claude::avatar_glyphs;
@@ -427,15 +428,15 @@ private:
         _preview->setBitmap(tile(_glyph, _color, int(std::lround(kPreview * std::max(k, 1.f)))));
     }
 
-    AgentRole                                    _role;
-    std::function<void(const AgentRole &, bool)> _done;
-    std::string                                  _glyph;
-    uint32_t                                     _color   = 0;
-    Image                                       *_preview = nullptr;
-    TextField                                   *_name = nullptr, *_desc = nullptr;
-    TextField                                   *_prompt = nullptr;
-    Button                                      *_save   = nullptr;
-    std::vector<GlyphSwatch *>                   _glyphs, _colors;
+    AgentRole                               _role;
+    prim::Fn<void(const AgentRole &, bool)> _done;
+    std::string                             _glyph;
+    uint32_t                                _color   = 0;
+    Image                                  *_preview = nullptr;
+    TextField                              *_name = nullptr, *_desc = nullptr;
+    TextField                              *_prompt = nullptr;
+    Button                                 *_save   = nullptr;
+    std::vector<GlyphSwatch *>              _glyphs, _colors;
 };
 
 } // namespace
@@ -456,7 +457,7 @@ View *addFinderBar(View *content, float bottom, const char *placeholder, TextFie
     return top;
 }
 
-Button *addFinderButton(Dialog &dialog, View *bar, const char *label, std::function<void()> then) {
+Button *addFinderButton(Dialog &dialog, View *bar, const char *label, prim::Fn<void()> then) {
     auto *b = bar->add<Button>(label, V::Primary, Button::Form::Normal);
     b->setFocusable(false);
     b->onClick = [&dialog, then = std::move(then)] {
@@ -670,12 +671,12 @@ namespace {
 
 // The finder over `source`'s sessions; without `create`, no "Create a session".
 Popup *openFinder(
-    screens::Context                        &ctx,
-    Window                                  &w,
-    Avatars                                 &avatars,
-    model::Backend                          &source,
-    std::function<void(const std::string &)> pick,
-    std::function<void()>                    create
+    screens::Context                   &ctx,
+    Window                             &w,
+    Avatars                            &avatars,
+    model::Backend                     &source,
+    prim::Fn<void(const std::string &)> pick,
+    prim::Fn<void()>                    create
 ) {
     auto  d     = std::make_unique<SessionFinder>(ctx, avatars, std::move(pick), std::move(create));
     auto *raw   = d.get();
@@ -694,28 +695,27 @@ Popup *openFinder(
 } // namespace
 
 Popup *showSessionFinder(
-    screens::Context                        &ctx,
-    Window                                  &w,
-    Avatars                                 &avatars,
-    std::function<void(const std::string &)> pick,
-    std::function<void()>                    create
+    screens::Context                   &ctx,
+    Window                             &w,
+    Avatars                            &avatars,
+    prim::Fn<void(const std::string &)> pick,
+    prim::Fn<void()>                    create
 ) {
     return openFinder(ctx, w, avatars, ctx.backend, std::move(pick), std::move(create));
 }
 
 Popup *showSessionPicker(
-    screens::Context                        &ctx,
-    Window                                  &w,
-    Avatars                                 &avatars,
-    model::Backend                          &agents,
-    std::function<void(const std::string &)> pick
+    screens::Context                   &ctx,
+    Window                             &w,
+    Avatars                            &avatars,
+    model::Backend                     &agents,
+    prim::Fn<void(const std::string &)> pick
 ) {
     return openFinder(ctx, w, avatars, agents, std::move(pick), nullptr);
 }
 
-Popup *showTeammateDialog(
-    Window &w, const AgentRole &role, std::function<void(const AgentRole &, bool)> done
-) {
+Popup *
+showTeammateDialog(Window &w, const AgentRole &role, prim::Fn<void(const AgentRole &, bool)> done) {
     auto  d   = std::make_unique<TeammateDialog>(role, std::move(done));
     auto *raw = d.get();
     w.showPopup(std::move(d));
@@ -723,7 +723,7 @@ Popup *showTeammateDialog(
     return raw;
 }
 
-Popup *showRemoveTeammateDialog(Window &w, const std::string &name, std::function<void()> remove) {
+Popup *showRemoveTeammateDialog(Window &w, const std::string &name, prim::Fn<void()> remove) {
     auto d = Dialog::confirm(
         tr("Remove teammate"),
         i18n::arg(

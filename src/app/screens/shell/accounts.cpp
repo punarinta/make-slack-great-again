@@ -13,6 +13,9 @@
 #include "app/slack/slack_backend.h"
 #include "app/slack/socket_mode.h"
 #include "app/slack/web_api.h"
+#ifdef MSGA_MULTIBACKEND
+#include "app/mattermost/backend.h"
+#endif
 #include "base/crypto.h"
 #include "base/file.h"
 #include "base/log.h"
@@ -27,6 +30,7 @@
 #include "screens/shell/signin_dialogs.h"
 
 #include <cstdlib>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -40,7 +44,19 @@ constexpr int kRetryMs   = 15000; // offline at start: try again
 // not a burst on top of the others'.
 constexpr int kStaggerMs = 1500;
 
-enum : int { kAddSlack = 1, kAddClaudeCode };
+enum : int { kAddSlack = 1, kAddClaudeCode, kAddMattermost };
+
+// The services this build runs (a Standard build keeps the records of a
+// Multibackend one's other services, but can't open them).
+bool knownService(const std::string &service) {
+    if (service == slack::kService || service == claude::kService)
+        return true;
+#ifdef MSGA_MULTIBACKEND
+    if (service == mattermost::kService)
+        return true;
+#endif
+    return false;
+}
 
 // The server's workspace icon, downloaded once: named by its URL, so a new
 // icon is a new file (and never a stale decoded copy).
@@ -72,23 +88,27 @@ struct Accounts::Running {
     std::string                     key;
     model::Store                    store; // before backend: it outlives it
     std::unique_ptr<model::Backend> backend;
-    slack::SlackBackend            *slack      = nullptr; // backend, a Slack workspace
-    claude::Backend                *claude     = nullptr; // backend, a Claude Code workspace
-    plat::TimerId                   retryTimer = 0;
-    net::RequestId                  iconReq    = 0;
-    model::ConvRef                  lastOpen   = model::kNoConv; // shown when it was left
-    bool                            live       = false;          // connected once
+    slack::SlackBackend            *slack          = nullptr; // backend, a Slack workspace
+    claude::Backend                *claude         = nullptr; // backend, a Claude Code workspace
+    plat::TimerId                   retryTimer     = 0;
+    net::RequestId                  iconReq        = 0;
+    model::ConvRef                  lastOpen       = model::kNoConv; // shown when it was left
+    bool                            live           = false;          // connected once
+    bool                            connectionLost = false;
+#ifdef MSGA_MULTIBACKEND
+    mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
+#endif
 };
 
 Accounts::Accounts(
-    screens::Context     &ctx,
-    Shell                &shell,
-    ui::Window           &win,
-    Settings             &settings,
-    std::function<void()> saveSettings,
-    model::Backend       &none,
-    net::Client          &client,
-    std::string           storePath
+    screens::Context &ctx,
+    Shell            &shell,
+    ui::Window       &win,
+    Settings         &settings,
+    prim::Fn<void()>  saveSettings,
+    model::Backend   &none,
+    net::Client      &client,
+    std::string       storePath
 )
     : _ctx(ctx), _shell(shell), _win(win), _settings(settings),
       _saveSettings(std::move(saveSettings)), _client(client), _store(std::move(storePath)),
@@ -163,7 +183,7 @@ void Accounts::startNext() {
     });
 }
 
-void Accounts::promptAdd(ui::PointF anchor) {
+std::vector<ui::MenuItem> Accounts::addChoices() const {
     // Slack, and Claude Code (a single-workspace service, greyed out once
     // added). Teams and IMAP are not part of this app.
     std::vector<ui::MenuItem> items;
@@ -172,15 +192,28 @@ void Accounts::promptAdd(ui::PointF anchor) {
     for (const auto &r : _store.all())
         cc.enabled = cc.enabled && r.service != claude::kService; // one per machine
     items.push_back(cc);
-    ui::Menu::popupAt(_win, anchor, std::move(items), [this](int id) {
-        // After the menu has gone, before a browser opens.
-        _ctx.app.platform().post([this, id] {
-            if (id == kAddSlack)
-                connectSlack();
-            else if (id == kAddClaudeCode)
-                connectClaudeCode();
-        });
+#ifdef MSGA_MULTIBACKEND
+    items.push_back({kAddMattermost, "Mattermost"});
+#endif
+    return items;
+}
+
+void Accounts::add(int id) {
+    // After the menu has gone, before a browser opens.
+    _ctx.app.platform().post([this, id] {
+        if (id == kAddSlack)
+            connectSlack();
+        else if (id == kAddClaudeCode)
+            connectClaudeCode();
+#ifdef MSGA_MULTIBACKEND
+        else if (id == kAddMattermost)
+            connectMattermost();
+#endif
     });
+}
+
+void Accounts::promptAdd(ui::PointF anchor) {
+    ui::Menu::popupAt(_win, anchor, addChoices(), [this](int id) { add(id); });
 }
 
 void Accounts::connectClaudeCode() {
@@ -193,6 +226,29 @@ void Accounts::connectClaudeCode() {
         adoptRecord(claude::toRecord(creds));
     });
 }
+
+#ifdef MSGA_MULTIBACKEND
+void Accounts::connectMattermost() {
+    showMattermostSignInDialog(
+        _ctx, _win, _client, [this](std::vector<mattermost::Credentials> creds) {
+            if (creds.empty())
+                return;
+            std::vector<std::string> keys;
+            for (const auto &c : creds) {
+                auth::WorkspaceRecord rec = mattermost::toRecord(c);
+                keys.push_back(rec.key());
+                _store.save(std::move(rec));
+            }
+            _store.setActive(keys.front());
+            for (const auto &k : keys)
+                restart(k); // signed in again: a running one starts over on its new token
+            activate(keys.front());
+            for (size_t i = 1; i < keys.size(); ++i) // the other teams run in the background
+                ensure(keys[i]);
+        }
+    );
+}
+#endif
 
 void Accounts::connectSlack() {
     // A session is the default way in; the dialog's link falls back to OAuth.
@@ -305,7 +361,16 @@ void Accounts::adoptRecord(auth::WorkspaceRecord rec) {
     activate(key);
 }
 
+void Accounts::updateLoadingConnection() {
+    if (_active)
+        _shell.setWorkspaceConnectionLost(
+            !_active->claude && (_networkOffline || _active->connectionLost)
+        );
+}
+
 void Accounts::networkChanged(bool online) {
+    _networkOffline = !online;
+    updateLoadingConnection();
     if (auto sock = _socketMode.lock())
         sock->networkChanged(online);
 }
@@ -351,7 +416,7 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     if (Running *r = find(key))
         return r;
     const auth::WorkspaceRecord *rec = _store.find(key);
-    if (!rec || (rec->service != slack::kService && rec->service != claude::kService))
+    if (!rec || !knownService(rec->service))
         return nullptr;
     plat::App &pa          = _ctx.app.platform();
     auto       r           = std::make_unique<Running>();
@@ -391,11 +456,32 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         r->claude  = backend.get();
         r->backend = std::move(backend);
         _links->setAgents(&st, r->claude);
-    } else {
+    }
+#ifdef MSGA_MULTIBACKEND
+    else if (rec->service == mattermost::kService) {
+        auto backend =
+            std::make_unique<mattermost::Backend>(st, pa, _client, mattermost::fromRecord(*rec));
+        const std::string cached = iconCachePath(pa, rec->iconUrl);
+        st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
+        backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
+        backend->onError    = onError;
+        backend->setWindowVisible(_shell.windowVisible());
+        r->mattermost = backend.get();
+        r->backend    = std::move(backend);
+    }
+#endif
+    else {
         const std::string cached = iconCachePath(pa, rec->iconUrl);
         st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         auto backend =
             std::make_unique<slack::SlackBackend>(st, pa, _client, slack::fromRecord(*rec));
+        backend->onConnectionLostChanged = [this, serial](bool lost) {
+            if (Running *x = bySerial(serial)) {
+                x->connectionLost = lost;
+                if (x == _active)
+                    updateLoadingConnection();
+            }
+        };
         // Dead credentials found by any later call: the same as at connect().
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         // A refresh rotated the token: this workspace's record keeps the new one.
@@ -437,6 +523,10 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     _shell.attachWorkspace(key, raw->store, *raw->backend);
     if (raw->slack)
         raw->slack->openCache(cache::WorkspaceCache::dirFor(pa, key));
+#ifdef MSGA_MULTIBACKEND
+    if (raw->mattermost)
+        raw->mattermost->openCache(cache::WorkspaceCache::dirFor(pa, key));
+#endif
     connect(serial);
     return raw;
 }
@@ -477,11 +567,15 @@ void Accounts::shutdown(Running &r, bool keepCache) {
         _client.cancel(r.iconReq);
     if (r.slack)
         r.slack->closeCache(keepCache);
+#ifdef MSGA_MULTIBACKEND
+    if (r.mattermost)
+        r.mattermost->closeCache(keepCache);
+#endif
     if (r.claude)
         r.claude->close(); // nothing more goes into the Store it is about to lose
     if (r.claude)
         _links->setAgents(nullptr, nullptr);
-    else
+    else if (r.slack)
         _links->detach(r.store);
 }
 
@@ -523,6 +617,14 @@ void Accounts::activate(const std::string &key) {
         // one: stay in the open one, else the signed-out page.
         if (!_active)
             showSignedOut();
+        // One of a service this build lacks (added by msga Multibackend).
+        if (const auth::WorkspaceRecord *rec = _store.find(key); rec && !knownService(rec->service))
+            showMessage(
+                _win,
+                rec->displayName,
+                tr("This workspace needs msga Multibackend, the build with more services. "
+                   "Download it from msga.app to open it.")
+            );
         return;
     }
     _store.setActive(key);
@@ -546,14 +648,23 @@ void Accounts::activate(const std::string &key) {
     refreshRail();
     _shell.setSignedIn(true);
     _shell.setLive(r->live);
+    updateLoadingConnection();
     _shell.workspaceChanged();
     restoreLast(*r);
 }
 
 bool Accounts::restoreLast(Running &r) {
     model::ConvRef last = r.lastOpen;
-    if (last == model::kNoConv)
-        last = r.slack ? r.slack->lastConversation() : r.claude->lastConversation();
+    if (last == model::kNoConv) {
+        if (r.slack)
+            last = r.slack->lastConversation();
+        else if (r.claude)
+            last = r.claude->lastConversation();
+#ifdef MSGA_MULTIBACKEND
+        else if (r.mattermost)
+            last = r.mattermost->lastConversation();
+#endif
+    }
     if (last >= r.store.conversationCount() || !r.store.conversation(last).member)
         return false;
     _shell.open(last);
@@ -572,11 +683,13 @@ void Accounts::connect(uint64_t serial) {
             // Keep the record's name and icon in step with the server's.
             if (const auth::WorkspaceRecord *rec = _store.find(r->key)) {
                 const std::string &icon = r->store.workspaceIcon;
+                // None at all: the server's picture was removed.
                 if (rec->displayName != r->store.workspaceName ||
-                    (screens::RemoteImages::isRemote(icon) && rec->iconUrl != icon)) {
+                    (screens::RemoteImages::isRemote(icon) && rec->iconUrl != icon) ||
+                    (icon.empty() && !rec->iconUrl.empty())) {
                     auth::WorkspaceRecord x = *rec;
                     x.displayName           = r->store.workspaceName;
-                    if (screens::RemoteImages::isRemote(icon))
+                    if (screens::RemoteImages::isRemote(icon) || icon.empty())
                         x.iconUrl = icon;
                     _store.save(std::move(x));
                     refreshRail();
@@ -586,7 +699,7 @@ void Accounts::connect(uint64_t serial) {
             // Its links watched (again), turns a restart cut short taken up.
             if (r->claude)
                 _links->agentsReady();
-            else
+            else if (r->slack)
                 _links->ready(r->store);
             const bool first = !r->live;
             r->live          = true;
@@ -605,6 +718,11 @@ void Accounts::connect(uint64_t serial) {
         if (slack::SlackBackend::authError(error)) {
             authLost(serial, error);
             return;
+        }
+        if (!r->slack && !r->claude) {
+            r->connectionLost = slack::isConnectionError(error);
+            if (r == _active)
+                updateLoadingConnection();
         }
         // Offline or Slack unreachable: keep the workspace, try again.
         LOG_INFO("accounts", "%s: connect failed (%s), retrying", r->key.c_str(), error.c_str());
@@ -645,6 +763,11 @@ void Accounts::fetchIcon(Running &r) {
     }
     net::Request req;
     req.url = url;
+#ifdef MSGA_MULTIBACKEND
+    // A Mattermost team's picture is behind its server's token.
+    if (r.mattermost && r.mattermost->ownsUrl(url))
+        r.mattermost->addAuthHeader(req.headers);
+#endif
     if (r.iconReq)
         _client.cancel(r.iconReq);
     const uint64_t serial = r.serial;
@@ -681,6 +804,13 @@ void Accounts::imageAuth() {
         if (const slack::Auth *a =
                 slack::downloadAuth(url, signedIn, open ? &open->auth() : nullptr))
             slack::addAuthHeaders(h, *a);
+#ifdef MSGA_MULTIBACKEND
+        for (const auto &r : _running) // a Mattermost server's pictures need its token
+            if (r->mattermost && r->mattermost->ownsUrl(url)) {
+                r->mattermost->addAuthHeader(h);
+                break;
+            }
+#endif
     });
 }
 

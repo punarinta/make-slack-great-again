@@ -7,7 +7,7 @@
 #include "ui/view.h"
 #include "ui/widgets.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -74,6 +74,7 @@ public:
     void setPlaceholder(std::string s);
     void setMinLines(int n);
     void setMaxLines(int n); // 0 = grow without limit
+    int  maxLines() const { return _maxLines; }
     void setFont(Font f);
     // Links drawn as pills on this background (C::None: plain link colour).
     void setLinkBackground(C c);
@@ -87,10 +88,10 @@ public:
     void setMaxLength(int n);
 
     // Enter without Shift: return true to consume (send), false inserts a newline.
-    std::function<bool()>              onSubmit;
+    prim::Fn<bool()>              onSubmit;
     // Every KeyDown first: return true to consume (mention popup navigation,
     // Up in an empty composer to edit the last message, …).
-    std::function<bool(const Event &)> onKey;
+    prim::Fn<bool(const Event &)> onKey;
     // The pointer over a plain link (a pill never), or off one: `url` empty.
     struct LinkHover {
         std::string url;
@@ -98,17 +99,17 @@ public:
         RectF       rect;             // its first line, window coordinates
     };
 
-    std::function<void()>                  onChange;          // text or formats changed
-    std::function<void()>                  onSelectionChange; // caret/selection moved
-    std::function<void(bool focused)>      onFocusChange;
-    std::function<void(const LinkHover &)> onLinkHover; // the chip the composer shows
+    prim::Fn<void()>                  onChange;          // text or formats changed
+    prim::Fn<void()>                  onSelectionChange; // caret/selection moved
+    prim::Fn<void(bool focused)>      onFocusChange;
+    prim::Fn<void(const LinkHover &)> onLinkHover; // the chip the composer shows
     // Before a paste inserts text: the clipboard's MIME types (plat's
     // normalised names) and which clipboard (Primary: a middle click on
     // Linux). Return true when the owner takes the paste (files, a picture:
     // the composer attaches them); it then reads what it needs itself
     // from that selection, and may still call pasteText() when that turns
     // out to be text.
-    std::function<bool(const std::vector<std::string> &mimes, plat::Selection sel)> onPasteMedia;
+    prim::Fn<bool(const std::vector<std::string> &mimes, plat::Selection sel)> onPasteMedia;
 
     // ── Squiggles (the composer's misspelled words) ─────────────────────────
     // Wavy underlines under byte ranges of text(). They follow edits; one an
@@ -131,11 +132,11 @@ public:
     // Right-click at text offset `offset`: return true when the owner shows a
     // menu of its own (the composer's spelling suggestions, above the
     // standard items, which standardMenuItems / runStandardItem provide).
-    std::function<bool(uint32_t offset, PointF windowPos)> onContextMenu;
-    std::vector<MenuItem>                                  standardMenuItems() const;
-    void                                                   runStandardItem(int id);
+    prim::Fn<bool(uint32_t offset, PointF windowPos)> onContextMenu;
+    std::vector<MenuItem>                             standardMenuItems() const;
+    void                                              runStandardItem(int id);
     // Ids the standard items use: an owner's own start here.
-    static constexpr int                                   kFirstOwnerMenuId = 100;
+    static constexpr int                              kFirstOwnerMenuId = 100;
 
     // True while a paste's text goes in (onChange sees it): a pasted URL is
     // linked at once, a typed one when its word ends.

@@ -26,6 +26,7 @@
 
 #include <unordered_map>
 #include <utility>
+#include "prim/fn.h"
 
 namespace slack {
 
@@ -145,7 +146,7 @@ void SlackBackend::deleteFlows(Flows *f) {
 }
 
 void SlackBackend::lookUpWorkflow(
-    const std::string &trigger, std::function<void(model::WorkflowLink)> done
+    const std::string &trigger, prim::Fn<void(model::WorkflowLink)> done
 ) {
     if (const auto it = _flows->known.find(trigger);
         it != _flows->known.end() && !it->second.link.title.empty()) {
@@ -272,9 +273,7 @@ void SlackBackend::workflowFrame(const json::Value &frame) {
 }
 
 void SlackBackend::submitForm(
-    const model::Form              &form,
-    std::vector<model::FormAnswer>  answers,
-    std::function<void(FormResult)> done
+    const model::Form &form, std::vector<model::FormAnswer> answers, prim::Fn<void(FormResult)> done
 ) {
     if (form.id.empty()) {
         if (done)
@@ -288,7 +287,7 @@ void SlackBackend::submitForm(
             {"view_id", form.id},
             {"state", mapjson::formState(form, answers)},
         }),
-        [this, form, done = std::move(done)](const json::Document &doc, const std::string &err) {
+        [form, done = std::move(done)](const json::Document &doc, const std::string &err) {
             if (err == "cancelled")
                 return;
             FormResult r;

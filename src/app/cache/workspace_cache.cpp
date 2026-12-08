@@ -12,6 +12,7 @@
 #include <atomic>
 #include <initializer_list>
 #include <memory>
+#include "prim/fn.h"
 
 namespace cache {
 
@@ -554,7 +555,7 @@ void WorkspaceCache::clearAll(plat::App &app) {
         file::removeTree(r);
 }
 
-void WorkspaceCache::diskBytesAsync(plat::App &app, std::function<void(int64_t)> done) {
+void WorkspaceCache::diskBytesAsync(plat::App &app, prim::Fn<void(int64_t)> done) {
     auto bytes = std::make_shared<int64_t>(0);
     model::runInBackground(
         app,
@@ -566,7 +567,7 @@ void WorkspaceCache::diskBytesAsync(plat::App &app, std::function<void(int64_t)>
     );
 }
 
-void WorkspaceCache::clearAllAsync(plat::App &app, std::function<void()> done) {
+void WorkspaceCache::clearAllAsync(plat::App &app, prim::Fn<void()> done) {
     ++g_clearGen; // at once: caches still open write nothing more
     model::runInBackground(
         app,
@@ -661,6 +662,9 @@ bool WorkspaceCache::load(json::Document *meta) {
         for (const json::Value t : r["muted"])
             if (const ConvRef c = _store.findConversation(t[0].str()); c != model::kNoConv)
                 _store.setThreadMuted(c, t[1].integer(), true);
+        for (const json::Value t : r["hidden"])
+            if (const ConvRef c = _store.findConversation(t[0].str()); c != model::kNoConv)
+                _store.setThreadHidden(c, t[1].integer(), true, t[2].integer());
         for (const json::Value t : r["rem"])
             if (const ConvRef c = _store.findConversation(t[0].str()); c != model::kNoConv)
                 _store.setReminderAt(c, t[1].integer(), t[2].integer());
@@ -1002,10 +1006,15 @@ void WorkspaceCache::writePending() {
         for (const std::string &g : s.myGroups)
             w.value(g);
         w.endArray();
-        for (int k = 0; k < 2; ++k) { // muted threads, reminders
-            w.key(k ? "rem" : "muted").beginArray();
-            for (const model::Store::Mark &m : k ? s.reminders() : s.mutedThreads()) {
-                if (m.conv >= s.conversationCount())
+        // Muted threads, reminders, hidden threads (not those a reply
+        // brought back).
+        static constexpr const char *kMarks[] = {"muted", "rem", "hidden"};
+        for (int k = 0; k < 3; ++k) {
+            w.key(kMarks[k]).beginArray();
+            for (const model::Store::Mark &m : k == 0   ? s.mutedThreads()
+                                               : k == 1 ? s.reminders()
+                                                        : s.hiddenThreadMarks()) {
+                if (m.conv >= s.conversationCount() || (k == 2 && !s.threadHidden(m.conv, m.ts)))
                     continue;
                 w.beginArray().value(s.conversation(m.conv).id).value(int64_t(m.ts));
                 if (k)

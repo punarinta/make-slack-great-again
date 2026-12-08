@@ -167,8 +167,7 @@ public:
              " \xC2\xB7 ",
              base::formatDateTime(model::tsSecs(root.ts)),
              " \xC2\xB7 ",
-             root.replyCount == 1 ? std::string(tr("1 reply"))
-                                  : arg(tr("%1 replies"), str::number(root.replyCount))}
+             screens::repliesText(root.replyCount)}
         );
         ui::styledLabel(
             col, sub, ui::pxFont(15 * 0.88f, text::Weight::Regular, ui::color(C::FormTextMuted)), 1
@@ -370,7 +369,7 @@ ui::Popup *showReminderDialog(Context &ctx, ui::Window &w, ConvRef conv, Ts ts) 
 
 // ── Table viewer ────────────────────────────────────────────────────────────
 
-std::vector<std::vector<std::string>> parseCsv(std::string_view s) {
+std::vector<std::vector<std::string>> parseCsv(std::string_view s, size_t keep, size_t *total) {
     if (s.substr(0, 3) == "\xEF\xBB\xBF")
         s.remove_prefix(3);
     // The delimiter, from the first line (outside quotes).
@@ -385,44 +384,58 @@ std::vector<std::vector<std::string>> parseCsv(std::string_view s) {
             tabs += c == '\t', commas += c == ',', semis += c == ';';
     }
     const char delim = tabs > commas && tabs > semis ? '\t' : semis > commas ? ';' : ',';
+    // Past `keep` rows the cells aren't stored, only the rows counted.
     std::vector<std::vector<std::string>> rows;
     std::vector<std::string>              row;
     std::string                           cell;
-    bool                                  quoted = false, any = false;
-    auto                                  endRow = [&] {
-        if (any || !cell.empty() || !row.empty()) {
-            row.push_back(std::move(cell));
-            rows.push_back(std::move(row));
+    size_t                                count  = 0;
+    bool                                  quoted = false, any = false, cellHas = false;
+    const auto                            put = [&](char c) {
+        if (count < keep)
+            cell += c;
+        cellHas = true;
+    };
+    auto endRow = [&] {
+        if (any || cellHas || !row.empty()) {
+            if (count < keep) {
+                row.push_back(std::move(cell));
+                rows.push_back(std::move(row));
+            }
+            ++count;
         }
         row.clear();
         cell.clear();
-        any = false;
+        any = cellHas = false;
     };
     for (size_t i = 0; i < s.size(); ++i) {
         const char c = s[i];
         if (quoted) {
             if (c == '"' && i + 1 < s.size() && s[i + 1] == '"')
-                cell += '"', ++i;
+                put('"'), ++i;
             else if (c == '"')
                 quoted = false;
             else
-                cell += c;
-        } else if (c == '"' && cell.empty()) {
+                put(c);
+        } else if (c == '"' && !cellHas) {
             quoted = any = true;
         } else if (c == delim) {
-            row.push_back(std::move(cell));
+            if (count < keep)
+                row.push_back(std::move(cell));
             cell.clear();
-            any = true;
+            cellHas = false;
+            any     = true;
         } else if (c == '\r' || c == '\n') {
             if (c == '\r' && i + 1 < s.size() && s[i + 1] == '\n')
                 ++i;
             endRow();
         } else {
-            cell += c;
+            put(c);
             any = true;
         }
     }
     endRow();
+    if (total)
+        *total = count;
     return rows;
 }
 
@@ -479,14 +492,7 @@ public:
         case ui::EventType::PointerLeave: {
             ui::RectF      cell = windowRect();
             const uint32_t id   = e.type == ui::EventType::PointerMove ? linkAt(e.pos, &cell) : 0;
-            if (_ctx && _hover.move(*_ctx, _targets, id, e.windowPos, cell, [&] {
-                    return _grid.linkText(id);
-                })) {
-                _grid.setUnderlinedLink(_hover.underlined());
-                update();
-                if (window())
-                    window()->rearmTooltip();
-            }
+            tableHover(*this, _ctx, _hover, _grid, _targets, id, e.windowPos, cell);
             return Popup::onEvent(e);
         }
         case ui::EventType::PointerDown:
@@ -496,10 +502,11 @@ public:
                 _pressedLink = linkAt(e.pos);
             return true;
         case ui::EventType::PointerUp: {
-            const uint32_t pressed = std::exchange(_pressedLink, 0);
-            ui::RectF      cell;
-            if (pressed && linkAt(e.pos, &cell) == pressed) {
-                const LinkTarget tg = _targets[pressed - 1];
+            const uint32_t    pressed = std::exchange(_pressedLink, 0);
+            ui::RectF         cell;
+            const LinkTarget *hit = tableTarget(_targets, pressed);
+            if (_ctx && hit && linkAt(e.pos, &cell) == pressed) {
+                const LinkTarget tg = *hit; // close() may drop _targets
                 ui::Window      *w  = window();
                 // Going to a channel or a message leaves the viewer; a URL
                 // or a profile card keeps it.
@@ -510,9 +517,8 @@ public:
             return true;
         }
         case ui::EventType::ContextMenu: {
-            const uint32_t id = e.raw ? linkAt(e.pos) : 0;
-            return id && window() &&
-                   showTargetMenu(*_ctx, _targets[id - 1], *window(), e.windowPos);
+            const LinkTarget *tg = tableTarget(_targets, e.raw ? linkAt(e.pos) : 0);
+            return _ctx && tg && window() && showTargetMenu(*_ctx, *tg, *window(), e.windowPos);
         }
         case ui::EventType::Scroll:
             to(_scroll - e.dy * (e.precise ? 1.f : 40.f) / 2);
@@ -588,29 +594,27 @@ private:
         if (_grid.scale() != k) {
             // Row 0 is the header, in bold. Custom emoji boxes are numbered
             // across the whole table.
-            std::vector<std::vector<text::AttributedText>> texts(_rows.size());
+            std::vector<std::vector<text::AttributedText>> texts;
             _images.clear();
             _targets.clear();
-            for (size_t r = 0; r < _rows.size(); ++r)
-                for (size_t c = 0; c < _rows[r].size(); ++c) {
-                    text::AttributedText &t = texts[r].emplace_back();
-                    if (_ctx) {
-                        RichOptions o;
-                        o.font  = r == 0 ? ui::Font::BodyBold : ui::Font::Body;
-                        o.color = C::FormText;
-                        t       = richText(*_ctx, _rows[r][c], o, &_images, &_targets);
+            if (_ctx) {
+                texts = tableCells(*_ctx, _rows, _rows.size(), C::FormText, &_images, &_targets);
+                for (auto &row : texts)
+                    for (text::AttributedText &t : row)
                         ui::resolveSpans(t);
-                    } else {
-                        t.append(
-                            _rows[r][c],
+            } else { // a CSV: plain text
+                texts.resize(_rows.size());
+                for (size_t r = 0; r < _rows.size(); ++r)
+                    for (const std::string &cell : _rows[r])
+                        texts[r].emplace_back().append(
+                            cell,
                             ui::pxFont(
                                 15,
                                 r == 0 ? text::Weight::Bold : text::Weight::Regular,
                                 ui::color(C::FormText)
                             )
                         );
-                    }
-                }
+            }
             _grid.setCells(std::move(texts), k);
         }
         // Automatic table layout, roughly: natural widths, shrunk in
@@ -634,11 +638,11 @@ private:
 
 } // namespace
 
-std::vector<std::vector<std::string>> readCsvFile(const std::string &path) {
+std::vector<std::vector<std::string>> readCsvFile(const std::string &path, size_t *total) {
     std::string text;
     if (!file::readAll(path, &text))
         return {};
-    return parseCsv(text);
+    return parseCsv(text, kCsvShownRows, total);
 }
 
 ui::Popup *
@@ -649,14 +653,16 @@ showTableViewer(ui::Window &w, Context &ctx, std::vector<std::vector<std::string
     return raw;
 }
 
-ui::Popup *showTableViewer(ui::Window &w, std::vector<std::vector<std::string>> rows) {
+ui::Popup *
+showTableViewer(ui::Window &w, std::vector<std::vector<std::string>> rows, size_t total) {
+    total = std::max(total, rows.size());
     if (rows.empty())
         rows = {{tr("This file is empty")}};
-    constexpr size_t kMaxRows = 400;
-    if (rows.size() > kMaxRows) {
-        const size_t n = rows.size();
-        rows.resize(kMaxRows);
-        rows.push_back({arg(tr("Showing the first %1 of %2 rows"), "400", str::number(n))});
+    if (total > kCsvShownRows) {
+        rows.resize(std::min(rows.size(), kCsvShownRows));
+        rows.push_back(
+            {arg(tr("Showing the first %1 of %2 rows"), "400", str::number(int64_t(total)))}
+        );
     }
     auto  v   = std::make_unique<TableViewer>(std::move(rows), nullptr);
     auto *raw = v.get();

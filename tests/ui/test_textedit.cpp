@@ -81,6 +81,29 @@ TEST("textedit: selection with shift, word jumps, select all replaces") {
     CHECK_STR(t.edit->text(), "x");
 }
 
+#ifdef __APPLE__
+TEST("textedit: Cmd+Backspace deletes to the start of the line") {
+    EditWin t;
+    t.type("first line");
+    t.key(K::Enter); // no onSubmit: newline
+    t.type("second line");
+    t.chord(t.word, K::Left); // before "line"
+    CHECK(t.edit->caret() == 18);
+    t.chord(plat::ModSuper, K::Backspace);
+    CHECK_STR(t.edit->text(), "first line\nline");
+    CHECK(t.edit->caret() == 11);
+    t.chord(plat::ModSuper, K::Backspace); // at the line's start: joins the line above
+    CHECK_STR(t.edit->text(), "first lineline");
+    CHECK(t.edit->caret() == 10);
+    t.edit->setSelection(0, 5);
+    t.chord(plat::ModSuper, K::Backspace); // a selection is what it deletes
+    CHECK_STR(t.edit->text(), " lineline");
+    CHECK(t.edit->caret() == 0);
+    t.chord(plat::ModSuper, K::Backspace); // at the very start: nothing
+    CHECK_STR(t.edit->text(), " lineline");
+}
+#endif
+
 TEST("textedit: undo coalesces a typing run, redo restores") {
     EditWin t;
     t.type("hello world");
@@ -217,6 +240,56 @@ TEST("textedit: IME preedit shows inline, commit replaces it") {
     // The candidate window follows the caret.
     const ui::RectF c = t.edit->caretRect();
     CHECK(c.h > 0);
+}
+
+TEST("textedit: TextInput deleteBefore replaces preceding code points") {
+    EditWin t;
+    // macOS Press-and-Hold flow: base letter arrives first, then the chosen
+    // accented letter replaces it via deleteBefore = 1.
+    t.type("precaucio");
+    t.text("ó", 1);
+    t.type("n");
+    CHECK_STR(t.edit->text(), "precaución");
+
+    t.edit->clear();
+    t.type("la");
+    t.text("á", 1);
+    t.type("mpara");
+    CHECK_STR(t.edit->text(), "lámpara");
+
+    // Multi-byte UTF-8 code point before the caret is deleted as one code point.
+    t.edit->clear();
+    t.text("ó");
+    t.text("ò", 1);
+    CHECK_STR(t.edit->text(), "ò");
+
+    // Out-of-band deleteBackward: empty text with deleteBefore = 1.
+    t.text("", 1);
+    CHECK_STR(t.edit->text(), "");
+
+    // Clamped safely at the start of an empty field.
+    t.text("", 3);
+    CHECK_STR(t.edit->text(), "");
+    t.text("á", 2);
+    CHECK_STR(t.edit->text(), "á");
+
+    // A selection is what the deletion takes, like Backspace.
+    t.edit->clear();
+    t.type("abc");
+    t.edit->selectAll();
+    t.text("", 1);
+    CHECK_STR(t.edit->text(), "");
+    t.type("abc");
+    t.edit->selectAll();
+    t.text("x", 1);
+    CHECK_STR(t.edit->text(), "x");
+
+    // Respects maxLength without truncating a 1-for-1 replacement at the cap.
+    t.edit->clear();
+    t.edit->setMaxLength(3);
+    t.type("lao");
+    t.text("ó", 1);
+    CHECK_STR(t.edit->text(), "laó");
 }
 
 TEST("textedit: Enter submits, Shift+Enter inserts a newline") {
@@ -367,6 +440,56 @@ TEST("textedit: an edit in a long text lays out only the paragraphs it touches")
     CHECK(builds([&] { t.preedit("ni"); }) == 1);
     CHECK(builds([&] { t.preedit(""); }) == 1);
     CHECK_STR(t.edit->text(), doc);
+}
+
+// A width change (window resize, splitter drag) breaks the paragraphs'
+// shaped text again: nothing is shaped anew.
+TEST("textedit: a width change rewraps the paragraphs without shaping them") {
+    EditWin     t;
+    std::string doc;
+    for (int i = 0; i < 40; ++i)
+        doc += "paragraph " + std::to_string(i) +
+               " with words enough to wrap over a few lines when the field is narrow, and again\n";
+    t.edit->setMaxLines(0);
+    t.edit->setText(doc);
+    t.frame();
+    const size_t n = text::layoutBuilds();
+    for (float width : {150.f, 320.f, 90.f, 260.f}) {
+        t.edit->style().width(width);
+        t.frame();
+    }
+    CHECK(text::layoutBuilds() == n);
+}
+
+// After a resize the field answers as one made at that width: height and
+// the caret box at every offset.
+TEST("textedit: a resized field lays out as a fresh one at that width") {
+    const std::string doc = "alpha beta\n\nA longer paragraph that wraps over a few lines of the "
+                            "field, with words enough to wrap twice at least.\ncode\n\nend\n";
+    EditWin           t;
+    t.edit->setMaxLines(0);
+    t.edit->setText(doc);
+    t.frame();
+    for (float width : {300.f, 120.f, 210.f, 75.f, 380.f}) {
+        t.edit->style().width(width);
+        auto *fresh = t.edit->parent()->add<ui::TextEdit>();
+        fresh->setMaxLines(0);
+        fresh->setText(doc);
+        fresh->style().width(width);
+        t.frame();
+        CHECK(t.edit->frame().h == fresh->frame().h);
+        int bad = 0;
+        for (uint32_t off = 0; off <= doc.size(); ++off) {
+            t.edit->setSelection(off, off);
+            fresh->setSelection(off, off);
+            const ui::RectF a = t.edit->caretRect(), b = fresh->caretRect();
+            if (std::fabs(a.x - b.x) > 0.001f || std::fabs(a.y - b.y) > 0.001f ||
+                std::fabs(a.h - b.h) > 0.001f)
+                ++bad;
+        }
+        CHECK(bad == 0);
+        t.edit->parent()->remove(fresh);
+    }
 }
 
 // The paragraphs answer what one layout of the whole text would: caret

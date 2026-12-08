@@ -3,7 +3,7 @@
 // and searched in place: no startup cost, no heap.
 #pragma once
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,14 +27,11 @@ std::string applySkinTone(std::string_view unicode, int tone);
 // window titles, which have no rich text.
 std::string expandShortcodes(std::string_view text);
 
-// Up to `max` shortcodes starting with `prefix`, in sorted order (the
-// composer's ":" completion).
-void complete(std::string_view prefix, size_t max, std::vector<std::string> &out);
 // Every entry in sorted order (the picker); stop early by returning false.
-void forEach(const std::function<bool(std::string_view name, const std::string &unicode)> &fn);
+void forEach(prim::FnRef<bool(std::string_view name, const std::string &unicode)> fn);
 // The same, names only (nothing decoded). Names are lowercase ASCII:
 // already case-folded.
-void forEachName(const std::function<bool(std::string_view name)> &fn);
+void forEachName(prim::FnRef<bool(std::string_view name)> fn);
 int  count();
 
 // The picker's categories (iamcal/emoji-data order: "Smileys &

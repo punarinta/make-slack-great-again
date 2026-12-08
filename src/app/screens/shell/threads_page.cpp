@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include "prim/fn.h"
 
 using namespace ui;
 using i18n::arg;
@@ -123,7 +124,9 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     head->add<Label>(participants(), Font::Small, C::TextMuted)->setMaxLines(1);
 
     _body                                                           = cardBody(this);
-    _body->add<MessageRow>(ctx, page._avatars, _item.root)->onClick = [this] { openThread(); };
+    _body->add<MessageRow>(ctx, page._avatars, _item.root)->onClick = [this] {
+        openThread(_item.root.ts);
+    };
     // "Show N more replies": the rest lives in the thread panel.
     const int hidden = int(_item.root.replyCount) - int(_item.latestReplies.size());
     if (hidden > 0) {
@@ -160,8 +163,8 @@ std::string ThreadsPage::Card::participants() const {
 void ThreadsPage::Card::rebuildReplies() {
     _replies->clearChildren();
     for (const model::Message &m : _item.latestReplies)
-        _replies->add<MessageRow>(_page._ctx, _page._avatars, m)->onClick = [this] {
-            openThread();
+        _replies->add<MessageRow>(_page._ctx, _page._avatars, m)->onClick = [this, ts = m.ts] {
+            openThread(ts);
         };
 }
 
@@ -172,10 +175,10 @@ void ThreadsPage::Card::markRead() {
     _newPill->setVisible(false);
 }
 
-void ThreadsPage::Card::openThread() {
+void ThreadsPage::Card::openThread(Ts message) {
     markRead();
     if (_page.onOpenThread)
-        _page.onOpenThread(_item.conv, _item.root.ts);
+        _page.onOpenThread(_item.conv, _item.root.ts, message);
 }
 
 // A real thread composer, made on first use (one per card up front would be
@@ -262,12 +265,29 @@ void ThreadsPage::Card::onChange(const model::Change &ch) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 ThreadsPage::ThreadsPage(
-    screens::Context               &ctx,
-    Avatars                        &avatars,
-    DraftStash                     &drafts,
-    std::function<void(Composer &)> setup
+    screens::Context &ctx, Avatars &avatars, DraftStash &drafts, prim::Fn<void(Composer &)> setup
 )
     : OverviewPage(ctx, avatars, tr("Threads")), _drafts(drafts), _setupComposer(std::move(setup)) {
+    // A card's reply box keeps its caret when one of its buttons is pressed.
+    _scroll->setClickFocus(false);
+
+    // The bar over the cards, as on the Activity page: the filter, and at
+    // the far end "Mark all as read".
+    View *content = _scroll->content();
+    content->style().padding(24, 16, 24, 24).spacing(16);
+    auto bar = std::make_unique<View>();
+    bar->style().row().items(Align::Center).spacing(12);
+    _unreadBox = bar->add<CheckBox>(tr("Unread only"));
+    _unreadBox->setFocusable(false);
+    _unreadBox->onChange = [this](bool on) { setUnreadOnly(on); };
+    bar->add<View>()->style().flex(1);
+    _markAll =
+        bar->add<Button>(tr("Mark all as read"), Button::Kind::Secondary, Button::Form::Small);
+    _markAll->setFocusable(false);
+    _markAll->setEnabled(false);
+    _markAll->onClick = [this] { markAllRead(); };
+    content->adopt(std::move(bar), 0);
+
     _more = _scroll->content()->add<Button>(
         tr("Show more threads"), Button::Kind::Secondary, Button::Form::Small
     );
@@ -278,6 +298,13 @@ ThreadsPage::ThreadsPage(
 }
 
 void ThreadsPage::onChange(const model::Change &ch) {
+    // Hidden, nobody sees the cards, and showing the page again (open())
+    // loads the list anew.
+    if (!visible())
+        return;
+    // The Threads entry's count: what "Mark all as read" follows.
+    if (ch.kind == model::ChangeKind::Meta)
+        refreshMarkAll();
     if (!ch.thread || ch.conv == model::kNoConv)
         return;
     for (Card *c : _cards)
@@ -285,6 +312,73 @@ void ThreadsPage::onChange(const model::Change &ch) {
             c->onChange(ch);
             break;
         }
+}
+
+void ThreadsPage::setUnreadOnly(bool on) {
+    if (on == _unreadOnly)
+        return;
+    _unreadOnly = on;
+    _unreadBox->setChecked(on);
+    _autoPages = 0;
+    if (!_loading)
+        applyFilter();
+}
+
+size_t ThreadsPage::shownCount() const {
+    size_t n = 0;
+    for (const Card *c : _cards)
+        n += c->visible();
+    return n;
+}
+
+void ThreadsPage::applyFilter() {
+    for (Card *c : _cards)
+        c->setVisible(!_unreadOnly || c->unread());
+    if (shownCount()) {
+        setStatus({});
+        return;
+    }
+    // Nothing unread among the cards so far: the next pages may have some.
+    constexpr int kMaxAutoPages = 3;
+    if (_unreadOnly && !_nextCursor.empty() && _autoPages < kMaxAutoPages) {
+        ++_autoPages;
+        loadPage(_nextCursor);
+        return;
+    }
+    setStatus(
+        _unreadOnly && (_cards.size() || _nextCursor.empty())
+            ? std::string(tr("You're all caught up."))
+            : std::string(tr("Threads you're following will appear here."))
+    );
+}
+
+void ThreadsPage::refreshMarkAll() {
+    bool any = _ctx.store().unreadThreads() > 0;
+    for (const Card *c : _cards)
+        any = any || c->unread();
+    _markAll->setEnabled(any && !(_loading && _cards.empty()));
+}
+
+void ThreadsPage::markAllRead() {
+    // The cards first (each its own thread's cursor), then the rest the
+    // service counts. All at once, without waiting for the answer.
+    for (Card *c : _cards)
+        if (c->unread())
+            c->markRead();
+    if (_unreadOnly) {
+        for (Card *c : _cards)
+            c->setVisible(false);
+        setStatus(tr("You're all caught up."));
+    }
+    _markAll->setEnabled(false);
+    std::weak_ptr<int> alive = _alive;
+    _ctx.backend().markAllThreadsRead([this, alive](bool ok) {
+        if (alive.expired())
+            return;
+        if (!ok)
+            setStatus(tr("Couldn't mark threads as read. Try again later."));
+        refreshMarkAll();
+    });
 }
 
 void ThreadsPage::open() {
@@ -304,6 +398,7 @@ void ThreadsPage::clear() {
     _cards.clear();
     _more->setVisible(false);
     setStatus({});
+    refreshMarkAll();
 }
 
 void ThreadsPage::loadPage(std::string cursor) {
@@ -312,8 +407,11 @@ void ThreadsPage::loadPage(std::string cursor) {
     _loading = true;
     _more->setEnabled(false);
     const bool first = cursor.empty();
-    if (first)
+    if (first) {
+        _autoPages = 0;
         setStatus(tr("Loading threads…"));
+        refreshMarkAll();
+    }
     const uint32_t     gen   = ++_generation;
     std::weak_ptr<int> alive = _alive;
     _ctx.backend().loadThreadsView(
@@ -322,6 +420,7 @@ void ThreadsPage::loadPage(std::string cursor) {
                 return;
             _loading = false;
             _more->setEnabled(true);
+            refreshMarkAll();
             if (!ok) {
                 // Slack's code with it: the one clue a report can carry.
                 if (_cards.empty())
@@ -348,10 +447,8 @@ void ThreadsPage::loadPage(std::string cursor) {
             }
             _nextCursor = page.hasMore ? page.nextCursor : std::string();
             _more->setVisible(page.hasMore);
-            setStatus(
-                _cards.empty() ? std::string(tr("Threads you're following will appear here."))
-                               : std::string()
-            );
+            refreshMarkAll();
+            applyFilter();
         }
     );
 }

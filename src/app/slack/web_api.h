@@ -7,7 +7,7 @@
 #include "base/json.h"
 #include "net/net.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -46,7 +46,7 @@ std::string apiBase(const Auth &auth);
 // "timeout" …, see net::Response::error), or "bad_json". The document is
 // the parsed answer either way (empty on transport failures). An HTTP 429
 // answers {"ok":false,"error":"ratelimited","retry_after":<Retry-After secs>}.
-using ApiDone = std::function<void(const json::Document &doc, const std::string &error)>;
+using ApiDone = prim::Fn<void(const json::Document &doc, const std::string &error)>;
 
 // The one classification of an ApiDone error both the read queue and the
 // write actions use. A transport failure: no answer at all (net's "dns",
@@ -54,6 +54,8 @@ using ApiDone = std::function<void(const json::Document &doc, const std::string 
 // without ": detail") or one that isn't Slack's ("bad_json": a proxy's 5xx
 // or HTML gateway page). The request may or may not have reached Slack.
 bool isTransportError(const std::string &error);
+// Failed to reach the server or lost the connection before its response arrived.
+bool isConnectionError(const std::string &error);
 // Slack's own "likely a transient issue on our end" codes.
 bool isTransientSlackError(const std::string &error);
 // The endpoint itself is refused for this token (an internal method on

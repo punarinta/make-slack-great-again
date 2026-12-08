@@ -290,7 +290,11 @@ enum {
     PORT_EV_QUIT_REQUESTED,
     PORT_EV_NETWORK_CHANGED, /* PORT_EVF_ONLINE */
     PORT_EV_SUSPENDING,
-    PORT_EV_RESUMED
+    PORT_EV_RESUMED,
+    /* Minor 3: the macOS app menu's; other ports never send them. */
+    PORT_EV_SETTINGS_REQUESTED,
+    PORT_EV_ABOUT_REQUESTED,
+    PORT_EV_APP_MENU_ITEM /* id = the item's id */
 };
 enum {
     PORT_EVF_REPEAT    = 1, /* KEY_DOWN auto-repeat */

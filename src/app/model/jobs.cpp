@@ -4,6 +4,7 @@
 #include "plat/plat.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace model {
 
@@ -45,7 +46,7 @@ Background &background() {
 
 } // namespace
 
-void runInBackground(plat::App &app, std::function<void()> work, std::function<void()> then) {
+void runInBackground(plat::App &app, prim::Fn<void()> work, prim::Fn<void()> then) {
     Background &b = background();
     {
         base::Lock lock(b.mutex);
@@ -112,7 +113,7 @@ std::vector<std::string> Jobs::descriptions() const {
     return out;
 }
 
-Jobs::ObserverId Jobs::observe(std::function<void()> fn) {
+Jobs::ObserverId Jobs::observe(prim::Fn<void()> fn) {
     return _observers.add([fn = std::move(fn)](const std::string &) { fn(); });
 }
 

@@ -14,6 +14,7 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace plat::win32 {
 
@@ -98,12 +99,12 @@ bool driveDialog(IFileDialog *dlg, const std::vector<std::string> &answer, bool 
 } // namespace
 
 void Win32App::showFileDialog(
-    const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
+    const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb
 ) {
     showFileDialogEx(d, [cb = std::move(cb)](FileDialogResult r) { cb(std::move(r.paths)); });
 }
 
-void Win32App::showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb) {
+void Win32App::showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb) {
     DialogRequest r{
         d, d.parent ? static_cast<HWND>(d.parent->nativeHandle()) : nullptr, std::move(cb)
     };

@@ -57,7 +57,7 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>msga uses the microphone for voice input when you dictate a message.</string>
 
-    <!-- Register the msga:// URL scheme (OAuth redirect handler). -->
+    <!-- Advertise the OAuth callback and Slack deep-link handlers. -->
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -68,6 +68,16 @@
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>msga</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}.slack</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>slack</string>
             </array>
         </dict>
     </array>

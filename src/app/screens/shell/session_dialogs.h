@@ -23,7 +23,7 @@
 #include "screens/shell/avatars.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -99,14 +99,14 @@ public:
     // A search field's keys for the list: Down / Up move the selection,
     // Enter opens it (true); any other key is the field's (false).
     bool        navKey(const ui::Event &e);
-    std::function<void(const std::string &id)> onActivated;
+    prim::Fn<void(const std::string &id)> onActivated;
 
     // Multi-select (Options::multi): the ids picked so far, in the order they
     // were picked; onPickedChanged runs after a click toggled one, for the
     // button a dialog labels with the count.
     const std::vector<std::string> &picked() const { return _picked; }
     void                            clearPicked();
-    std::function<void()>           onPickedChanged;
+    prim::Fn<void()>                onPickedChanged;
 
     void paint(gfx::Painter &p) override;
 
@@ -132,40 +132,40 @@ addFinderBar(ui::View *content, float bottom, const char *placeholder, ui::TextF
 // The bar's primary button (it takes no focus from the search field): closes
 // `dialog`, then calls `then`.
 ui::Button *
-addFinderButton(ui::Dialog &dialog, ui::View *bar, const char *label, std::function<void()> then);
+addFinderButton(ui::Dialog &dialog, ui::View *bar, const char *label, prim::Fn<void()> then);
 
 // "Find a session". pick(id) after a row was chosen (the dialog is closed),
 // create() after "Create a session".
 ui::Popup *showSessionFinder(
-    screens::Context                        &ctx,
-    ui::Window                              &w,
-    Avatars                                 &avatars,
-    std::function<void(const std::string &)> pick,
-    std::function<void()>                    create
+    screens::Context                   &ctx,
+    ui::Window                         &w,
+    Avatars                            &avatars,
+    prim::Fn<void(const std::string &)> pick,
+    prim::Fn<void()>                    create
 );
 
 // "Ask agent…": the finder over `agents` (the Claude Code workspace's
 // backend, which needn't be the open one), the most recently active
 // sessions first, without "Create a session". pick(id) as the finder's.
 ui::Popup *showSessionPicker(
-    screens::Context                        &ctx,
-    ui::Window                              &w,
-    Avatars                                 &avatars,
-    model::Backend                          &agents,
-    std::function<void(const std::string &)> pick
+    screens::Context                   &ctx,
+    ui::Window                         &w,
+    Avatars                            &avatars,
+    model::Backend                     &agents,
+    prim::Fn<void(const std::string &)> pick
 );
 
 // "Add a teammate" (role.id empty) / "Edit teammate". done(role, false) after
 // Save, done({}, true) after "Restore default".
 ui::Popup *showTeammateDialog(
-    ui::Window                                                          &w,
-    const model::Backend::AgentRole                                     &role,
-    std::function<void(const model::Backend::AgentRole &, bool restore)> done
+    ui::Window                                                     &w,
+    const model::Backend::AgentRole                                &role,
+    prim::Fn<void(const model::Backend::AgentRole &, bool restore)> done
 );
 
 // "Remove teammate": remove() after Remove.
 ui::Popup *
-showRemoveTeammateDialog(ui::Window &w, const std::string &name, std::function<void()> remove);
+showRemoveTeammateDialog(ui::Window &w, const std::string &name, prim::Fn<void()> remove);
 
 // A person's row: `name` over "@handle" (when that differs), their picture.
 BrowseList::Item userItem(const model::User &u, const std::string &name);

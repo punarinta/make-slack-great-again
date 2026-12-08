@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include "prim/fn.h"
 
 namespace plat::win32 {
 
@@ -378,7 +379,7 @@ std::vector<std::string> mimesForFormats(const std::vector<UINT> &cfs) {
 }
 
 std::optional<OsData>
-readFromOs(std::string_view mime, const std::function<std::optional<std::string>(UINT)> &get) {
+readFromOs(std::string_view mime, prim::FnRef<std::optional<std::string>(UINT)> get) {
     // Every format worth trying, best first; the first one present wins. A
     // DIB that does not form a valid bitmap falls through to the next one,
     // as before the split: checked here (cheap), converted in finishDecode.
@@ -521,7 +522,7 @@ void Win32App::setClipboard(std::vector<DataItem> items, Selection sel) {
 }
 
 void Win32App::requestClipboard(
-    std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+    std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
 ) {
     // The data is local to the OS, so reading is synchronous; the callback is
     // still posted because the contract promises it never runs re-entrantly.
@@ -548,9 +549,7 @@ void Win32App::requestClipboard(
     post([cb = std::move(cb), result = std::move(result)]() mutable { cb(std::move(result)); });
 }
 
-void Win32App::requestClipboardMimes(
-    std::function<void(std::vector<std::string>)> cb, Selection sel
-) {
+void Win32App::requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) {
     std::vector<UINT> formats;
     if (sel == Selection::Clipboard && openClipboard(_msgHwnd)) {
         for (UINT f = EnumClipboardFormats(0); f; f = EnumClipboardFormats(f))

@@ -14,15 +14,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "prim/fn.h"
 
 using namespace screens;
 
 namespace {
 
 // A bare composer: a bordered TextEdit that sends on Enter.
-std::unique_ptr<ui::View> composer(
-    Context &ctx, std::function<ConvRef()> conv, std::function<Ts()> thread, const char *placeholder
-) {
+std::unique_ptr<ui::View>
+composer(Context &ctx, prim::Fn<ConvRef()> conv, prim::Fn<Ts()> thread, const char *placeholder) {
     auto box = std::make_unique<ui::View>();
     box->setBackground(ui::C::InputBg, 8);
     box->setBorder(ui::C::InputBorder);

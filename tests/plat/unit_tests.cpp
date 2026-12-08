@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <thread>
+#include "prim/fn.h"
 
 using namespace plat;
 using plat_test::runCase;
@@ -40,7 +41,7 @@ std::unique_ptr<App> headless() {
 }
 
 // Pump until pred() or the deadline; returns pred().
-bool pumpUntil(App &app, const std::function<bool()> &pred, int ms = 1000) {
+bool pumpUntil(App &app, const prim::Fn<bool()> &pred, int ms = 1000) {
     const auto end = core::Clock::now() + std::chrono::milliseconds(ms);
     while (!pred() && core::Clock::now() < end)
         app.pump(10);
@@ -115,10 +116,10 @@ void testClampTimeout() {
 // a thread joined meanwhile when `viaThread`, like a retired net::WebSocket
 // whose reader posts its close while the destructor joins it.
 struct OnDestroy {
-    std::function<void()> fn;
+    prim::Fn<void()> fn;
     ~OnDestroy() { fn(); }
 };
-std::function<void()>
+prim::Fn<void()>
 reposting(core::LoopCore &c, int depth, bool viaThread, int &destroyed, bool &ran) {
     auto token = std::make_shared<OnDestroy>();
     token->fn  = [&c, depth, viaThread, &destroyed, &ran] {
@@ -187,9 +188,9 @@ void testRunQuitFromTimer() {
 
 void testPostedWorkDoesNotStarve() {
     // A closure that re-posts itself runs once per iteration, not forever.
-    auto                  app   = headless();
-    int                   count = 0;
-    std::function<void()> again = [&] {
+    auto             app   = headless();
+    int              count = 0;
+    prim::Fn<void()> again = [&] {
         ++count;
         app->post(again);
     };

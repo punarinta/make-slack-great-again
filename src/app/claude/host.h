@@ -27,7 +27,7 @@
 #include "app/claude/worktrees.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -72,9 +72,9 @@ public:
 
     // ── The roster ──────────────────────────────────────────────────────────
     // Every session the host lists now (scanSessions).
-    virtual std::vector<SessionInfo>                  scan(JobStateCache *cache) = 0;
+    virtual std::vector<SessionInfo>             scan(JobStateCache *cache) = 0;
     // The same, as a call that may run on a worker thread (the first scan).
-    virtual std::function<std::vector<SessionInfo>()> scanner() const            = 0;
+    virtual prim::Fn<std::vector<SessionInfo>()> scanner() const            = 0;
     // The sessions the backend follows (known and listed): a remote host
     // keeps their transcripts in its mirror. Cheap to call on every refresh.
     virtual void    follow(const std::vector<std::string> &sessionIds) { (void)sessionIds; }
@@ -107,16 +107,16 @@ public:
         const std::vector<std::string> &deniedTools
     ) = 0;
     virtual void
-    stop(const std::string &sessionId, const std::string &cwd, std::function<void()> done) = 0;
+    stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done) = 0;
     virtual void remove(
-        const std::string                       &sessionId,
-        const std::string                       &jobId,
-        const std::string                       &cwd,
-        std::function<void(std::string refusal)> done
-    )                                                        = 0;
-    virtual void checkLogin(std::function<void(Login)> done) = 0;
+        const std::string                  &sessionId,
+        const std::string                  &jobId,
+        const std::string                  &cwd,
+        prim::Fn<void(std::string refusal)> done
+    )                                                   = 0;
+    virtual void checkLogin(prim::Fn<void(Login)> done) = 0;
     virtual void listCommands(
-        const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account)> done
+        const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account)> done
     ) = 0;
 
     // ── The terminal UI of a live worker (attach.h) ────────────────────────
@@ -154,44 +154,41 @@ public:
     virtual bool canStopCommands() const                                                       = 0;
     // done(stopped): the command writing `output` signalled.
     virtual void stopCommand(
-        const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+        const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
     ) = 0;
     // done(gone): no process writes `output` any more.
     virtual void commandGone(
-        const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+        const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
     ) = 0;
     // Takes the record `uuid` out of a transcript (removeFromTranscript).
     // The transcript reads anew once done runs.
     virtual void deleteRecord(
-        const std::string                     &path,
-        const std::string                     &uuid,
-        std::function<void(bool, std::string)> done
+        const std::string &path, const std::string &uuid, prim::Fn<void(bool, std::string)> done
     ) = 0;
     // Deletes worktrees (reapWorktrees, worktreeInUse there).
-    virtual void reapWorktrees(
-        std::vector<WorktreeRef> refs, std::function<void(std::vector<std::string>)> done
-    )                                                               = 0;
+    virtual void
+    reapWorktrees(std::vector<WorktreeRef> refs, prim::Fn<void(std::vector<std::string>)> done) = 0;
     // Whether `dir` is a folder there.
-    virtual bool        isDir(const std::string &dir) const         = 0;
+    virtual bool        isDir(const std::string &dir) const                                     = 0;
     // Why no background session can start in `dir` there ("" = it can).
-    virtual std::string folderProblem(const std::string &dir) const = 0;
+    virtual std::string folderProblem(const std::string &dir) const                             = 0;
     // Files to attach to a prompt, made readable there: then(paths there,
     // "") or then({}, the file that couldn't be read).
     virtual void        upload(
-        std::vector<std::string>                                                 files,
-        std::function<void(std::vector<std::string> copies, std::string failed)> then
+        std::vector<std::string>                                            files,
+        prim::Fn<void(std::vector<std::string> copies, std::string failed)> then
     )                                                                          = 0;
     // Every session Claude Code keeps there (the "add a session" list).
-    virtual void catalog(std::function<void(std::vector<CatalogEntry>)> done)  = 0;
+    virtual void catalog(prim::Fn<void(std::vector<CatalogEntry>)> done)       = 0;
     // One session's entry, for adding it (false when there's none).
     virtual bool catalogEntry(const std::string &sessionId, CatalogEntry *out) = 0;
 
     // Something the backend reads changed (a remote host's mirror, roster or
     // questions): the backend looks again. Unused by LocalHost, whose files
     // the backend watches itself.
-    std::function<void()> onChanged;
+    prim::Fn<void()> onChanged;
     // state() changed.
-    std::function<void()> onState;
+    prim::Fn<void()> onState;
 };
 
 // This computer. `approvalsDir`: where msga's permission hook leaves its
@@ -211,9 +208,9 @@ public:
     bool         isLocal() const override { return true; }
     bool         hasCli() const override { return !_claudePath.empty(); }
 
-    std::vector<SessionInfo>                  scan(JobStateCache *cache) override;
-    std::function<std::vector<SessionInfo>()> scanner() const override;
-    int64_t                                   bornMicros(const std::string &path) const override;
+    std::vector<SessionInfo>             scan(JobStateCache *cache) override;
+    prim::Fn<std::vector<SessionInfo>()> scanner() const override;
+    int64_t                              bornMicros(const std::string &path) const override;
 
     void start(
         const std::string &cwd,
@@ -238,17 +235,16 @@ public:
         Launcher::Done                  done,
         const std::vector<std::string> &deniedTools
     ) override;
-    void
-    stop(const std::string &sessionId, const std::string &cwd, std::function<void()> done) override;
+    void stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done) override;
     void remove(
-        const std::string                       &sessionId,
-        const std::string                       &jobId,
-        const std::string                       &cwd,
-        std::function<void(std::string refusal)> done
+        const std::string                  &sessionId,
+        const std::string                  &jobId,
+        const std::string                  &cwd,
+        prim::Fn<void(std::string refusal)> done
     ) override;
-    void checkLogin(std::function<void(Login)> done) override;
+    void checkLogin(prim::Fn<void(Login)> done) override;
     void listCommands(
-        const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account)> done
+        const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account)> done
     ) override;
 
     std::shared_ptr<HostTask> sendLive(
@@ -275,26 +271,24 @@ public:
     bool    readTail(const std::string &path, int64_t size, size_t max, std::string *out) override;
     bool    canStopCommands() const override;
     void    stopCommand(
-        const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+        const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
     ) override;
     void commandGone(
-        const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+        const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
     ) override;
     void deleteRecord(
-        const std::string                     &path,
-        const std::string                     &uuid,
-        std::function<void(bool, std::string)> done
+        const std::string &path, const std::string &uuid, prim::Fn<void(bool, std::string)> done
     ) override;
     void reapWorktrees(
-        std::vector<WorktreeRef> refs, std::function<void(std::vector<std::string>)> done
+        std::vector<WorktreeRef> refs, prim::Fn<void(std::vector<std::string>)> done
     ) override;
     bool        isDir(const std::string &dir) const override;
     std::string folderProblem(const std::string &dir) const override;
     void        upload(
-        std::vector<std::string>                                                 files,
-        std::function<void(std::vector<std::string> copies, std::string failed)> then
+        std::vector<std::string>                                            files,
+        prim::Fn<void(std::vector<std::string> copies, std::string failed)> then
     ) override;
-    void catalog(std::function<void(std::vector<CatalogEntry>)> done) override;
+    void catalog(prim::Fn<void(std::vector<CatalogEntry>)> done) override;
     bool catalogEntry(const std::string &sessionId, CatalogEntry *out) override;
 
 private:
@@ -304,6 +298,12 @@ private:
     std::string           _approvalsDir;
     Launcher              _launcher;
     std::shared_ptr<bool> _alive;
+    // In a sandbox: which session processes live, asked on a worker (see
+    // HostAlive) when the pids change and on the next scan after a while.
+    void                  probeAlive();
+    HostAlive             _hostAlive;
+    int64_t               _probedAtMs = 0;
+    bool                  _probing    = false;
 };
 
 // The host `creds` name: this computer, or the remote one its SSH

@@ -329,6 +329,17 @@ void WlWindow::activate() {
         if (full)
             setFullscreen(true);
     }
+    requestActivationToken();
+}
+
+// activate() without the re-map: the compositor opens a recreated toplevel on
+// the current workspace, so skipping it keeps the window where it is
+// (Settings → Notifications: "keep the window in place").
+void WlWindow::activateInPlace() {
+    requestActivationToken();
+}
+
+void WlWindow::requestActivationToken() {
     if (!app->activation)
         return; // plain Wayland has no way to raise yourself
     auto *token = xdg_activation_v1_get_activation_token(app->activation);
@@ -468,6 +479,28 @@ void WlWindow::setCursor(Cursor c) {
     _cursor = c;
     if (app->_pointerFocus == this)
         app->applyCursor();
+}
+
+// Our resize edges take a press only where cursorAt shows them: a tiled,
+// maximised or full-screen window isn't resized from them (sway ignores the
+// request), so the press goes to the content under the edge.
+HitArea WlWindow::hitTestAt(Point p) const {
+    if (!_hitTest)
+        return HitArea::Client;
+    const HitArea a = _hitTest(p);
+    switch (a) {
+    case HitArea::ResizeTop:
+    case HitArea::ResizeBottom:
+    case HitArea::ResizeLeft:
+    case HitArea::ResizeRight:
+    case HitArea::ResizeTopLeft:
+    case HitArea::ResizeTopRight:
+    case HitArea::ResizeBottomLeft:
+    case HitArea::ResizeBottomRight:
+        return _resizable && floating() ? a : HitArea::Client;
+    default:
+        return a;
+    }
 }
 
 Cursor WlWindow::cursorAt(Point p) const {

@@ -519,6 +519,31 @@ TEST("slack features: the Threads entry — unread from the feed, read by markTh
     CHECK(e.store.unreadThreads() == 0);
 }
 
+TEST("slack features: Mark all as read reads every thread the Threads entry counts") {
+    if (!haveServer())
+        return;
+    Env e(R"({"subscriptions.thread.getView": {"ok": true, "total_unread_replies": 1, "threads": [
+        {"root_msg": {"channel": "C1", "ts": "1800000000.000100", "user": "UME", "text": "root",
+                      "last_read": "1800000000.000100"},
+         "unread_replies": [{"ts": "1800000001.000100", "user": "UMIRA", "text": "reply",
+                             "thread_ts": "1800000000.000100"}]}]}})");
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.store.unreadThreads() == 1; }, 5000));
+    bool done = false, ok = false;
+    e.be->markAllThreadsRead([&](bool o) {
+        done = true;
+        ok   = o;
+    });
+    CHECK(done && ok);
+    CHECK(e.store.unreadThreads() == 0);
+    // Up to its newest reply, on Slack too.
+    REQUIRE(pumpUntil([&] { return count("subscriptions.thread.mark") == 1; }, 3000));
+    CHECK_STR(Log().get("subscriptions.thread.mark")["form"]["ts"].str(), "1800000001.000100");
+    // The feed, not yet told, doesn't bring it back.
+    pumpFor(300);
+    CHECK(e.store.unreadThreads() == 0);
+}
+
 TEST("slack features: on Grid the thread feed refused without team_id goes again with it") {
     if (!haveServer())
         return;
@@ -1038,7 +1063,8 @@ const char *kActivityFeed = R"({"activity.feed": {"ok": true, "items": [
    "C1": {"messages": [
      {"ts": "1800000009.000100", "user": "UMIRA", "text": "<@UME> look",
       "thread_ts": "1800000001.000100"},
-     {"ts": "1800000002.000100", "user": "UME", "text": "shipped"},
+     {"ts": "1800000002.000100", "user": "UME", "text": "shipped",
+      "thread_ts": "1800000001.000100"},
      {"ts": "1800000007.000100", "user": "UMIRA", "text": "newest reply",
       "thread_ts": "1800000001.000100"}]},
    "D1": {"messages": [{"ts": "1800000006.000100", "user": "UMIRA", "text": "hi there"}]}}}})";
@@ -1090,7 +1116,7 @@ TEST("slack features: the Activity feed — items, their messages from messages.
     const auto &reaction = f.page.items[1];
     CHECK(reaction.kind == Kind::Reaction);
     CHECK(!reaction.unread);
-    CHECK(reaction.thread == 0);
+    CHECK(reaction.thread == model::parseTs("1800000001.000100"));
     CHECK_STR(reaction.reaction, "tada");
     CHECK(reaction.actor == e.store.findUser("UMIRA"));
     CHECK_STR(reaction.message.text, "shipped");
@@ -1132,6 +1158,35 @@ TEST("slack features: the Activity feed — items, their messages from messages.
     CHECK_STR(Log().get("activity.feed", 2)["form"]["types"].str(), "dm");
     loadFeed(e, F::Threads, false);
     CHECK_STR(Log().get("activity.feed", 3)["form"]["types"].str(), "thread_v2");
+
+    // The feed omits thread_ts on the reaction. A cached reply still knows its root.
+    model::Message cached;
+    cached.ts       = reaction.ts;
+    cached.threadTs = mention.thread;
+    cached.text     = "cached reply";
+    e.store.addMessage(reaction.conv, std::move(cached));
+    Feed again = loadFeed(e, F::All, false);
+    REQUIRE(again.ok && again.page.items.size() == 4);
+    CHECK(again.page.items[1].thread == mention.thread);
+    CHECK_STR(again.page.items[1].message.text, "cached reply");
+}
+
+TEST("slack features: Activity reactions to a reply also sent to its channel open the thread") {
+    if (!haveServer())
+        return;
+    Env e(kActivityFeed);
+    REQUIRE(e.connect());
+    model::Message broadcast;
+    broadcast.ts               = model::parseTs("1800000002.000100");
+    broadcast.text             = "channel copy of a reply";
+    broadcast.extras().subtype = "thread_broadcast";
+    e.store.addMessage(e.conv("C1"), std::move(broadcast));
+
+    Feed f = loadFeed(e, model::Backend::ActivityFilter::All, false);
+    REQUIRE(f.ok && f.page.items.size() == 4);
+    const auto &reaction = f.page.items[1];
+    CHECK(reaction.thread == model::parseTs("1800000001.000100"));
+    CHECK_STR(reaction.message.text, "shipped");
 }
 
 TEST("slack features: an Activity item is marked read and unread with its key") {

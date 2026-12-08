@@ -14,6 +14,7 @@
 
 #if !defined(_WIN32) && !defined(MSGA_PORT)
 #include <sys/stat.h> // chmod
+#include "prim/fn.h"
 #endif
 
 namespace slack {
@@ -257,7 +258,7 @@ void BrowserLogin::setProgress(std::string s) {
         _progress(std::move(s));
 }
 
-void BrowserLogin::start(std::function<void(std::string)> progress, Done done) {
+void BrowserLogin::start(prim::Fn<void(std::string)> progress, Done done) {
     _progress       = std::move(progress);
     _onDone         = std::move(done);
     const Browser b = pickBrowser();

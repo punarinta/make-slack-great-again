@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <tuple>
 #include <charconv>
+#include <limits>
 #include <cstdio>
+#include "prim/fn.h"
 
 namespace model {
 
@@ -157,6 +159,7 @@ Store::Store()  = default;
 Store::~Store() = default;
 
 void Store::clear() {
+    _msgRev.clear(); // the clock runs on: no old value comes back
     _users.clear();
     _userIndex.clear();
     _convs.clear();
@@ -172,6 +175,7 @@ void Store::clear() {
     workspaceIcon.clear();
     workspaceUrl.clear();
     _mutedThreads.clear();
+    _hiddenThreads.clear();
     _aiTranscripts.clear();
     _reminders.clear();
     _saved.clear();
@@ -225,6 +229,10 @@ void Store::setRealNames(bool on) {
 
 void Store::usersChanged() {
     _allUsersDirty = true;
+    emit({ChangeKind::Users});
+}
+
+void Store::usersTouched() {
     emit({ChangeKind::Users});
 }
 
@@ -499,7 +507,7 @@ std::string Store::displayName(ConvRef ref) const {
     }
 }
 
-void Store::updateConversation(ConvRef c, const std::function<void(Conversation &)> &fn) {
+void Store::updateConversation(ConvRef c, prim::FnRef<void(Conversation &)> fn) {
     if (c >= _convs.size())
         return;
     // An edit that changed nothing (the same flag again, a page that says
@@ -766,7 +774,7 @@ void Store::setThreadRoot(ConvRef ref, Message root) {
     emit({ChangeKind::Update, ref, 0, ts});
 }
 
-bool Store::updateMessage(ConvRef ref, Ts ts, const std::function<void(Message &)> &fn) {
+bool Store::updateMessage(ConvRef ref, Ts ts, prim::FnRef<void(Message &)> fn) {
     Message *m = findMessage(ref, ts);
     if (!m)
         return false;
@@ -807,6 +815,108 @@ bool Store::removeMessage(ConvRef ref, Ts ts) {
     if (!thread)
         emit({ChangeKind::Meta, ref});
     return true;
+}
+
+size_t Store::trimHistory(ConvRef ref, size_t keep, Ts quietBefore, std::vector<Ts> *dropped) {
+    if (ref >= _convs.size())
+        return 0;
+    Conversation &c = _convs[ref];
+    for (const Message &m : c.messages)
+        if (m.pending)
+            return 0;
+    for (const Thread &t : c.threads)
+        for (const Message &m : t.replies)
+            if (m.pending)
+                return 0;
+    // The newest `keep`, and every unread one (what the counts are read from).
+    const auto firstUnread = std::upper_bound(
+        c.messages.begin(), c.messages.end(), c.lastRead, [](Ts t, const Message &m) {
+            return t < m.ts;
+        }
+    );
+    const size_t cut = std::min(
+        c.messages.size() > keep ? c.messages.size() - keep : 0,
+        size_t(firstUnread - c.messages.begin())
+    );
+    const Ts oldestKept =
+        cut < c.messages.size() ? c.messages[cut].ts : std::numeric_limits<Ts>::max();
+    // Threads of older roots go once quiet; a moving one stays.
+    size_t     gone  = 0;
+    const auto quiet = [&](const Thread &t) {
+        const Ts newest = t.replies.empty() ? t.root : t.replies.back().ts;
+        return t.root < oldestKept && newest < quietBefore;
+    };
+    std::erase_if(c.threads, [&](Thread &t) {
+        if (!quiet(t))
+            return false;
+        gone += t.replies.size() + (t.detachedRoot ? 1 : 0);
+        if (dropped) {
+            for (const Message &m : t.replies)
+                dropped->push_back(m.ts);
+            if (t.detachedRoot)
+                dropped->push_back(t.detachedRoot->ts);
+        }
+        return true;
+    });
+    for (size_t i = 0; i < cut; ++i) {
+        Message &m = c.messages[i];
+        Thread  *t = findThread(c, m.ts);
+        if (!t) {
+            ++gone;
+            if (dropped)
+                dropped->push_back(m.ts);
+            continue;
+        }
+        // A root whose thread stays: kept beside the replies (unless they
+        // hold it), as when the thread was opened from older history
+        // (setThreadRoot). Not gone.
+        const bool inReplies =
+            std::any_of(t->replies.begin(), t->replies.end(), [&](const Message &r) {
+                return r.ts == m.ts;
+            });
+        if (!inReplies && !t->detachedRoot)
+            t->detachedRoot = std::make_unique<Message>(std::move(m));
+    }
+    if (!gone && !cut)
+        return 0;
+    if (cut) {
+        c.messages.erase(c.messages.begin(), c.messages.begin() + ptrdiff_t(cut));
+        c.messages.shrink_to_fit();
+        c.hasMoreBefore = true;
+    }
+    emit({ChangeKind::Reset, ref});
+    emit({ChangeKind::Meta, ref});
+    return gone;
+}
+
+bool Store::watched(ConvRef ref) const {
+    for (const std::vector<Slot> *list : {&_observers, &_joining})
+        for (const Slot &s : *list)
+            if (s.id && s.conv == ref)
+                return true;
+    return false;
+}
+
+size_t Store::trimIdleHistory(Ts quietBefore, std::vector<std::pair<ConvRef, Ts>> *dropped) {
+    size_t          gone = 0;
+    std::vector<Ts> ts;
+    for (ConvRef ref = 0; ref < _convs.size(); ++ref) {
+        const Conversation &c = _convs[ref];
+        if ((c.messages.size() <= kTrimOver && c.threads.empty()) || watched(ref))
+            continue;
+        ts.clear();
+        // Under kTrimOver only quiet old threads go (keep = all loaded).
+        gone += trimHistory(
+            ref,
+            c.messages.size() > kTrimOver ? kTrimKeep : c.messages.size(),
+            quietBefore,
+            dropped ? &ts : nullptr
+        );
+        if (dropped)
+            for (Ts t : ts)
+                dropped->push_back({ref, t});
+    }
+    return gone;
 }
 
 bool Store::setReaction(ConvRef ref, Ts ts, std::string_view name, UserRef u, bool on) {
@@ -917,6 +1027,45 @@ void Store::setThreadMuted(ConvRef c, Ts root, bool on) {
         return;
     ++_localRev;
     emit({ChangeKind::Meta, c}); // app-local state: the workspace cache keeps it
+}
+
+bool Store::threadHidden(ConvRef c, Ts root) const {
+    const auto it = findMark(_hiddenThreads, c, root);
+    if (it == _hiddenThreads.end())
+        return false;
+    const Message *m = findMessage(c, root);
+    return !m || m->latestReply <= it->value;
+}
+
+void Store::setThreadHidden(ConvRef c, Ts root, bool on, Ts upTo) {
+    auto it = findMark(_hiddenThreads, c, root);
+    if (on) {
+        const Message *m     = findMessage(c, root);
+        const Ts       until = upTo >= 0 ? upTo : m ? m->latestReply : 0;
+        if (it == _hiddenThreads.end()) {
+            if (_hiddenThreads.size() >= kMaxHiddenThreads)
+                _hiddenThreads.erase(_hiddenThreads.begin());
+            _hiddenThreads.push_back({c, root, until});
+        } else if (it->value != until) {
+            it->value = until; // hidden again after a reply brought it back
+        } else {
+            return;
+        }
+    } else if (it != _hiddenThreads.end()) {
+        _hiddenThreads.erase(it);
+    } else {
+        return;
+    }
+    ++_localRev;
+    emit({ChangeKind::Meta, c}); // app-local state: the workspace cache keeps it
+}
+
+std::vector<Ts> Store::hiddenThreads(ConvRef c) const {
+    std::vector<Ts> roots;
+    for (const Mark &k : _hiddenThreads)
+        if (k.conv == c && threadHidden(c, k.ts))
+            roots.push_back(k.ts);
+    return roots;
 }
 
 const Store::Draft *Store::draft(ConvRef c, Ts thread) const {
@@ -1244,11 +1393,23 @@ void Store::announceReply(ConvRef c, const Message &m) {
     _arrived = was;
 }
 
+void Store::capabilitiesChanged() {
+    emit({ChangeKind::Roster});
+}
+
 void Store::setUnreadThreads(int n) {
     n = std::max(n, 0);
     if (n == _unreadThreads)
         return;
     _unreadThreads = n;
+    emit({ChangeKind::Meta, kNoConv});
+}
+
+void Store::setUnreadThreadMentions(int n) {
+    n = std::max(n, 0);
+    if (n == _unreadThreadMentions)
+        return;
+    _unreadThreadMentions = n;
     emit({ChangeKind::Meta, kNoConv});
 }
 
@@ -1497,7 +1658,7 @@ void Store::unobserve(ObserverId id) {
         if (s.id == id) {
             if (_dispatching) {
                 // Can't erase under a running loop (or destroy the running
-                // std::function): mark it dead and compact afterwards.
+                // prim::Fn): mark it dead and compact afterwards.
                 s.id          = 0;
                 _needsCompact = true;
             } else {
@@ -1514,6 +1675,23 @@ void Store::emit(const Change &ch) {
         noteUserRevisions();
     if (global || ch.kind == ChangeKind::Meta)
         ++_metaRev;
+    switch (ch.kind) {
+    case ChangeKind::Append:
+    case ChangeKind::Prepend:
+    case ChangeKind::Insert:
+    case ChangeKind::Update:
+    case ChangeKind::Remove:
+    case ChangeKind::Reset:
+    case ChangeKind::Arrived:
+        if (ch.conv != kNoConv) {
+            if (_msgRev.size() <= ch.conv)
+                _msgRev.resize(size_t(ch.conv) + 1, 0);
+            _msgRev[ch.conv] = ++_msgRevClock;
+        }
+        break;
+    default:
+        break;
+    }
     ++_dispatching;
     for (auto &s : _observers) {
         if (s.id == 0)

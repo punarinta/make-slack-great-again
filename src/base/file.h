@@ -40,6 +40,38 @@ bool writeAtomic(
 using prim::file::writeAtomic;
 #endif
 
+// A file written piece by piece (a download as it arrives) and put in place
+// whole: the bytes go to <path>.part, made (or truncated) at the first write;
+// commit() flushes it and renames it over `path`. Never committed (a
+// failure, a cancel), the destructor removes the .part. One thread at a time.
+class PartWriter {
+public:
+    // `mode`: POSIX permissions of the file (as writeAtomic's).
+    explicit PartWriter(std::string path, int mode = 0644);
+    ~PartWriter();
+    PartWriter(const PartWriter &)            = delete;
+    PartWriter &operator=(const PartWriter &) = delete;
+
+    // False once anything failed (nothing more is written).
+    bool               write(const char *data, size_t n);
+    // The file at path(), flushed to disk first unless !durable; an empty
+    // one when nothing was written. False: nothing is left behind.
+    bool               commit(bool durable = true);
+    const std::string &path() const { return _path; }
+
+private:
+    // The OS half (file.cpp per platform, file_port.cpp).
+    bool openPart();
+    bool putPart(const char *data, size_t n);
+    bool closePart(bool durable);
+    bool renamePart();
+
+    std::string _path, _part;
+    int         _mode;
+    intptr_t    _h      = -1; // fd, HANDLE or port_file *
+    bool        _opened = false, _failed = false, _done = false;
+};
+
 bool    exists(std::string_view path);
 int64_t size(std::string_view path); // -1 when missing
 #ifdef _WIN32

@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <string>
 #include <unistd.h>
+#include "prim/fn.h"
 
 using namespace claude;
 
@@ -26,7 +27,7 @@ std::string tempDir() {
     return base::test::makeTempDir("claude_worktrees_test_");
 }
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms) {
     const int64_t until = base::monotonicMs() + ms;
     while (!pred() && base::monotonicMs() < until)
         app.pump(10);

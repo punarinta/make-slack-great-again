@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <memory>
 #include <unistd.h>
+#include "prim/fn.h"
 
 using namespace model;
 
@@ -90,7 +91,7 @@ std::unique_ptr<plat::App> headlessApp() {
     return app;
 }
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms = 3000) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms = 3000) {
     const int64_t until = base::monotonicMs() + ms;
     while (!pred() && base::monotonicMs() < until)
         app.pump(10);

@@ -29,6 +29,10 @@ The Linux, macOS and Windows downloads are each a single self-contained file. Th
 
 The FreeBSD and OpenBSD downloads are a `.tar.gz` with the binary, its icon, a `.desktop` file and a `README.txt` naming the few packages to install first (`pkg install` / `pkg_add`). The FreeBSD build runs on FreeBSD 14; the OpenBSD build is for OpenBSD 7.9, as each OpenBSD release renumbers its libraries. On the BSDs msga doesn't update itself: download the new archive.
 
+**msga Multibackend** is the same app with more services: it adds Mattermost servers (every team you're in becomes a workspace) next to Slack and Claude Code. It comes for Linux, Windows and Apple Silicon Macs and updates itself like the standard build: [Linux](https://msga.app/download/msga-linux-x86_64-multi) · [macOS Apple Silicon](https://msga.app/download/msga-macos-arm64-multi.dmg) · [Windows](https://msga.app/download/msga-windows-x86_64-multi.exe). To build it yourself, configure with `-DMSGA_MULTIBACKEND=ON`.
+
+On Wayland, launch with `QT_WAYLAND_DISABLE_WINDOWDECORATION=1` to hide msga's title bar and the inset along the right and bottom edges.
+
 On macOS you can also install with Homebrew: `brew install --cask punarinta/msga/msga`. msga isn't notarized by Apple, so on first launch open System Settings → Privacy & Security and click "Open Anyway".
 
 ## Connecting to Slack
@@ -39,6 +43,8 @@ Grab a [prebuilt build](https://msga.app/#download) and you can connect Slack st
 - **Your own Slack app.** Register a free Slack app for live message push (Socket Mode), then paste its client ID, client secret and app-level token into **Settings → System → Slack connection**.
 
 Both are covered step by step in the **[Slack setup guide](https://github.com/punarinta/make-slack-great-again/blob/master/docs/SETUP_SLACK.md)**. Most people want session sign-in, because it needs no setup at all.
+
+Slack message and thread permalinks open in their signed-in workspace. Use **Settings → System → Open slack:// links in msga** on Linux or Windows to register msga as a handler. The macOS app bundle and Flatpak advertise the handler to the desktop.
 
 ## Coming from slk?
 
@@ -140,6 +146,14 @@ On Linux you can also cross-build for FreeBSD and OpenBSD (amd64), for example t
 ### Step 4. Release builds (optional)
 
 `scripts/release.sh` (Linux, macOS) and `scripts\release.ps1` (Windows) make a stripped release-flags build for the machine you're on, always from a clean configure with no tests. They write to `build-release/` and print the per-module size report. `release.ps1` links the exe fully static, like the shipped one.
+
+On a Mac, `scripts/release-mac.sh` (add `--multi` for Multibackend) builds `msga.app` and its DMG into `dist/`. By default the app is signed ad hoc, and macOS Keychain ties "Always Allow" to that one build, so each new build asks for your keychain password again, once per signed-in workspace. To stop that, sign with a certificate you have (`security find-identity -v -p codesigning` lists them; a free Apple Development certificate from Xcode is enough):
+
+```bash
+MSGA_SIGN_IDENTITY="Apple Development: Jane Doe (AB12CD34EF)" scripts/release-mac.sh --multi
+```
+
+The Keychain then knows every build as the same app. Click "Always Allow" once more after the first signed build, and later builds start without asking.
 
 For the source layout and the size rules, see [src/README.md](https://github.com/punarinta/make-slack-great-again/blob/master/src/README.md).
 

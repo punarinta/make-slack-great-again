@@ -7,17 +7,17 @@
 
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 
 namespace shell {
 
 class UpdateBar final : public ui::View {
 public:
     UpdateBar();
-    void                  showUpdateReady();
-    std::function<void()> onRestart; // the button
-    ui::Button           *button() const { return _btn; }
-    void                  paint(gfx::Painter &p) override;
+    void             showUpdateReady();
+    prim::Fn<void()> onRestart; // the button
+    ui::Button      *button() const { return _btn; }
+    void             paint(gfx::Painter &p) override;
 
 private:
     ui::Label  *_label = nullptr;

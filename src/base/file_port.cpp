@@ -15,6 +15,42 @@ bool statPath(std::string_view path, bool follow, port_stat_info *st) {
 }
 } // namespace
 
+bool PartWriter::openPart() {
+    port_file *f = nullptr;
+    if (port_file_open(
+            _part.c_str(), PORT_O_WRITE | PORT_O_CREATE | PORT_O_TRUNC, uint32_t(_mode), &f
+        ) != PORT_OK)
+        return false;
+    _h = reinterpret_cast<intptr_t>(f);
+    return true;
+}
+
+bool PartWriter::putPart(const char *data, size_t n) {
+    port_file *f = reinterpret_cast<port_file *>(_h);
+    while (n) {
+        const int64_t w = port_file_write(f, data, n);
+        if (w <= 0)
+            return false;
+        data += w;
+        n -= size_t(w);
+    }
+    return true;
+}
+
+bool PartWriter::closePart(bool durable) {
+    if (_h == -1)
+        return false;
+    port_file *f  = reinterpret_cast<port_file *>(_h);
+    bool       ok = !durable || port_file_sync(f) == PORT_OK;
+    ok            = port_file_close(f) == PORT_OK && ok;
+    _h            = -1;
+    return ok;
+}
+
+bool PartWriter::renamePart() {
+    return port_rename(_part.c_str(), _path.c_str()) == PORT_OK;
+}
+
 bool overwrite(std::string_view path, std::string_view data) {
     port_file *f = nullptr;
     if (port_file_open(std::string(path).c_str(), PORT_O_WRITE | PORT_O_TRUNC, 0, &f) != PORT_OK)

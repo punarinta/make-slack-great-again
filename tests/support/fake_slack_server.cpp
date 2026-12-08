@@ -11,6 +11,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "prim/fn.h"
 extern char **environ;
 
 namespace fakeslack {
@@ -44,7 +45,7 @@ plat::App &app() {
     return *a;
 }
 
-bool pumpUntil(const std::function<bool()> &done, int timeoutMs) {
+bool pumpUntil(const prim::Fn<bool()> &done, int timeoutMs) {
     const int64_t end = msNow() + timeoutMs;
     while (!done()) {
         if (msNow() > end)

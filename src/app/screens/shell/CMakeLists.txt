@@ -37,8 +37,10 @@ add_library(msga_screens_shell STATIC
     sidebar.cpp
     sidebar_footer.cpp
     sidebar_model.cpp
+    slack_deep_link.cpp
     teammate_page.cpp
     workflow_form.cpp
+    pick_field.cpp
     overview_page.cpp
     saved_page.cpp
     scheduled_page.cpp
@@ -68,6 +70,9 @@ if(MSGA_FREEDESKTOP)
     target_sources(msga_screens_shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/msga_icon_png.cpp")
 endif()
 target_link_libraries(msga_screens_shell PUBLIC msga_screens_common msga_app_core msga_app_slack msga_app_claude msga_app_llm msga_app_spell msga_ui msga_screens_settings msga_flags)
+if(TARGET msga_app_mattermost)
+    target_link_libraries(msga_screens_shell PUBLIC msga_app_mattermost)
+endif()
 if(TARGET msga_screens_messages)
     target_link_libraries(msga_screens_shell PUBLIC msga_screens_messages)
     target_compile_definitions(msga_screens_shell PUBLIC MSGA_HAVE_MESSAGES=1)

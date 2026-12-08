@@ -219,8 +219,9 @@ int64_t bytesPerFrame(const PcmFormat &f) {
     return 2 * int64_t(f.channels); // s16le
 }
 
-constexpr int    kSinkCount = 4;
-constexpr size_t kFfmpegCap = 1 << 20; // decoded PCM buffered ahead of the sink
+constexpr int    kSinkCount    = 4;
+constexpr size_t kFfmpegCap    = 1 << 20;   // decoded PCM buffered ahead of the sink
+constexpr size_t kFfmpegDropAt = 256 << 10; // read PCM erased past this
 
 // Output helper i for raw s16le in format f: its name, *args its arguments.
 const char *sinkArgs(int i, const PcmFormat &f, std::vector<std::string> *args) {
@@ -443,10 +444,11 @@ private:
         std::string exe, path;
         Child       c;
         std::string buf, err;
-        size_t      off        = 0;
+        size_t      off        = 0; // read up to here; the part before goes now and then
         int64_t     startFrame = -1;
         int64_t     total      = 0;
         bool        finished = false, gotData = false;
+        bool        read = false; // some of this run was read (not untouched)
     };
 
     // `ffmpeg … -f s16le pipe:1` from `frame` on; seeking restarts it with -ss.
@@ -456,6 +458,7 @@ private:
         f.buf.clear();
         f.err.clear();
         f.off        = 0;
+        f.read       = false;
         f.finished   = false;
         f.gotData    = false;
         f.startFrame = frame;
@@ -524,7 +527,7 @@ private:
         if (_dec) {
             pcm_decoder_seek(_dec, frame);
             _decEof = false;
-        } else if (_ff && !(_ff->startFrame == frame && _ff->off == 0 && !_ff->finished)) {
+        } else if (_ff && !(_ff->startFrame == frame && !_ff->read && !_ff->finished)) {
             ffmpegStart(frame); // (the probe's run, untouched, already starts there)
         }
     }
@@ -554,8 +557,14 @@ private:
         const size_t n = std::min(maxBytes, f.buf.size() - f.off);
         out.append(f.buf, f.off, n);
         f.off += n;
+        f.read = f.read || n > 0;
+        // ffmpeg decodes far ahead (kFfmpegCap counts the unread part): the
+        // read part goes, or a long clip's whole PCM would pile up here.
         if (f.off == f.buf.size()) {
             f.buf.clear();
+            f.off = 0;
+        } else if (f.off >= kFfmpegDropAt) {
+            f.buf.erase(0, f.off);
             f.off = 0;
         }
     }

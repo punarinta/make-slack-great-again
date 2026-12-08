@@ -11,7 +11,7 @@
 
 #include <dbus/dbus.h>
 
-#include <functional>
+#include "prim/fn.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -19,6 +19,10 @@
 #include <vector>
 
 namespace plat::linux_services {
+
+// The desktop portal (xdg-desktop-portal): its bus name and object path.
+inline constexpr const char *kPortal     = "org.freedesktop.portal.Desktop";
+inline constexpr const char *kPortalPath = "/org/freedesktop/portal/desktop";
 
 // libdbus aborts the process on invalid UTF-8 or embedded NULs in a string
 // argument, and strings here come from the app (labels, message bodies).
@@ -44,7 +48,7 @@ class MsgWriter;
 
 // What fills a container: a non-owning view of a callable (usually a lambda
 // at the call site), called before the call that took it returns. Unlike a
-// std::function it never allocates and adds no manager per lambda.
+// prim::Fn it never allocates. (prim::FnRef is the general form.)
 class Fill {
 public:
     template <class F>
@@ -180,36 +184,32 @@ public:
     const std::string &uniqueName() const { return _unique; }
 
     // After Hello on every (re)connect: publish state, resend match rules.
-    std::function<void()> onReady;
+    prim::Fn<void()> onReady;
     // The connection dropped; ready() is false until onReady runs again.
-    std::function<void()> onLost;
+    prim::Fn<void()> onLost;
 
     // Reply: the reply message, or null with the error name/message (also
     // when the connection is not up — then called from a posted closure).
-    using ReplyFn =
-        std::function<void(DBusMessage *reply, const char *errName, const char *errMsg)>;
+    using ReplyFn = prim::Fn<void(DBusMessage *reply, const char *errName, const char *errMsg)>;
     void call(MessageRef msg, ReplyFn fn = nullptr, int timeoutMs = -1);
     void send(MessageRef msg); // signals and replies; dropped when not connected
 
     // Method calls to `path` (exact match). Return false for "not mine";
     // libdbus then answers UnknownMethod.
-    using MethodFn = std::function<bool(DBusMessage *)>;
+    using MethodFn = prim::Fn<bool(DBusMessage *)>;
     void addObject(const std::string &path, MethodFn fn) { _objects[path] = std::move(fn); }
 
     // Signals matching `rule` (a D-Bus match rule; sent to the daemon on
     // every connect) are passed to fn if they carry iface/member. fn does any
     // finer filtering itself (sender, path, ids).
     uint64_t subscribe(
-        std::string                        rule,
-        std::string                        iface,
-        std::string                        member,
-        std::function<void(DBusMessage *)> fn
+        std::string rule, std::string iface, std::string member, prim::Fn<void(DBusMessage *)> fn
     );
     void unsubscribe(uint64_t id);
 
     // Tracks the owner of a well-known name: fn(owner) now-ish (via
     // GetNameOwner) and on every NameOwnerChanged; "" = no owner.
-    void watchName(const std::string &name, std::function<void(const std::string &owner)> fn);
+    void watchName(const std::string &name, prim::Fn<void(const std::string &owner)> fn);
 
     // Reply helpers for method handlers.
     void replyEmpty(DBusMessage *call);
@@ -219,8 +219,8 @@ public:
 
 private:
     struct Sub {
-        std::string                        rule, iface, member;
-        std::function<void(DBusMessage *)> fn;
+        std::string                   rule, iface, member;
+        prim::Fn<void(DBusMessage *)> fn;
     };
 
     static DBusHandlerResult filterThunk(DBusConnection *, DBusMessage *, void *);
@@ -264,9 +264,9 @@ private:
     std::map<std::string, MethodFn> _objects;
     std::map<uint64_t, Sub>         _subs;
     uint64_t                        _nextSub = 1;
-    std::map<std::string, std::vector<std::function<void(const std::string &)>>> _names;
-    TimerId _reconnectTimer = 0;
-    int     _backoffMs      = 1000;
+    std::map<std::string, std::vector<prim::Fn<void(const std::string &)>>> _names;
+    TimerId                                                                 _reconnectTimer = 0;
+    int                                                                     _backoffMs      = 1000;
 };
 
 } // namespace plat::linux_services

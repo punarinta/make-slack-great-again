@@ -37,6 +37,11 @@ inline constexpr const char *kUrlScheme = "msga";
 // Linux: the desktop entry / Wayland app_id / WM_CLASS instance ("msga";
 // the Flatpak's "com.nisdos.msga"); elsewhere the bundle id / AUMID.
 const char                  *appId();
+// Running as the Flatpak app com.nisdos.msga: the MSGA_FLATPAK build, or the
+// release binary inside a Flatpak sandbox (FlatPark ships it unmodified).
+// Flatpak then updates msga and exports its launcher, its /tmp is its own,
+// and no earlier version's data or Slack's keyring is in reach.
+bool                         flatpak();
 // The single-instance channel's name (plat::App::claimSingleInstance).
 const char                  *instanceKey();
 

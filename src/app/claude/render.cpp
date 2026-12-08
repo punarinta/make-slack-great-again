@@ -283,7 +283,7 @@ std::string escapeMrkdwn(std::string_view text) {
         case '_':
         case '~':
         case '`':
-            out += str::concat({"&#", str::number(int64_t(uint8_t(c))), ";"});
+            out += c == '*' ? "&#42;" : c == '_' ? "&#95;" : c == '~' ? "&#126;" : "&#96;";
             break;
         case ':':
             out += emojiOpener(i) ? "&#58;" : ":";

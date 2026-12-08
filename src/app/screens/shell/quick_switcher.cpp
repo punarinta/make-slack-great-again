@@ -10,6 +10,7 @@
 #include "screens/shell/sidebar.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -511,7 +512,7 @@ void QuickSwitcher::choose(int index) {
     const QuickSwitchTab &tab  = _tabs[size_t(_tab)];
     const std::string     key  = tab.key;
     const bool            here = tab.store == &_ctx.store();
-    const auto            open = here ? _ctx.openConversation : std::function<void(ConvRef)>();
+    const auto            open = here ? _ctx.openConversation : prim::Fn<void(ConvRef)>();
     const auto            in   = onChooseIn;
     close();
     if (open)

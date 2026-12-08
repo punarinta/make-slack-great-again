@@ -13,7 +13,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <sys/stat.h>
@@ -29,7 +29,7 @@ plat::App &app() {
     return *a;
 }
 
-bool pumpUntil(const std::function<bool()> &done, int timeoutMs) {
+bool pumpUntil(const prim::Fn<bool()> &done, int timeoutMs) {
     for (int waited = 0; !done(); waited += 10) {
         if (waited >= timeoutMs)
             return false;
@@ -214,6 +214,44 @@ TEST("audio: AAC (Slack's url_private transcode) plays through the real ffmpeg")
     CHECK_STR(s.read("args"), "--playback --raw --format s16 --rate 48000 --channels 2 -\n");
     const size_t bytes = s.read("pcm").size(); // 0.4 s of 48 kHz stereo s16
     CHECK(bytes >= 76800 * 95 / 100 && bytes <= 76800 * 115 / 100);
+}
+
+TEST("audio: a longer ffmpeg clip reaches the sink whole while its read PCM is dropped") {
+    // 4 s = 768 KB of PCM: well past the point where the read part goes.
+    Scratch           s;
+    const std::string m4a = s.path("tone.m4a"), want = s.path("want.pcm");
+    std::string       ffmpeg;
+    if (FILE *w = popen("command -v ffmpeg", "r")) {
+        char buf[512] = {};
+        if (std::fgets(buf, sizeof buf, w))
+            ffmpeg = buf;
+        pclose(w);
+    }
+    while (!ffmpeg.empty() && ffmpeg.back() == '\n')
+        ffmpeg.pop_back();
+    const std::string enc = "ffmpeg -nostdin -loglevel quiet -y -f lavfi -i "
+                            "'sine=frequency=440:duration=4' -c:a aac '" +
+                            m4a + "'";
+    const std::string dec = "ffmpeg -nostdin -loglevel quiet -y -i '" + m4a +
+                            "' -f s16le -ac 2 -ar 48000 '" + want + "'";
+    if (ffmpeg.empty() || std::system(enc.c_str()) != 0 || std::system(dec.c_str()) != 0) {
+        std::printf("  no ffmpeg with lavfi and an AAC encoder: skipped\n");
+        return;
+    }
+    REQUIRE(::symlink(ffmpeg.c_str(), s.path("ffmpeg").c_str()) == 0);
+    s.helper("pw-cat", "cat > '" + s.path("pcm") + "'");
+    auto        p = plat::audio::Player::create(app());
+    PlayerProbe probe;
+    probe.attach(*p);
+    p->load(m4a);
+    REQUIRE(pumpUntil([&] { return probe.loaded || probe.failed; }, 10000));
+    p->play();
+    REQUIRE(pumpUntil([&] { return probe.ended || probe.failed; }, 20000));
+    CHECK(probe.ended);
+    const std::string got = s.read("pcm"), expected = s.read("want.pcm");
+    CHECK(expected.size() > (512u << 10));
+    CHECK(got.size() == expected.size());
+    CHECK(got == expected);
 }
 
 TEST("audio: a sink that dies hands over to the next helper") {

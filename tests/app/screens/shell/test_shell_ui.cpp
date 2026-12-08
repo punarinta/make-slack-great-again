@@ -13,6 +13,7 @@
 #include "base/time.h"
 #include "gfx/icons_generated.h"
 #include "plat/testing.h"
+#include "screens/common/mention_rank.h"
 #include "screens/common/user_search.h"
 #include "screens/shell/canvas_page.h"
 #include "screens/shell/files_page.h"
@@ -36,7 +37,7 @@
 #endif
 
 #include <cmath>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 
 using namespace model;
@@ -97,6 +98,8 @@ struct Fake : fake::FakeBackend {
     void loadMembers(ConvRef conv, MembersDone done) override {
         if (holdMembers) { // the test lets the list come with heldMembers()
             heldMembers = [this, conv, done = std::move(done)]() mutable {
+                if (!membersOnly.empty())
+                    return done(membersOnly, {});
                 fake::FakeBackend::loadMembers(conv, std::move(done));
             };
             return;
@@ -130,15 +133,16 @@ struct Fake : fake::FakeBackend {
     std::string promptSuggestion(ConvRef c) const override {
         return c == suggestFor ? std::string("run the  tests\nagain") : std::string();
     }
-    bool                  broadcast = false, huddles = false, schedule = false, gifs = true;
-    int                   broadcasts = 0;
-    ConvRef               suggestFor = kNoConv;
-    std::string           membersError, lastBlocks;
-    bool                  holdMembers = false;
-    std::function<void()> heldMembers;
-    std::string           scheduleError; // scheduleMessage fails with it
-    void                  refreshScheduled() override { ++scheduledRefreshes; }
-    void                  cancelScheduled(const std::string &id, Done done) override {
+    bool                 broadcast = false, huddles = false, schedule = false, gifs = true;
+    int                  broadcasts = 0;
+    ConvRef              suggestFor = kNoConv;
+    std::string          membersError, lastBlocks;
+    bool                 holdMembers = false;
+    prim::Fn<void()>     heldMembers;
+    std::vector<UserRef> membersOnly;   // non-empty: the list loadMembers answers
+    std::string          scheduleError; // scheduleMessage fails with it
+    void                 refreshScheduled() override { ++scheduledRefreshes; }
+    void                 cancelScheduled(const std::string &id, Done done) override {
         cancelled.push_back(id);
         if (cancelError.empty())
             store().removeScheduled(id);
@@ -151,6 +155,17 @@ struct Fake : fake::FakeBackend {
 
     std::string presenceError; // setPresence fails with it
     std::string statusError;   // setStatus too
+
+    void
+    editCanvas(const std::string &fileId, std::vector<CanvasChange> changes, Done done) override {
+        ++canvasEdits;
+        if (canvasEditError.empty())
+            return fake::FakeBackend::editCanvas(fileId, std::move(changes), std::move(done));
+        if (done)
+            done(false, canvasEditError);
+    }
+    std::string canvasEditError; // editCanvas fails with it
+    int         canvasEdits = 0;
 
     // The presence link, as a Slack session workspace reports it.
     PresenceLink presenceLink() const override { return link; }
@@ -266,6 +281,15 @@ TEST("sidebar: channels outside the relevant days go under \"N more channels\"")
     h.settings.relevantDays = 14;
     h.sh->applySettings();
     CHECK(h.sidebar().hiddenChannels() == 0);
+    // Shown for this workspace only: a switch (its collapsed set coming in)
+    // folds them back.
+    h.settings.relevantDays = 1;
+    h.sh->applySettings();
+    pump();
+    CHECK(h.sidebar().hiddenChannels() == 0);
+    h.sidebar().setCollapsed({});
+    pump();
+    CHECK(h.sidebar().hiddenChannels() == hidden);
 }
 
 TEST("sidebar: \"Show only unread conversations\" keeps the unread, the open and the starred") {
@@ -411,6 +435,33 @@ TEST("sidebar: under unreads-only a drafted row's unread change rebuilds nothing
     CHECK(h.sidebar().rowState(random).bold);
     CHECK(h.sidebar().rebuildCount() == rebuilds); // listed either way: restyled in place
     CHECK_STR(h.sidebar().rowState(random).section, "Drafts");
+}
+
+TEST("sidebar: hidden, a peer's new status waits for the show; then one rebuild") {
+    Harness       h;
+    const ConvRef mira = h.conv("D0MIRA");
+    REQUIRE(h.sidebar().rowState(mira).exists);
+    const model::UserRef peer = h.store.conversation(mira).dmUser;
+    h.sidebar().setWindowShown(false); // hidden to the tray
+    const int rebuilds             = h.sidebar().rebuildCount();
+    h.store.user(peer).statusEmoji = "palm_tree"; // part of the row's shape
+    h.store.usersChanged(peer);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds);
+    h.store.user(peer).statusEmoji = "coffee";
+    h.store.usersChanged(peer);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds);
+    h.sidebar().setWindowShown(true);
+    CHECK(h.sidebar().rebuildCount() == rebuilds + 1);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds + 1);
+    CHECK(h.sidebar().rowState(mira).exists);
+    // Shown, the same change rebuilds as before.
+    h.store.user(peer).statusEmoji = "palm_tree";
+    h.store.usersChanged(peer);
+    pump();
+    CHECK(h.sidebar().rebuildCount() == rebuilds + 2);
 }
 
 TEST("sidebar: selecting a row below the fold keeps the scroll position") {
@@ -934,8 +985,8 @@ TEST("canvas: reads formatted until clicked into, then edits its markdown there"
     CHECK_FALSE(cp.body().visible());
     // The reading view's text: headings, list items and table cells
     // without their markdown.
-    std::vector<ui::View *>         texts;
-    std::function<void(ui::View *)> walk = [&](ui::View *v) {
+    std::vector<ui::View *>    texts;
+    prim::Fn<void(ui::View *)> walk = [&](ui::View *v) {
         if (v->role() == ui::Role::Text)
             texts.push_back(v);
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -1034,13 +1085,54 @@ TEST("canvas: an edit replaces the document; \"Delete canvas\" goes back to \"Ad
     CHECK_FALSE(cp.menuButton()->visible());
 }
 
+// Issue #200: a save the sign-in can never make retried every 2.5 s, so
+// the 5 s error banner came back for good.
+TEST("canvas: an edit this sign-in can't make goes read-only, no retries, one banner") {
+    Harness h;
+    h.backend.canvasEditError = "not_allowed_token_type";
+    h.sh->showCanvas(true);
+    shell::CanvasPage &cp = h.sh->canvasPage();
+    REQUIRE(until([&] { return !cp.body().empty(); }));
+    cp.body().setText("Just this");
+    h.sh->showCanvas(false); // a tab switch saves
+    REQUIRE(until([&] { return h.sh->errorBanner()->visible(); }));
+    CHECK_STR(h.sh->errorBanner()->text(), "Canvas edit failed: not_allowed_token_type");
+    CHECK(cp.notice()->visible());
+    CHECK_FALSE(cp.body().enabled());
+    const int edits = h.backend.canvasEdits;
+    CHECK(edits >= 1);
+    h.sh->hideError(); // the banner's close button
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+    // Past an autosave delay: nothing goes out again, the banner stays closed.
+    until([] { return false; }, 3000);
+    CHECK(h.backend.canvasEdits == edits);
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+}
+
+TEST("canvas: a failing save retries without raising the banner again") {
+    Harness h;
+    h.backend.canvasEditError = "internal_error";
+    h.sh->showCanvas(true);
+    shell::CanvasPage &cp = h.sh->canvasPage();
+    REQUIRE(until([&] { return !cp.body().empty(); }));
+    cp.body().setText("Just this");
+    h.sh->showCanvas(false);
+    REQUIRE(until([&] { return h.sh->errorBanner()->visible(); }));
+    CHECK_FALSE(cp.notice()->visible()); // still editable: it retries
+    const int edits = h.backend.canvasEdits;
+    h.sh->hideError();
+    REQUIRE(until([&] { return h.backend.canvasEdits > edits; }, 4000));
+    pump();
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+}
+
 TEST("header: the members popup lists the channel's people, sorted, me marked") {
     Harness h;
     h.sh->header().openMembers({900, 40, 40, 28});
     pump();
     ui::Popup *p = h.win->topPopup();
     REQUIRE(p != nullptr);
-    std::function<bool(ui::View *, std::string_view)> has = [&](ui::View *v, std::string_view s) {
+    prim::Fn<bool(ui::View *, std::string_view)> has = [&](ui::View *v, std::string_view s) {
         if (v->accessibleName() == s)
             return true;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -1248,7 +1340,7 @@ TEST("thread panel: the header buttons; the broadcast tick only where the servic
 
 #ifdef MSGA_HAVE_MESSAGES
 namespace {
-ui::View *findView(ui::View *v, const std::function<bool(ui::View *)> &match) {
+ui::View *findView(ui::View *v, const prim::Fn<bool(ui::View *)> &match) {
     if (match(v))
         return v;
     for (size_t i = 0; i < v->childCount(); ++i)
@@ -1626,6 +1718,158 @@ TEST("composer: @ lists people and @channel & co.; a pick is a pill that sends t
     REQUIRE(c.pickList() != nullptr);
     CHECK_STR(c.pickList()->item(0).title, "@channel");
     CHECK_STR(c.pickList()->item(0).subtitle, "Notify everyone in this channel");
+}
+
+TEST("mention rank: a name's start, then a later word, then inside a word") {
+    namespace m                  = screens::mention;
+    // As FoldedUser keeps them: label, handle, real name, profile name.
+    const std::string_view tomas = "tomás ferreira\ntomas.f\n\n";
+    CHECK(m::matchTier(tomas, "") == m::Tier::Start);
+    CHECK(m::matchTier(tomas, "tom") == m::Tier::Start);
+    CHECK(m::matchTier(tomas, "ferr") == m::Tier::Word);
+    CHECK(m::matchTier(tomas, "f") == m::Tier::Word); // the handle's "f" after the dot
+    CHECK(m::matchTier(tomas, "rreir") == m::Tier::Inside);
+    CHECK(m::matchTier(tomas, "zed") == m::Tier::None);
+    // Two words: as typed, or each starting a word ("Last First" names).
+    CHECK(m::matchTier(tomas, "tomás fer") == m::Tier::Start);
+    CHECK(m::matchTier(tomas, "ferreira tom") == m::Tier::Word);
+    CHECK(m::matchTier(tomas, "tom zed") == m::Tier::None);
+    CHECK(m::matchTier(tomas, "ás fe") == m::Tier::Inside);
+    CHECK(m::wholeWord(tomas, "ferreira"));
+    CHECK(m::wholeWord(tomas, "tomas"));
+    CHECK(!m::wholeWord(tomas, "ferr"));
+}
+
+TEST("mention rank: tier first, then score, then name; the cap comes after") {
+    namespace m = screens::mention;
+    std::vector<std::string> labels;
+    for (int i = 0; i < 60; ++i)
+        labels.push_back("p" + std::to_string(100 + i));
+    std::vector<m::Candidate> c;
+    for (int i = 0; i < 60; ++i)
+        c.push_back({model::UserRef(i), m::Tier::Inside, i, labels[size_t(i)]});
+    c[59].tier  = m::Tier::Start; // the last one in roster order
+    c[58].tier  = m::Tier::Word;
+    c[58].score = 1000;
+    c[3].score  = 59; // ties p159's score: the name decides
+    m::rank(c, 50);
+    REQUIRE(c.size() == 50);
+    CHECK(c[0].user == 59);
+    CHECK(c[1].user == 58);
+    CHECK(c[2].user == 3);
+    CHECK(c[3].user == 57);
+    CHECK(c[49].user == 11); // 57 down to 11, p103 having moved up
+}
+
+TEST("composer: @ ranks people whose name starts with the query above a later word") {
+    Harness h;
+    auto   &c = h.composer();
+    c.edit().focus();
+    // Ravi Desai starts with "r", Sam Rivera's surname does; the rest only
+    // hold an "r" (Mira, Priya, Tomás Ferreira) and come after them.
+    c.edit().insertText("@r");
+    pump();
+    const shell::PickList *p = c.pickList();
+    REQUIRE(p != nullptr);
+    std::vector<std::string> people; // @everyone and @here hold an "r" too
+    for (size_t i = 0; i < p->count(); ++i)
+        if (p->item(i).kind == shell::PickList::Item::Kind::Mention)
+            people.push_back(p->item(i).title);
+    REQUIRE(people.size() >= 3);
+    CHECK_STR(people[0], "@Ravi Desai");
+    CHECK_STR(people[1], "@Sam Rivera");
+}
+
+TEST("composer: @first last keeps the list open and narrows it by the surname") {
+    Harness h;
+    auto   &c = h.composer();
+    c.edit().focus();
+    c.edit().insertText("hey @mira oka");
+    pump();
+    shell::PickList *p = c.pickList();
+    REQUIRE(p != nullptr);
+    CHECK_STR(p->item(0).title, "@Mira Okafor");
+    p->confirm();
+    pump();
+    CHECK_STR(c.edit().text(), "hey @Mira Okafor ");
+    CHECK_STR(c.mrkdwn(), "hey <@U0MIRA> ");
+    // Nobody holds both words: plain text, no list.
+    c.edit().clear();
+    c.edit().insertText("cc @mira please");
+    pump();
+    CHECK(c.pickList() == nullptr);
+    // Nor after a word that isn't a mention.
+    c.edit().clear();
+    c.edit().insertText("mira oka");
+    pump();
+    CHECK(c.pickList() == nullptr);
+}
+
+TEST("composer: people picked from the @ list before rank higher") {
+    Harness    h;
+    auto      &c     = h.composer();
+    const auto where = [&](const char *title) {
+        c.edit().clear();
+        c.edit().insertText("@");
+        pump();
+        const shell::PickList *p = c.pickList();
+        if (!p)
+            return -1;
+        for (size_t i = 0; i < p->count(); ++i)
+            if (p->item(i).title == title)
+                return int(i);
+        return -1;
+    };
+    c.edit().focus();
+    const int before = where("@Yuki Tanaka");
+    REQUIRE(before > 3);
+    // Picked a few times: up the list.
+    for (int i = 0; i < 4; ++i) {
+        c.edit().clear();
+        c.edit().insertText("@yuki");
+        pump();
+        REQUIRE(c.pickList() != nullptr);
+        CHECK_STR(c.pickList()->item(0).title, "@Yuki Tanaka");
+        c.pickList()->confirm();
+        pump();
+    }
+    CHECK(h.settings.mentionUsage["U0YUKI"] == 4);
+    CHECK(where("@Yuki Tanaka") < before);
+}
+
+TEST("composer: the @ list asks for the channel's members once, and ranks them up") {
+    Harness h;
+    h.backend.holdMembers = true;
+    h.backend.membersOnly = {h.store.findUser("U0YUKI")}; // the channel's only member
+    auto      &c          = h.composer();
+    const auto where      = [&](const char *title) {
+        const shell::PickList *p = c.pickList();
+        if (!p)
+            return -1;
+        for (size_t i = 0; i < p->count(); ++i)
+            if (p->item(i).title == title)
+                return int(i);
+        return -1;
+    };
+    c.edit().focus();
+    c.edit().insertText("@");
+    pump();
+    REQUIRE(c.pickList() != nullptr);
+    REQUIRE(h.backend.heldMembers != nullptr);
+    const int before      = where("@Yuki Tanaka");
+    auto      held        = std::move(h.backend.heldMembers);
+    h.backend.heldMembers = nullptr;
+    // More keys while they load: no second request.
+    c.edit().insertText("y");
+    pump();
+    c.edit().clear();
+    c.edit().insertText("@");
+    pump();
+    CHECK(h.backend.heldMembers == nullptr);
+    REQUIRE(before > 3);
+    // They come while the list is open: it re-ranks.
+    held();
+    REQUIRE(until([&] { return where("@Yuki Tanaka") < before; }));
 }
 
 TEST("composer: @ lists user groups, and a pick is a subteam pill") {
@@ -2376,6 +2620,7 @@ TEST("pickers: the emoji picks and skin tone are kept in Settings") {
     pump();
     REQUIRE(!h.settings.emojiRecent.empty());
     CHECK_STR(h.settings.emojiRecent.front(), "wave");
+    CHECK(h.settings.emojiUsage["wave"] == 1);
     // A new shell starts from what was saved.
     h.settings.emojiRecent = {"rocket"};
     h.sh.reset();
@@ -2384,6 +2629,8 @@ TEST("pickers: the emoji picks and skin tone are kept in Settings") {
     pump();
     CHECK(ep2->skinTone() == 4);
     CHECK(ep2->cellCount() > 0 && ep2->cellName(0) == "rocket");
+    ep2->pick("wave::skin-tone-5");
+    CHECK(h.settings.emojiUsage["wave"] == 2);
     h.win->closeAllPopups();
     pump();
 }

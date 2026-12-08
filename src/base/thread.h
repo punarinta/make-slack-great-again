@@ -21,7 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <vector>
 
@@ -163,7 +163,7 @@ public:
     Thread(const Thread &)            = delete;
     Thread &operator=(const Thread &) = delete;
 
-    bool start(std::function<void()> fn, size_t stackBytes = kThreadStack);
+    bool start(prim::Fn<void()> fn, size_t stackBytes = kThreadStack);
     void join();
     // It runs on unjoined and ends on its own; this object is free again.
     void detach();
@@ -198,7 +198,7 @@ public:
 
     // Dropped once stopped. A task is destroyed on its worker, outside any
     // lock of the pool.
-    void post(std::function<void()> task, bool front = false);
+    void post(prim::Fn<void()> task, bool front = false);
     void stop();
     // Parked workers measure against the new time (tests shorten it).
     void setIdleMs(int ms);
@@ -217,7 +217,7 @@ private:
     const Options                        _opt;
     mutable Mutex                        _mutex;
     CondVar                              _wake; // a task was posted, stop, or the idle time changed
-    std::deque<std::function<void()>>    _queue;
+    std::deque<prim::Fn<void()>>         _queue;
     std::vector<std::unique_ptr<Worker>> _workers; // alive; a retiring one detaches itself
     int                                  _idleMs;
     int                                  _parked   = 0;

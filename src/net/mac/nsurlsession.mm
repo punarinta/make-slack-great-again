@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include <mutex>
+#include "prim/fn.h"
 
 @interface MsgaNoRedirect : NSObject <NSURLSessionTaskDelegate>
 @end
@@ -147,6 +148,10 @@ std::string reason(NSError *e) {
             return "cancelled";
         case NSURLErrorTimedOut:
             return "timeout";
+        case NSURLErrorCannotParseResponse:
+            // What an answer cut off mid-head gives (the peer closed): the
+            // posix client's name for it, so both platforms treat it alike.
+            return "protocol: truncated head";
         case NSURLErrorCannotFindHost:
         case NSURLErrorDNSLookupFailed:
             why = "dns";
@@ -190,10 +195,10 @@ enum class Wait { Done, Cancelled, TimedOut };
 // Whoever sets `cancel` must also signal `sem`. `tick`, when set, runs
 // every kSliceMs while the wait goes on.
 Wait waitFor(
-    dispatch_semaphore_t         sem,
-    int64_t                      deadline,
-    const std::atomic<bool>     &cancel,
-    const std::function<void()> &tick = {}
+    dispatch_semaphore_t     sem,
+    int64_t                  deadline,
+    const std::atomic<bool> &cancel,
+    const prim::Fn<void()>  &tick = {}
 ) {
     for (;;) {
         if (cancel.load())
@@ -505,7 +510,7 @@ void perform(
         [task resume];
         // The task's counters (thread-safe properties) between the waits'
         // slices: the body only arrives whole, in the completion block.
-        std::function<void()> tick;
+        prim::Fn<void()> tick;
         if (progress)
             tick = [task, &progress] {
                 const int64_t got = task.countOfBytesReceived;

@@ -43,7 +43,7 @@
 #include "base/process.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -84,7 +84,7 @@ public:
     void setPromptNote(std::string note) { _promptNote = std::move(note); }
 
     // done(sessionId, error): sessionId empty on failure, error then says why.
-    using Done = std::function<void(std::string sessionId, std::string error)>;
+    using Done = prim::Fn<void(std::string sessionId, std::string error)>;
 
     // A new background session in `cwd` whose first turn is `prompt`. Claude's
     // multiple-choice question tool is turned off: from msga a question must
@@ -155,7 +155,7 @@ public:
     // it left running is ended too (leftoverProcesses), so nothing it started
     // goes on or wakes it again. `done` runs once all that is over (the worker
     // is waited for up to 10 s).
-    void stop(const std::string &sessionId, const std::string &cwd, std::function<void()> done);
+    void stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done);
 
     // Delete background session `sessionId` the way Claude Code's own `claude
     // rm <short>` does: its worker is ended (running or not), its worktree
@@ -167,15 +167,15 @@ public:
     // job is `jobId` ("" = the one named after the session): a `/clear` gives
     // the job's worker another session id.
     void remove(
-        const std::string                       &sessionId,
-        const std::string                       &jobId,
-        const std::string                       &cwd,
-        std::function<void(std::string refusal)> done
+        const std::string                  &sessionId,
+        const std::string                  &jobId,
+        const std::string                  &cwd,
+        prim::Fn<void(std::string refusal)> done
     );
 
     // `claude auth status`: a claude.ai login and an API key (from the
     // environment or settings) both count. Takes a fraction of a second.
-    void checkLogin(std::function<void(Login)> done);
+    void checkLogin(prim::Fn<void(Login)> done);
 
     // The full session id of background job `shortId` (from its state.json).
     std::string sessionIdForShort(std::string_view shortId) const;
@@ -185,7 +185,7 @@ public:
     // only to initialize: no model call, no session saved, no MCP servers
     // started. Empty on failure. `account` is the login it reports.
     void listCommands(
-        const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account account)> done
+        const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account account)> done
     );
 
 private:
@@ -195,30 +195,29 @@ private:
     void addStartSettings(std::vector<std::string> &args) const;
     // The CLI with `args` run to its end on a worker (base::run); done(result)
     // on the loop, unless the Launcher is gone by then.
-    void spawn(
-        std::vector<std::string> args, base::RunOptions o, std::function<void(base::RunResult)> done
-    );
+    void
+    spawn(std::vector<std::string> args, base::RunOptions o, prim::Fn<void(base::RunResult)> done);
     // Runs the CLI with `args` (stdout and stderr merged, no stdin, 60 s at
     // most): done(code, output); code -1 when it didn't start or was killed.
     void
-         run(std::vector<std::string>                          args,
-             const std::string                                &cwd,
-             std::function<void(int code, std::string output)> done);
+         run(std::vector<std::string>                     args,
+             const std::string                           &cwd,
+             prim::Fn<void(int code, std::string output)> done);
     // Runs `args` (a --bg launch of a new session) and reports the session id
     // the CLI backgrounded, or the error it printed.
     void runNewSession(std::vector<std::string> args, const std::string &cwd, Done done);
     void waitStopped(
-        const std::string    &sessionId,
-        std::vector<int64_t>  pids,
-        int                   attemptsLeft,
-        std::function<void()> then
+        const std::string   &sessionId,
+        std::vector<int64_t> pids,
+        int                  attemptsLeft,
+        prim::Fn<void()>     then
     );
     // `jobId` "" = the job named after the session.
     void reapLeftovers(
-        const std::string &sessionId, std::function<void()> done, const std::string &jobId = {}
+        const std::string &sessionId, prim::Fn<void()> done, const std::string &jobId = {}
     );
     // `fn` on the loop in `ms`, unless the Launcher is gone by then.
-    void later(int ms, std::function<void()> fn);
+    void later(int ms, prim::Fn<void()> fn);
 
     plat::App            &_app;
     std::string           _claudePath;

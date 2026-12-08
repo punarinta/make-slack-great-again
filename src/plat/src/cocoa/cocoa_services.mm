@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "prim/fn.h"
 
 using plat::EventType;
 using plat::cocoa::CocoaApp;
@@ -583,7 +584,7 @@ void CocoaApp::onInstanceData(int fd) {
 // ── file panels ─────────────────────────────────────────────────────────────
 
 void CocoaApp::showFileDialog(
-    const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
+    const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb
 ) {
     ensureLaunched();
     @autoreleasepool {
@@ -638,7 +639,7 @@ void CocoaApp::showFileDialog(
 #endif
 
         auto alive = _alive;
-        auto done  = std::make_shared<std::function<void(std::vector<std::string>)>>(std::move(cb));
+        auto done  = std::make_shared<prim::Fn<void(std::vector<std::string>)>>(std::move(cb));
         void (^finish)(NSModalResponse) = ^(NSModalResponse r) {
           // Standardised: the panel resolves /var and /tmp to /private/...
           // for files it selected, where every other API (NSTemporaryDirectory,

@@ -247,6 +247,15 @@ const text::Layout *Label::layoutFor(float w) {
             std::swap(_layoutW, _x->altW);
             return _layout.get();
         }
+        // Without a line limit nothing is cut, and only the line breaks
+        // depend on the width: break the shaped text again (a window or
+        // splitter drag over long messages), no reshaping.
+        if (_maxLines == 0 && !_layout->truncated()) {
+            _layout->rewrap(w + slack);
+            _layoutW = w;
+            dropAlt();
+            return _layout.get();
+        }
     }
     std::unique_ptr<text::Layout> prev  = _layoutScale == scale ? std::move(_layout) : nullptr;
     const float                   prevW = _layoutW;

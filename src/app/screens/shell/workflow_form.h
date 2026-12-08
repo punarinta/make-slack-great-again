@@ -21,7 +21,7 @@
 #include "screens/common/context.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -37,7 +37,7 @@ bool formNeedsSlack(const model::Form &form);
 // Shows `form` from `ctx`'s backend. done() once it is over: submitted to
 // the end (sent = true) or dismissed (false).
 ui::Popup *showWorkflowForm(
-    screens::Context &ctx, ui::Window &w, model::Form form, std::function<void(bool sent)> done
+    screens::Context &ctx, ui::Window &w, model::Form form, prim::Fn<void(bool sent)> done
 );
 
 } // namespace shell

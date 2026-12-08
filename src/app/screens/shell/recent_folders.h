@@ -6,7 +6,7 @@
 #include "screens/shell/settings.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,10 +42,10 @@ bumped(std::vector<Entry> list, std::string_view path, int64_t now, int cap = kM
 // work in, most recently used first (a tie keeps the remembered order), those
 // `exists` rejects left out, at most `cap`.
 std::vector<Choice> rank(
-    const std::vector<Entry>                       &remembered,
-    const std::vector<SessionFolder>               &sessions,
-    const std::function<bool(const std::string &)> &exists,
-    int                                             cap = kMax
+    const std::vector<Entry>                  &remembered,
+    const std::vector<SessionFolder>          &sessions,
+    const prim::Fn<bool(const std::string &)> &exists,
+    int                                        cap = kMax
 );
 
 // Where a new session with teammate `role` starts: the folder last picked for
@@ -54,9 +54,9 @@ std::string teammateFolder(const Settings &s, const std::string &role, const std
 // The nearest folder `exists` accepts: `path` itself, else its closest parent
 // that does; `home` when the walk gets to home or the root first.
 std::string existingFolder(
-    std::string_view                                path,
-    const std::string                              &home,
-    const std::function<bool(const std::string &)> &exists
+    std::string_view                           path,
+    const std::string                         &home,
+    const prim::Fn<bool(const std::string &)> &exists
 );
 // `missing` is no folder any more: gone from the recent ones, and the
 // defaults that were it (a teammate's, the last one) are `instead` now.

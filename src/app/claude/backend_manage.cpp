@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -237,7 +238,7 @@ void Backend::removeIfOwned(
     const std::string              &cwd,
     bool                            background,
     const std::shared_ptr<Cleanup> &cleanup,
-    std::function<void()>           otherwise
+    prim::Fn<void()>                otherwise
 ) {
     if (_launchedHere.count(sessionId)) {
         removeOwned(sessionId, jobId, cwd, background, cleanup);
@@ -249,7 +250,7 @@ void Backend::removeIfOwned(
         std::string              sessionId, jobId, cwd;
         bool                     background = false, owned = false;
         std::shared_ptr<Cleanup> cleanup;
-        std::function<void()>    otherwise;
+        prim::Fn<void()>         otherwise;
         std::vector<Candidate>   candidates;
         std::vector<std::string> launched;
         Paths                    paths;
@@ -429,7 +430,7 @@ void Backend::release(const std::shared_ptr<Cleanup> &cleanup) {
 
 // ── Finding sessions ────────────────────────────────────────────────────────
 
-void Backend::findAgentSessions(std::function<void(std::vector<FoundSession>)> done) {
+void Backend::findAgentSessions(prim::Fn<void(std::vector<FoundSession>)> done) {
     _host->catalog([this, alive = _alive, done](std::vector<CatalogEntry> entries) {
         if (!*alive)
             return;
@@ -585,7 +586,7 @@ void Backend::saveProfile() const {
         file::writeAtomic(profilePath(), w.str(), 0600);
 }
 
-void Backend::loadMyProfile(std::function<void(MyProfile)> done) {
+void Backend::loadMyProfile(prim::Fn<void(MyProfile)> done) {
     const model::User u = meUser();
     MyProfile         p;
     p.displayName = u.displayName;
@@ -1039,7 +1040,7 @@ void Backend::searchTexts(Tracked &t, std::vector<SearchText> &out) {
     }
 }
 
-void Backend::search(std::string query, std::function<void(std::vector<SearchHit>)> done) {
+void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
     // What every session shows is gathered here, unrendered; its Markdown is
     // rendered (as the lists render it) and matched on a worker.
     struct Session {

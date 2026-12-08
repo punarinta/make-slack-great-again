@@ -13,7 +13,7 @@
 #include "screens/shell/demo/tour_script.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 
 namespace fake {
@@ -48,7 +48,7 @@ public:
     void start();
 
 private:
-    using Done = std::function<void()>;
+    using Done = prim::Fn<void()>;
 
     void runNext();
     void run(const TourStep &step, Done done);

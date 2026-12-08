@@ -139,6 +139,23 @@ TEST("vlist: scrolling to the end re-pins; scrolling up unpins") {
     CHECK(near(l.yOf(0), 0) && l.list->anchor().index == 0);
 }
 
+TEST("vlist: End jumps to the exact bottom with an unmeasured tall last row") {
+    ListWin l(10000);
+    l.list->scrollToItem(400, ui::VirtualList::ItemAlign::Start, false);
+    l.frame();
+    l.rows.h.back() = 900;
+    l.list->itemsChanged(9999, 1);
+    l.frame();
+    REQUIRE(l.list->viewFor(9999) == nullptr);
+    l.list->setClickFocus(true);
+    l.click(120, 120);
+    l.key(plat::Key::End);
+    l.frame();
+    CHECK(l.list->lastVisible() == 9999);
+    CHECK(near(l.yOf(9999) + 900, l.list->height()));
+    CHECK(l.list->pinned());
+}
+
 TEST("vlist: animated jump to a far item ends exactly aligned") {
     ListWin l(10000);
     l.list->scrollToItem(2000, ui::VirtualList::ItemAlign::Center, true);
@@ -295,6 +312,143 @@ TEST("scroll: ScrollView clamps, ensureVisible, scrollbar drag") {
     w.move(296, 400);
     w.release();
     CHECK(sv->scrollOffset() == 800);
+}
+
+TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor keeps End") {
+    Win   w(400, 340);
+    auto *panes = w.root().add<ui::View>();
+    panes->style().row().flex(1);
+    auto *left  = panes->add<ui::ScrollView>();
+    auto *right = panes->add<ui::ScrollView>();
+    for (auto *pane : {left, right}) {
+        pane->setClickFocus(true);
+        pane->style().flex(1);
+        for (int i = 0; i < 20; ++i)
+            pane->content()->add<Box>(10, 50);
+    }
+    auto *edit = w.root().add<ui::TextEdit>();
+    edit->style().height(40);
+    edit->setText("first line\nsecond line");
+    w.frame();
+
+    w.click(100, 100);
+    CHECK(left->focused());
+    w.move(300, 100);
+    hooks().injectScroll(w.native(), 0, 1);
+    REQUIRE(w.until([&] { return right->scrollOffset() > 20; }));
+    CHECK(right->focused());
+    right->stopScrolling();
+    const float afterWheel = right->scrollOffset();
+    w.key(plat::Key::PageDown);
+    REQUIRE(w.until([&] { return right->scrollOffset() > afterWheel + 100; }));
+    right->stopScrolling();
+    CHECK(left->scrollOffset() == 0);
+
+    w.move(100, 100);
+    using Phase = plat::ScrollPhase;
+    hooks().injectPhasedScroll(w.native(), 0, 0, Phase::Begin);
+    hooks().injectPhasedScroll(w.native(), 0, 60, Phase::Update);
+    hooks().injectPhasedScroll(w.native(), 0, 0, Phase::End);
+    w.frame();
+    CHECK(left->focused());
+    left->stopScrolling();
+    const float afterGesture = left->scrollOffset();
+    w.key(plat::Key::Down);
+    REQUIRE(w.until([&] { return left->scrollOffset() > afterGesture + 10; }));
+    w.key(plat::Key::End);
+    CHECK(left->scrollOffset() == left->contentExtent() - left->height());
+    w.key(plat::Key::Home);
+    CHECK(left->scrollOffset() == 0);
+
+    edit->focus();
+    edit->setSelection(2, 2);
+    w.move(300, 100);
+    hooks().injectScroll(w.native(), 0, 1);
+    w.frame();
+    right->stopScrolling();
+    const float beforeEnd = right->scrollOffset();
+    w.key(plat::Key::End);
+    CHECK(edit->focused());
+    CHECK(edit->caret() == 10);
+    CHECK(near(right->scrollOffset(), beforeEnd));
+    w.key(plat::Key::Home);
+    CHECK(edit->caret() == 0);
+    CHECK(near(right->scrollOffset(), beforeEnd));
+}
+
+TEST("scroll: wheel selects keyboard navigation while the editor keeps its caret") {
+    Win   w(400, 340);
+    auto *panes = w.root().add<ui::View>();
+    panes->style().row().flex(1);
+    auto *left  = panes->add<ui::ScrollView>();
+    auto *right = panes->add<ui::ScrollView>();
+    left->setClickFocus(true);
+    for (auto *pane : {left, right}) {
+        pane->style().flex(1);
+        for (int i = 0; i < 20; ++i)
+            pane->content()->add<Box>(10, 50);
+    }
+    auto *edit = w.root().add<ui::TextEdit>();
+    edit->style().height(40);
+    edit->setText("first line\nsecond line");
+    w.frame();
+    edit->focus();
+    edit->setSelection(2, 2);
+
+    w.move(300, 100);
+    hooks().injectScroll(w.native(), 0, 1);
+    REQUIRE(w.until([&] { return right->scrollOffset() > 20; }));
+    right->stopScrolling();
+    const float afterWheel = right->scrollOffset();
+    REQUIRE(edit->focused());
+    w.key(plat::Key::PageDown);
+    REQUIRE(w.until([&] { return right->scrollOffset() > afterWheel + 100; }));
+    right->stopScrolling();
+    const float afterPage = right->scrollOffset();
+    w.key(plat::Key::Up);
+    REQUIRE(w.until([&] { return right->scrollOffset() < afterPage - 10; }));
+    right->stopScrolling();
+    const float afterArrow = right->scrollOffset();
+    CHECK(left->scrollOffset() == 0);
+    CHECK(edit->caret() == 2);
+
+    w.key(plat::Key::End);
+    CHECK(edit->caret() == 10);
+    CHECK(near(right->scrollOffset(), afterArrow));
+    w.key(plat::Key::Home);
+    CHECK(edit->caret() == 0);
+    CHECK(near(right->scrollOffset(), afterArrow));
+
+    // Typing goes back to editing the field and clears the wheel's target.
+    w.key(plat::Key::Z);
+    CHECK(edit->text().starts_with("zfirst"));
+    w.key(plat::Key::Down);
+    CHECK(edit->caret() > 11);
+    CHECK(near(right->scrollOffset(), afterArrow));
+
+    // An ordinary scroller can take wheel focus independently of click focus.
+    left->focus();
+    hooks().injectScroll(w.native(), 0, 1);
+    w.frame();
+    REQUIRE(right->focused());
+    w.key(plat::Key::End);
+    CHECK(right->atEnd());
+    w.key(plat::Key::Home);
+    CHECK(right->scrollOffset() == 0);
+}
+
+TEST("scroll: a button in a plain scroll view leaves the editor focused") {
+    Win   w(400, 340);
+    auto *edit = w.root().add<ui::TextEdit>();
+    edit->style().height(40);
+    auto *sv = w.root().add<ui::ScrollView>();
+    sv->style().flex(1);
+    auto *button = sv->content()->add<ui::Button>("Press");
+    w.frame();
+    edit->focus();
+    const ui::RectF r = button->windowRect();
+    w.click(r.x + r.w / 2, r.y + r.h / 2);
+    CHECK(edit->focused());
 }
 
 TEST("scroll: a thin thumb grabs only on itself and keeps its width") {

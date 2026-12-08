@@ -163,6 +163,50 @@ bool writeAtomic(std::string_view path, std::string_view data, int mode, bool du
     return ok;
 }
 
+bool PartWriter::openPart() {
+    const HANDLE h = CreateFileW(
+        widePath(_part).c_str(),
+        GENERIC_WRITE,
+        0,
+        nullptr,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    _h = reinterpret_cast<intptr_t>(h); // INVALID_HANDLE_VALUE is -1 too
+    return h != INVALID_HANDLE_VALUE;
+}
+
+bool PartWriter::putPart(const char *data, size_t n) {
+    const HANDLE h = reinterpret_cast<HANDLE>(_h);
+    while (n) {
+        DWORD w = 0;
+        if (!WriteFile(h, data, DWORD(std::min<size_t>(n, 1u << 30)), &w, nullptr) || !w)
+            return false;
+        data += w;
+        n -= w;
+    }
+    return true;
+}
+
+bool PartWriter::closePart(bool durable) {
+    if (_h == -1)
+        return false;
+    const HANDLE h  = reinterpret_cast<HANDLE>(_h);
+    bool         ok = !durable || FlushFileBuffers(h);
+    ok              = CloseHandle(h) && ok;
+    _h              = -1;
+    return ok;
+}
+
+bool PartWriter::renamePart() {
+    return MoveFileExW(
+        widePath(_part).c_str(),
+        widePath(_path).c_str(),
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+    );
+}
+
 bool exists(std::string_view path) {
     return GetFileAttributesW(widePath(path).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
@@ -287,6 +331,37 @@ bool dotName(const char *n) {
     return n[0] == '.' && (!n[1] || (n[1] == '.' && !n[2]));
 }
 } // namespace
+
+bool PartWriter::openPart() {
+    _h = ::open(_part.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode_t(_mode));
+    return _h >= 0;
+}
+
+bool PartWriter::putPart(const char *data, size_t n) {
+    while (n) {
+        const ssize_t w = ::write(int(_h), data, n);
+        if (w < 0 && errno == EINTR)
+            continue;
+        if (w <= 0)
+            return false;
+        data += w;
+        n -= size_t(w);
+    }
+    return true;
+}
+
+bool PartWriter::closePart(bool durable) {
+    if (_h < 0)
+        return false;
+    bool ok = !durable || ::fsync(int(_h)) == 0;
+    ok      = ::close(int(_h)) == 0 && ok;
+    _h      = -1;
+    return ok;
+}
+
+bool PartWriter::renamePart() {
+    return ::rename(_part.c_str(), _path.c_str()) == 0;
+}
 
 bool overwrite(std::string_view path, std::string_view data) {
     const std::string p(path);
@@ -475,6 +550,43 @@ bool isRealDir(std::string_view path) {
     return ::lstat(std::string(path).c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 #endif
+
+PartWriter::PartWriter(std::string path, int mode)
+    : _path(std::move(path)), _part(_path + ".part"), _mode(mode) {}
+
+PartWriter::~PartWriter() {
+    if (_done)
+        return;
+    closePart(false);
+    if (_opened)
+        remove(_part);
+}
+
+bool PartWriter::write(const char *data, size_t n) {
+    if (_failed || _done)
+        return false;
+    if (!_opened) {
+        _opened = true;
+        makeDirs(dirName(_part));
+        _failed = !openPart();
+    }
+    _failed = _failed || !putPart(data, n);
+    return !_failed;
+}
+
+bool PartWriter::commit(bool durable) {
+    if (_done)
+        return false;
+    if (!_opened && !write("", 0)) // nothing came: an empty file
+        return false;
+    const bool ok = !_failed && closePart(durable) && renamePart();
+    if (!ok) {
+        closePart(false);
+        remove(_part);
+    }
+    _done = true;
+    return ok;
+}
 
 bool copy(std::string_view from, std::string_view to) {
     // Attachments are small enough to hold once; atomic so a failed copy

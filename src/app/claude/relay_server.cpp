@@ -20,26 +20,15 @@ using namespace relay;
 
 namespace {
 
-int64_t nowMs() {
-    return base::nowMicros() / 1000;
-}
-
 // A transcript not found is looked for again after this long (each look
 // lists every project folder).
 constexpr int64_t kMissRetryMs = 10'000;
 // A small file (a job's state, a report) bigger than this isn't one.
 constexpr int64_t kSmallMax    = 1 << 20;
 
-uint64_t unhex(std::string_view s) {
-    uint64_t v = 0;
-    for (char c : s)
-        v = (v << 4) | uint64_t(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0');
-    return v;
-}
-
 // An attached file's name as given, made safe to be one in a folder.
 std::string safeName(std::string_view name) {
-    std::string out(file::baseName(name));
+    std::string out = plainSpaces(file::baseName(name));
     for (char &c : out)
         if (c == '/' || c == '\\' || static_cast<unsigned char>(c) < 0x20)
             c = '_';

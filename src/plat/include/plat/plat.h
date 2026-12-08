@@ -16,11 +16,12 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace plat {
@@ -349,6 +350,14 @@ enum class EventType : uint8_t {
     NetworkChanged, // online = the new state; re-check App::networkOnline()
     Suspending,     // the system is about to sleep (best effort, may not arrive)
     Resumed,        // woke from sleep: sockets are probably dead, reconnect
+
+    // macOS: the app menu's "Settings…" (Cmd+,). Show the app's settings.
+    SettingsRequested,
+    // macOS: the app menu's "About <app>". Show the app's own About page.
+    AboutRequested,
+    AppMenuItem, // one of App::setAppMenuItems' items chosen (id = MenuItem::id)
+    // New types go last: the port contract's PORT_EV_* follow this order
+    // and only grow at the end (a minor ABI bump).
 };
 
 struct Event {
@@ -370,7 +379,8 @@ struct Event {
     uint32_t    scancode = 0;
     uint32_t    mods     = 0;
     bool        repeat   = false;
-    std::string text; // TextInput / TextPreedit / Drop(text) — UTF-8
+    std::string text;                   // TextInput / TextPreedit / Drop(text) — UTF-8
+    int         deleteBefore       = 0; // TextInput: code points to delete before the caret first
     int         preeditCursorBegin = -1, preeditCursorEnd = -1; // byte offsets, -1 = hidden
     std::vector<std::string> uris; // Drop: file:// URIs (local files) or other URIs
 
@@ -468,6 +478,12 @@ public:
     // Same, with a token from an event (Wayland needs one to raise a window
     // on user request; elsewhere it is ignored).
     virtual void   activateWithToken(std::string_view token) { activate(); }
+    // Raise + focus without the Wayland re-map activate() does to recover a
+    // minimised window: the compositor opens the recreated toplevel on the
+    // current workspace, so that path moves the window. In-place cannot
+    // un-minimise, and whether it focuses is up to the compositor's
+    // xdg-activation policy. Identical to activate() everywhere else.
+    virtual void   activateInPlace() { activate(); }
 
     // Keep the window above other windows ("Pin window on top"): the X11
     // _NET_WM_STATE_ABOVE state, HWND_TOPMOST, NSFloatingWindowLevel.
@@ -500,12 +516,12 @@ public:
     // whole title bar.
     virtual double titleBarHeight() const { return 0; }
 
-    virtual void setCursor(Cursor c)                          = 0;
-    virtual void setHitTest(std::function<HitArea(Point)> fn) = 0;
+    virtual void setCursor(Cursor c)                     = 0;
+    virtual void setHitTest(prim::Fn<HitArea(Point)> fn) = 0;
     // Only meaningful for Decorations::System on Wayland: false when the
     // compositor refused server-side decorations (GNOME), in which case the
     // app has to draw its own — the backend never draws any.
-    virtual bool hasSystemDecorations() const                 = 0;
+    virtual bool hasSystemDecorations() const            = 0;
 
     virtual void setTextInput(const TextInputState &s) = 0;
 
@@ -658,6 +674,14 @@ struct FileDialogResult {
     enum class Status : uint8_t { Chosen, Cancelled, Unavailable };
     Status                   status = Status::Cancelled;
     std::vector<std::string> paths; // non-empty exactly when Chosen
+
+    // Chosen with these paths; none = Cancelled.
+    static FileDialogResult of(std::vector<std::string> paths) {
+        FileDialogResult r;
+        r.status = paths.empty() ? Status::Cancelled : Status::Chosen;
+        r.paths  = std::move(paths);
+        return r;
+    }
 };
 
 enum class StandardDir : uint8_t {
@@ -712,7 +736,7 @@ public:
     // nothing.
     virtual bool hasWindows() const { return true; }
 
-    void setEventHandler(std::function<void(const Event &)> fn) { _handler = std::move(fn); }
+    void setEventHandler(prim::Fn<void(const Event &)> fn) { _handler = std::move(fn); }
 
     virtual std::unique_ptr<Window> createWindow(const WindowDesc &desc) = 0;
 
@@ -725,16 +749,16 @@ public:
     virtual void pump(int timeoutMs) = 0;
 
     // Thread-safe: queue fn to run on the loop thread and wake the loop.
-    virtual void post(std::function<void()> fn) = 0;
+    virtual void post(prim::Fn<void()> fn) = 0;
 
-    virtual TimerId addTimer(int intervalMs, bool repeat, std::function<void()> fn) = 0;
-    virtual void    cancelTimer(TimerId id)                                         = 0;
+    virtual TimerId addTimer(int intervalMs, bool repeat, prim::Fn<void()> fn) = 0;
+    virtual void    cancelTimer(TimerId id)                                    = 0;
 
     // POSIX backends only (returns 0 elsewhere): call fn with the ready
     // FdEvents whenever fd becomes readable/writable. The seam the socket
     // layer plugs into.
-    virtual uint64_t watchFd(int fd, uint32_t events, std::function<void(uint32_t)> fn) = 0;
-    virtual void     unwatchFd(uint64_t id)                                             = 0;
+    virtual uint64_t watchFd(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn) = 0;
+    virtual void     unwatchFd(uint64_t id)                                        = 0;
 
     // Calls fn on the loop thread soon after something in the directory
     // `path` changes: an entry added, removed, renamed or written to (not in
@@ -743,9 +767,8 @@ public:
     // watchFd, or on a timer of its own where watchFd has no fds), nothing
     // elsewhere; a port build asks the port (port_watch_dir), which may merge
     // changes and not name them. Unwatching an ended watch does nothing.
-    virtual uint64_t
-                 watchDirectory(std::string_view path, std::function<void(const DirChange &)> fn);
-    virtual void unwatchDirectory(uint64_t id);
+    virtual uint64_t watchDirectory(std::string_view path, prim::Fn<void(const DirChange &)> fn);
+    virtual void     unwatchDirectory(uint64_t id);
 
     // Clipboard. Setting is synchronous; reading is asynchronous because on
     // Wayland and X11 the data lives in another process. The callback always
@@ -755,14 +778,14 @@ public:
     virtual void
     setClipboard(std::vector<DataItem> items, Selection sel = Selection::Clipboard) = 0;
     virtual void requestClipboard(
-        std::string_view                                mime,
-        std::function<void(std::optional<std::string>)> cb,
-        Selection                                       sel = Selection::Clipboard
+        std::string_view                           mime,
+        prim::Fn<void(std::optional<std::string>)> cb,
+        Selection                                  sel = Selection::Clipboard
     ) = 0;
     // The MIME types currently offered, normalised to the standard names
     // above where a native format maps to one.
     virtual void requestClipboardMimes(
-        std::function<void(std::vector<std::string>)> cb, Selection sel = Selection::Clipboard
+        prim::Fn<void(std::vector<std::string>)> cb, Selection sel = Selection::Clipboard
     ) {
         post([cb = std::move(cb)] { cb({}); });
     }
@@ -783,6 +806,27 @@ public:
 
     // Null when this desktop has no status area we can use.
     virtual std::unique_ptr<Tray> createTray() { return nullptr; }
+
+    // macOS: the app's own commands in the app menu, under "Settings…"
+    // (Action, Separator and Submenu items); a choice comes as AppMenuItem.
+    // Each call replaces the last set. Ignored elsewhere.
+    virtual void setAppMenuItems(std::vector<MenuItem> items) { (void)items; }
+    // macOS: the app's own menus in the menu bar, between the app menu and
+    // Window: one Submenu item per menu (its label the title), any kinds
+    // below it (Checkbox shows a tick); a choice comes as AppMenuItem. Each
+    // call replaces the last set. Ignored elsewhere.
+    virtual void setMenuBarMenus(std::vector<MenuItem> menus) { (void)menus; }
+    // macOS: the Help menu, last in the menu bar (AppKit adds its search
+    // field): a Submenu item, its label the title; a choice comes as
+    // AppMenuItem. Each call replaces the last. Ignored elsewhere.
+    virtual void setHelpMenu(MenuItem menu) { (void)menu; }
+    // macOS: the standard menu items in the app's language (UTF-8); an empty
+    // one keeps its English title. Ignored elsewhere.
+    struct MenuTitles {
+        std::string about, settings, hide, hideOthers, showAll, quit; // the app menu
+        std::string window, minimize, zoom, fullScreen;               // Window
+    };
+    virtual void setMenuTitles(const MenuTitles &titles) { (void)titles; }
 
     virtual bool notificationsAvailable() const { return false; }
     // `id` (caller-chosen, > 0) is what NotificationActivated/Closed carry
@@ -843,7 +887,7 @@ public:
     // On Linux without a FileChooser portal this runs zenity/kdialog when
     // installed ($PLAT_FILE_DIALOG_FALLBACK, see freedesktop/file_dialog.h).
     virtual void
-    showFileDialog(const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb) {
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) {
         post([cb = std::move(cb)] { cb({}); });
     }
     // The same dialog, telling "cancelled" from "no dialog here". For apps
@@ -851,8 +895,7 @@ public:
     // answers Unavailable at once instead of trying helper programs, unless
     // $PLAT_FILE_DIALOG_FALLBACK names one. Same threading contract as above.
     // Default: showFileDialog(), empty = Cancelled.
-    virtual void
-    showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb);
+    virtual void showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb);
     // Paths leaving plat (standardDir, file dialogs, drops) use '/' on every
     // OS (C:/Users/… on Windows); paths passed in may use either separator.
     virtual std::string standardDir(StandardDir d) const {
@@ -883,9 +926,9 @@ protected:
 private:
     struct DirWatches; // the default watchDirectory's (core/dir_watch.cpp)
 
-    std::function<void(const Event &)> _handler;
-    AppInfo                            _info;
-    std::unique_ptr<DirWatches>        _dirWatchState;
+    prim::Fn<void(const Event &)> _handler;
+    AppInfo                       _info;
+    std::unique_ptr<DirWatches>   _dirWatchState;
 };
 
 } // namespace plat

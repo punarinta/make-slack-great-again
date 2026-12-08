@@ -7,7 +7,7 @@
 #include "app/slack/credentials.h"
 #include "net/net.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace plat {
@@ -22,7 +22,7 @@ class OAuthFlow {
 public:
     // done(creds, error): error "" on success; "cancelled" is not an error
     // the UI shows. Other errors are Slack's codes or a sentence.
-    using Done = std::function<void(Credentials creds, std::string error)>;
+    using Done = prim::Fn<void(Credentials creds, std::string error)>;
 
     OAuthFlow(plat::App &app, net::Client &client, AppConfig config);
     ~OAuthFlow(); // no callback afterwards

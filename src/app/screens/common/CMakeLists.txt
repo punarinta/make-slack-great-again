@@ -10,6 +10,7 @@ add_library(msga_screens_common STATIC
     custom_theme.cpp
     tag_badge.cpp
     user_search.cpp
+    mention_rank.cpp
     downloads.cpp
     file_badge.cpp
     file_dialogs.cpp

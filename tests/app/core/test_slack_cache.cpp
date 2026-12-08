@@ -137,6 +137,7 @@ void coldStart() {
     });
     e.store.setAiTranscript("F1", "Hello there", "OpenAI"); // "Transcribe with AI"
     e.store.setThreadMuted(general, model::parseTs("1700000002.000000"), true);
+    e.store.setThreadHidden(general, model::parseTs("1700000002.000000"), true, 42);
     e.store.setDraft(general, 0, "half a thought", {"/tmp/a.txt"});
 }
 
@@ -181,6 +182,9 @@ TEST("slack cache: a cold start writes it, a warm start shows it before the netw
     CHECK_STR(e.store.emojiFor("yay").image, "https://e/party.png");
     REQUIRE(e.store.myGroups.size() == 1);
     CHECK(e.store.threadMuted(e.conv("C1"), model::parseTs("1700000002.000000")));
+    CHECK(e.store.threadHidden(e.conv("C1"), model::parseTs("1700000002.000000")));
+    REQUIRE(e.store.hiddenThreadMarks().size() == 1);
+    CHECK(e.store.hiddenThreadMarks()[0].value == 42); // the newest reply it was hidden at
     REQUIRE(e.store.aiTranscript("F1") != nullptr);
     CHECK_STR(e.store.aiTranscript("F1")->text, "Hello there");
     CHECK_STR(e.store.aiTranscript("F1")->by, "OpenAI");
@@ -737,6 +741,75 @@ TEST("slack cache: a users.list under a day old stands in; a warm start lists no
     REQUIRE(pumpUntil([&] { return !e.store.user(e.c("D2").dmUser).placeholder; }, 3000));
     CHECK_STR(e.store.displayName(e.conv("D2")), "New Hire");
     CHECK(count("users.list") == 0);
+    wipe();
+}
+
+// Slack's listings still carry a closed IM: the close is ours to remember.
+TEST("slack cache: a DM closed here stays closed across restarts until something newer comes") {
+    if (!haveServer())
+        return;
+    wipe();
+    {
+        Env e;
+        set(R"({"conversations.close": {"ok": true}})");
+        REQUIRE(e.connect());
+        REQUIRE(e.c("D1").member);
+        e.be->leave(e.conv("D1"));
+        REQUIRE(pumpUntil([&] { return count("conversations.close") == 1; }));
+    }
+    {
+        Env e(false); // users.conversations still lists D1
+        REQUIRE(e.warm);
+        REQUIRE(e.connect());
+        CHECK_FALSE(e.c("D1").member);
+    }
+    // A message came while away: the listing's latest is past the close.
+    set(R"({"users.conversations": {"ok": true, "channels": [
+              {"id": "C1", "name": "general", "is_channel": true, "is_member": true},
+              {"id": "D1", "is_im": true, "user": "UMIRA", "latest": "4000000000.000100"}],
+            "response_metadata": {"next_cursor": ""}}})");
+    {
+        Env e(false);
+        REQUIRE(e.connect());
+        CHECK(e.c("D1").member);
+    }
+    set(kWorkspace); // no latest again: reopened, it isn't closed again
+    set(R"({"client.counts": {"ok": true, "channels": [], "mpims": [], "ims": []}})");
+    {
+        Env e(false);
+        REQUIRE(e.connect());
+        CHECK(e.c("D1").member);
+        // Closed again; client.counts then shows a newer message: open at once.
+        e.be->leave(e.conv("D1"));
+        REQUIRE(pumpUntil([&] { return count("conversations.close") == 2; }));
+        CHECK_FALSE(e.c("D1").member);
+        set(R"({"client.counts": {"ok": true, "channels": [], "mpims": [], "ims": [
+                  {"id": "D1", "latest": "4000000000.000200", "dm_count": 1}]}})");
+        REQUIRE(pumpUntil([&] { return e.c("D1").member; }, 5000));
+    }
+    {
+        Env e(false); // ...and stays open across a restart
+        REQUIRE(e.connect());
+        CHECK(e.c("D1").member);
+    }
+    wipe();
+}
+
+// Slack refused the close: the DM is back and nothing is remembered.
+TEST("slack cache: a refused close is forgotten") {
+    if (!haveServer())
+        return;
+    wipe();
+    {
+        Env e;
+        set(R"({"conversations.close": {"ok": false, "error": "not_allowed"}})");
+        REQUIRE(e.connect());
+        e.be->leave(e.conv("D1"));
+        REQUIRE(pumpUntil([&] { return count("conversations.close") >= 1 && e.c("D1").member; }));
+    }
+    Env e(false);
+    REQUIRE(e.connect());
+    CHECK(e.c("D1").member);
     wipe();
 }
 

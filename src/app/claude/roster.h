@@ -170,13 +170,26 @@ struct JobStateCache {
     Files bySession; // by sessions/<pid>.json path
 };
 
+// Which session processes live, as the host last said, for a scan that must
+// not ask the host itself (in a sandbox that is a flatpak-spawn round trip,
+// too slow for the UI thread): `asked` the pids the answer covered, `alive`
+// those of them alive (both sorted). A pid not asked yet counts as alive
+// until it is. The scan leaves the pids it looked for in `wanted` (sorted),
+// for the caller to ask about off the UI thread.
+struct HostAlive {
+    std::vector<int64_t> asked, alive, wanted;
+};
+
 // Every session currently listed by the two directories. Interactive sessions
 // whose process is gone are left out (their pid file is stale). `live`: also
 // every live process's own entry (sessions/<pid>.json, interactive sessions
 // and background workers alike). `jobs`: the files read before, kept (and
-// pruned) there.
+// pruned) there. `hostAlive`: liveness from there, not asked (see HostAlive).
 std::vector<SessionInfo> scanSessions(
-    const Paths &paths, std::vector<SessionInfo> *live = nullptr, JobStateCache *jobs = nullptr
+    const Paths              &paths,
+    std::vector<SessionInfo> *live      = nullptr,
+    JobStateCache            *jobs      = nullptr,
+    HostAlive                *hostAlive = nullptr
 );
 
 // Whether Claude Code trusts `dir` — background sessions refuse untrusted

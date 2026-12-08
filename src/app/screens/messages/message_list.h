@@ -31,6 +31,9 @@
 //  - opening a conversation lands on its first unread message (a third down
 //    the viewport), or where it was left when it was shown before;
 //  - Settings → Threads "Inline": a reply bar expands the thread under it;
+//  - "Hide thread" (Store::setThreadHidden): the message stays, without its
+//    reply bar and inline replies, until a newer reply comes or "Show
+//    thread" on it;
 //  - Block Kit headers, dividers, images and tables (tables: at most ten
 //    rows, "Open full table"), shared-message cards, canvas cards, PDF
 //    previews; link previews' "×" (Remove preview / Hide preview);
@@ -43,7 +46,7 @@
 #include "app/screens/messages/context_fwd.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <utility>
@@ -80,8 +83,8 @@ public:
 
     // The workspace's first load (no conversations yet) —
     // the loading state even with no conversation shown.
-    void setWaiting(bool on);
-    bool waiting() const { return _waiting; }
+    void setWaiting(bool on, bool connectionLost = false);
+    bool waiting() const { return _workspaceState != State::None; }
 
     // Settings → Threads changed (Context::threadsInline): inline threads
     // close; the rows are rebuilt.
@@ -104,7 +107,8 @@ public:
         bool     operator==(const TextPos &o) const { return ts == o.ts && offset == o.offset; }
     };
     bool        hasSelection() const;
-    std::string selectedText() const; // the messages' texts, '\n' between them
+    bool        selectionCovers(Ts ts) const; // the selection reaches message ts
+    std::string selectedText() const; // include author and time when copying multiple messages
     void        clearSelection();
     void        select(TextPos anchor, TextPos focus);
     // The position under a window point (ts 0: not over message text).
@@ -115,16 +119,16 @@ public:
     // Scroll so the message is visible (search hits, permalinks); `flash`
     // briefly highlights it.
     void scrollToMessage(Ts ts, bool animated = true, bool flash = true);
-    // A search result: scrollToMessage, or — while the
-    // conversation's first page is still loading — once it is in. A target
-    // that page doesn't have is dropped; so is one the loaded list lacks.
-    void jumpTo(Ts ts);
+    // Reveal an exact timestamp after layout and any pending load. If an
+    // adjacent history page or the thread refresh lacks it, call onMissing.
+    void jumpTo(Ts ts, prim::Fn<void()> onMissing = {});
+    void cancelJump();
 
     // "Reply in thread" from the toolbar or menu (default: Context::openThread).
-    std::function<void(ConvRef, Ts)> onReply;
+    prim::Fn<void(ConvRef, Ts)> onReply;
     // "Edit message" on one's own message; unset = no Edit item. The shell's
     // composer handles the editing itself.
-    std::function<void(ConvRef, Ts)> onEdit;
+    prim::Fn<void(ConvRef, Ts)> onEdit;
 
     ui::VirtualList &list() { return *_list; }
 
@@ -140,7 +144,7 @@ public:
     std::string              itemLabel(size_t i) const; // Day: "Today"; Divider: "3 replies"
     // What the empty list shows, and its text (the hint under the ring, or
     // "No messages yet").
-    enum class State : uint8_t { None, Loading, Empty };
+    enum class State : uint8_t { None, Loading, Reconnecting, Empty };
     State              state() const;
     std::string        stateText() const;
     const std::string &typingText() const;
@@ -149,7 +153,7 @@ public:
     void               setTypingRow(bool on);
 
     // ── Internal (rows) ─────────────────────────────────────────────────────
-    Context              &ctx() { return _ctx; }
+    Context              &ctx() const { return _ctx; }
     const model::Message *message(Ts ts) const;
     void                  rowHovered(MessageRow *row, bool on);
     void                  rowMade(MessageRow *row);
@@ -160,10 +164,12 @@ public:
     MessageRow           *toolbarRow() const { return _toolbarRow; }
     // The toolbar's one-click reactions (Context::quickReactions), a button each.
     ui::View             *quickReactionBar() const { return _tbQuick; }
+    // The toolbar's Reply in thread (Open thread on a read-only agent thread).
+    ui::View             *replyButton() const;
     // Tests: how many times a message row was (re)bound so far.
     int                   rowBinds() const { return _rowBinds; }
     bool                  flashing(Ts ts) const { return ts == _flashTs; }
-    void                  openMenu(Ts ts, ui::PointF windowPos);
+    bool                  openMenu(Ts ts, ui::PointF windowPos, const std::string &link = {});
     // The menus as data, and what their items do (tests drive these). Items,
     // order, wording and icons are in message_list.cpp.
     enum MenuId : int {
@@ -197,6 +203,10 @@ public:
         kDeleteFile, // "Delete image…" / "Delete file…"
         kAllowAsker, // agent thread links (Context::agentLink)
         kUnlinkAgent,
+        kAddReaction,
+        kCopySelection, // "Copy selected text": shown while text is selected
+        kHideThread,    // Store::setThreadHidden
+        kShowThread,
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };
@@ -225,6 +235,9 @@ public:
     void pressButton(Ts ts, const model::Button &button, ui::PointF windowPos);
     void showToast(const std::string &text, int ms, ui::PointF windowPos);
     void reply(Ts ts);
+    // The thread item a message offers — kReply, kOpenThread, or 0 (none):
+    // the menu's first item and the toolbar's Reply in thread.
+    int  replyItem(const model::Message &m) const;
     // "Mark unread": what the message's read cursor is — 0 for the
     // conversation's (a top-level message, a thread's root, a reply also
     // sent to the channel), else the thread's root (a reply).
@@ -234,6 +247,9 @@ public:
     // ── Internal (rows): state the rows read and the actions they take ─────
     void               applySelection(MessageRow &row) const;
     bool               threadOpen(Ts root) const; // its reply bar says "Close thread"
+    // The conversation's list (not the thread panel) leaves out this root's
+    // thread: hidden (Store::threadHidden).
+    bool               threadHiddenHere(Ts root) const;
     bool               inlineOpen(Ts root) const { return has(_inlineThreads, root); }
     void               replyBarClicked(Ts root);
     // Link previews off (Settings), or dismissed with the "×".
@@ -247,7 +263,7 @@ public:
     bool               unfurlExpanded(Ts ts, int attachment) const;
     void               toggleUnfurl(Ts ts, int attachment);
     void               openFileViewer(Ts ts, const std::string &path);
-    void               openHtmlFile(const model::File &f);
+    void               openFile(const model::File &f);
     void               openCanvas(const model::File &f);
     // A canvas card's preview HTML (null while loading, *state -1 if it
     // failed); the cards showing it are bound again when it arrives.
@@ -279,6 +295,9 @@ private:
     void toggleQuickReaction(const std::string &name);
     void placeFileBar();
     bool applyJump();
+    void finishJumpPage();
+    // Rows whose thread was hidden or shown since the last look are bound again.
+    void hiddenThreadsChanged();
 
 public:
     std::vector<Ts> threadRoots(Ts except) const; // for "Move to thread…"
@@ -336,7 +355,7 @@ private:
     std::vector<std::string>   _quickNames;  // what _tbQuick's buttons are for
     std::vector<std::string>   _quickImages; // and their pictures (Store::EmojiGlyph::image)
     ui::Clickable             *_tbEmoji = nullptr, *_tbForward = nullptr, *_tbMore = nullptr;
-    class ActionButton        *_tbSave = nullptr, *_tbAgent = nullptr;
+    class ActionButton        *_tbReply = nullptr, *_tbSave = nullptr, *_tbAgent = nullptr;
     ui::View                  *_fileBar = nullptr, *_fileView = nullptr; // the hovered file
     class ActionButton        *_fbReact = nullptr;
     Ts                         _fileTs  = 0;
@@ -346,6 +365,7 @@ private:
     std::shared_ptr<char>      _alive; // guards timers and backend callbacks
     ConvRef                    _conv = model::kNoConv;
     Ts                         _root = 0, _markedTs = 0, _flashTs = 0, _jumpTs = 0;
+    prim::Fn<void()>           _jumpMissing;
     uint32_t                   _observer  = 0;
     plat::TimerId              _edgeTimer = 0, _flashTimer = 0, _usersTimer = 0;
     // The Store revisions the rows were last bound against (usersChanged).
@@ -354,7 +374,13 @@ private:
     int                        _rowBinds  = 0;
     uint32_t                   _bodyEpoch = 0;
     MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
-    bool                       _loadingOlder = false, _loadingThread = false, _waiting = false;
+    bool                       _loadingOlder = false, _loadingThread = false;
+    uint64_t                   _historyLoad = 0, _threadLoad = 0;
+    bool                       _refreshingThread = false;
+    State                      _workspaceState   = State::None;
+    // The hidden threads' roots as last drawn, at this Store local revision.
+    std::vector<Ts>            _hiddenRoots;
+    uint64_t                   _seenLocalRev = 0;
     // Selection.
     TextPos                    _selAnchor, _selFocus;
     bool                       _selDragging = false;

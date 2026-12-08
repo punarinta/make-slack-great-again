@@ -50,6 +50,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 namespace plat::wl {
 
@@ -129,6 +130,9 @@ public:
     // xdg_activation_v1.activate with a token someone handed us (a launcher,
     // a notification click, a second instance); empty = activate().
     void                 activateWithToken(std::string_view token) override;
+    // activate() without the hide/show re-map, so the window stays on its
+    // workspace (see plat::Window::activateInPlace).
+    void                 activateInPlace() override;
     // Wayland never tells a client where its window is, nor lets it choose
     // (WindowDesc::position is ignored too): the compositor places windows.
     std::optional<Point> position() const override { return std::nullopt; }
@@ -137,7 +141,7 @@ public:
     // (wl_surface.enter/leave), else the primary monitor (see monitors()).
     uint64_t             monitor() const override;
     void                 setCursor(Cursor c) override;
-    void   setHitTest(std::function<HitArea(Point)> fn) override { _hitTest = std::move(fn); }
+    void   setHitTest(prim::Fn<HitArea(Point)> fn) override { _hitTest = std::move(fn); }
     bool   hasSystemDecorations() const override { return _serverDecorations; }
     void   setTextInput(const TextInputState &s) override;
     void   setDropAction(DropAction a) override { dropReply = a; }
@@ -154,7 +158,7 @@ public:
     // Since the last Frame, a frame callback came: the compositor paces the
     // next one. Otherwise (nothing presented, first frame) WlApp paces it.
     bool        callbackPaced() const { return _callbackPaced; }
-    HitArea     hitTestAt(Point p) const { return _hitTest ? _hitTest(p) : HitArea::Client; }
+    HitArea     hitTestAt(Point p) const;
     Cursor      cursorAt(Point p) const;
     int         cursorScale() const; // integer scale for wl_cursor theme images
     void        outputGone(Output *o);
@@ -196,6 +200,8 @@ private:
     void destroyRole();
     void pruneBuffers();
     Size clampToMin(Size s) const;
+    // The xdg-activation token dance shared by activate() and activateInPlace().
+    void requestActivationToken();
 
     wl_surface                  *_surface    = nullptr;
     xdg_surface                 *_xdgSurface = nullptr;
@@ -243,9 +249,9 @@ private:
     ShmBuffer                              *_painting = nullptr; // between beginPaint and endPaint
     ShmBuffer                              *_newest   = nullptr; // last presented
 
-    Cursor                        _cursor = Cursor::Arrow;
-    std::function<HitArea(Point)> _hitTest;
-    TextInputState                _textInput;
+    Cursor                   _cursor = Cursor::Arrow;
+    prim::Fn<HitArea(Point)> _hitTest;
+    TextInputState           _textInput;
 };
 
 // The loop, openUrl and testHooks(): linux_services::PosixServicesApp.
@@ -262,10 +268,9 @@ public:
 
     void setClipboard(std::vector<DataItem> items, Selection sel) override;
     void requestClipboard(
-        std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+        std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
     ) override;
-    void
-    requestClipboardMimes(std::function<void(std::vector<std::string>)> cb, Selection sel) override;
+    void requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) override;
     bool startDrag(Window &source, const DragDesc &drag) override;
 
     // darkMode(), tray, notifications, badge: linux_services::ServicesApp.
@@ -378,13 +383,11 @@ public:
     // Reads everything the peer writes into a pipe, off the loop; `ask` hands
     // the pipe's write end to the peer (wl_data_offer.receive and friends).
     void   receive(
-        const std::function<void(int)>                 &ask,
-        int                                             timeoutMs,
-        std::function<void(std::optional<std::string>)> done
+        prim::FnRef<void(int)> ask, int timeoutMs, prim::Fn<void(std::optional<std::string>)> done
     );
 
     // Dispatches only queue q (blocking, bounded) until pred holds.
-    bool dispatchQueueUntil(wl_event_queue *q, const std::function<bool()> &pred, int ms);
+    bool dispatchQueueUntil(wl_event_queue *q, prim::FnRef<bool()> pred, int ms);
 
 #ifdef PLAT_TEST_HOOKS
     // ── test hooks (wl_testhooks.cpp) ───────────────────────────────────────
@@ -529,13 +532,13 @@ public:
 
     uint64_t _nextTransfer = 1;
     struct Transfer {
-        int                                             fd    = -1;
-        uint64_t                                        watch = 0;
-        TimerId                                         timer = 0;
-        std::shared_ptr<const std::string>              out; // writing
-        size_t                                          off = 0;
-        std::string                                     in; // reading
-        std::function<void(std::optional<std::string>)> done;
+        int                                        fd    = -1;
+        uint64_t                                   watch = 0;
+        TimerId                                    timer = 0;
+        std::shared_ptr<const std::string>         out; // writing
+        size_t                                     off = 0;
+        std::string                                in; // reading
+        prim::Fn<void(std::optional<std::string>)> done;
     };
     std::map<uint64_t, Transfer> _transfers;
     void                         finishTransfer(uint64_t id, bool ok);

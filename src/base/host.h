@@ -32,6 +32,11 @@ namespace base::host {
 // host, or a test standing in for one: what everything here is for.
 bool sandboxed();
 
+// In a Flatpak sandbox at all (/.flatpak-info), host access or not: the
+// release binary run by a Flatpak that ships it unmodified (FlatPark's),
+// which then leaves updating and its launcher to Flatpak. False in tests.
+bool inFlatpak();
+
 // In a Flatpak sandbox the user has taken the host away from (flatpak
 // override, Flatseal): programs then run in the sandbox, where there is no
 // claude, git or browser, and the features that need them say so.

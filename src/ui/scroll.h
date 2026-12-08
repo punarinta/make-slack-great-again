@@ -5,11 +5,14 @@
 
 #include "ui/view.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <vector>
 
 namespace ui {
+
+// Pixels one wheel notch scrolls (a ScrollArea, a TextEdit's own scroll).
+inline constexpr float kWheelStep = 50;
 
 // ── ScrollArea ──────────────────────────────────────────────────────────────
 // Vertical scrolling input and chrome, shared by ScrollView and VirtualList:
@@ -36,10 +39,13 @@ public:
     // Relative / absolute scrolling; animated honours reduced motion.
     void         scrollBy(float dy, bool animated = false);
     virtual void scrollTo(float y, bool animated = false);
+    virtual void scrollToBottom(bool animated = false);
     void         stopScrolling(); // cancels glide/fling
+    // Lists that load more content above their first row can opt out of Home.
+    void         setHomeKeyEnabled(bool on) { _homeKeyEnabled = on; }
 
     // After every offset change (load older history near the top, etc.).
-    std::function<void()> onScroll;
+    prim::Fn<void()> onScroll;
 
     // An overlay thumb for lists instead of the default bar: a fixed
     // 4 px pill in one colour (no hover widening or darkening), full height,
@@ -79,7 +85,8 @@ private:
     float  _glideLeft = 0, _velocity = 0, _dragGrab = 0;
     Anim   _anim     = Anim::None;
     bool   _barHover = false, _dragging = false;
-    C      _thinColor = C::None; // setThinThumb; None = the default bar
+    bool   _homeKeyEnabled = true;
+    C      _thinColor      = C::None; // setThinThumb; None = the default bar
 };
 
 // ── ScrollView ──────────────────────────────────────────────────────────────
@@ -175,7 +182,7 @@ public:
     // Animated jumps glide the last ~viewport of distance even from far away
     // (a far jump lands near the target first), honouring reduced motion.
     void scrollToItem(int index, ItemAlign a = ItemAlign::Start, bool animated = true);
-    void scrollToBottom(bool animated = false);
+    void scrollToBottom(bool animated = false) override;
     bool pinned() const { return _pinned; } // stuck to the bottom
 
     int   firstVisible() const; // -1 when empty

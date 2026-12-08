@@ -23,6 +23,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 @class PlatWindowDelegate;
 @class PlatFrameTarget;
@@ -154,7 +155,7 @@ public:
     bool                 setPosition(Point logical) override;
     uint64_t             monitor() const override;
     void                 setCursor(Cursor c) override;
-    void   setHitTest(std::function<HitArea(Point)> fn) override { hitTest = std::move(fn); }
+    void   setHitTest(prim::Fn<HitArea(Point)> fn) override { hitTest = std::move(fn); }
     bool   hasSystemDecorations() const override { return decorations == Decorations::System; }
     void   setTextInput(const TextInputState &s) override;
     void   requestFrame() override;
@@ -180,23 +181,23 @@ public:
         return _front >= 0 ? _surfaces[_front].surface : nullptr;
     }
 
-    CocoaApp                     *app;
-    NSWindow                     *window   = nil;
-    PlatView                     *view     = nil;
-    PlatWindowDelegate           *delegate = nil;
-    Decorations                   decorations;
-    std::function<HitArea(Point)> hitTest;
-    TextInputState                textInput;
-    bool                          framePending     = false;
-    CFAbsoluteTime                frameRequestedAt = 0; // oldest unanswered requestFrame
-    bool                          pointerInside    = false;
-    bool                          swallowUp[5]     = {};               // press was non-client
-    DropAction                    dropReply        = DropAction::Copy; // answer to DropEnter/Move
+    CocoaApp                *app;
+    NSWindow                *window   = nil;
+    PlatView                *view     = nil;
+    PlatWindowDelegate      *delegate = nil;
+    Decorations              decorations;
+    prim::Fn<HitArea(Point)> hitTest;
+    TextInputState           textInput;
+    bool                     framePending     = false;
+    CFAbsoluteTime           frameRequestedAt = 0; // oldest unanswered requestFrame
+    bool                     pointerInside    = false;
+    bool                     swallowUp[5]     = {};               // press was non-client
+    DropAction               dropReply        = DropAction::Copy; // answer to DropEnter/Move
     // The press/drag that a startDrag() from a PointerDown/Move handler
     // hands to AppKit's drag session; cleared on release.
-    NSEvent                      *lastMouseEvent   = nil;
-    uint32_t                      dragActions      = 0;     // of the running startDrag session
-    bool                          dragging         = false; // a startDrag session is running
+    NSEvent                 *lastMouseEvent   = nil;
+    uint32_t                 dragActions      = 0;     // of the running startDrag session
+    bool                     dragging         = false; // a startDrag session is running
 
 private:
     void startFrameClock();
@@ -255,18 +256,17 @@ public:
     void                    run() override;
     void                    quit() override;
     void                    pump(int timeoutMs) override;
-    void                    post(std::function<void()> fn) override { _core.post(std::move(fn)); }
-    TimerId  addTimer(int intervalMs, bool repeat, std::function<void()> fn) override;
-    void     cancelTimer(TimerId id) override;
-    uint64_t watchFd(int fd, uint32_t events, std::function<void(uint32_t)> fn) override;
-    void     unwatchFd(uint64_t id) override;
+    void                    post(prim::Fn<void()> fn) override { _core.post(std::move(fn)); }
+    TimerId                 addTimer(int intervalMs, bool repeat, prim::Fn<void()> fn) override;
+    void                    cancelTimer(TimerId id) override;
+    uint64_t                watchFd(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn) override;
+    void                    unwatchFd(uint64_t id) override;
 
     void setClipboard(std::vector<DataItem> items, Selection sel) override;
     void requestClipboard(
-        std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+        std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
     ) override;
-    void
-    requestClipboardMimes(std::function<void(std::vector<std::string>)> cb, Selection sel) override;
+    void requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) override;
     bool startDrag(Window &source, const DragDesc &drag) override;
 
     std::unique_ptr<Tray> createTray() override;
@@ -285,9 +285,8 @@ public:
     bool claimSingleInstance(std::string_view key, const std::vector<std::string> &args) override;
     bool registerUrlScheme(std::string_view scheme) override;
     std::optional<bool> networkOnline() const override { return _online; }
-    void                showFileDialog(
-        const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
-    ) override;
+    void
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) override;
     std::string              standardDir(StandardDir d) const override;
     SystemSettings           systemSettings() const override;
     std::vector<std::string> preferredLanguages() const override;
@@ -329,7 +328,14 @@ public:
     void onFrameFallback();
     void onFd(uint64_t id, uint32_t events);
     void onThemeChanged();
-    void requestQuit(); // Cmd+Q / Dock "Quit" / logout: QuitRequested
+    void requestQuit();                  // Cmd+Q / Dock "Quit" / logout: QuitRequested
+    void requestSettings();              // the app menu's "Settings…": SettingsRequested
+    void requestAbout();                 // the app menu's "About …": AboutRequested
+    void appMenuItemChosen(uint32_t id); // AppMenuItem
+    void setAppMenuItems(std::vector<MenuItem> items) override;
+    void setMenuBarMenus(std::vector<MenuItem> menus) override;
+    void setHelpMenu(MenuItem menu) override;
+    void setMenuTitles(const MenuTitles &titles) override;
     // The NSApplication launch (menu bar, Dock icon, activation) happens on
     // first need — a window, tray, dialog or pump — so a second instance
     // that only calls claimSingleInstance() and exits never shows up in the
@@ -378,11 +384,11 @@ private:
 #endif
 
     struct FdWatch {
-        CFFileDescriptorRef           cf        = nullptr;
-        CFRunLoopSourceRef            src       = nullptr;
-        CFOptionFlags                 callbacks = 0;
-        std::function<void(uint32_t)> fn;
-        std::unique_ptr<FdInfo>       info;
+        CFFileDescriptorRef      cf        = nullptr;
+        CFRunLoopSourceRef       src       = nullptr;
+        CFOptionFlags            callbacks = 0;
+        prim::Fn<void(uint32_t)> fn;
+        std::unique_ptr<FdInfo>  info;
     };
 
     core::LoopCore              _core;

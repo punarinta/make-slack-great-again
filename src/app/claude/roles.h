@@ -22,7 +22,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -70,9 +70,9 @@ std::string subagentsJson(const std::vector<Role> &roles);
 // noted when merely named, too ("spawn a marketer"), since nothing else tells
 // Claude they exist — a stray "our marketer said" only costs a note it ignores.
 std::string teammateNote(
-    std::string_view                                        prompt,
-    const std::function<const Role *(std::string_view id)> &find,
-    const std::vector<Role>                                &byName = {}
+    std::string_view                               prompt,
+    prim::FnRef<const Role *(std::string_view id)> find,
+    const std::vector<Role>                       &byName = {}
 );
 // `prompt` without the note, as the transcript has it back.
 std::string withoutTeammateNote(std::string_view prompt);

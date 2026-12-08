@@ -11,7 +11,7 @@
 
 #include "screens/shell/overview_page.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -28,8 +28,8 @@ public:
 
     // A message row: jump to the message (in its thread, for a reply). The
     // conversation name on a card: the conversation.
-    std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
-    std::function<void(model::ConvRef)>                                 onOpenChannel;
+    prim::Fn<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
+    prim::Fn<void(model::ConvRef)>                                 onOpenChannel;
 
     // Tests: what the page shows.
     size_t      cardCount() const { return _cards.size(); }
@@ -44,10 +44,17 @@ private:
     void rebuild() override;
     void resolvePreviews();
     void onChange(const model::Change &ch) override;
+    // True when the Store's saved list is still the one the cards show
+    // (same items, same order), so one card can be redone alone.
+    bool sameList() const;
+    void refreshCardsSoon(model::ConvRef conv, model::Ts ts);
+    void refreshCards();
 
     std::vector<Card *>                               _cards;
     std::vector<model::Store::SavedItem>              _items; // what the cards show, in order
     std::vector<std::pair<model::ConvRef, model::Ts>> _tried; // previews asked for
+    std::vector<std::pair<model::ConvRef, model::Ts>> _stale; // cards to redo alone
+    bool                                              _refreshQueued = false;
 };
 
 } // namespace shell

@@ -1,8 +1,10 @@
 #include "gfx/icons_generated.h"
+#include "ui/scroll.h"
 #include "ui/widgets.h"
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace ui {
 
@@ -166,6 +168,45 @@ plat::Key hintKey(std::string_view h, bool *primary) {
 }
 } // namespace
 
+// The rows' viewport (the menu between its top and bottom padding): holds
+// the scroll offset and brings the shared wheel/touchpad/kinetic handling and
+// the scrollbar. Only its scrollbar strip takes the pointer; the menu paints
+// the rows and forwards Scroll events here.
+class Menu::Scroller final : public ScrollArea {
+public:
+    explicit Scroller(Menu &m) : _menu(m) {
+        setRole(Role::None);
+        setFlag(ScrollKeys, false); // the menu keeps the focus and its keys
+        setHitTransparent(true);    // off the scrollbar, presses reach the menu's rows
+    }
+
+    float extent = 0; // the rows' total height
+
+    float contentExtent() const override { return extent; }
+    float maxOffset() const { return std::max(0.f, extent - height()); }
+    void  clampOffset() { setOffset(_offset); }
+
+protected:
+    float scrollPixels(float dy) override {
+        const float old = _offset;
+        setOffset(_offset + dy);
+        return _offset - old;
+    }
+    void setOffset(float y) override {
+        const float old = _offset;
+        _offset         = std::clamp(y, 0.f, maxOffset());
+        if (_offset != old) {
+            _menu.update();
+            moved(old, _offset, false);
+        }
+    }
+    float offset() const override { return _offset; }
+
+private:
+    Menu &_menu;
+    float _offset = 0;
+};
+
 MenuItem MenuItem::separatorItem() {
     MenuItem m;
     m.separator = true;
@@ -179,13 +220,15 @@ MenuItem MenuItem::headerItem(std::string text) {
     return m;
 }
 
-Menu::Menu(std::vector<MenuItem> items, std::function<void(int)> onSelect)
+Menu::Menu(std::vector<MenuItem> items, prim::Fn<void(int)> onSelect)
     : _items(std::move(items)), _onSelect(std::move(onSelect)) {
     setRole(Role::Menu);
     setFocusable(true);
     setCard(false); // painted here, with its own halo
     setPaintOutset(uint8_t(kHalo + 2));
     style().padding(0, kPadV);
+    _scroller           = static_cast<Scroller *>(adopt(std::make_unique<Scroller>(*this)));
+    _scroller->onScroll = [this] { hoverAfterScroll(); };
     // Separators collapse: no doubled, leading or trailing dividers.
     std::vector<MenuItem> kept;
     for (MenuItem &it : _items)
@@ -202,16 +245,15 @@ Menu::~Menu() {
 }
 
 Menu *Menu::show(
-    Window &w, RectF anchor, std::vector<MenuItem> items, std::function<void(int)> onSelect, Place p
+    Window &w, RectF anchor, std::vector<MenuItem> items, prim::Fn<void(int)> onSelect, Place p
 ) {
     auto m = std::make_unique<Menu>(std::move(items), std::move(onSelect));
     m->setAnchor(anchor, p);
     return static_cast<Menu *>(w.showPopup(std::move(m)));
 }
 
-Menu *Menu::popupAt(
-    Window &w, PointF at, std::vector<MenuItem> items, std::function<void(int)> onSelect
-) {
+Menu *
+Menu::popupAt(Window &w, PointF at, std::vector<MenuItem> items, prim::Fn<void(int)> onSelect) {
     // The menu carries its halo as a transparent margin, so the card
     // sits that far from the click; flipped, it ends that far before it.
     return show(
@@ -300,8 +342,30 @@ SizeF Menu::measureContent(float, float) {
     return {std::ceil(w), h};
 }
 
+float Menu::rowsHeight() const {
+    float h = 0;
+    for (const MenuItem &it : _items)
+        h += rowH(it);
+    return h;
+}
+
+float Menu::scrollOffset() const {
+    return _scroller->scrollOffset();
+}
+
+void Menu::layout() {
+    const Style &s    = currentStyle();
+    _scroller->extent = rowsHeight();
+    _scroller->setFrame({0, s.pad.t, width(), std::max(0.f, height() - s.pad.t - s.pad.b)});
+    _scroller->clampOffset(); // the window shrank
+    if (_revealPending) {
+        _revealPending = false;
+        reveal(_current, true);
+    }
+}
+
 float Menu::itemTop(int index) const {
-    float y = currentStyle().pad.t;
+    float y = currentStyle().pad.t - _scroller->scrollOffset();
     for (int i = 0; i < index && i < int(_items.size()); ++i)
         y += rowH(_items[size_t(i)]);
     return y;
@@ -315,7 +379,10 @@ RectF Menu::itemRect(std::string_view label) const {
 }
 
 int Menu::itemAt(float y) const {
-    float top = currentStyle().pad.t;
+    const Style &s = currentStyle();
+    if (y < s.pad.t || y >= height() - s.pad.b) // rows scrolled under the padding
+        return -1;
+    float top = s.pad.t - _scroller->scrollOffset();
     for (size_t i = 0; i < _items.size(); ++i) {
         const float h = rowH(_items[i]);
         if (y >= top && y < top + h)
@@ -326,13 +393,59 @@ int Menu::itemAt(float y) const {
 }
 
 void Menu::setCurrent(int index) {
-    if (index == _current)
+    select(index, true);
+}
+
+void Menu::select(int index, bool show) {
+    if (index != _current) {
+        if (_current >= 0)
+            update({0, itemTop(_current), width(), kItemH});
+        _current = index;
+        if (_current >= 0)
+            update({0, itemTop(_current), width(), kItemH});
+    }
+    if (show)
+        reveal(_current, false);
+}
+
+// Scrolls the least that shows row `index` (centre: puts it in the middle).
+// Before the first layout the viewport has no height yet: done then.
+void Menu::reveal(int index, bool center) {
+    if (index < 0 || index >= int(_items.size()))
         return;
-    if (_current >= 0)
-        update({0, itemTop(_current), width(), kItemH});
-    _current = index;
-    if (_current >= 0)
-        update({0, itemTop(_current), width(), kItemH});
+    if (_scroller->height() <= 0) {
+        _revealPending = true;
+        return;
+    }
+    if (_scroller->maxOffset() <= 0)
+        return;
+    const float top = itemTop(index) - currentStyle().pad.t + _scroller->scrollOffset();
+    const float h = rowH(_items[size_t(index)]), view = _scroller->height();
+    const float off = _scroller->scrollOffset();
+    float       to  = off;
+    if (center)
+        to = top + h / 2 - view / 2;
+    else if (top < off)
+        to = top;
+    else if (top + h > off + view)
+        to = top + h - view;
+    _revealing = true;
+    _scroller->scrollTo(to);
+    _revealing = false;
+}
+
+// The rows moved under a still pointer (wheel, touchpad, scrollbar): the
+// highlight follows to the row now under it. Not for keyboard reveals.
+void Menu::hoverAfterScroll() {
+    Window *w = window();
+    if (_revealing || !w || !hovered())
+        return;
+    const PointF p = mapFromWindow(w->pointerPos());
+    const RectF  v = _scroller->frame();
+    if (v.contains(p) && _scroller->hitTest({p.x - v.x, p.y - v.y})) // on the scrollbar
+        return;
+    const int i = bounds().contains(p) ? itemAt(p.y) : -1;
+    select(i >= 0 && _items[size_t(i)].enabled ? i : -1, false);
 }
 
 void Menu::step(int dir) {
@@ -423,11 +536,22 @@ void Menu::paint(gfx::Painter &p) {
     const RectF b = bounds();
     p.dropShadow(b, kRadius, kHalo, color(C::Shadow));
     p.fillRoundRect(b, kRadius, menuColor(Bg));
-    const float check = anyChecked() ? kCheckW : 0;
-    float       y     = currentStyle().pad.t;
+    const float check    = anyChecked() ? kCheckW : 0;
+    // Scrolled rows clip at the padding; only those in view are painted.
+    const RectF view     = _scroller->frame();
+    const bool  scrolled = _scroller->maxOffset() > 0;
+    if (scrolled) {
+        p.save();
+        p.clipRect(view);
+    }
+    float y = itemTop(0);
     for (size_t i = 0; i < _items.size(); ++i) {
         const MenuItem &it = _items[i];
         const float     h  = rowH(it);
+        if (scrolled && (y + h <= view.y || y >= view.y + view.h)) {
+            y += h;
+            continue;
+        }
         if (it.separator) {
             p.fillRect({kPadH / 2, y + std::floor(h / 2), width() - kPadH, 1}, menuColor(Sep));
             y += h;
@@ -460,21 +584,26 @@ void Menu::paint(gfx::Painter &p) {
             );
         y += h;
     }
+    if (scrolled)
+        p.restore();
 }
 
 bool Menu::onEvent(Event &e) {
     switch (e.type) {
+    case EventType::Scroll:
+        _scroller->onEvent(e);
+        return true; // nothing under the menu scrolls either
     case EventType::PointerMove: {
         const int i = bounds().contains(e.pos) ? itemAt(e.pos.y) : -1;
         if (i < 0 || !_items[size_t(i)].enabled) {
-            setCurrent(-1); // nothing hovered off the rows
+            select(-1, false); // nothing hovered off the rows
             _hoverTimerFor = -1;
             return true;
         }
         const bool moved = i != _current;
         if (moved)
             setFlag(UserFlag0, true); // armed: a release now chooses
-        setCurrent(i);
+        select(i, false);             // a row half under the edge stays where it is
         if (i != _childFor) {
             if (moved || i != _hoverTimerFor) // once per row, not on every move
                 syncSubmenuLater();
@@ -487,7 +616,7 @@ bool Menu::onEvent(Event &e) {
     }
     case EventType::PointerLeave:
         if (!_child)
-            setCurrent(-1);
+            select(-1, false);
         return false;
     case EventType::PointerDown:
         setFlag(UserFlag0, true);
@@ -518,12 +647,31 @@ bool Menu::onEvent(Event &e) {
         case plat::Key::Down:
             step(1);
             return true;
+        case plat::Key::PageUp:
+        case plat::Key::PageDown: {
+            const int dir = e.key == plat::Key::PageDown ? 1 : -1;
+            if (_current < 0)
+                step(1);
+            if (_current < 0)
+                return true;
+            const float target = itemTop(_current) + float(dir) * _scroller->height();
+            int         next   = _current;
+            for (int i = _current + dir; i >= 0 && i < int(_items.size()); i += dir) {
+                if (selectable(_items[size_t(i)])) {
+                    next = i;
+                    if (float(dir) * (itemTop(i) - target) >= 0)
+                        break;
+                }
+            }
+            setCurrent(next);
+            return true;
+        }
         case plat::Key::Home:
-            _current = -1;
+            select(-1, false);
             step(1);
             return true;
         case plat::Key::End:
-            _current = -1;
+            select(-1, false);
             step(-1);
             return true;
         case plat::Key::Right:

@@ -1249,7 +1249,7 @@ TEST("slack: a conversation's files come a page at a time, newest first") {
     CHECK_STR(Log().get("files.list", 1)["form"]["page"].str(), "2");
 }
 
-TEST("slack write: downloadFile fetches with the workspace's credentials, writes off-thread") {
+TEST("slack write: downloadFile fetches with the workspace's credentials, streams to disk") {
     if (!haveServer())
         return;
     const char       *t = std::getenv("TMPDIR");
@@ -1267,6 +1267,7 @@ TEST("slack write: downloadFile fetches with the workspace's credentials, writes
         std::string got;
         REQUIRE(file::readAll(to, &got));
         REQUIRE(got.size() == 1024);
+        CHECK_FALSE(file::exists(to + ".part")); // streamed there, then renamed
         for (size_t i = 0; i < got.size(); ++i)
             if (uint8_t(got[i]) != i % 256) {
                 CHECK(false);
@@ -1283,6 +1284,7 @@ TEST("slack write: downloadFile fetches with the workspace's credentials, writes
         CHECK_FALSE(miss.ok);
         CHECK_STR(miss.err, "http 404");
         CHECK_FALSE(file::exists(none));
+        CHECK_FALSE(file::exists(none + ".part"));
         // The backend gone before the answer: done still runs (the caller's
         // background job ends), as a failure.
         Result gone;

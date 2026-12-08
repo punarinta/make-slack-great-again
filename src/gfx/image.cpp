@@ -42,6 +42,61 @@ bool isGif(std::string_view b) {
     return b.size() >= 6 && b.substr(0, 4) == "GIF8";
 }
 
+// What the GIF and WebP loops keep of each composited canvas frame (RGBA,
+// not premultiplied): premultiplied and cover-resized to the asked size,
+// shrunk to fit the canvas (never enlarged: the painter scales up), the
+// delay floored, the pixel budget and the frame count checked.
+struct FrameSink {
+    FrameSink(std::vector<AnimFrame> *o, const AnimOptions &opts, int cw, int ch)
+        : out(o), opt(opts) {
+        if (opts.width <= 0 || opts.height <= 0)
+            return;
+        const double k = std::min({1.0, double(cw) / opts.width, double(ch) / opts.height});
+        tw             = std::max(1, int(opts.width * k + 0.5));
+        th             = std::max(1, int(opts.height * k + 0.5));
+    }
+    // False: stop decoding.
+    bool keep(const uint8_t *rgba, int cw, int ch, int delayMs) {
+        const size_t px = size_t(cw) * size_t(ch);
+        AnimFrame    f;
+        if (tw && (tw != cw || th != ch)) {
+            // Shrunk frames go through one canvas-sized scratch, not one each.
+            if (scratch.width() != cw || scratch.height() != ch)
+                scratch = Bitmap(cw, ch);
+            premultiplyRgba(rgba, scratch.pixels(), px);
+            f.frame = coverResize(scratch.view(), tw, th);
+        } else {
+            f.frame = Bitmap(cw, ch);
+            premultiplyRgba(rgba, f.frame.pixels(), px);
+        }
+        // Browsers treat 0 and 10 ms as "unspecified" and play them at
+        // 100 ms; anything else is kept, so the effective minimum is 20 ms.
+        f.delayMs = delayMs <= 10 ? 100 : delayMs;
+        kept += int64_t(f.frame.width()) * f.frame.height();
+        if (kept > opt.maxPixels && !out->empty()) {
+            over = true; // past the budget: the first frame alone, still
+            return false;
+        }
+        out->push_back(std::move(f));
+        return opt.maxFrames <= 0 || out->size() < size_t(opt.maxFrames);
+    }
+    // Over budget: frame 0 shown still, not a partial replay.
+    bool finish() {
+        if (over) {
+            out->resize(1);
+            out->shrink_to_fit();
+        }
+        return !out->empty();
+    }
+
+    std::vector<AnimFrame> *out;
+    const AnimOptions      &opt;
+    int                     tw = 0, th = 0; // the size kept (0: the canvas's)
+    Bitmap                  scratch;
+    int64_t                 kept = 0;
+    bool                    over = false;
+};
+
 #ifdef MSGA_GFX_WEBP
 bool decodeWebp(std::string_view bytes, Bitmap *out) {
     int         w = 0, h = 0;
@@ -86,43 +141,22 @@ bool decodeAnimatedWebp(std::string_view bytes, std::vector<AnimFrame> *out, con
         WebPAnimDecoderDelete(dec);
         return false;
     }
-    const int    cw = int(info.canvas_width), ch = int(info.canvas_height);
-    const size_t px       = size_t(cw) * size_t(ch);
-    // Shrunk frames go through one canvas-sized scratch, not one each.
-    const bool   shrink   = o.width > 0 && o.height > 0 && (cw != o.width || ch != o.height);
-    Bitmap       canvas   = shrink ? Bitmap(cw, ch) : Bitmap();
-    int64_t      kept     = 0;
-    int          prevTsMs = 0;
-    bool         over     = false;
+    const int cw = int(info.canvas_width), ch = int(info.canvas_height);
+    FrameSink sink(out, o, cw, ch);
+    int       prevTsMs = 0;
     while (WebPAnimDecoderHasMoreFrames(dec)) {
         uint8_t *buf     = nullptr;
         int      endTsMs = 0;
         if (!WebPAnimDecoderGetNext(dec, &buf, &endTsMs))
             break;
-        AnimFrame f{shrink ? Bitmap() : Bitmap(cw, ch), 100};
-        premultiplyRgba(buf, shrink ? canvas.pixels() : f.frame.pixels(), px);
-        if (shrink)
-            f.frame = coverResize(canvas.view(), o.width, o.height);
         // endTsMs is cumulative -- the gap from prevTsMs is this frame's delay
-        // same 0/10ms-means-unspecified floor as the GIF path
         const int delay = endTsMs - prevTsMs;
-        f.delayMs       = delay <= 10 ? 100 : delay;
         prevTsMs        = endTsMs;
-        kept += int64_t(f.frame.width()) * f.frame.height();
-        if (kept > o.maxPixels && !out->empty()) {
-            over = true; // past the budget: the first frame alone, still
+        if (!sink.keep(buf, cw, ch, delay))
             break;
-        }
-        out->push_back(std::move(f));
     }
     WebPAnimDecoderDelete(dec);
-    // Over budget: show frame 0 still, not a partial replay
-    // same rule the GIF path below uses
-    if (over) {
-        out->resize(1);
-        out->shrink_to_fit();
-    }
-    return !out->empty();
+    return sink.finish();
 }
 #endif
 
@@ -193,36 +227,12 @@ bool decodeAnimation(std::string_view bytes, std::vector<AnimFrame> *out, const 
     // stb composites every frame onto the canvas, honouring the disposal
     // methods (none / background / previous); each is premultiplied (and
     // shrunk) as it comes, so only the kept frames add up.
-    struct Sink {
-        std::vector<AnimFrame> *out;
-        const AnimOptions      &o;
-        bool                    fit, over = false;
-        int64_t                 kept = 0;
-    } sink{out, o, fit};
+    FrameSink  sink(out, o, w, h);
     const auto each = [](void *ctx, const unsigned char *rgba, int fw, int fh, int dm) -> int {
-        Sink        &s  = *static_cast<Sink *>(ctx);
-        const size_t px = size_t(fw) * size_t(fh);
-        AnimFrame    f{Bitmap(fw, fh), 100};
-        premultiplyRgba(rgba, f.frame.pixels(), px);
-        if (s.fit && (fw != s.o.width || fh != s.o.height))
-            f.frame = coverResize(f.frame.view(), s.o.width, s.o.height);
-        // Browsers treat 0 and 10 ms as "unspecified" and play them at
-        // 100 ms; anything else is kept, so the effective minimum is 20 ms.
-        f.delayMs = dm <= 10 ? 100 : dm;
-        s.kept += int64_t(f.frame.width()) * f.frame.height();
-        if (s.kept > s.o.maxPixels && !s.out->empty()) {
-            s.over = true; // past the budget: the first frame alone, still
-            return 0;
-        }
-        s.out->push_back(std::move(f));
-        return 1;
+        return static_cast<FrameSink *>(ctx)->keep(rgba, fw, fh, dm) ? 1 : 0;
     };
     msga_gif_frames(d, int(bytes.size()), each, &sink);
-    if (sink.over) {
-        out->resize(1);
-        out->shrink_to_fit();
-    }
-    return !out->empty();
+    return sink.finish();
 }
 
 } // namespace gfx

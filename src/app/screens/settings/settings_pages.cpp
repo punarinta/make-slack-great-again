@@ -4,6 +4,7 @@
 
 #include "app/cache/workspace_cache.h"
 #include "app/diag/mem_stats.h"
+#include "app/identity.h"
 #include "app/llm/discussion_summary.h"
 #include "app/llm/service.h"
 #include "app/llm/wire.h"
@@ -652,88 +653,104 @@ void SettingsDialog::buildSystem() {
             C::FormTextMuted
         );
 #ifdef MSGA_SELF_UPDATE // without it a package manager updates msga
-        auto *g = group(_content);
-        check(g, tr("Check for updates automatically"), &_s.autoUpdates, false);
-        caption(
-            g,
-            tr("When off, msga never contacts the update server on its own \xE2\x80\x94 use "
-               "the\nbutton below to look for a new version.")
-        );
-        auto *checkBtn         = button(g, tr("Check for updates"), Button::Kind::Primary);
-        _p->updStatus          = caption(g, {});
-        auto      *last        = g->add<Label>("", Font::Caption, C::FormTextFaint);
-        // "Last checked: 5 minutes ago"; "Never checked" before the first check.
-        const auto lastChecked = [this, last] {
-            const int64_t at = _s.lastUpdateCheck;
-            last->setText(arg(
-                tr("Last checked: %1"),
-                at <= 0 ? std::string(tr("Never checked")) : base::relativeTime(at, base::nowSecs())
-            ));
-        };
-        lastChecked();
-        // The update status now, then again on each of the updater's changes.
-        update::Updater *u      = _hooks.updater;
-        const auto       status = [this, checkBtn](bool enabled, std::string text) {
-            checkBtn->setEnabled(enabled);
-            _p->updStatus->setText(text);
-            _p->updStatus->setVisible(!text.empty());
-        };
-        if (!u)
-            status(false, tr("Update checks not available."));
-        else if (u->busy())
-            status(false, tr("Checking for updates\xE2\x80\xA6"));
-        else if (u->ready())
-            status(true, tr("Update downloaded \xE2\x80\x94 restart the app to apply."));
-        else
-            status(true, {});
-        if (u) {
-            checkBtn->onClick = [u] { u->checkNow(); };
-            u->unlisten(_updListener);
-            std::weak_ptr<char> alive = _p->alive;
-            _updListener = u->listen([alive, status, lastChecked](const update::Updater::Event &e) {
-                if (alive.expired())
-                    return; // another page is up
-                using K = update::Updater::Event::Kind;
-                switch (e.kind) {
-                case K::Started:
-                    status(false, tr("Checking for updates\xE2\x80\xA6"));
-                    break;
-                case K::UpToDate:
-                    status(true, tr("msga is up to date."));
-                    lastChecked();
-                    break;
-                case K::Available:
-                    status(
-                        false,
-                        arg(tr("Version %1 available \xE2\x80\x94 downloading\xE2\x80\xA6"),
-                            str::number(int64_t(e.version)))
-                    );
-                    break;
-                case K::Progress:
-                    status(
-                        false,
-                        arg(tr("Downloading update\xE2\x80\xA6 %1%"),
-                            str::number(int64_t(e.percent)))
-                    );
-                    break;
-                case K::Ready:
-                    status(true, tr("Update downloaded \xE2\x80\x94 restart the app to apply."));
-                    lastChecked();
-                    break;
-                case K::Failed:
-                    status(true, arg(tr("Check failed: %1"), e.message));
-                    lastChecked();
-                    break;
-                }
-            });
+        // In a Flatpak, Flatpak updates msga (identity::flatpak).
+        if (!identity::flatpak()) {
+            auto *g = group(_content);
+            check(g, tr("Check for updates automatically"), &_s.autoUpdates, false);
+            caption(
+                g,
+                tr("When off, msga never contacts the update server on its own \xE2\x80\x94 use "
+                   "the\nbutton below to look for a new version.")
+            );
+            auto *checkBtn         = button(g, tr("Check for updates"), Button::Kind::Primary);
+            _p->updStatus          = caption(g, {});
+            auto      *last        = g->add<Label>("", Font::Caption, C::FormTextFaint);
+            // "Last checked: 5 minutes ago"; "Never checked" before the first check.
+            const auto lastChecked = [this, last] {
+                const int64_t at = _s.lastUpdateCheck;
+                last->setText(
+                    arg(tr("Last checked: %1"),
+                        at <= 0 ? std::string(tr("Never checked"))
+                                : base::relativeTime(at, base::nowSecs()))
+                );
+            };
+            lastChecked();
+            // The update status now, then again on each of the updater's changes.
+            update::Updater *u      = _hooks.updater;
+            const auto       status = [this, checkBtn](bool enabled, std::string text) {
+                checkBtn->setEnabled(enabled);
+                _p->updStatus->setText(text);
+                _p->updStatus->setVisible(!text.empty());
+            };
+            if (!u)
+                status(false, tr("Update checks not available."));
+            else if (u->busy())
+                status(false, tr("Checking for updates\xE2\x80\xA6"));
+            else if (u->ready())
+                status(true, tr("Update downloaded \xE2\x80\x94 restart the app to apply."));
+            else
+                status(true, {});
+            if (u) {
+                checkBtn->onClick = [u] { u->checkNow(); };
+                u->unlisten(_updListener);
+                std::weak_ptr<char> alive = _p->alive;
+                _updListener =
+                    u->listen([alive, status, lastChecked](const update::Updater::Event &e) {
+                        if (alive.expired())
+                            return; // another page is up
+                        using K = update::Updater::Event::Kind;
+                        switch (e.kind) {
+                        case K::Started:
+                            status(false, tr("Checking for updates\xE2\x80\xA6"));
+                            break;
+                        case K::UpToDate:
+                            status(true, tr("msga is up to date."));
+                            lastChecked();
+                            break;
+                        case K::Available:
+                            status(
+                                false,
+                                arg(tr("Version %1 available \xE2\x80\x94 downloading\xE2\x80\xA6"),
+                                    str::number(int64_t(e.version)))
+                            );
+                            break;
+                        case K::Progress:
+                            status(
+                                false,
+                                arg(tr("Downloading update\xE2\x80\xA6 %1%"),
+                                    str::number(int64_t(e.percent)))
+                            );
+                            break;
+                        case K::Ready:
+                            status(
+                                true, tr("Update downloaded \xE2\x80\x94 restart the app to apply.")
+                            );
+                            lastChecked();
+                            break;
+                        case K::Failed:
+                            status(true, arg(tr("Check failed: %1"), e.message));
+                            lastChecked();
+                            break;
+                        }
+                    });
+            }
         }
 #endif
     }
 
+    // The tray is the menu bar's status item on macOS, so it says so there.
+#ifdef __APPLE__
+    heading(_content, tr("Menu bar"));
+#else
     heading(_content, tr("Window"));
+#endif
     {
-        auto *g       = group(_content);
+        auto *g = group(_content);
+#ifdef __APPLE__
+        auto *useTray = check(g, tr("Keep msga in the menu bar"), &_s.useTray, false);
+#else
         auto *useTray = check(g, tr("Use tray"), &_s.useTray, false);
+#endif
 #ifndef __APPLE__ // macOS minimizes to the Dock; hiding the window there would surprise
         // Needs the tray: greyed out and shown off without one, the choice
         // kept for when it is back.
@@ -779,6 +796,23 @@ void SettingsDialog::buildSystem() {
                "added with a Slack session.")
         );
     }
+
+#if defined(MSGA_FREEDESKTOP) || defined(_WIN32)
+    if (!identity::flatpak()) {
+        heading(_content, tr("Slack links"));
+        auto *links = group(_content);
+        auto *makeDefault =
+            button(links, tr("Open slack:// links in msga"), Button::Kind::Secondary);
+        auto *status         = caption(links, {});
+        makeDefault->onClick = [this, status] {
+            const bool registered = _ctx.app.platform().registerUrlScheme("slack");
+            status->setText(
+                registered ? tr("Registered msga for Slack links.")
+                           : tr("Couldn't register msga for Slack links.")
+            );
+        };
+    }
+#endif
 
     heading(_content, tr("Slack connection"));
     caption(_content, tr("Choose how msga connects to Slack."));

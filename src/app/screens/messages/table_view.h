@@ -9,7 +9,7 @@
 #include "app/screens/messages/context_fwd.h"
 #include "app/screens/messages/rich.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -17,6 +17,7 @@
 namespace screens {
 
 class EmojiFrameTimer;
+class TableGrid;
 
 constexpr int kMaxInlineTableRows = 10;
 
@@ -24,6 +25,39 @@ constexpr int kMaxInlineTableRows = 10;
 // cells' text '\t' apart, rows '\n' apart — a grid when pasted into a
 // spreadsheet. TableView's selectable text.
 std::string tableText(Context &ctx, const std::vector<std::vector<std::string>> &cells);
+
+// A table's cells, rich (mentions, links, emoji) as the body draws them,
+// row 0 bold: at most maxRows rows (the last one shown dimmed when rows were
+// cut), in `color`. Custom emoji boxes and, with `targets`, links are
+// numbered across the table. TableView's (kMaxInlineTableRows, C::Text) and
+// the viewer's (every row, C::FormText).
+std::vector<std::vector<text::AttributedText>> tableCells(
+    Context                                     &ctx,
+    const std::vector<std::vector<std::string>> &cells,
+    size_t                                       maxRows,
+    ui::C                                        color,
+    std::vector<std::string>                    *images,
+    std::vector<LinkTarget>                     *targets
+);
+
+// Link `id` of a table (richText's 1-based numbering); null when it isn't
+// one of `targets`.
+const LinkTarget *tableTarget(const std::vector<LinkTarget> &targets, uint32_t id);
+
+// The pointer over link `id` of a table in view `v` (0: none; `cell` the
+// box a profile card anchors to): the hover follows it and, on a change, the
+// grid underlines it and v repaints and rearms its tooltip. Nothing without
+// a Context (the CSV viewer has no links).
+void tableHover(
+    ui::View                      &v,
+    Context                       *ctx,
+    TargetHover                   &hover,
+    TableGrid                     &grid,
+    const std::vector<LinkTarget> &targets,
+    uint32_t                       id,
+    ui::PointF                     windowPos,
+    ui::RectF                      cell
+);
 
 // The table itself, for TableView and the table viewer (message_dialogs.h):
 // cells shaped once at their natural width, columns shrunk in proportion
@@ -95,7 +129,9 @@ private:
 class TableView : public ui::View, public SelectableText {
 public:
     // cells: mrkdwn, row-major.
-    TableView(Context &ctx, std::vector<std::vector<std::string>> cells);
+    TableView(
+        Context &ctx, std::vector<std::vector<std::string>> cells, MessageMenuTarget message = {}
+    );
     ~TableView() override;
 
     // Message text the list selects across (tableText): the I-beam over it.
@@ -110,7 +146,7 @@ public:
 
     // The pill was pressed (default: the table viewer with every row, the
     // cells rich as here).
-    std::function<void()> onOpenFull;
+    prim::Fn<void()> onOpenFull;
 
     bool      clipped();        // rows cut or columns squeezed (the pill's condition)
     ui::RectF pillRect() const; // local; empty unless clipped and hovered
@@ -135,6 +171,7 @@ private:
     uint32_t linkAt(ui::PointF local, ui::RectF *cell = nullptr) const;
 
     Context                                       &_ctx;
+    MessageMenuTarget                              _message;
     std::vector<std::vector<std::string>>          _cells;
     TableGrid                                      _grid;
     std::vector<std::string>                       _images;  // emoji box id i: [i - 1]

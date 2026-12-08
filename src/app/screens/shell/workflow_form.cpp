@@ -7,6 +7,7 @@
 #include "base/time.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
+#include "screens/shell/pick_field.h"
 #include "screens/shell/shell_text.h"
 #include "ui/controls.h"
 #include "ui/datetime.h"
@@ -17,6 +18,7 @@
 #include <cstdlib>
 #include <memory>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using i18n::tr;
@@ -97,77 +99,6 @@ struct Candidate {
     std::string id, label;
 };
 
-class PickField;
-
-// The drop-down under the search: the matches, the current one highlighted.
-class Matches final : public Popup {
-public:
-    Matches(PickField &owner, std::vector<Candidate> items)
-        : _owner(owner), _items(std::move(items)) {
-        setModal(false);
-        setCard(false);
-    }
-    SizeF measureContent(float, float) override {
-        const float n = float(std::min<size_t>(_items.size(), 6));
-        return {_w, rowH() * n + 4};
-    }
-    void  setWidth(float w) { _w = w; }
-    float rowH() const { return std::ceil(pxFont(15, text::Weight::Regular, 0).size * 1.4f) + 12; }
-    void  paint(gfx::Painter &p) override {
-        const RectF b = bounds();
-        p.fillRoundRect(b, 4, color(C::FormBg));
-        p.save();
-        p.clipRoundRect(b, 4);
-        for (size_t i = 0; i < _items.size(); ++i) {
-            const float y = 2 + rowH() * float(i) - _scroll;
-            if (y + rowH() < 0 || y > b.h)
-                continue;
-            const bool cur = int(i) == _current;
-            if (cur)
-                p.fillRect({1, y, b.w - 2, rowH()}, color(C::AccentSubtle));
-            else if (int(i) == _hover)
-                p.fillRect({1, y, b.w - 2, rowH()}, color(C::FormHighlight));
-            const auto l = oneLineLayout(
-                _items[i].label,
-                pxFont(15, text::Weight::Regular, color(cur ? C::ReplyLink : C::FormText)),
-                b.w - 24,
-                windowScale()
-            );
-            l->paint(p, snapPx({12, y + std::floor((rowH() - l->height()) / 2)}));
-        }
-        p.restore();
-        p.strokeRoundRect(b, 4, 1, color(C::FormDividerStrong));
-    }
-    bool    onEvent(Event &e) override;
-    uint8_t cursorAt(PointF p) const override {
-        return rowAt(p.y) >= 0 ? uint8_t(plat::Cursor::Hand) : View::cursorAt(p);
-    }
-    const std::vector<Candidate> &items() const { return _items; }
-    int                           current() const { return _current; }
-    void                          step(int d) {
-        if (_items.empty())
-            return;
-        _current        = std::clamp(_current + d, 0, int(_items.size()) - 1);
-        // Keep it in sight.
-        const float top = rowH() * float(_current), bottom = top + rowH() + 4;
-        if (top < _scroll)
-            _scroll = top;
-        else if (bottom > _scroll + height())
-            _scroll = bottom - height();
-        update();
-    }
-
-private:
-    int rowAt(float y) const {
-        const int i = int((y - 2 + _scroll) / rowH());
-        return i >= 0 && i < int(_items.size()) ? i : -1;
-    }
-    PickField             &_owner;
-    std::vector<Candidate> _items;
-    float                  _w = 300, _scroll = 0;
-    int                    _hover = -1, _current = 0;
-};
-
 // Chips of the people (or conversations) picked, then a search that offers
 // more under it. Single: picking replaces the chip.
 class PickField final : public View {
@@ -188,22 +119,12 @@ public:
         );
         _edit->onChange = [this] { refresh(); };
         _edit->onSubmit = [this] {
-            if (_list && !_list->items().empty())
-                pick(_list->items()[size_t(std::max(0, _list->current()))]);
+            if (_list && _list->current() < _items.size())
+                pick(Candidate(_items[_list->current()]));
             return true;
         };
         _edit->onKey = [this](const Event &e) {
-            if (!_list)
-                return false;
-            if (e.key == plat::Key::Down || e.key == plat::Key::Up) {
-                _list->step(e.key == plat::Key::Down ? 1 : -1);
-                return true;
-            }
-            if (e.key == plat::Key::Escape) {
-                closeList();
-                return true;
-            }
-            return false;
+            return _list && _list->handleKey(e, [this] { closeList(); });
         };
         for (const std::string &id : f.initial.ids)
             addId(id);
@@ -212,7 +133,7 @@ public:
     ~PickField() override { closeList(); }
 
     const std::vector<std::string> &ids() const { return _ids; }
-    std::function<void()>           onChange;
+    prim::Fn<void()>                onChange;
     TextEdit                       &edit() { return *_edit; }
 
     void paint(gfx::Painter &p) override {
@@ -243,7 +164,7 @@ public:
             onChange();
     }
     void closeList() {
-        if (Matches *l = _list) {
+        if (PickerList *l = _list) {
             _list = nullptr;
             l->close();
         }
@@ -292,22 +213,33 @@ private:
         const std::string      fq = utf8::foldCase(q);
         const model::Store    &st = _ctx.store;
         std::vector<Candidate> prefix, inside;
-        auto                   offer = [&](std::string id, std::string label, std::string key) {
-            if (std::find(_ids.begin(), _ids.end(), id) != _ids.end())
-                return;
-            if (str::startsWith(utf8::foldCase(label), fq))
-                prefix.push_back({std::move(id), std::move(label)});
-            else if (utf8::containsFoldedNeedle(key, fq))
-                inside.push_back({std::move(id), std::move(label)});
+        auto                   taken = [&](const std::string &id) {
+            return std::find(_ids.begin(), _ids.end(), id) != _ids.end();
         };
         if (_field.kind == Kind::People) {
-            for (model::UserRef u = 0; u < st.userCount(); ++u) {
+            // The shared folded names; the strings are made for the rows
+            // that match only, and 50 prefix matches end the walk.
+            for (model::UserRef u = 0; u < st.userCount() && prefix.size() < 50; ++u) {
                 const model::User &x = st.user(u);
                 if (x.deleted || x.placeholder || x.stranger || x.id.empty() || x.bot)
                     continue;
-                offer(x.id, std::string(x.label()), screens::userSearchKey(x));
+                const screens::FoldedUser &f     = _ctx.people.folded(st, u);
+                const bool                 first = str::startsWith(f.label(), fq);
+                if (!first && (inside.size() >= 50 || !utf8::containsPrefolded(f.folded, fq)))
+                    continue;
+                if (taken(x.id))
+                    continue;
+                (first ? prefix : inside).push_back({x.id, std::string(x.label())});
             }
         } else {
+            auto offer = [&](std::string id, std::string label, std::string key) {
+                if (taken(id))
+                    return;
+                if (str::startsWith(utf8::foldCase(label), fq))
+                    prefix.push_back({std::move(id), std::move(label)});
+                else if (utf8::containsFoldedNeedle(key, fq))
+                    inside.push_back({std::move(id), std::move(label)});
+            };
             // Channels; a conversations picker offers the DMs too.
             const bool dms = _field.type.find("conversations") != std::string::npos;
             for (model::ConvRef c = 0; c < st.conversationCount(); ++c) {
@@ -325,7 +257,15 @@ private:
             out.resize(50);
         if (out.empty())
             return;
-        auto l = std::make_unique<Matches>(*this, std::move(out));
+        std::vector<std::string> labels;
+        labels.reserve(out.size());
+        for (const Candidate &c : out)
+            labels.push_back(c.label);
+        _items = std::move(out);
+        auto l = std::make_unique<PickerList>(std::move(labels), [this](size_t i) {
+            if (i < _items.size())
+                pick(Candidate(_items[i])); // closes this list
+        });
         l->setWidth(width());
         l->setAnchor(windowRect(), Popup::Place::Below);
         _list = l.get();
@@ -336,37 +276,11 @@ private:
     const model::FormField   _field;
     View                    *_chips = nullptr;
     TextEdit                *_edit  = nullptr;
-    Matches                 *_list  = nullptr;
+    PickerList              *_list  = nullptr;
+    std::vector<Candidate>   _items; // the list's rows
     std::vector<std::string> _ids;
     std::shared_ptr<int>     _alive = std::make_shared<int>(0);
 };
-
-bool Matches::onEvent(Event &e) {
-    switch (e.type) {
-    case EventType::PointerMove: {
-        const int i = rowAt(e.pos.y);
-        if (i != _hover) {
-            _hover = i;
-            update();
-        }
-        return true;
-    }
-    case EventType::PointerDown:
-        if (const int i = rowAt(e.pos.y); i >= 0) {
-            const Candidate c = _items[size_t(i)];
-            _owner.pick(c); // closes this list
-        }
-        return true;
-    case EventType::Scroll: {
-        const float max = std::max(0.f, rowH() * float(_items.size()) + 4 - height());
-        _scroll         = std::clamp(_scroll - e.dy * (e.precise ? 1.f : 30.f), 0.f, max);
-        update();
-        return true;
-    }
-    default:
-        return false;
-    }
-}
 
 // ── Dates ───────────────────────────────────────────────────────────────────
 
@@ -390,7 +304,7 @@ std::string twoDigits(int n) {
 
 class FormDialog final : public Dialog {
 public:
-    FormDialog(screens::Context &ctx, model::Form form, std::function<void(bool)> done)
+    FormDialog(screens::Context &ctx, model::Form form, prim::Fn<void(bool)> done)
         : Dialog(form.title.empty() ? std::string(tr("Workflow")) : form.title), _ctx(ctx),
           _backend(&ctx.backend()), _form(std::move(form)), _done(std::move(done)) {
         const text::Style bold  = pxFont(15, text::Weight::Bold, themed(C::FormText));
@@ -730,21 +644,21 @@ private:
             fn(sent);
     }
 
-    screens::Context         &_ctx;
-    model::Backend           *_backend;
-    model::Form               _form;
-    std::function<void(bool)> _done;
-    std::vector<Field>        _fields;
-    Label                    *_status  = nullptr;
-    Button                   *_submit  = nullptr;
-    bool                      _sending = false, _over = false;
-    std::shared_ptr<int>      _alive = std::make_shared<int>(0);
+    screens::Context    &_ctx;
+    model::Backend      *_backend;
+    model::Form          _form;
+    prim::Fn<void(bool)> _done;
+    std::vector<Field>   _fields;
+    Label               *_status  = nullptr;
+    Button              *_submit  = nullptr;
+    bool                 _sending = false, _over = false;
+    std::shared_ptr<int> _alive = std::make_shared<int>(0);
 };
 
 } // namespace
 
 Popup *showWorkflowForm(
-    screens::Context &ctx, Window &w, model::Form form, std::function<void(bool sent)> done
+    screens::Context &ctx, Window &w, model::Form form, prim::Fn<void(bool sent)> done
 ) {
     auto  d   = std::make_unique<FormDialog>(ctx, std::move(form), std::move(done));
     auto *raw = d.get();

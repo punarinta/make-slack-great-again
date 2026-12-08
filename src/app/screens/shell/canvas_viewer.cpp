@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 using namespace ui;
 using i18n::tr;
@@ -88,11 +89,11 @@ private:
 } // namespace
 
 ui::Popup *showCanvasViewer(
-    screens::Context                             &ctx,
-    ui::Window                                   &w,
-    model::ConvRef                                conv,
-    const model::File                            &canvas,
-    std::function<void(const std::string &error)> onError
+    screens::Context                        &ctx,
+    ui::Window                              &w,
+    model::ConvRef                           conv,
+    const model::File                       &canvas,
+    prim::Fn<void(const std::string &error)> onError
 ) {
     auto v            = std::make_unique<CanvasViewer>(ctx, conv, canvas);
     v->page().onError = std::move(onError);

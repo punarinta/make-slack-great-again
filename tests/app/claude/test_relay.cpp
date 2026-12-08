@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <csignal>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <utility>
@@ -104,7 +104,7 @@ std::string turnEnd(std::string_view ts) {
     );
 }
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms = 8000) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms = 8000) {
     const int64_t end = base::monotonicMs() + ms;
     while (!pred()) {
         if (base::monotonicMs() > end)
@@ -264,7 +264,7 @@ struct RemoteRig {
         lb.reset();
         model::waitBackground();
     }
-    bool wait(const std::function<bool()> &pred, int ms = 8000) { return waitFor(*app, pred, ms); }
+    bool    wait(const prim::Fn<bool()> &pred, int ms = 8000) { return waitFor(*app, pred, ms); }
     ConvRef ref(std::string_view id) const { return store.findConversation(id); }
     bool    listed(std::string_view id) const {
         const ConvRef r = ref(id);
@@ -310,6 +310,44 @@ echo "backgrounded · $short"
 } // namespace
 
 // ── The protocol ────────────────────────────────────────────────────────────
+
+TEST("line buffer: lines across reads, a long one, the unfinished rest") {
+    LineBuffer               b;
+    std::vector<std::string> got;
+    const auto               drain = [&] {
+        for (std::string_view l; b.next(&l);)
+            got.emplace_back(l);
+    };
+    b.append("ab", 2);
+    drain();
+    CHECK(got.empty());
+    CHECK(b.unfinished() == 2);
+    b.append("c\nd\n\ne", 6);
+    drain();
+    REQUIRE(got.size() == 3);
+    CHECK(got[0] == "abc");
+    CHECK(got[1] == "d");
+    CHECK(got[2] == "");
+    CHECK(b.unfinished() == 1);
+    // A line in many small reads (the search resumes where it stopped).
+    got.clear();
+    std::string long_(5000, 'x');
+    for (size_t i = 0; i < long_.size(); i += 7)
+        b.append(long_.data() + i, std::min<size_t>(7, long_.size() - i)), drain();
+    CHECK(got.empty());
+    b.append("\n", 1);
+    drain();
+    REQUIRE(got.size() == 1);
+    CHECK(got[0] == "e" + long_);
+    CHECK(b.unfinished() == 0);
+}
+
+TEST("relay protocol: a hash goes across as hex and back") {
+    CHECK(relay::hex(0) == "0000000000000000");
+    CHECK(relay::hex(0xfedcba9876543210ull) == "fedcba9876543210");
+    CHECK(relay::unhex(relay::hex(0x0123456789abcdefull)) == 0x0123456789abcdefull);
+    CHECK(relay::unhex("FF") == 255);
+}
 
 TEST("relay protocol: shapes go across as they are") {
     SessionInfo s;
@@ -577,7 +615,9 @@ TEST("relay: files attached to a prompt are uploaded to the server") {
         std::string bytes;
         for (int i = 0; i < 600'000; ++i)
             bytes.push_back(char((i * 7) & 0xff));
-        const std::string local = tempDir("local") + "/shot one.png";
+        // U+202F in the name (a macOS screenshot's): the copy's is a plain space.
+        const std::string local = tempDir("local") + "/shot\xE2\x80\xAF"
+                                                     "one.png";
         writeFile(local, bytes);
 
         std::vector<std::string> copies;

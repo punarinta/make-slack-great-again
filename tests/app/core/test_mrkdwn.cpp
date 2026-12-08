@@ -367,7 +367,9 @@ TEST("mrkdwn: date token long and time formats") {
     CHECK_STR(r.text, "Sunday, March 15, 2020 2:34 PM");
     const int64_t now = base::nowSecs();
     r = mrkdwn::parse("<!date^" + std::to_string(now - 120) + "^{date_pretty}, {ago}|fb>");
-    CHECK_STR(r.text, "Today, 2 minutes ago");
+    // Yesterday in the first two minutes after midnight.
+    const bool today = base::localDay(now - 120) == base::localDay(now);
+    CHECK_STR(r.text, today ? "Today, 2 minutes ago" : "Yesterday, 2 minutes ago");
 }
 
 TEST("mrkdwn: resolveTokens expands a date token") {
@@ -609,6 +611,69 @@ TEST("mrkdwn: blocks split paragraphs, code, quotes and list items") {
     CHECK(bl[6].kind == mrkdwn::BlockKind::Paragraph);
     CHECK_FALSE(bl[6].quoted);
     CHECK_STR(text(bl[6]), "after");
+}
+
+TEST("mrkdwn: nested list levels and markers (issue #213)") {
+    auto marks = [](std::string_view text) {
+        const auto  r  = mrkdwn::parse(text);
+        const auto  bl = mrkdwn::blocks(r);
+        std::string s;
+        for (const auto &b : bl) {
+            if (b.kind != mrkdwn::BlockKind::ListItem) {
+                s += "|P";
+                continue;
+            }
+            s += "|" + std::to_string(b.indent) + mrkdwn::listMarkerText(b) +
+                 r.text.substr(b.markerEnd, b.end - b.markerEnd);
+        }
+        return s;
+    };
+    // The official client's fallback, as stored for a real 5-level message.
+    CHECK_STR(
+        marks(
+            "\xE2\x80\xA2 level A\n    \xE2\x97\xA6 level B\n        \xE2\x96\xAA\xEF\xB8\x8E "
+            "level "
+            "C\n            \xE2\x80\xA2 level D\n                \xE2\x97\xA6 level F"
+        ),
+        "|0\xE2\x80\xA2level A|1\xE2\x97\xA6level B|2\xE2\x96\xAAlevel C|3\xE2\x80\xA2level "
+        "D|4\xE2\x97\xA6level F"
+    );
+    // The official client's fallback: 4 spaces a level, ▪ with VS15.
+    CHECK_STR(
+        marks("\xE2\x80\xA2 a\n    \xE2\x97\xA6 b\n        \xE2\x96\xAA\xEF\xB8\x8E c"),
+        "|0\xE2\x80\xA2"
+        "a|1\xE2\x97\xA6"
+        "b|2\xE2\x96\xAA"
+        "c"
+    );
+    // msga's own fallback ("•" at every level) and 2-space Markdown nesting.
+    CHECK_STR(
+        marks("\xE2\x80\xA2 a\n    \xE2\x80\xA2 b\n        \xE2\x80\xA2 c\n\xE2\x80\xA2 d"),
+        "|0\xE2\x80\xA2"
+        "a|1\xE2\x97\xA6"
+        "b|2\xE2\x96\xAA"
+        "c|0\xE2\x80\xA2"
+        "d"
+    );
+    CHECK_STR(
+        marks("- a\n  - b\n    - c\n      - d"),
+        "|0\xE2\x80\xA2"
+        "a|1\xE2\x97\xA6"
+        "b|2\xE2\x96\xAA"
+        "c|3\xE2\x80\xA2"
+        "d"
+    );
+    // Numbers by level: 1. / a. / i., whether the text says digits or letters.
+    CHECK_STR(marks("1. a\n    1. b\n    2. c\n        3. d"), "|01.a|1a.b|1b.c|2iii.d");
+    CHECK_STR(marks("1. a\n    b. b\n        iv. c"), "|01.a|1b.b|2iv.c");
+    // Indented words ending in "." are not markers; a paragraph ends the run.
+    CHECK_STR(marks("1. a\n    note. x"), "|01.a|P");
+    CHECK_STR(
+        marks("    \xE2\x80\xA2 a\ntext\n\xE2\x80\xA2 b"),
+        "|0\xE2\x80\xA2"
+        "a|P|0\xE2\x80\xA2"
+        "b"
+    );
 }
 
 TEST("mrkdwn: the fixture's quote-in-the-middle message") {

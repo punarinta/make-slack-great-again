@@ -8,14 +8,14 @@
 
 #include "screens/common/context.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
 namespace screens {
 
-using PathsDone = std::function<void(std::vector<std::string> paths)>;
-using PathDone  = std::function<void(std::string path)>; // "" = cancelled
+using PathsDone = prim::Fn<void(std::vector<std::string> paths)>;
+using PathDone  = prim::Fn<void(std::string path)>; // "" = cancelled
 
 // Any mode; d.parent is filled in from ctx.window.
 void fileDialog(Context &ctx, plat::FileDialogDesc d, PathsDone done);

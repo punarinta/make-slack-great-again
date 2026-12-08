@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace plat::win32 {
 
@@ -239,7 +240,7 @@ void Win32App::wait(int timeoutMs) {
         CancelWaitableTimer(_hiresTimer);
 }
 
-uint64_t Win32App::watchHandle(HANDLE h, std::function<void()> fn) {
+uint64_t Win32App::watchHandle(HANDLE h, prim::Fn<void()> fn) {
     if (!h || _handleWatches.size() >= MAXIMUM_WAIT_OBJECTS - 4)
         return 0;
     const uint64_t id = _nextHandleWatch++;

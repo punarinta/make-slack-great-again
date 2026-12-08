@@ -17,7 +17,7 @@
 #include "base/observers.h"
 #include "net/net.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,9 +56,9 @@ public:
     // else null. Never the stand-in (it answers chats only).
     const Provider *sttProvider() const;
 
-    using ChatDone       = std::function<void(ChatResult)>;
-    using ModelsDone     = std::function<void(ModelsResult)>;
-    using TranscribeDone = std::function<void(TranscriptionResult)>;
+    using ChatDone       = prim::Fn<void(ChatResult)>;
+    using ModelsDone     = prim::Fn<void(ModelsResult)>;
+    using TranscribeDone = prim::Fn<void(TranscriptionResult)>;
     // A completion on active() (req.model "" → its model).
     net::RequestId chat(Request req, ChatDone done);
     // …on this provider.
@@ -80,13 +80,13 @@ public:
     VoiceInput       &voice() { return *_voice; }
 
     // After every setProviders (the composers show or hide their mic).
-    uint32_t observeProviders(std::function<void()> fn);
+    uint32_t observeProviders(prim::Fn<void()> fn);
     void     unobserveProviders(uint32_t id);
 
     // A provider answered in-process by `answer` (given the request's text)
     // instead of a server; active() falls back to it while no real provider
     // is connected. It never transcribes.
-    void setStandIn(Provider p, std::function<std::string(std::string_view request)> answer);
+    void setStandIn(Provider p, prim::Fn<std::string(std::string_view request)> answer);
     bool isStandIn(const Provider *p) const { return _standInAnswer && p == &_standIn; }
 
 private:
@@ -94,16 +94,16 @@ private:
     void fail(TranscribeDone done, std::string error);
     void failChat(ChatDone done, std::string error);
 
-    plat::App                                   &_app;
-    net::Client                                  _net;
-    std::vector<Provider>                        _providers;
-    std::string                                  _defaultId, _language = "en";
-    Provider                                     _standIn;
-    std::function<std::string(std::string_view)> _standInAnswer;
-    std::unique_ptr<AudioTranscriber>            _transcriber;
-    std::unique_ptr<VoiceInput>                  _voice;
-    base::Observers                              _providerObservers;
-    std::shared_ptr<char>                        _alive = std::make_shared<char>(0);
+    plat::App                              &_app;
+    net::Client                             _net;
+    std::vector<Provider>                   _providers;
+    std::string                             _defaultId, _language = "en";
+    Provider                                _standIn;
+    prim::Fn<std::string(std::string_view)> _standInAnswer;
+    std::unique_ptr<AudioTranscriber>       _transcriber;
+    std::unique_ptr<VoiceInput>             _voice;
+    base::Observers                         _providerObservers;
+    std::shared_ptr<char>                   _alive = std::make_shared<char>(0);
 };
 
 } // namespace llm

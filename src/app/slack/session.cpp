@@ -11,6 +11,7 @@
 #include <memory>
 #include <ranges>
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace slack {
 
@@ -442,7 +443,7 @@ void TokenDeriver::fetchIcon(Credentials c) {
     );
 }
 
-void importLocalSessionAsync(plat::App &app, std::function<void(LocalImport)> done) {
+void importLocalSessionAsync(plat::App &app, prim::Fn<void(LocalImport)> done) {
     auto r = std::make_shared<LocalImport>();
     model::runInBackground(
         app,

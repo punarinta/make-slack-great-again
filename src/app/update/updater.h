@@ -17,7 +17,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -43,8 +43,12 @@ bool        parseManifest(std::string_view json, Manifest *out);
 // msga's release asset for an OS / CPU ("linux"/"windows"/"macos",
 // "x86_64"/"arm64"): "msga-linux-x86_64", "msga-windows-x86_64.exe",
 // "msga-macos-arm64.dmg", "msga-macos-x86_64.dmg"; "" where no release is built.
-std::string assetFor(std::string_view os, std::string_view arch);
-std::string asset(); // this build's
+// `multi`: the Multibackend build's, the same names with "-multi" before the
+// extension ("msga-linux-x86_64-multi", "msga-windows-x86_64-multi.exe",
+// "msga-macos-arm64-multi.dmg"), so each build only ever updates to its own
+// kind. Intel Macs have no Multibackend release: "".
+std::string assetFor(std::string_view os, std::string_view arch, bool multi = false);
+std::string asset(); // this build's (Multibackend builds: the "-multi" one)
 // An asset's manifest, as the release scripts publish it: the asset's name
 // without its extension + ".manifest" ("msga-windows-x86_64.exe" →
 // "msga-windows-x86_64.manifest").
@@ -90,12 +94,12 @@ public:
         std::string message;
         int         percent = 0;
     };
-    using Listener = std::function<void(const Event &)>;
+    using Listener = prim::Fn<void(const Event &)>;
     int  listen(Listener fn); // an id for unlisten
     void unlisten(int id);
 
     // A manifest was read (the "Last checked" time, epoch secs): persist it.
-    std::function<void(int64_t when)> onChecked;
+    prim::Fn<void(int64_t when)> onChecked;
 
     // Tests: where the update goes instead of the running binary / Downloads,
     // and the manifest / asset URLs instead of msga.app's.

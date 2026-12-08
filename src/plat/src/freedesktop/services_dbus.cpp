@@ -12,12 +12,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace plat::linux_services {
 namespace {
 
-constexpr const char *kPortal        = "org.freedesktop.portal.Desktop";
-constexpr const char *kPortalPath    = "/org/freedesktop/portal/desktop";
 constexpr const char *kSettingsIface = "org.freedesktop.portal.Settings";
 constexpr const char *kAppearance    = "org.freedesktop.appearance";
 constexpr const char *kLauncherIface = "com.canonical.Unity.LauncherEntry";
@@ -166,10 +165,10 @@ public:
     std::optional<bool> darkMode() const override { return _dark; }
 
     void showFileDialog(
-        const FileDialogDesc                 &d,
-        std::string                           parentHandle,
-        bool                                  tools,
-        std::function<void(FileDialogResult)> cb
+        const FileDialogDesc            &d,
+        std::string                      parentHandle,
+        bool                             tools,
+        prim::Fn<void(FileDialogResult)> cb
     ) override {
         _files.show(d, std::move(parentHandle), tools, std::move(cb));
     }

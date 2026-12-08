@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 namespace claude {
 class Links;
@@ -38,26 +39,33 @@ struct Settings;
 class Accounts {
 public:
     Accounts(
-        screens::Context     &ctx,
-        Shell                &shell,
-        ui::Window           &win,
-        Settings             &settings,
-        std::function<void()> saveSettings,
-        model::Backend       &none, // the screens' backend while signed out
-        net::Client          &client,
-        std::string           storePath
+        screens::Context &ctx,
+        Shell            &shell,
+        ui::Window       &win,
+        Settings         &settings,
+        prim::Fn<void()>  saveSettings,
+        model::Backend   &none, // the screens' backend while signed out
+        net::Client      &client,
+        std::string       storePath
     );
     ~Accounts();
 
     // Opens the active workspace, or the signed-out page.
-    void start();
+    void                      start();
     // The rail's "+" / "Log in to workspace": the service menu at `anchor`.
-    void promptAdd(ui::PointF anchor);
+    void                      promptAdd(ui::PointF anchor);
+    // What that menu offers (ids for add()); the macOS app menu lists them too.
+    std::vector<ui::MenuItem> addChoices() const;
+    void                      add(int id); // sign in to that service
     // Slack's sign-in (the session-import dialog first).
-    void connectSlack();
+    void                      connectSlack();
     // The Claude Code workspace: nothing to sign in to — the CLI must be
     // there and logged in.
-    void connectClaudeCode();
+    void                      connectClaudeCode();
+#ifdef MSGA_MULTIBACKEND
+    // A Mattermost server: every team of the account becomes a workspace.
+    void connectMattermost();
+#endif
     // OAuth with app keys ("Use app keys (OAuth) instead").
     void loginWithAppKeys();
     // A msga:// URL from the OS (the OAuth callback). True if consumed.
@@ -117,6 +125,7 @@ private:
     void     restart(const std::string &key); // new credentials: a fresh backend
     void     startNext();                     // the background ones, one at a time
     void     connect(uint64_t serial);
+    void     updateLoadingConnection();
     void     authLost(uint64_t serial, const std::string &error);
     void     fetchIcon(Running &r);
     std::shared_ptr<slack::SocketMode> socketMode(); // null: session mode / no xapp
@@ -138,7 +147,7 @@ private:
     Shell                                &_shell;
     ui::Window                           &_win;
     Settings                             &_settings;
-    std::function<void()>                 _saveSettings;
+    prim::Fn<void()>                      _saveSettings;
     net::Client                          &_client;
     auth::WorkspaceStore                  _store;
     model::Backend                       &_none;  // main's: outlives the shell
@@ -146,6 +155,7 @@ private:
     std::vector<std::unique_ptr<Running>> _running;
     Running                              *_active = nullptr; // the one the screens show
     std::string                           _activeKey;
+    bool                                  _networkOffline = false;
     std::vector<std::string>              _pending; // not started yet (startNext)
     uint64_t                              _serial = 0, _staggerTimer = 0;
     std::unique_ptr<slack::OAuthFlow>     _oauth;

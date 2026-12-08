@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include "prim/fn.h"
 
 struct xcb_cursor_context_t;
 
@@ -133,7 +134,7 @@ public:
     bool                 setPosition(Point logical) override;
     uint64_t             monitor() const override;
     void                 setCursor(Cursor c) override;
-    void   setHitTest(std::function<HitArea(Point)> fn) override { _hitTest = std::move(fn); }
+    void   setHitTest(prim::Fn<HitArea(Point)> fn) override { _hitTest = std::move(fn); }
     bool   hasSystemDecorations() const override { return _decorations == Decorations::System; }
     void   setTextInput(const TextInputState &s) override { _textInput = s; }
     void   requestFrame() override;
@@ -197,34 +198,34 @@ private:
     void queryRootPos();
     void setRootPos(int x, int y); // emits Moved on change
 
-    X11App                       *_app;
-    xcb_window_t                  _win = 0;
-    xcb_gcontext_t                _gc  = 0;
-    int                           _pw = 0, _ph = 0; // physical, from ConfigureNotify
-    Size                          _min;
-    bool                          _resizable;
-    Decorations                   _decorations;
-    std::function<HitArea(Point)> _hitTest;
-    TextInputState                _textInput;
-    Buffer                        _buf;
-    std::vector<Rect>             _puts;    // endPaint's scratch
-    std::vector<Rect>             _exposed; // an Expose series, put when it ends
-    bool                          _mapped = false, _presented = false;
-    bool                          _framePending = false, _painting = false;
-    int                           _shmInFlight = 0; // puts awaiting XCB_SHM_COMPLETION
-    core::Clock::time_point       _shmSince{}, _lastFrame{};
-    bool                          _maximized = false, _fullscreen = false, _hidden = false;
-    bool                          _above     = false;
-    bool                          _active    = false;
-    bool                          _attention = false;         // urgency / demands-attention set
-    Cursor                        _cursor    = Cursor::Arrow; // what the app asked for
-    Cursor                        _edge      = Cursor::Arrow; // resize border under the pointer…
-    bool                          _onEdge    = false;         // …when it is over one
-    Cursor                        _shown     = Cursor::Arrow; // what the window has
-    xcb_window_t                  _parent    = 0;             // root, or the WM's frame
-    int                           _rootX = 0, _rootY = 0; // content top-left, physical root coords
-    bool                          _userPos = false; // an explicit position: USPosition in the hints
-    int                           _userX = 0, _userY = 0; // …and that position, physical
+    X11App                  *_app;
+    xcb_window_t             _win = 0;
+    xcb_gcontext_t           _gc  = 0;
+    int                      _pw = 0, _ph = 0; // physical, from ConfigureNotify
+    Size                     _min;
+    bool                     _resizable;
+    Decorations              _decorations;
+    prim::Fn<HitArea(Point)> _hitTest;
+    TextInputState           _textInput;
+    Buffer                   _buf;
+    std::vector<Rect>        _puts;    // endPaint's scratch
+    std::vector<Rect>        _exposed; // an Expose series, put when it ends
+    bool                     _mapped = false, _presented = false;
+    bool                     _framePending = false, _painting = false;
+    int                      _shmInFlight = 0; // puts awaiting XCB_SHM_COMPLETION
+    core::Clock::time_point  _shmSince{}, _lastFrame{};
+    bool                     _maximized = false, _fullscreen = false, _hidden = false;
+    bool                     _above     = false;
+    bool                     _active    = false;
+    bool                     _attention = false;         // urgency / demands-attention set
+    Cursor                   _cursor    = Cursor::Arrow; // what the app asked for
+    Cursor                   _edge      = Cursor::Arrow; // resize border under the pointer…
+    bool                     _onEdge    = false;         // …when it is over one
+    Cursor                   _shown     = Cursor::Arrow; // what the window has
+    xcb_window_t             _parent    = 0;             // root, or the WM's frame
+    int                      _rootX = 0, _rootY = 0;     // content top-left, physical root coords
+    bool                     _userPos = false; // an explicit position: USPosition in the hints
+    int                      _userX = 0, _userY = 0; // …and that position, physical
 };
 
 // The loop, openUrl and testHooks(): linux_services::PosixServicesApp.
@@ -241,13 +242,12 @@ public:
     void                    pump(int timeoutMs) override;
     void                    setClipboard(std::vector<DataItem> items, Selection sel) override;
     void                    requestClipboard(
-        std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+        std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
     ) override;
-    void
-    requestClipboardMimes(std::function<void(std::vector<std::string>)> cb, Selection sel) override;
-    bool                 startDrag(Window &source, const DragDesc &drag) override;
+    void requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) override;
+    bool startDrag(Window &source, const DragDesc &drag) override;
     // darkMode(), tray, notifications, badge: linux_services::ServicesApp.
-    void                 emitThemeChanged() override;
+    void emitThemeChanged() override;
     std::string          parentHandle(Window *w) override;
     std::vector<Monitor> monitors() const override;
 #ifdef PLAT_TEST_HOOKS
@@ -292,7 +292,7 @@ public:
     // deferring everything else to the normal dispatch. For the handful of
     // spots X11 needs a synchronous answer (SHM completion before reusing the
     // buffer, a server timestamp).
-    bool waitForEvent(const std::function<bool(xcb_generic_event_t *)> &match, int timeoutMs);
+    bool waitForEvent(prim::FnRef<bool(xcb_generic_event_t *)> match, int timeoutMs);
 
     void       registerWindow(X11Window *w);
     void       forgetWindow(X11Window *w);
@@ -429,22 +429,22 @@ private:
     // Conversions we asked for, one in flight at a time (front) because they
     // share the helper's property.
     struct Transfer {
-        xcb_atom_t              selection = 0;
-        xcb_timestamp_t         time      = 0; // 0 = our last event time
-        std::vector<xcb_atom_t> targets;       // still to try, in order
-        xcb_atom_t              target = 0;    // in flight
-        bool                    incr   = false;
-        std::string             data;
+        xcb_atom_t                                             selection = 0;
+        xcb_timestamp_t                                        time = 0; // 0 = our last event time
+        std::vector<xcb_atom_t>                                targets;  // still to try, in order
+        xcb_atom_t                                             target = 0; // in flight
+        bool                                                   incr   = false;
+        std::string                                            data;
         // data (nullopt = refused/timed out) and the target that produced it.
-        std::function<void(std::optional<std::string>, xcb_atom_t)> done;
+        prim::Fn<void(std::optional<std::string>, xcb_atom_t)> done;
     };
     std::deque<Transfer> _transfers;
     TimerId              _transferTimer = 0;
     void                 fetch(
-        xcb_atom_t                                                  selection,
-        std::vector<xcb_atom_t>                                     targets,
-        xcb_timestamp_t                                             time,
-        std::function<void(std::optional<std::string>, xcb_atom_t)> done
+        xcb_atom_t                                             selection,
+        std::vector<xcb_atom_t>                                targets,
+        xcb_timestamp_t                                        time,
+        prim::Fn<void(std::optional<std::string>, xcb_atom_t)> done
     );
     void startTransfer();
     void finishTransfer(std::optional<std::string> v);

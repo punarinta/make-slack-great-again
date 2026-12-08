@@ -12,7 +12,7 @@
 
 #include "app/model/types.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -57,11 +57,12 @@ void sortByTs(std::vector<Message> &v);
 
 class Store {
 public:
-    struct Mark { // a flag or time attached to a message (reminders, muted threads)
+    struct Mark { // a flag or time attached to a message (reminders, muted/hidden threads)
         ConvRef conv;
         Ts      ts;
-        int64_t value; // reminders: due; muted threads: 1
+        int64_t value; // reminders: due; muted threads: 1; hidden: newest reply then
     };
+    static constexpr size_t kMaxHiddenThreads = 500; // the oldest hidden goes first
     // A transcript the user's AI made of an audio file: it replaces Slack's
     // transcript line under the player, `by` naming the provider. The
     // workspace cache keeps them.
@@ -113,6 +114,9 @@ public:
     // The same after changing only user u in place: only u is re-hashed
     // (see userRevision).
     void        usersChanged(UserRef u);
+    // After addUser calls only (a users page loaded): fires Users, and only
+    // the users addUser touched are re-hashed, not every user.
+    void        usersTouched();
     // Clears every status whose expiry is at or before nowSecs (notifying
     // each user changed); true when any was.
     bool        clearEndedStatuses(int64_t nowSecs);
@@ -154,6 +158,11 @@ public:
     uint64_t localRevision() const { return _localRev; }
     // Grows with every setUsergroups.
     uint64_t usergroupRevision() const { return _groupRev; }
+    // Moves with every change to conversation c's messages or threads
+    // (Append, Prepend, Insert, Update, Remove, Reset, Arrived): equal twice
+    // means nothing in them changed in between. Never repeats a value, a
+    // clear() included.
+    uint64_t messagesRevision(ConvRef c) const { return c < _msgRev.size() ? _msgRev[c] : 0; }
 
     // ── Conversations ───────────────────────────────────────────────────────
     ConvRef             addConversation(Conversation c); // merges by id like addUser
@@ -168,7 +177,7 @@ public:
     std::string         displayName(ConvRef c) const;
     // Changes conversation fields, then fires Meta if any changed (the
     // loaded messages and threads aren't fields here).
-    void updateConversation(ConvRef c, const std::function<void(Conversation &)> &fn);
+    void                updateConversation(ConvRef c, prim::FnRef<void(Conversation &)> fn);
 
     // ── Messages ────────────────────────────────────────────────────────────
     // A message by ts, top-level, in any loaded thread or a thread's detached
@@ -198,8 +207,30 @@ public:
     // the thread view can show it. Fires Update.
     void setThreadRoot(ConvRef c, Message root);
     // Edits a message in place (top-level or reply), then fires Update.
-    bool updateMessage(ConvRef c, Ts ts, const std::function<void(Message &)> &fn);
+    bool updateMessage(ConvRef c, Ts ts, prim::FnRef<void(Message &)> fn);
     bool removeMessage(ConvRef c, Ts ts); // a removed reply also decrements its root
+
+    // ── Bounding history over a long run ────────────────────────────────────
+    // Drops what a conversation holds beyond the newest `keep` top-level
+    // messages (never an unread one: the counts come from them), and the
+    // loaded threads whose root is older than what stays and whose newest
+    // reply is older than `quietBefore` (a thread still moving stays, its
+    // root kept beside it as when opened from older history). Leaves alone a
+    // conversation holding a pending send. Older history is to be paged in
+    // again (hasMoreBefore). Fires Reset and Meta when anything went; the
+    // dropped messages' ts (replies included) are added to *dropped.
+    // Returns how many messages went.
+    size_t trimHistory(ConvRef c, size_t keep, Ts quietBefore, std::vector<Ts> *dropped = nullptr);
+    // A view shows the conversation: it observes it by its ref (a message
+    // list), not through kAnyConv.
+    bool   watched(ConvRef c) const;
+    // The periodic sweep (backends whose history can be fetched again call
+    // it now and then): every conversation no view watches, past
+    // kTrimOver top-level messages down to kTrimKeep, and its quiet old
+    // threads (see trimHistory). `dropped` gets (conversation, ts) pairs.
+    static constexpr size_t kTrimKeep = 50, kTrimOver = 200;
+    size_t trimIdleHistory(Ts quietBefore, std::vector<std::pair<ConvRef, Ts>> *dropped = nullptr);
+
     // Adds / removes `user`'s reaction `name` (count kept in step).
     bool setReaction(ConvRef c, Ts ts, std::string_view name, UserRef user, bool on);
     bool reactedByMe(const Reaction &r) const;
@@ -209,9 +240,19 @@ public:
     void                     markRead(ConvRef c, Ts ts);
     // A thread's read cursor moved (backends call it): fires ThreadRead.
     void                     threadRead(ConvRef c, Ts root, Ts ts);
+    // A backend's capabilities changed (a service setting it follows):
+    // views that gate on them rebuild. Fires Roster.
+    void                     capabilitiesChanged();
     // Muted threads get no notifications ("Mute thread"; app-local).
     bool                     threadMuted(ConvRef c, Ts root) const;
     void                     setThreadMuted(ConvRef c, Ts root, bool on); // fires Meta
+    // Hidden threads ("Hide thread"; app-local): out of the conversation's
+    // list until a reply newer than its newest when hidden comes (one of
+    // mine too). `upTo`: that newest reply (-1: the loaded root's). Fires
+    // Meta.
+    bool                     threadHidden(ConvRef c, Ts root) const;
+    void                     setThreadHidden(ConvRef c, Ts root, bool on, Ts upTo = -1);
+    std::vector<Ts>          hiddenThreads(ConvRef c) const; // c's roots hidden now
     // Message reminders ("Remind me"): due time in epoch seconds, 0 = none.
     // Backends keep it here (a reminder is a saved item with a due date).
     int64_t                  reminderAt(ConvRef c, Ts ts) const;
@@ -257,6 +298,11 @@ public:
     // sidebar's Threads entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadThreads() const { return _unreadThreads; }
     void           setUnreadThreads(int n);
+    // Unread mentions of me in those threads, where the service counts them
+    // apart from its channels' (Mattermost with collapsed threads): red on
+    // the rail, tray and app badge. Fires Meta (kNoConv).
+    int            unreadThreadMentions() const { return _unreadThreadMentions; }
+    void           setUnreadThreadMentions(int n);
     // Unread items in the service's activity feed (the sidebar's Activity
     // entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadActivity() const { return _unreadActivity; }
@@ -402,6 +448,7 @@ public:
     const std::unordered_map<std::string, std::string> &customEmoji() const { return _customEmoji; }
     // The marks as kept (the workspace cache saves them).
     const std::vector<Mark> &mutedThreads() const { return _mutedThreads; }
+    const std::vector<Mark> &hiddenThreadMarks() const { return _hiddenThreads; }
     const std::vector<Mark> &reminders() const { return _reminders; }
     struct EmojiGlyph {
         std::string unicode; // non-empty: draw these code points
@@ -414,7 +461,7 @@ public:
     EmojiGlyph emojiFor(std::string_view name) const;
 
     // ── Observers ───────────────────────────────────────────────────────────
-    using Observer                    = std::function<void(const Change &)>;
+    using Observer                    = prim::Fn<void(const Change &)>;
     using ObserverId                  = uint32_t;
     static constexpr ConvRef kAnyConv = kNoConv - 1;
     // conv = one conversation's changes (+ Roster/Users, which concern all),
@@ -454,6 +501,7 @@ private:
     void                                                         customEmojiChanged();
     void                                                         sortCustomEmoji() const;
     std::vector<Mark>                            _mutedThreads, _reminders; // few: linear is fine
+    std::vector<Mark>                            _hiddenThreads;            // few: linear is fine
     std::vector<Draft>                           _drafts;                   // few: linear is fine
     std::vector<SavedItem>                       _saved;
     std::vector<ScheduledItem>                   _scheduled;
@@ -463,10 +511,11 @@ private:
     std::vector<Usergroup>                       _usergroups;
     std::unordered_map<std::string, std::string> _channelNames;
     std::unordered_map<std::string, UserRef>     _linkedAuthors; // "conv/ts"
-    const Message                               *_arrived        = nullptr;
-    int                                          _unreadThreads  = 0;
-    int                                          _unreadActivity = 0;
-    bool                                         _realNames      = true;
+    const Message                               *_arrived              = nullptr;
+    int                                          _unreadThreads        = 0;
+    int                                          _unreadThreadMentions = 0;
+    int                                          _unreadActivity       = 0;
+    bool                                         _realNames            = true;
 
     std::unordered_map<std::string, AiTranscript> _aiTranscripts;
 
@@ -476,6 +525,8 @@ private:
     uint64_t              _profileRev = 0, _namedRev = 0, _presenceRev = 0, _textRev = 0;
     uint64_t              _metaRev  = 0;
     uint64_t              _localRev = 0, _groupRev = 0;
+    std::vector<uint64_t> _msgRev;          // messagesRevision, by ConvRef
+    uint64_t              _msgRevClock = 0; // what the last one was set to
     // Users touched since the last Users emit (addUser, usersChanged(u));
     // _allUsersDirty: changed in place without saying who (re-hash all).
     std::vector<UserRef>  _touchedUsers;

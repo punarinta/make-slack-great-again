@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include "prim/fn.h"
 
 namespace plat {
 
@@ -55,15 +56,11 @@ uint32_t primaryMod() {
 #endif
 }
 
-void App::showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb) {
+void App::showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb) {
     // Backends whose dialog is always there (panels, IFileDialog) cannot
     // tell a cancel from anything else: empty = Cancelled.
     showFileDialog(d, [cb = std::move(cb)](std::vector<std::string> paths) {
-        FileDialogResult r;
-        r.status =
-            paths.empty() ? FileDialogResult::Status::Cancelled : FileDialogResult::Status::Chosen;
-        r.paths = std::move(paths);
-        cb(std::move(r));
+        cb(FileDialogResult::of(std::move(paths)));
     });
 }
 

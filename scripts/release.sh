@@ -10,7 +10,9 @@
 #   scripts/release-mac.sh            DMG, on a Mac (release-mac-remote.sh from here)
 #   scripts/publish-release.sh        uploads dist/
 # Usage:
-#   scripts/release.sh         # MinSizeRel, stripped, plus the size report
+#   scripts/release.sh           # MinSizeRel, stripped, plus the size report
+#   scripts/release.sh --multi   # the Multibackend build (adds Mattermost) →
+#                                # build-release-multi/ (= scripts/release-multi.sh)
 #
 # Always a clean configure of the release flags: no tests, no demo workspace
 # (the fake backend must never ship), whatever an earlier build dir had cached.
@@ -27,11 +29,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build-release"
 NPROC="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+MULTI=OFF
 
-if [[ $# -gt 0 ]]; then
-    echo "unknown argument: $1" >&2
-    exit 2
-fi
+for arg in "$@"; do
+    case "$arg" in
+        --multi) MULTI=ON; BUILD_DIR="${PROJECT_ROOT}/build-release-multi" ;;
+        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
 
 # Wipe a directory that exists without build.ninja (stale or wrong generator).
 if [[ -d "$BUILD_DIR" && ! -f "${BUILD_DIR}/build.ninja" ]]; then
@@ -49,6 +54,7 @@ cmake -S "$PROJECT_ROOT" -B "$BUILD_DIR" -G Ninja "${COMPILERS[@]+"${COMPILERS[@
     -DCMAKE_BUILD_TYPE=MinSizeRel \
     -DMSGA_DEMO=OFF \
     -DMSGA_BUILD_TESTS=OFF \
+    -DMSGA_MULTIBACKEND="$MULTI" \
     -DMSGA_SIZE_MAP=ON
 
 cmake --build "$BUILD_DIR" --target msga --parallel "$NPROC"

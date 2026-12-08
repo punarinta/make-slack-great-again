@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include "prim/fn.h"
 
 using namespace plat;
 using namespace plat_test;
@@ -313,7 +314,7 @@ void caseDropTargetEvents() {
     }
 }
 
-bool waitUntil(const std::function<bool()> &done, double seconds) {
+bool waitUntil(const prim::Fn<bool()> &done, double seconds) {
     const CFAbsoluteTime end = CFAbsoluteTimeGetCurrent() + seconds;
     while (!done() && CFAbsoluteTimeGetCurrent() < end)
         pumpRunLoop(0.02);
@@ -489,6 +490,111 @@ void caseWindowMenuHasOneFullScreenEntry() {
     }
 }
 
+// NSTextInputClient Press-and-Hold and IME replacement handling:
+// - selectedRange advances with committed text so Press-and-Hold passes a
+//   valid replacementRange for the base character.
+// - insertText:replacementRange: forwards deleteBefore for characters outside
+//   any active marked range, while dead-key / CJK commits replacing markedRange
+//   keep deleteBefore == 0.
+// - setMarkedText:replacementRange: deletes replaced committed text before
+//   emitting preedit.
+// - out-of-band doCommandBySelector:@selector(deleteBackward:) emits a
+//   deleteBefore = 1 TextInput event.
+void caseTextInputReplacementRange() {
+    @autoreleasepool {
+        std::string          err;
+        std::unique_ptr<App> app = createCocoaApp(&err);
+        if (!app) {
+            skip("no window-server session: " + err);
+            return;
+        }
+        std::vector<Event> got;
+        app->setEventHandler([&](const Event &e) { got.push_back(e); });
+        std::unique_ptr<Window> win =
+            app->createWindow({.title = "plat text input", .size = {200, 120}});
+        win->setTextInput({.enabled = true, .caret = {10, 10, 1, 16}});
+        PlatView *view = static_cast<cocoa::CocoaWindow &>(*win).view;
+        pumpRunLoop(0.05);
+
+        // 1. Provisional base letter followed by Press-and-Hold replacement.
+        got.clear();
+        [view insertText:@"o" replacementRange:NSMakeRange(NSNotFound, 0)];
+        CHECK(NSEqualRanges([view selectedRange], NSMakeRange(1, 0)));
+        NSRange             actual = NSMakeRange(NSNotFound, 0);
+        NSAttributedString *sub    = [view attributedSubstringForProposedRange:NSMakeRange(0, 1)
+                                                                   actualRange:&actual];
+        CHECK(sub && [sub.string isEqualToString:@"o"]);
+        CHECK(NSEqualRanges(actual, NSMakeRange(0, 1)));
+        CHECK(
+            got.size() == 1 && got[0].type == EventType::TextInput && got[0].text == "o" &&
+            got[0].deleteBefore == 0
+        );
+
+        got.clear();
+        [view insertText:@"ó" replacementRange:NSMakeRange(0, 1)];
+        CHECK(NSEqualRanges([view selectedRange], NSMakeRange(1, 0)));
+        CHECK(
+            got.size() == 1 && got[0].type == EventType::TextInput && got[0].text == "ó" &&
+            got[0].deleteBefore == 1
+        );
+        sub = [view attributedSubstringForProposedRange:NSMakeRange(0, 1) actualRange:&actual];
+        CHECK(sub && [sub.string isEqualToString:@"ó"]);
+
+        // 2. Dead key / CJK commit whose replacementRange covers markedRange
+        //    must NOT delete committed text before the composition.
+        got.clear();
+        [view setMarkedText:@"´"
+               selectedRange:NSMakeRange(1, 0)
+            replacementRange:NSMakeRange(NSNotFound, 0)];
+        CHECK(NSEqualRanges([view markedRange], NSMakeRange(1, 1)));
+        CHECK(NSEqualRanges([view selectedRange], NSMakeRange(2, 0)));
+        [view insertText:@"á" replacementRange:NSMakeRange(1, 1)];
+        CHECK(![view hasMarkedText]);
+        CHECK(NSEqualRanges([view selectedRange], NSMakeRange(2, 0)));
+        const Event *commit = nullptr;
+        for (const auto &e : got)
+            if (e.type == EventType::TextInput)
+                commit = &e;
+        CHECK(commit && commit->text == "á" && commit->deleteBefore == 0);
+
+        // 3. setMarkedText: with replacementRange replacing the preceding
+        //    committed character deletes it once, and committing that marked
+        //    text does not delete again.
+        got.clear();
+        [view setMarkedText:@"à"
+               selectedRange:NSMakeRange(1, 0)
+            replacementRange:NSMakeRange(1, 1)];
+        CHECK(got.size() == 2);
+        CHECK(
+            got[0].type == EventType::TextInput && got[0].text.empty() && got[0].deleteBefore == 1
+        );
+        CHECK(got[1].type == EventType::TextPreedit && got[1].text == "à");
+        got.clear();
+        [view insertText:@"à" replacementRange:NSMakeRange(1, 1)];
+        commit = nullptr;
+        for (const auto &e : got)
+            if (e.type == EventType::TextInput)
+                commit = &e;
+        CHECK(commit && commit->text == "à" && commit->deleteBefore == 0);
+
+        // 4. Out-of-band deleteBackward: emits deleteBefore = 1.
+        got.clear();
+        [view doCommandBySelector:@selector(deleteBackward:)];
+        CHECK(
+            got.size() == 1 && got[0].type == EventType::TextInput && got[0].text.empty() &&
+            got[0].deleteBefore == 1
+        );
+        CHECK(NSEqualRanges([view selectedRange], NSMakeRange(1, 0)));
+
+        // Disabling text input resets the local cursor.
+        win->setTextInput({.enabled = false});
+        CHECK(NSEqualRanges([view selectedRange], NSMakeRange(0, 0)));
+
+        win.reset();
+        pumpRunLoop(0.05);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -506,5 +612,6 @@ int main() {
         "the Window menu has one full-screen entry and both shortcuts",
         caseWindowMenuHasOneFullScreenEntry
     );
+    runCase("NSTextInputClient replacementRange and deleteBackward", caseTextInputReplacementRange);
     return summary();
 }

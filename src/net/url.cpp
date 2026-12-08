@@ -167,6 +167,12 @@ void Multipart::file(
             c = '_';
         else if (c == '\r' || c == '\n')
             c = ' ';
+    // Room for the part and the closing boundary at once: appending the
+    // bytes and then "\r\n" would otherwise grow a file-sized buffer twice.
+    const size_t need = _body.size() + 2 * _boundary.size() + name.size() + safe.size() +
+                        mime.size() + data.size() + 128;
+    if (_body.capacity() < need)
+        _body.reserve(need);
     _body += str::concat(
         {"--",
          _boundary,

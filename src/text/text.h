@@ -138,6 +138,12 @@ public:
     virtual uint32_t wordStart(uint32_t offset) const                 = 0; // double-click selection
     virtual uint32_t wordEnd(uint32_t offset) const                   = 0;
     virtual const std::vector<InlineBox> &boxes() const               = 0;
+
+    // The same text at another wrap width (logical; the options it was
+    // built with otherwise): breaks lines again over the shaping it has, as
+    // a fresh build at `maxWidth` would, without shaping anything. Paint-time
+    // state (setColor, setUnderlinedLink) stays.
+    virtual void rewrap(float maxWidth) = 0;
 };
 
 // One run of text in one style, laid out: what most labels and badges need.
