@@ -170,6 +170,7 @@ public:
     void loadMembers(model::ConvRef conv, MembersDone done) override;
     void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void loadBookmarks(model::ConvRef conv, BookmarksDone done) override;

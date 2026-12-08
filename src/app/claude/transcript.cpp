@@ -1258,12 +1258,26 @@ std::string uploadsDir() {
     return dirs().cache + "/uploads";
 }
 
+std::string plainSpaces(std::string_view name) {
+    std::string out;
+    out.reserve(name.size());
+    for (size_t i = 0; i < name.size();) {
+        const size_t   at = i;
+        const uint32_t cp = utf8::decode(name, i);
+        if (cp > 0x7F && utf8::isSpace(cp))
+            out += ' ';
+        else
+            out.append(name, at, i - at);
+    }
+    return out;
+}
+
 std::string cacheUpload(std::string_view path) {
     std::string data;
     if (file::isDir(path) || !file::readAll(path, &data))
         return {};
     const std::string copy =
-        str::concat({uploadsDir(), "/", sha1Hex(data), "/", file::baseName(path)});
+        str::concat({uploadsDir(), "/", sha1Hex(data), "/", plainSpaces(file::baseName(path))});
     if (file::exists(copy))
         return copy;
     return file::writeAtomic(copy, data) ? copy : std::string();

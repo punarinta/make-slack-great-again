@@ -2675,7 +2675,7 @@ msgstr "DM"
 msgid "Mentions"
 msgstr "メンション"
 
-#: src/app/screens/shell/activity_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
 msgid "Unread only"
 msgstr "未読のみ"
 
@@ -2687,7 +2687,7 @@ msgstr "アクティビティを読み込み中…"
 msgid "Couldn't load activity. Try again later."
 msgstr "アクティビティを読み込めませんでした。後でもう一度お試しください。"
 
-#: src/app/screens/shell/activity_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
 msgid "You're all caught up."
 msgstr "すべて確認済みです。"
 
@@ -4495,8 +4495,20 @@ msgid "Show %1 more replies"
 msgstr "他%1件の返信を表示"
 
 #: src/app/screens/shell/threads_page.cpp
+msgid "Mark all as read"
+msgstr "すべて既読にする"
+
+#: src/app/screens/shell/threads_page.cpp
 msgid "Show more threads"
 msgstr "さらにスレッドを表示"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Threads you're following will appear here."
+msgstr "フォロー中のスレッドがここに表示されます。"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Couldn't mark threads as read. Try again later."
+msgstr "スレッドを既読にできませんでした。後でもう一度お試しください。"
 
 #: src/app/screens/shell/threads_page.cpp
 msgid "Loading threads…"
@@ -4505,10 +4517,6 @@ msgstr "スレッドを読み込み中…"
 #: src/app/screens/shell/threads_page.cpp
 msgid "Couldn't load threads. Try again later."
 msgstr "スレッドを読み込めませんでした。後でもう一度お試しください。"
-
-#: src/app/screens/shell/threads_page.cpp
-msgid "Threads you're following will appear here."
-msgstr "フォロー中のスレッドがここに表示されます。"
 
 #: src/app/screens/shell/typing_indicator.cpp
 msgid "%1m %2s"

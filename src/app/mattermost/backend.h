@@ -52,11 +52,15 @@ public:
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
     Service      service() const override { return Service::Mattermost; }
+    // A WebSocket frame, as if the server sent it (tests: the fake server has
+    // no socket).
+    void         socketFrameForTest(std::string text);
 
     // Collapsed threads: the sidebar's Threads page and entry, read marks
     // and following, all kept by the server per team.
     void loadThreadsView(std::string cursor, ThreadsViewDone done) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     bool threadFollowed(model::ConvRef conv, model::Ts root) const override;
@@ -84,6 +88,8 @@ public:
     void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
     void markRead(model::ConvRef conv, model::Ts ts) override;
     void markUnread(model::ConvRef conv, model::Ts ts) override;
+    void
+    pressButton(model::ConvRef conv, model::Ts ts, const std::string &buttonId, Done done) override;
     void setStarred(model::ConvRef conv, bool starred) override;
     void setMuted(model::ConvRef conv, bool muted) override;
     void setNotifyLevel(model::ConvRef conv, model::NotifyLevel level) override;

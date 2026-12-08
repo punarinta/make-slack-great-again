@@ -81,6 +81,29 @@ TEST("textedit: selection with shift, word jumps, select all replaces") {
     CHECK_STR(t.edit->text(), "x");
 }
 
+#ifdef __APPLE__
+TEST("textedit: Cmd+Backspace deletes to the start of the line") {
+    EditWin t;
+    t.type("first line");
+    t.key(K::Enter); // no onSubmit: newline
+    t.type("second line");
+    t.chord(t.word, K::Left); // before "line"
+    CHECK(t.edit->caret() == 18);
+    t.chord(plat::ModSuper, K::Backspace);
+    CHECK_STR(t.edit->text(), "first line\nline");
+    CHECK(t.edit->caret() == 11);
+    t.chord(plat::ModSuper, K::Backspace); // at the line's start: joins the line above
+    CHECK_STR(t.edit->text(), "first lineline");
+    CHECK(t.edit->caret() == 10);
+    t.edit->setSelection(0, 5);
+    t.chord(plat::ModSuper, K::Backspace); // a selection is what it deletes
+    CHECK_STR(t.edit->text(), " lineline");
+    CHECK(t.edit->caret() == 0);
+    t.chord(plat::ModSuper, K::Backspace); // at the very start: nothing
+    CHECK_STR(t.edit->text(), " lineline");
+}
+#endif
+
 TEST("textedit: undo coalesces a typing run, redo restores") {
     EditWin t;
     t.type("hello world");

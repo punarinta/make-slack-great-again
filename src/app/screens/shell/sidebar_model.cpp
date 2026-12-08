@@ -264,6 +264,15 @@ Attention workspaceAttention(
             a.unread = a.unread || (level == model::NotifyLevel::All && cv.unread > cv.mentions);
         }
     }
+    // Replies in threads I follow: collapsed threads keep them out of their
+    // channel's counts, so only the Threads entry (and this) shows them.
+    // Mentions in them, where the service counts those apart (Mattermost),
+    // are mentions like any other: red.
+    if (!st.answersAreMentions) {
+        a.important += st.unreadThreadMentions();
+        if (st.unreadThreads() > 0)
+            a.unread = a.anyUnread = true;
+    }
     return a;
 }
 

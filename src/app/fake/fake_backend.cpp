@@ -146,6 +146,18 @@ void FakeBackend::markThreadRead(ConvRef conv, Ts root, Ts ts) {
     _store.threadRead(conv, root, ts);
 }
 
+void FakeBackend::markAllThreadsRead(prim::Fn<void(bool ok)> done) {
+    for (ThreadRead &r : _threadRead)
+        if (const std::vector<model::Message> *replies = _store.replies(r.conv, r.root);
+            replies && !replies->empty() && replies->back().ts > r.read) {
+            r.read = replies->back().ts;
+            _store.threadRead(r.conv, r.root, r.read);
+        }
+    publishUnreadThreads();
+    if (done)
+        done(true);
+}
+
 bool FakeBackend::canMarkThreadUnread(ConvRef conv, Ts root) const {
     return root && follows(conv, root);
 }

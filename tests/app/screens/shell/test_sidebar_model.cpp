@@ -383,6 +383,27 @@ TEST("sidebar_model: workspaceAttention sums mentions/unread, skips muted and st
     CHECK(att.dot() == 2);     // important > 0 -> red
 }
 
+TEST("sidebar_model: workspaceAttention — unread followed threads are unread activity") {
+    Store   s;
+    ConvRef a                = addChannel(s, "C1");
+    s.conversation(a).unread = 0; // the reply is in a thread: the channel stays read
+    Attention att            = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(att.dot() == 0 && !att.anyUnread);
+    s.setUnreadThreads(1);
+    att = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(att.important == 0);
+    CHECK(att.unread && att.anyUnread);
+    CHECK(att.dot() == 1); // blue
+    // A mention in one, counted apart from the channels' (Mattermost): red.
+    s.setUnreadThreadMentions(2);
+    att = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(att.important == 2);
+    CHECK(att.dot() == 2);
+    // An agent session counts only what needs an answer.
+    s.answersAreMentions = true;
+    CHECK(workspaceAttention(s, NotifyLevel::All, 1'000'000).dot() == 0);
+}
+
 TEST("sidebar_model: sumAttention — important adds, unread ORs, empty is quiet") {
     CHECK(sumAttention({}).dot() == 0);
     CHECK(sumAttention({{0, false}, {0, false}}).dot() == 0);

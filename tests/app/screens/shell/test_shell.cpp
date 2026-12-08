@@ -3675,6 +3675,79 @@ TEST("threads page: participants, and a feed that can't be loaded") {
     );
 }
 
+TEST("threads page: Unread only filters the cards; Mark all as read reads them all") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    const size_t all = page.cardCount();
+    // All read: nothing to mark, and the filter shows nothing.
+    CHECK(!page.markAllButton()->enabled());
+    page.setUnreadOnly(true);
+    CHECK(page.shownCount() == 0);
+    CHECK_STR(page.statusText(), "You're all caught up.");
+    page.setUnreadOnly(false);
+    CHECK(page.shownCount() == all);
+    CHECK_STR(page.statusText(), "");
+
+    // The first card's thread unread again from its last reply.
+    const ConvRef conv    = page.card(0).conv();
+    const Ts      root    = page.card(0).root();
+    const auto   *replies = h.store.replies(conv, root);
+    REQUIRE(replies && !replies->empty());
+    REQUIRE(h.backend.canMarkThreadUnread(conv, root));
+    h.backend.markThreadUnread(conv, root, replies->back().ts);
+    CHECK(h.store.unreadThreads() == 1);
+    CHECK(page.markAllButton()->enabled()); // the entry's count, before any reload
+
+    // Kept across a reload; only the unread card.
+    page.setUnreadOnly(true);
+    page.open();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() == all);
+    CHECK(page.unreadOnly());
+    CHECK(page.shownCount() == 1);
+    size_t unreadAt = all;
+    for (size_t i = 0; i < all; ++i)
+        if (page.card(i).visible())
+            unreadAt = i;
+    REQUIRE(unreadAt < all);
+    CHECK(page.card(unreadAt).conv() == conv && page.card(unreadAt).root() == root);
+    CHECK(page.card(unreadAt).newPill()->visible());
+    CHECK_STR(page.statusText(), "");
+
+    // All of it read at once: the cards, the Threads entry, the filter empty.
+    page.markAllRead();
+    CHECK(h.store.unreadThreads() == 0);
+    CHECK(!page.card(unreadAt).unread());
+    CHECK(!page.card(unreadAt).newPill()->visible());
+    CHECK(page.shownCount() == 0);
+    CHECK_STR(page.statusText(), "You're all caught up.");
+    pump();
+    CHECK(!page.markAllButton()->enabled());
+    page.setUnreadOnly(false);
+    CHECK(page.shownCount() == all);
+}
+
+TEST("threads page: Mark all as read refused says so") {
+    struct Refusing : fake::FakeBackend {
+        using FakeBackend::FakeBackend;
+        void markAllThreadsRead(prim::Fn<void(bool)> done) override {
+            app().platform().post([done] { done(false); });
+        }
+    };
+    Harness            h;
+    Refusing           rb{h.store, app().platform()};
+    screens::Context   ctx{app(), h.store, rb, h.ctx.images, {}, {}, {}, {}, {}};
+    shell::ThreadsPage page(ctx, h.sh->avatars(), h.sh->drafts(), nullptr);
+    page.open();
+    waitForThreads(page);
+    page.markAllRead();
+    pump();
+    CHECK_STR(page.statusText(), "Couldn't mark threads as read. Try again later.");
+}
+
 // ── The Activity page ───────────────────────────────────────────────────────
 
 namespace {

@@ -7,7 +7,9 @@
 // Backend::loadThreadsView, so the page exists only where
 // Capabilities::threadsView does. It sits in the content area in the message
 // list's place; the feed has no push, so every open() reloads it, and the
-// cards follow replies that reach the Store while it is up.
+// cards follow replies that reach the Store while it is up. A bar over the
+// cards filters them ("Unread only") and reads them all ("Mark all as
+// read": every followed thread, the loaded cards and the rest).
 #pragma once
 
 #include "screens/shell/composer.h"
@@ -47,19 +49,37 @@ public:
     prim::Fn<void(model::ConvRef)>                                    onOpenChannel;
 
     // Tests: what the page shows.
-    size_t cardCount() const { return _cards.size(); }
-    Card  &card(size_t i) const { return *_cards[i]; }
-    void   showMore(); // "Show more threads"
+    size_t      cardCount() const { return _cards.size(); }
+    Card       &card(size_t i) const { return *_cards[i]; }
+    void        showMore(); // "Show more threads"
+    // The bar: "Unread only" (shown again, the filter keeps; a card read
+    // while it is on stays until the next load or toggle) and "Mark all as
+    // read" (live while anything is unread: the Threads entry's count or a
+    // card's "New").
+    void        setUnreadOnly(bool on);
+    bool        unreadOnly() const { return _unreadOnly; }
+    void        markAllRead();
+    ui::Button *markAllButton() const { return _markAll; }
+    // Cards the filter lets through (tests).
+    size_t      shownCount() const;
 
 private:
     void loadPage(std::string cursor);
     // Keeps the cards live: replies arriving while the page is up, our own
     // sends and their confirmations.
     void onChange(const model::Change &ch) override;
+    // Hides the cards the filter drops, then the status line; with nothing
+    // shown and more pages, the next one comes (a few at most).
+    void applyFilter();
+    void refreshMarkAll();
 
     DraftStash                &_drafts;
     prim::Fn<void(Composer &)> _setupComposer;
-    ui::Button                *_more = nullptr;
+    ui::Button                *_more       = nullptr;
+    ui::CheckBox              *_unreadBox  = nullptr;
+    ui::Button                *_markAll    = nullptr;
+    bool                       _unreadOnly = false;
+    int                        _autoPages  = 0; // pages loaded only to fill the filter
     std::vector<Card *>        _cards;
     std::string                _nextCursor;
     bool                       _loading    = false;
@@ -83,11 +103,11 @@ public:
 
     void showComposer();                    // "Reply in thread…"
     void openThread(model::Ts message = 0); // marks it read, then onOpenThread
+    void markRead();                        // up to its newest reply; the pill goes
     // Store changes in this thread (a reply arrived, was confirmed, went).
     void onChange(const model::Change &ch);
 
 private:
-    void markRead();
     void rebuildReplies();
 
     ThreadsPage                   &_page;

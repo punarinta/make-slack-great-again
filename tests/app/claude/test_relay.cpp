@@ -615,7 +615,9 @@ TEST("relay: files attached to a prompt are uploaded to the server") {
         std::string bytes;
         for (int i = 0; i < 600'000; ++i)
             bytes.push_back(char((i * 7) & 0xff));
-        const std::string local = tempDir("local") + "/shot one.png";
+        // U+202F in the name (a macOS screenshot's): the copy's is a plain space.
+        const std::string local = tempDir("local") + "/shot\xE2\x80\xAF"
+                                                     "one.png";
         writeFile(local, bytes);
 
         std::vector<std::string> copies;
