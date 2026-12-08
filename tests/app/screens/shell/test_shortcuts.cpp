@@ -12,6 +12,7 @@
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/activity_page.h"
 #include "screens/shell/composer.h"
+#include "screens/shell/context_menus.h"
 #include "screens/shell/header.h"
 #include "screens/shell/message_search.h"
 #include "screens/shell/quick_switcher.h"
@@ -142,6 +143,12 @@ TEST("shortcuts: one row per action, the help panel's rows in order") {
     const char *help[] = {
         "Open settings",
         "Jump to a conversation",
+        "Previous channel or DM",
+        "Next channel or DM",
+        "Previous unread channel or DM",
+        "Next unread channel or DM",
+        "Threads",
+        "Close right panel",
         "Search messages",
         "Send message",
         "New line in message",
@@ -618,6 +625,76 @@ TEST("shortcuts: Alt+Left/Right and Back/Forward walk the conversations opened")
     CHECK(h.sh->current() == eng);
 }
 
+TEST("shortcuts: Alt+Up/Down walk the sidebar, with Shift its unread rows") {
+    Harness h;
+    pump();
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(order.size() >= 3);
+    // From the composer: it doesn't keep Alt+Up/Down for itself.
+    h.sh->open(order[1]);
+    REQUIRE(h.edit().focused());
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[2]);
+    h.chord(kAlt, K::Up);
+    h.chord(kAlt, K::Up);
+    CHECK(h.sh->current() == order[0]);
+    h.chord(kAlt, K::Up); // the top: it stays
+    CHECK(h.sh->current() == order[0]);
+    h.sh->open(order.back());
+    h.chord(kAlt, K::Down); // the bottom: it stays
+    CHECK(h.sh->current() == order.back());
+
+    // With Shift: the next row painted unread, round the end; the read ones skipped.
+    const auto unreadRow = [&](ConvRef c) {
+        const shell::Sidebar::RowState r = h.sh->sidebar().rowState(c);
+        return r.bold || r.badge > 0;
+    };
+    h.sh->open(order[0]);
+    pump();
+    std::vector<ConvRef> unread;
+    for (ConvRef c : h.sh->sidebar().order())
+        if (c != order[0] && unreadRow(c))
+            unread.push_back(c);
+    REQUIRE(unread.size() >= 2);
+    h.chord(kAlt | kShift, K::Down);
+    CHECK(h.sh->current() == unread[0]);
+    h.sh->open(order[0]);
+    pump();
+    h.chord(kAlt | kShift, K::Up); // round the top to the last unread
+    CHECK(h.sh->current() == unread.back());
+
+    // A menu or dialog keeps its arrows.
+    h.sh->open(order[1]);
+    h.sh->menus().showChat(order[1], {100, 100});
+    pump();
+    REQUIRE(h.win->topPopup() != nullptr);
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[1]);
+}
+
+TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
+    Harness h;
+    pump();
+    const bool has = h.backend.capabilities().threadsView;
+    // Not under a dialog: it covers the window the page would open in.
+    h.chord(kCtrl, K::K);
+    REQUIRE(h.sh->quickSwitcher() != nullptr);
+    h.chord(kCtrl | kShift, K::T);
+    CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
+    h.chord(0, K::Escape);
+    pump();
+    REQUIRE(h.sh->quickSwitcher() == nullptr);
+    h.chord(kCtrl | kShift, K::T);
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Threads) == has);
+    if (!has)
+        return;
+    // From the page, Alt+Down starts at the top of the sidebar.
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(!order.empty());
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[0]);
+}
+
 #ifdef MSGA_HAVE_MESSAGES
 TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation") {
     Harness              h;
@@ -784,6 +861,30 @@ TEST("typing: opening a thread leaves its editor unfocused until the first print
     h.sh->openThread(conv, root);
     CHECK(!reply.focused());
     h.key(K::Escape);
+    CHECK(!h.sh->threadOpen());
+}
+
+TEST("shortcuts: Ctrl+. closes the thread panel wherever the focus is") {
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    const Ts      root = h.store.conversation(conv).messages.front().ts;
+    // From the channel's composer (where Escape leaves the thread be).
+    h.sh->openThread(conv, root);
+    pump();
+    h.edit().focus();
+    REQUIRE(h.sh->threadOpen());
+    h.chord(kCtrl, K::Period);
+    CHECK(!h.sh->threadOpen());
+    CHECK(h.edit().focused());
+    // From the thread's own composer, mid-reply.
+    h.sh->openThread(conv, root);
+    pump();
+    h.key(K::H);
+    REQUIRE(h.sh->threadComposer()->edit().focused());
+    h.chord(kCtrl, K::Period);
+    CHECK(!h.sh->threadOpen());
+    // Nothing open: nothing happens.
+    h.chord(kCtrl, K::Period);
     CHECK(!h.sh->threadOpen());
 }
 
