@@ -145,6 +145,7 @@ private:
     void saveGlossary();
     // Storage / System.
     void refreshCache();
+    void refreshDownloads(); // the Downloads folder row
     void refreshRam();
 
     struct Parts; // the current page's live widgets (settings_dialog.cpp)

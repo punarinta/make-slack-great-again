@@ -132,7 +132,8 @@ struct Settings {
     bool                    voiceCleanup = true;
 
     // ── Storage / System ────────────────────────────────────────────────────
-    int         cacheLimitMb    = 250;
+    int         cacheLimitMb = 250;
+    std::string downloadsDir; // save dialogs start here; "" = the system's Downloads
     bool        autoUpdates     = true;
     int64_t     lastUpdateCheck = 0; // unix seconds, 0 = never
     bool        minimizeToTray  = false;

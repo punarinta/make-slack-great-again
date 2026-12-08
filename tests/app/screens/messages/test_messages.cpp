@@ -9,6 +9,7 @@
 #include "support/fake_llm_server.h"
 #include "app/model/jobs.h"
 #include "app/screens/common/avatar_initial.h"
+#include "app/screens/common/file_dialogs.h"
 #include "app/screens/common/icon_button.h"
 #include "app/screens/common/message_rules.h"
 #include "app/screens/common/message_text.h"
@@ -2963,6 +2964,7 @@ TEST("actions: the file bar's Download saves the original where asked, a job unt
         pump(10);
         auto             *hooks = app().platform().testHooks();
         const std::string to    = file::join(dir, "saved.csv");
+        screens::setDownloadsFolder(dir); // Settings → Storage → Downloads
         REQUIRE(hooks->fileDialogRespond({to}));
         e.list->downloadFile(ts, path);
         REQUIRE(until([&] { return model::jobs().count() == 1; }));
@@ -2970,7 +2972,7 @@ TEST("actions: the file bar's Download saves the original where asked, a job unt
         plat::FileDialogDesc d;
         REQUIRE(hooks->lastFileDialog(&d));
         CHECK_STR(d.suggestedName, "signups-week-37.csv");
-        CHECK_STR(d.initialDir, app().platform().standardDir(plat::StandardDir::Home));
+        CHECK_STR(d.initialDir, dir); // the downloads folder, not home (issue #239)
         REQUIRE(until([&] { return model::jobs().count() == 0; }));
         REQUIRE(e.backend.asked.size() == 1);
         CHECK_STR(e.backend.asked[0].url, "https://files.csv.test/files/signups-week-37.csv");
@@ -2984,6 +2986,7 @@ TEST("actions: the file bar's Download saves the original where asked, a job unt
         pump(6);
         CHECK(model::jobs().count() == 0);
         CHECK(e.backend.asked.size() == 1);
+        screens::setDownloadsFolder({});
     }
     wipe(dir);
 }

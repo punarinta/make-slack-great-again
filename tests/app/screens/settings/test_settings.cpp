@@ -15,6 +15,7 @@
 #include "support/test.h"
 #include "base/time.h"
 #include "plat/testing.h"
+#include "screens/common/file_dialogs.h"
 #include "screens/settings/settings_dialog.h"
 #include "app/mrkdwn/markdown.h"
 #include "screens/shell/composer.h"
@@ -300,6 +301,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.quickReactions                     = 2;
     s.quickReactionNames                 = {"tada", "fire", "eyes"};
     s.lastAttachDir                      = "/tmp/pics";
+    s.downloadsDir                       = "/tmp/saved";
     s.provider("anthropic")->key         = "sk-ant-abcd1234";
     s.ai.push_back({"custom-1", "vLLM", "http://localhost:8000/v1", "", "qwen", ""});
     s.aiDefault = "custom-1";
@@ -351,6 +353,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     REQUIRE(r.quickReactionNames.size() == 3);
     CHECK_STR(r.quickReactionNames[1], "fire");
     CHECK_STR(r.lastAttachDir, "/tmp/pics");
+    CHECK_STR(r.downloadsDir, "/tmp/saved");
     REQUIRE(r.ai.size() == 3);
     CHECK_STR(r.provider("anthropic")->key, "sk-ant-abcd1234");
     CHECK(r.provider("openai") != nullptr);
@@ -533,7 +536,10 @@ TEST("settings: the pages and their sections, in order") {
           "250 MB",
           "Clear cache",
           "State",
-          "Clear state"}},
+          "Clear state",
+          "Downloads",
+          "Save dialogs open in this folder.",
+          "Change\xE2\x80\xA6"}},
         {SettingsDialog::Page::System,
          {"Version",
 #ifdef MSGA_SELF_UPDATE // built without it: no update checks
@@ -1209,6 +1215,54 @@ TEST("settings: AI providers connect through the inline editor") {
     h.click(d.find("Remove"));
     CHECK(h.settings.provider("custom-1") == nullptr);
     CHECK(h.settings.aiDefault.empty());
+    file::remove(path);
+}
+
+TEST("settings: Storage → Downloads picks the folder save dialogs open in") {
+    const std::string path = testPath();
+    file::remove(path);
+    const std::string dir    = base::test::makeTempDir("msga-settings-dl-");
+    const std::string system = app().platform().standardDir(plat::StandardDir::Downloads);
+    Harness           h(path);
+    SettingsDialog   &d = h.open();
+    d.showPage(SettingsDialog::Page::Storage);
+    pump();
+    // The system's folder until one is chosen; nothing to reset.
+    CHECK(d.find("Use default") == nullptr); // hidden
+    if (!system.empty())
+        CHECK(d.find(system.c_str()) != nullptr);
+
+    REQUIRE(hooks().fileDialogRespond({dir}));
+    h.click(d.find("Change\xE2\x80\xA6"));
+    pump();
+    plat::FileDialogDesc fd;
+    REQUIRE(hooks().lastFileDialog(&fd));
+    CHECK(fd.mode == plat::FileDialogDesc::Mode::PickFolder);
+    CHECK_STR(h.settings.downloadsDir, dir);
+    CHECK(d.find(dir.c_str()) != nullptr);
+    ui::View *reset = d.find("Use default");
+    REQUIRE(reset != nullptr);
+    CHECK_STR(h.saved().downloadsDir, dir);
+    CHECK_STR(screens::downloadsFolder(h.ctx), dir);
+    // A file's Save starts there.
+    REQUIRE(hooks().fileDialogRespond({}));
+    screens::saveFile(h.ctx, "a.txt", [](std::string) {});
+    pump();
+    REQUIRE(hooks().lastFileDialog(&fd));
+    CHECK_STR(fd.initialDir, dir);
+
+    // A cancelled pick changes nothing.
+    REQUIRE(hooks().fileDialogRespond({}));
+    h.click(d.find("Change\xE2\x80\xA6"));
+    pump();
+    CHECK_STR(h.settings.downloadsDir, dir);
+
+    h.click(reset);
+    CHECK(h.settings.downloadsDir.empty());
+    CHECK(d.find("Use default") == nullptr);
+    CHECK_STR(h.saved().downloadsDir, "");
+    CHECK_STR(screens::downloadsFolder(h.ctx), system);
+    file::remove(dir);
     file::remove(path);
 }
 

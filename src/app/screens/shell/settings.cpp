@@ -103,6 +103,7 @@ const struct {
     {"giphyKey", &Settings::giphyKey, "gif/giphy/apiKey"},
     {"claudeLastDir", &Settings::claudeLastDir},
     {"lastAttachDir", &Settings::lastAttachDir},
+    {"downloadsDir", &Settings::downloadsDir},
 };
 
 // Lists of strings (JSON arrays).

@@ -2287,6 +2287,26 @@ msgid "Clear state"
 msgstr "状態をクリア"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Downloads"
+msgstr "ダウンロード"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Save dialogs open in this folder."
+msgstr "保存ダイアログはこのフォルダーで開きます。"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Change…"
+msgstr "変更…"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Use default"
+msgstr "既定に戻す"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Chosen by the system"
+msgstr "システムが選択"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Version %1, built %2"
 msgstr "バージョン %1（ビルド: %2）"
 
@@ -3768,10 +3788,6 @@ msgstr "ファイルを転送できませんでした。"
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Choose image…"
 msgstr "画像を選択…"
-
-#: src/app/screens/shell/shell_dialogs.cpp
-msgid "Use default"
-msgstr "既定に戻す"
 
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "That file could not be read as an image."

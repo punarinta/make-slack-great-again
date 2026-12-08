@@ -625,7 +625,7 @@ void MessageList::toggleSaved(Ts ts) {
 }
 
 void MessageList::downloadFile(Ts ts, const std::string &path) {
-    // "Save file" at ~/<name>, then the
+    // "Save file" in the downloads folder, then the
     // original (source(): for audio, path is Slack's transcode) to it, the
     // footer's cog running from the choice until the bytes are on disk.
     const model::Message *m = message(ts);
@@ -635,27 +635,22 @@ void MessageList::downloadFile(Ts ts, const std::string &path) {
     const std::string name   = f->name.empty() ? std::string(tr("file")) : f->name;
     const std::string source = f->source();
     Context          &ctx    = _ctx; // outlives the list; the download may outlive it
-    screens::saveFile(
-        _ctx,
-        name,
-        [&ctx, name, source](std::string to) {
-            if (to.empty())
-                return;
-            const int job = model::jobs().begin(arg(tr("Downloading %1"), name));
-            fetchFile(
-                ctx.app.platform(),
-                ctx.backend,
-                source,
-                std::move(to),
-                [job](bool ok, const std::string &err) {
-                    if (!ok)
-                        LOG_WARN("messages", "File download failed: %s", err.c_str());
-                    model::jobs().end(job);
-                }
-            );
-        },
-        _ctx.app.platform().standardDir(plat::StandardDir::Home)
-    );
+    screens::saveFile(_ctx, name, [&ctx, name, source](std::string to) {
+        if (to.empty())
+            return;
+        const int job = model::jobs().begin(arg(tr("Downloading %1"), name));
+        fetchFile(
+            ctx.app.platform(),
+            ctx.backend,
+            source,
+            std::move(to),
+            [job](bool ok, const std::string &err) {
+                if (!ok)
+                    LOG_WARN("messages", "File download failed: %s", err.c_str());
+                model::jobs().end(job);
+            }
+        );
+    });
 }
 
 void MessageList::fileHovered(ui::View *v, Ts ts, const std::string &path, bool on) {

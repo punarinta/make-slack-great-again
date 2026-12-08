@@ -2033,8 +2033,11 @@ TEST("files: no OS dialog shows the in-app browser, which answers the same way")
 #endif
 
 TEST("files: save as suggests the name in Downloads and answers the path") {
-    Harness           h;
-    Files             f;
+    Harness h;
+    Files   f;
+    // A change of the setting forgets earlier cases' last save.
+    screens::setDownloadsFolder(f.dir);
+    screens::setDownloadsFolder({});
     const std::string dest = f.at("copy.txt");
     REQUIRE(hooks().fileDialogRespond({dest}));
     std::optional<std::string> got;
@@ -2054,6 +2057,28 @@ TEST("files: save as suggests the name in Downloads and answers the path") {
     pump();
     REQUIRE(got.has_value());
     CHECK(got->empty());
+    // That cancel started where the save before it went; so does the next.
+    REQUIRE(hooks().lastFileDialog(&d));
+    CHECK_STR(d.initialDir, f.dir);
+    REQUIRE(hooks().fileDialogRespond({}));
+    screens::saveFile(h.ctx, "report.txt", [](std::string) {}, "Save thread");
+    pump();
+    REQUIRE(hooks().lastFileDialog(&d));
+    CHECK_STR(d.initialDir, f.dir);
+    CHECK_STR(d.title, "Save thread");
+    // A chosen downloads folder wins over the last save, while it exists.
+    screens::setDownloadsFolder(f.at("sub"));
+    CHECK_STR(screens::downloadsFolder(h.ctx), f.at("sub"));
+    REQUIRE(hooks().fileDialogRespond({}));
+    screens::saveFile(h.ctx, "report.txt", [](std::string) {});
+    pump();
+    REQUIRE(hooks().lastFileDialog(&d));
+    CHECK_STR(d.initialDir, f.at("sub"));
+    screens::setDownloadsFolder(f.at("missing"));
+    CHECK_STR(
+        screens::downloadsFolder(h.ctx), app().platform().standardDir(plat::StandardDir::Downloads)
+    );
+    screens::setDownloadsFolder({});
 }
 
 TEST("files: pick folder answers one folder") {

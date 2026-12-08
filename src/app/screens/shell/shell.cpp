@@ -4505,6 +4505,8 @@ void Shell::applySettings() {
     // …and the downloaded pictures on disk (the cache cap).
     if (_ctx.remote)
         _ctx.remote->setLimitMb(_settings.cacheLimitMb);
+    // Settings → Storage → Downloads folder: where save dialogs start.
+    screens::setDownloadsFolder(_settings.downloadsDir);
     // Rows bake the time format and link previews in: rebuild what is shown.
     if (_builtPreviews != _settings.linkPreviews || _built24h != _settings.use24h ||
         _builtAnimate != _settings.animateMedia || _builtEmoji != _settings.animateEmoji ||

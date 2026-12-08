@@ -8,6 +8,7 @@
 #include "app/llm/discussion_summary.h"
 #include "app/llm/service.h"
 #include "app/llm/wire.h"
+#include "app/screens/common/file_dialogs.h"
 #include "app/screens/common/remote_images.h"
 #include "app/spell/spell.h"
 #ifdef MSGA_SELF_UPDATE
@@ -616,6 +617,49 @@ void SettingsDialog::buildStorage() {
         else
             changed();
     };
+
+    heading(_content, tr("Downloads"))->style().margins(0, 12, 0, 0);
+    caption(_content, tr("Save dialogs open in this folder."));
+    auto *r      = row(_content, 8);
+    _p->dlFolder = body(r, "", C::FormText);
+    _p->dlFolder->setMaxLines(1);
+    _p->dlFolder->style().flex(1);
+    auto *change =
+        r->add<Button>(tr("Change\xE2\x80\xA6"), Button::Kind::Secondary, Button::Form::Small);
+    change->style().noShrink();
+    _p->dlReset = r->add<Button>(tr("Use default"), Button::Kind::Ghost, Button::Form::Small);
+    _p->dlReset->style().noShrink();
+    change->onClick = [this, alive = std::weak_ptr<char>(_p->alive)] {
+        screens::pickFolder(
+            _ctx,
+            [this, alive](std::string dir) {
+                if (alive.expired() || dir.empty())
+                    return;
+                _s.downloadsDir = std::move(dir);
+                changed();
+                refreshDownloads();
+            },
+            screens::downloadsFolder(_ctx)
+        );
+    };
+    _p->dlReset->onClick = [this] {
+        _s.downloadsDir.clear();
+        changed();
+        refreshDownloads();
+    };
+    refreshDownloads();
+}
+
+void SettingsDialog::refreshDownloads() {
+    if (!_p->dlFolder)
+        return;
+    // The chosen folder (even while it is missing: it may be a drive not
+    // plugged in), else the system's.
+    std::string dir = _s.downloadsDir;
+    if (dir.empty())
+        dir = _ctx.app.platform().standardDir(plat::StandardDir::Downloads);
+    _p->dlFolder->setText(dir.empty() ? std::string(tr("Chosen by the system")) : dir);
+    _p->dlReset->setVisible(!_s.downloadsDir.empty());
 }
 
 void SettingsDialog::refreshCache() {

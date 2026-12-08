@@ -29,10 +29,18 @@ void pickFiles(
     std::vector<plat::FileFilter> filters  = {},
     std::string                   startDir = {}
 );
-// Where to save `suggestedName`; starts in startDir, else Downloads.
-void saveFile(Context &ctx, std::string suggestedName, PathDone done, std::string startDir = {});
-// A folder (the Settings downloads folder); starts in startDir, else Downloads.
+// Where to save `suggestedName` (`title`: the dialog's, default "Save file");
+// starts in the folder this session's last save went to, else
+// downloadsFolder().
+void saveFile(Context &ctx, std::string suggestedName, PathDone done, const char *title = nullptr);
+// A folder; starts in startDir, else where saveFile would.
 void pickFolder(Context &ctx, PathDone done, std::string startDir = {});
+// Settings → Storage → Downloads folder ("" = the system's Downloads). A
+// change also forgets the folder of this session's last save.
+void setDownloadsFolder(std::string dir);
+// The chosen downloads folder while it exists, else the system's Downloads
+// ("" when there is none: the OS dialog picks).
+std::string downloadsFolder(Context &ctx);
 
 // Drag and drop of files: whether a DropEnter/DropMove offers any (a URI
 // list), and a Drop's local paths (file:// URIs decoded; others skipped).
