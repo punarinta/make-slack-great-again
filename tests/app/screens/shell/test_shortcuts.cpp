@@ -676,8 +676,23 @@ TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
     Harness h;
     pump();
     const bool has = h.backend.capabilities().threadsView;
+    // Not under a dialog: it covers the window the page would open in.
+    h.chord(kCtrl, K::K);
+    REQUIRE(h.sh->quickSwitcher() != nullptr);
+    h.chord(kCtrl | kShift, K::T);
+    CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
+    h.chord(0, K::Escape);
+    pump();
+    REQUIRE(h.sh->quickSwitcher() == nullptr);
     h.chord(kCtrl | kShift, K::T);
     CHECK(h.sh->pageOpen(shell::Shell::Page::Threads) == has);
+    if (!has)
+        return;
+    // From the page, Alt+Down starts at the top of the sidebar.
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(!order.empty());
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[0]);
 }
 
 #ifdef MSGA_HAVE_MESSAGES
