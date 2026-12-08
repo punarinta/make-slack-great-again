@@ -178,12 +178,12 @@ struct SlackBackend::Read {
     // ── Plumbing ────────────────────────────────────────────────────────────
     enum class Lane : uint8_t { Normal, Background };
     struct Call {
-        std::string           method, form;
-        ApiDone               done;
-        int                   attempt = 0;
-        Lane                  lane    = Lane::Normal;
-        bool                  quiet   = false; // a 429 waits without the banner
-        std::function<bool()> stale;           // see call()
+        std::string      method, form;
+        ApiDone          done;
+        int              attempt = 0;
+        Lane             lane    = Lane::Normal;
+        bool             quiet   = false; // a 429 waits without the banner
+        prim::Fn<bool()> stale;           // see call()
     };
     model::OneShotTimers                     timers{b._app}; // pending one-shots
     plat::TimerId                            tickTimer = 0;
@@ -201,14 +201,14 @@ struct SlackBackend::Read {
     int64_t now() const { return base::monotonicMs() * speed; }
     void    later(int64_t ms, prim::Fn<void()> fn);
     void    call(
-        std::string           method,
-        std::string           form,
-        ApiDone               done,
-        Lane                  lane  = Lane::Normal,
-        bool                  quiet = false,
+        std::string      method,
+        std::string      form,
+        ApiDone          done,
+        Lane             lane  = Lane::Normal,
+        bool             quiet = false,
         // Background only: asked when the call's turn comes; true drops it
         // (done hears "cancelled") without spending the lane's slot.
-        std::function<bool()> stale = nullptr
+        prim::Fn<bool()> stale = nullptr
     );
     void issue(Call c);
     void pumpPaced();
@@ -539,12 +539,12 @@ void SlackBackend::Read::later(int64_t ms, prim::Fn<void()> fn) {
 }
 
 void SlackBackend::Read::call(
-    std::string           method,
-    std::string           form,
-    ApiDone               done,
-    Lane                  lane,
-    bool                  quiet,
-    std::function<bool()> stale
+    std::string      method,
+    std::string      form,
+    ApiDone          done,
+    Lane             lane,
+    bool             quiet,
+    prim::Fn<bool()> stale
 ) {
     Call c{std::move(method), std::move(form), std::move(done), 0, lane, quiet, std::move(stale)};
     if (lane == Lane::Normal) {
@@ -1721,7 +1721,7 @@ void SlackBackend::Read::fetchUserIfNeeded(UserRef ref, Lane lane) {
     }
     // Dropped from the paced lane when taken over or resolved another way
     // (a users.list page, an interactive lookup) before its turn.
-    std::function<bool()> stale;
+    prim::Fn<bool()> stale;
     if (slow)
         stale = [this, id] {
             const UserRef r = s.findUser(id);
