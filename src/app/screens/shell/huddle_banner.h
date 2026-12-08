@@ -7,14 +7,14 @@
 
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 
 namespace shell {
 
 class HuddleBanner final : public ui::View {
 public:
     HuddleBanner();
-    std::function<void()> onJoin;
+    prim::Fn<void()> onJoin;
 };
 
 } // namespace shell

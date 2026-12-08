@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -179,29 +180,29 @@ struct Backend::Tracked {
     // last looked for, and those found ended.
     std::map<std::string, int64_t>              orphanLookedMs;
     std::set<std::string>                       orphansGone;
-    int64_t                            jobsReadMs = 0;  // when pumpJobs last read the jobs' files
-    bool                               wasLive = false; // listed or sending at the previous refresh
+    int64_t                       jobsReadMs = 0;     // when pumpJobs last read the jobs' files
+    bool                          wasLive    = false; // listed or sending at the previous refresh
     // Its user as last pushed (syncMeta): only pushed when it changed.
-    std::string                        userSig;
+    std::string                   userSig;
     // `announced` changes (announcedGen), and what syncMeta counted in it as of
     // which change and read mark.
-    uint64_t                           announcedGen = 0, countedGen = 0;
-    model::Ts                          countedRead = -1;
-    uint32_t                           unread = 0, mentions = 0;
-    model::Ts                          latest    = 0;
-    uint64_t                           syncedKey = 0; // syncKey() after the last sync
+    uint64_t                      announcedGen = 0, countedGen = 0;
+    model::Ts                     countedRead = -1;
+    uint32_t                      unread = 0, mentions = 0;
+    model::Ts                     latest    = 0;
+    uint64_t                      syncedKey = 0; // syncKey() after the last sync
     // Where its Subagent items are in parser.items(), as of subagentsKey
     // (the parser's revision, items and offset then).
-    std::vector<size_t>                subagentItems;
-    uint64_t                           subagentsKey = 0;
+    std::vector<size_t>           subagentItems;
+    uint64_t                      subagentsKey = 0;
     // Its transcript read anew: `p` holds its first `from` bytes (none: from
     // the start), nothing rendered of it yet.
-    void                               restart(TranscriptParser &&p = {}, int64_t from = 0);
+    void                          restart(TranscriptParser &&p = {}, int64_t from = 0);
     // The whole transcript is being read on a worker (parseOnWorker,
     // Backend::remove): nothing is read here meanwhile, nothing synced; then
     // these run.
-    bool                               parsing = false;
-    std::vector<std::function<void()>> afterParse;
+    bool                          parsing = false;
+    std::vector<prim::Fn<void()>> afterParse;
 
     // Sending: messages wait here while Claude is on a turn, and go out one
     // per turn. Each is shown as a message of msga's own from the moment it's

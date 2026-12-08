@@ -11,6 +11,7 @@ namespace {
 
 #include "app/mrkdwn/emoji_categories.inc"
 #include "app/mrkdwn/emoji_table.inc"
+#include "prim/fn.h"
 
 constexpr int kRestartCount = (kEmojiCount + kEmojiRestart - 1) / kEmojiRestart;
 
@@ -181,7 +182,7 @@ std::string expandShortcodes(std::string_view text) {
     return out;
 }
 
-void forEach(const std::function<bool(std::string_view, const std::string &)> &fn) {
+void forEach(prim::FnRef<bool(std::string_view, const std::string &)> fn) {
     Cursor c;
     for (int i = 0; i < kEmojiCount; ++i) {
         c.next();
@@ -190,7 +191,7 @@ void forEach(const std::function<bool(std::string_view, const std::string &)> &f
     }
 }
 
-void forEachName(const std::function<bool(std::string_view)> &fn) {
+void forEachName(prim::FnRef<bool(std::string_view)> fn) {
     Cursor c;
     for (int i = 0; i < kEmojiCount; ++i) {
         c.next();

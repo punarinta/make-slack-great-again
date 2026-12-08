@@ -16,6 +16,7 @@
 #include "screens/shell/standin.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 using i18n::tr;
 using model::ConvRef;
@@ -106,7 +107,7 @@ std::string Shell::teamTitle(const model::Store &st, const std::string &key, std
 // next notification has it), masked into the rounded square on every
 // platform. One on disk but not decoded yet is waited for (the worker
 // decodes it; never this thread).
-void Shell::notificationImage(std::vector<std::string> paths, std::function<void(plat::Image)> fn) {
+void Shell::notificationImage(std::vector<std::string> paths, prim::Fn<void(plat::Image)> fn) {
     std::erase_if(paths, [](const std::string &p) { return p.empty(); });
     if (paths.empty()) {
         fn({});

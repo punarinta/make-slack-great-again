@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "prim/fn.h"
 
 namespace ui {
 
@@ -62,7 +63,7 @@ public:
     // the layout is rebuilt: the text and its size stay.
     void                        setUnderlinedLink(uint32_t linkId);
 
-    std::function<void(uint32_t linkId)> onLink;
+    prim::Fn<void(uint32_t linkId)> onLink;
 
     // The layout for the current width (built on demand; null before layout).
     const text::Layout *textLayout() const { return _layout.get(); }
@@ -122,7 +123,7 @@ public:
     };
     Clickable();
 
-    std::function<void()> onClick;
+    prim::Fn<void()> onClick;
 
     void        setLook(const Look &l);
     void        setChecked(bool on);
@@ -331,7 +332,7 @@ public:
     void  setCard(bool on) { _card = on; } // background, border, shadow (default on)
     void  close();
 
-    std::function<void()> onClosed;
+    prim::Fn<void()> onClosed;
 
     void paint(gfx::Painter &p) override;
     bool onEvent(Event &e) override;
@@ -394,23 +395,22 @@ void addMenuSeparator(std::vector<MenuItem> &out);
 // view; a menu opened with a current row shows it in the middle).
 class Menu : public Popup {
 public:
-    Menu(std::vector<MenuItem> items, std::function<void(int id)> onSelect);
+    Menu(std::vector<MenuItem> items, prim::Fn<void(int id)> onSelect);
     ~Menu() override;
     // Convenience: create and show at `anchor` (a point = zero-size rect).
     static Menu *show(
-        Window                     &w,
-        RectF                       anchor,
-        std::vector<MenuItem>       items,
-        std::function<void(int id)> onSelect,
-        Place                       p = Place::Below
+        Window                &w,
+        RectF                  anchor,
+        std::vector<MenuItem>  items,
+        prim::Fn<void(int id)> onSelect,
+        Place                  p = Place::Below
     );
 
     // A context menu at a window point (Place::Cursor).
     // Rows are as wide as the widest needs; setMinWidth sets a floor
     // (140 for the workspace menus).
-    static Menu *popupAt(
-        Window &w, PointF at, std::vector<MenuItem> items, std::function<void(int id)> onSelect
-    );
+    static Menu *
+    popupAt(Window &w, PointF at, std::vector<MenuItem> items, prim::Fn<void(int id)> onSelect);
 
     void                         setMinWidth(float w);
     const std::vector<MenuItem> &items() const { return _items; }
@@ -451,7 +451,7 @@ private:
 
     std::vector<MenuItem>                      _items;
     std::vector<std::unique_ptr<text::Layout>> _labels, _hints;
-    std::function<void(int)>                   _onSelect;
+    prim::Fn<void(int)>                        _onSelect;
     Menu                                      *_parent = nullptr, *_child = nullptr;
     Scroller                                  *_scroller   = nullptr;
     plat::TimerId                              _hoverTimer = 0;

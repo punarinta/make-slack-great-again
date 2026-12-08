@@ -13,6 +13,7 @@
 
 #include <cstring>
 #include <map>
+#include "prim/fn.h"
 
 namespace plat {
 
@@ -21,6 +22,7 @@ namespace plat {
 static_assert(PORT_KEY_COUNT == int(Key::Count), "port keys out of step with plat::Key");
 static_assert(PORT_KEY_KP_EQUAL == int(Key::KpEqual) && PORT_KEY_SPACE == int(Key::Space));
 static_assert(PORT_EV_RESUMED == int(EventType::Resumed), "port events out of step");
+static_assert(PORT_EV_APP_MENU_ITEM == int(EventType::AppMenuItem), "port events out of step");
 static_assert(PORT_EV_DRAG_FINISHED == int(EventType::DragFinished));
 static_assert(PORT_CURSOR_HIDDEN == int(Cursor::Hidden), "port cursors out of step");
 static_assert(PORT_HIT_CLOSE_BUTTON == int(HitArea::CloseButton), "port hit areas out of step");
@@ -129,7 +131,7 @@ public:
     void     setDarkChrome(bool dark) override { port_window_set_dark_chrome(_w, dark); }
     double   titleBarHeight() const override { return port_window_title_bar_height(_w); }
     void     setCursor(Cursor c) override { port_window_set_cursor(_w, uint32_t(c)); }
-    void     setHitTest(std::function<HitArea(Point)> fn) override { hitTest = std::move(fn); }
+    void     setHitTest(prim::Fn<HitArea(Point)> fn) override { hitTest = std::move(fn); }
     bool     hasSystemDecorations() const override { return state() & PORT_WSTATE_SYSTEM_DECOR; }
     void     setTextInput(const TextInputState &s) override {
         port_window_set_text_input(_w, s.enabled, {s.caret.x, s.caret.y, s.caret.w, s.caret.h});
@@ -158,7 +160,7 @@ public:
     // this object, so events find it from the start).
     void         attach(port_window *w) { _w = w; }
 
-    std::function<HitArea(Point)> hitTest;
+    prim::Fn<HitArea(Point)> hitTest;
 
 private:
     port_window *_w = nullptr;
@@ -248,7 +250,7 @@ public:
     ~PortApp() override {
         // Closures (posted or timed) are destroyed without running, first,
         // while the port still works: their destructors may post or cancel.
-        std::vector<std::function<void()>> drop;
+        std::vector<prim::Fn<void()>> drop;
         port_mutex_lock(_postMutex);
         _closed = true;
         drop.swap(_posted);
@@ -307,7 +309,7 @@ public:
     void quit() override { port_app_quit(_app); }
     void pump(int timeoutMs) override { port_app_pump(_app, timeoutMs); }
 
-    void post(std::function<void()> fn) override {
+    void post(prim::Fn<void()> fn) override {
         port_mutex_lock(_postMutex);
         if (_closed) {
             port_mutex_unlock(_postMutex);
@@ -318,7 +320,7 @@ public:
         port_app_wake(_app);
     }
     void runPosted() {
-        std::vector<std::function<void()>> batch;
+        std::vector<prim::Fn<void()>> batch;
         port_mutex_lock(_postMutex);
         batch.swap(_posted);
         port_mutex_unlock(_postMutex);
@@ -330,12 +332,12 @@ public:
 
     // ── Timers: the port's, carrying our closures ───────────────────────────
     struct Timer {
-        PortApp              *app;
-        uint64_t              id = 0;
-        bool                  repeat;
-        std::function<void()> fn;
+        PortApp         *app;
+        uint64_t         id = 0;
+        bool             repeat;
+        prim::Fn<void()> fn;
     };
-    TimerId addTimer(int ms, bool repeat, std::function<void()> fn) override {
+    TimerId addTimer(int ms, bool repeat, prim::Fn<void()> fn) override {
         auto      *t  = new Timer{this, 0, repeat, std::move(fn)};
         const auto id = port_timer_add(_app, uint32_t(ms < 0 ? 0 : ms), repeat, &PortApp::fire, t);
         if (!id) {
@@ -379,27 +381,26 @@ public:
         app->_firingCancelled = prevCancel;
     }
 
-    uint64_t watchFd(int, uint32_t, std::function<void(uint32_t)>) override {
+    uint64_t watchFd(int, uint32_t, prim::Fn<void(uint32_t)>) override {
         return 0; // no fds here: socket readiness lives inside the port
     }
     void unwatchFd(uint64_t) override {}
 
     // The contract's watch merges changes and names none: each call is a
     // DirChange without a name (anything in the folder may have changed).
-    uint64_t
-    watchDirectory(std::string_view path, std::function<void(const DirChange &)> fn) override {
-        auto      *f  = new std::function<void(const DirChange &)>(std::move(fn));
+    uint64_t watchDirectory(std::string_view path, prim::Fn<void(const DirChange &)> fn) override {
+        auto      *f  = new prim::Fn<void(const DirChange &)>(std::move(fn));
         const auto id = port_watch_dir(
             _app,
             std::string(path).c_str(),
-            [](void *u) { (*static_cast<std::function<void(const DirChange &)> *>(u))({}); },
+            [](void *u) { (*static_cast<prim::Fn<void(const DirChange &)> *>(u))({}); },
             f
         );
         if (!id) {
             delete f;
             return 0;
         }
-        _dirWatches.emplace(id, std::unique_ptr<std::function<void(const DirChange &)>>(f));
+        _dirWatches.emplace(id, std::unique_ptr<prim::Fn<void(const DirChange &)>>(f));
         return id;
     }
     void unwatchDirectory(uint64_t id) override {
@@ -413,32 +414,31 @@ public:
         port_clipboard_set(_app, int(sel), p.data(), p.size());
     }
     void requestClipboard(
-        std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+        std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
     ) override {
-        auto *ctx = new std::function<void(std::optional<std::string>)>(std::move(cb));
+        auto *ctx = new prim::Fn<void(std::optional<std::string>)>(std::move(cb));
         port_clipboard_get(
             _app,
             int(sel),
             std::string(mime).c_str(),
             [](void *u, const char *data, size_t len) {
-                std::unique_ptr<std::function<void(std::optional<std::string>)>> f(
-                    static_cast<std::function<void(std::optional<std::string>)> *>(u)
+                std::unique_ptr<prim::Fn<void(std::optional<std::string>)>> f(
+                    static_cast<prim::Fn<void(std::optional<std::string>)> *>(u)
                 );
                 (*f)(data ? std::optional<std::string>(std::string(data, len)) : std::nullopt);
             },
             ctx
         );
     }
-    void requestClipboardMimes(
-        std::function<void(std::vector<std::string>)> cb, Selection sel
-    ) override {
-        auto *ctx = new std::function<void(std::vector<std::string>)>(std::move(cb));
+    void
+    requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) override {
+        auto *ctx = new prim::Fn<void(std::vector<std::string>)>(std::move(cb));
         port_clipboard_types(
             _app,
             int(sel),
             [](void *u, const char *const *mimes, size_t n) {
-                std::unique_ptr<std::function<void(std::vector<std::string>)>> f(
-                    static_cast<std::function<void(std::vector<std::string>)> *>(u)
+                std::unique_ptr<prim::Fn<void(std::vector<std::string>)>> f(
+                    static_cast<prim::Fn<void(std::vector<std::string>)> *>(u)
                 );
                 std::vector<std::string> out;
                 for (size_t i = 0; i < n; ++i)
@@ -530,13 +530,11 @@ public:
         return on < 0 ? std::nullopt : std::optional<bool>(on != 0);
     }
 
-    void showFileDialog(
-        const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
-    ) override {
+    void
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) override {
         showFileDialogEx(d, [cb = std::move(cb)](FileDialogResult r) { cb(std::move(r.paths)); });
     }
-    void
-    showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb) override {
+    void showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb) override {
         std::vector<std::vector<const char *>> patterns;
         std::vector<port_file_filter>          filters;
         for (const auto &f : d.filters) {
@@ -556,13 +554,13 @@ public:
         pd.filter_count   = filters.size();
         pd.parent         = d.parent ? static_cast<PortWindow *>(d.parent)->handle() : nullptr;
         _lastDialogParent = d.parent; // compared by tests, never dereferenced
-        auto *ctx         = new std::function<void(FileDialogResult)>(std::move(cb));
+        auto *ctx         = new prim::Fn<void(FileDialogResult)>(std::move(cb));
         port_file_dialog_show(
             _app,
             &pd,
             [](void *u, int status, const char *const *paths, size_t n) {
-                std::unique_ptr<std::function<void(FileDialogResult)>> f(
-                    static_cast<std::function<void(FileDialogResult)> *>(u)
+                std::unique_ptr<prim::Fn<void(FileDialogResult)>> f(
+                    static_cast<prim::Fn<void(FileDialogResult)> *>(u)
                 );
                 FileDialogResult r;
                 r.status = status == PORT_DIALOG_CHOSEN ? FileDialogResult::Status::Chosen
@@ -822,15 +820,15 @@ private:
         emit(e);
     }
 
-    port_app                                  *_app       = nullptr;
-    port_mutex                                *_postMutex = nullptr;
-    std::vector<std::function<void()>>         _posted;
-    bool                                       _closed = false;
-    std::map<uint64_t, std::unique_ptr<Timer>> _timers;
-    Timer                                     *_firing          = nullptr;
-    bool                                       _firingCancelled = false;
-    std::map<port_tray *, PortTray *>          _trays;
-    std::map<uint64_t, std::unique_ptr<std::function<void(const DirChange &)>>> _dirWatches;
+    port_app                                                              *_app       = nullptr;
+    port_mutex                                                            *_postMutex = nullptr;
+    std::vector<prim::Fn<void()>>                                          _posted;
+    bool                                                                   _closed = false;
+    std::map<uint64_t, std::unique_ptr<Timer>>                             _timers;
+    Timer                                                                 *_firing = nullptr;
+    bool                                                                   _firingCancelled = false;
+    std::map<port_tray *, PortTray *>                                      _trays;
+    std::map<uint64_t, std::unique_ptr<prim::Fn<void(const DirChange &)>>> _dirWatches;
     Window *_lastDialogParent = nullptr;
 };
 

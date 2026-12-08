@@ -6,7 +6,7 @@
 // it owns its children (std::unique_ptr), has a frame relative to its parent
 // in logical px, and virtual hooks — measureContent / layout / paint /
 // paintOver / onEvent / hitTest / cursorAt / styleChanged / tick. There is no
-// signal/slot machinery: behaviour hangs off a few std::function members
+// signal/slot machinery: behaviour hangs off a few prim::Fn members
 // (onClick, onChange, onSubmit, onLink …) that cost nothing when unset.
 // Single-threaded: touch views only on the thread that runs the App.
 //

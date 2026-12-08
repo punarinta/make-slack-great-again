@@ -13,7 +13,7 @@
 #include "base/utf8.h"
 
 #include <algorithm>
-#include <functional>
+#include "prim/fn.h"
 #include <utility>
 
 namespace claude {
@@ -1258,12 +1258,26 @@ std::string uploadsDir() {
     return dirs().cache + "/uploads";
 }
 
+std::string plainSpaces(std::string_view name) {
+    std::string out;
+    out.reserve(name.size());
+    for (size_t i = 0; i < name.size();) {
+        const size_t   at = i;
+        const uint32_t cp = utf8::decode(name, i);
+        if (cp > 0x7F && utf8::isSpace(cp))
+            out += ' ';
+        else
+            out.append(name, at, i - at);
+    }
+    return out;
+}
+
 std::string cacheUpload(std::string_view path) {
     std::string data;
     if (file::isDir(path) || !file::readAll(path, &data))
         return {};
     const std::string copy =
-        str::concat({uploadsDir(), "/", sha1Hex(data), "/", file::baseName(path)});
+        str::concat({uploadsDir(), "/", sha1Hex(data), "/", plainSpaces(file::baseName(path))});
     if (file::exists(copy))
         return copy;
     return file::writeAtomic(copy, data) ? copy : std::string();
@@ -1690,7 +1704,7 @@ struct LineRecord {
 // Each line of the file at `path`, last to first (one still being written
 // too), into `fn` until it returns false: 64 KB read at a time from the end,
 // a line's bytes kept only until it's whole. False when it can't be read.
-bool readBackwards(std::string_view path, const std::function<bool(const LineRecord &)> &fn) {
+bool readBackwards(std::string_view path, prim::FnRef<bool(const LineRecord &)> fn) {
     constexpr int64_t kChunk = 64 * 1024;
     int64_t           pos    = file::size(path);
     if (pos < 0)

@@ -9,6 +9,7 @@
 #include "plat/plat.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace slack {
 
@@ -63,7 +64,7 @@ void RtmPresence::release() {
     }
 }
 
-void RtmPresence::whenActive(int timeoutMs, std::function<void(bool)> done) {
+void RtmPresence::whenActive(int timeoutMs, prim::Fn<void(bool)> done) {
     if (!done)
         return;
     if (_state == Link::Active && connected()) {

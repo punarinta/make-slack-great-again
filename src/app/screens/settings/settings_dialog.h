@@ -11,7 +11,7 @@
 //                  GIF picker key, memory
 //   About          license, contact, bug reports
 //
-// The color mode, the theme cards and the tray icon apply
+// The color mode, the theme cards, the font size and the tray icon apply
 // and persist at once, as do the AI, Storage and System pages; the rest of
 // Appearance and Notifications is kept in a draft until that page's Save
 // (which also closes the dialog). Hooks::changed fires after every write to
@@ -22,7 +22,7 @@
 #include "screens/shell/settings.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -39,40 +39,40 @@ public:
     enum class Page : uint8_t { Appearance, Notifications, Ai, Storage, System, About, Count };
 
     struct Hooks {
-        std::function<void()> changed; // shell::Settings changed: persist and apply
+        prim::Fn<void()> changed; // shell::Settings changed: persist and apply
         // System → Slack connection (unset: the buttons show disabled).
-        std::function<void()> importSlackSession;       // "Import Slack session…"
-        std::function<void()> convertToSession;         // "Convert them to session"
-        int                   oauthSlackWorkspaces = 0; // Slack workspaces on app keys
+        prim::Fn<void()> importSlackSession;       // "Import Slack session…"
+        prim::Fn<void()> convertToSession;         // "Convert them to session"
+        int              oauthSlackWorkspaces = 0; // Slack workspaces on app keys
 #ifdef MSGA_SELF_UPDATE
         // System → Version: "Check for updates" (null: "Update checks not
         // available.").
         update::Updater *updater = nullptr;
 #endif
         // System → "Save and restart" (the Slack app keys).
-        std::function<void()>                            restart;
+        prim::Fn<void()>                       restart;
         // Appearance → Tray icon: the tray icon dialog; it updates the
         // settings itself, then calls `after` (also when cancelled).
-        std::function<void(std::function<void()> after)> pickTrayIcon;
+        prim::Fn<void(prim::Fn<void()> after)> pickTrayIcon;
         // Storage → "Clear state": the sidebar's visit stamps are gone.
-        std::function<void()>                            clearState;
+        prim::Fn<void()>                       clearState;
         // Notifications → "Test": shows the sample notification; `result`
         // gets what the OS said about it,
         // possibly later. Unset: the dialog submits it itself.
-        std::function<void(plat::Notification n, std::function<void(const std::string &)> result)>
+        prim::Fn<void(plat::Notification n, prim::Fn<void(const std::string &)> result)>
             testNotification;
         // Appearance → Custom theme → "Use my Slack theme" (shown only when
         // set: a signed-in Slack workspace can read the account's theme
         // prefs): done(iaTheme, legacyValues, error).
         using SlackThemeDone =
-            std::function<void(std::string iaTheme, std::string legacy, std::string error)>;
-        std::function<void(SlackThemeDone)>                              fetchSlackTheme;
+            prim::Fn<void(std::string iaTheme, std::string legacy, std::string error)>;
+        prim::Fn<void(SlackThemeDone)>                                          fetchSlackTheme;
         // System → Claude Code → "Runs on" (shown only when both are set: a
         // Claude Code workspace exists). claudeHost: its SSH destination (""
         // = this computer) and msga's path there; setClaudeHost saves a new
         // one and starts the workspace over on it.
-        std::function<void(std::string *destination, std::string *msga)> claudeHost;
-        std::function<void(const std::string &destination, const std::string &msga)> setClaudeHost;
+        prim::Fn<void(std::string *destination, std::string *msga)>             claudeHost;
+        prim::Fn<void(const std::string &destination, const std::string &msga)> setClaudeHost;
     };
 
     SettingsDialog(
@@ -82,6 +82,13 @@ public:
 
     void                   showPage(Page p);
     Page                   page() const { return _page; }
+    // The whole of a window of its own (Settings in a window, macOS): the
+    // panel fills it, and the window's title bar stands in for the title row.
+    void                   fillWindow();
+    // The font size changed elsewhere (the menu bar): the page shows it.
+    void                   fontSizeChanged();
+    // The size of the panel (and so of such a window), logical.
+    static ui::SizeF       panelSize();
     ui::SectionList       &sections() { return *_sections; }
     ui::ScrollView        &scroll() { return *_scroll; }
     // The first visible view on the current page whose accessible name is
@@ -138,6 +145,7 @@ private:
     void saveGlossary();
     // Storage / System.
     void refreshCache();
+    void refreshDownloads(); // the Downloads folder row
     void refreshRam();
 
     struct Parts; // the current page's live widgets (settings_dialog.cpp)
@@ -146,6 +154,7 @@ private:
     shell::Settings       &_s;
     shell::Settings        _draft; // Appearance + Notifications until Save
     Hooks                  _hooks;
+    ui::View              *_head     = nullptr; // the title row with its ×
     ui::SectionList       *_sections = nullptr;
     ui::ScrollView        *_scroll   = nullptr;
     ui::View              *_content  = nullptr;

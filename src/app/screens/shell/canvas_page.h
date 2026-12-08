@@ -21,7 +21,7 @@
 #include "ui/ui.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -42,14 +42,14 @@ public:
     // that file. title: the file's (the title line until the meta answers).
     void openFile(model::ConvRef conv, const std::string &fileId, const std::string &title);
     // After "Delete canvas" succeeded (the viewer closes itself).
-    std::function<void()> onDeleted;
+    prim::Fn<void()> onDeleted;
     // Saves pending edits now (tab or conversation switch, sign-out).
-    void                  flushPendingSave();
-    void                  clear();
+    void             flushPendingSave();
+    void             clear();
 
     // The title as typed, for the tab (only while the canvas exists).
-    std::function<void(const std::string &title)> onTitleChanged;
-    std::function<void(const std::string &error)> onError;
+    prim::Fn<void(const std::string &title)> onTitleChanged;
+    prim::Fn<void(const std::string &error)> onError;
 
     ui::TextEdit &title() const { return *_title; }
     ui::TextEdit &body() const { return *_body; }

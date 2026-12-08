@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -122,7 +123,7 @@ void Backend::sendNext(ConvRef conv) {
 }
 
 void Backend::uploadFiles(
-    std::vector<std::string> files, std::function<void(std::vector<std::string>, std::string)> then
+    std::vector<std::string> files, prim::Fn<void(std::vector<std::string>, std::string)> then
 ) {
     // Copied where Claude Code reads them: msga's cache here, or a folder on
     // the remote host.
@@ -309,7 +310,7 @@ bool Backend::loginKnownGood() const {
     return _loginCheckedMs > 0 && _login != Login::Out && nowMs() - _loginCheckedMs < kLoginFreshMs;
 }
 
-void Backend::whenLoggedIn(std::function<void(bool)> then) {
+void Backend::whenLoggedIn(prim::Fn<void(bool)> then) {
     if (loginKnownGood()) {
         then(true);
         return;
@@ -1026,10 +1027,10 @@ Backend::createSession(const std::string &dir, bool skipPermissionChecks, const 
 }
 
 void Backend::startAgentSession(
-    const std::string                                &dir,
-    bool                                              skipPermissionChecks,
-    const std::string                                &role,
-    std::function<void(ConvRef, const std::string &)> done
+    const std::string                           &dir,
+    bool                                         skipPermissionChecks,
+    const std::string                           &role,
+    prim::Fn<void(ConvRef, const std::string &)> done
 ) {
     if (const std::string why = cannotStartIn(dir); !why.empty()) {
         post([done, why] {

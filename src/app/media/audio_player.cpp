@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace media {
 
@@ -210,7 +211,7 @@ void AudioPlayer::notify(const std::string &key) {
     _observers.notify(key);
 }
 
-AudioPlayer::ObserverId AudioPlayer::observe(std::function<void(const std::string &key)> fn) {
+AudioPlayer::ObserverId AudioPlayer::observe(prim::Fn<void(const std::string &key)> fn) {
     return _observers.add(std::move(fn));
 }
 

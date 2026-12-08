@@ -24,6 +24,7 @@
 #include "base/str.h"
 
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -204,7 +205,7 @@ void Backend::watchAgentBranch(const std::string &branch, AgentTurnFn turn) {
 }
 
 void Backend::agentSessionMovedOn(
-    const std::string &session, const std::string &forkPoint, std::function<void(bool)> done
+    const std::string &session, const std::string &forkPoint, prim::Fn<void(bool)> done
 ) {
     const Tracked *s    = find(session);
     std::string    path = s ? s->transcriptPath : std::string();

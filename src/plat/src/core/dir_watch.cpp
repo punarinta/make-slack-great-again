@@ -11,6 +11,7 @@
 #if defined(__linux__) && !defined(PLAT_PORT)
 #include <sys/inotify.h>
 #include <unistd.h>
+#include "prim/fn.h"
 #define PLAT_INOTIFY 1
 #endif
 
@@ -20,9 +21,9 @@ namespace plat {
 
 struct App::DirWatches {
     struct Watch {
-        uint64_t                               id;
-        int                                    wd;
-        std::function<void(const DirChange &)> fn;
+        uint64_t                          id;
+        int                               wd;
+        prim::Fn<void(const DirChange &)> fn;
     };
     int                fd      = -1; // -2: inotify can't be had
     uint64_t           fdWatch = 0, timer = 0, nextId = 0;
@@ -44,7 +45,7 @@ constexpr uint32_t kCameOrWent =
 App::App()  = default;
 App::~App() = default;
 
-uint64_t App::watchDirectory(std::string_view path, std::function<void(const DirChange &)> fn) {
+uint64_t App::watchDirectory(std::string_view path, prim::Fn<void(const DirChange &)> fn) {
     if (!_dirWatchState)
         _dirWatchState = std::make_unique<DirWatches>();
     DirWatches &w = *_dirWatchState;
@@ -142,7 +143,7 @@ struct App::DirWatches {};
 App::App()  = default;
 App::~App() = default;
 
-uint64_t App::watchDirectory(std::string_view, std::function<void(const DirChange &)>) {
+uint64_t App::watchDirectory(std::string_view, prim::Fn<void(const DirChange &)>) {
     return 0;
 }
 

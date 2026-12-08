@@ -814,6 +814,18 @@ msgstr "旗"
 msgid "Tomorrow"
 msgstr "明日"
 
+#: src/app/screens/common/downloads.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't open the Slack file."
+msgstr "Slackのファイルを開けませんでした。"
+
+#: src/app/screens/common/downloads.cpp src/app/screens/messages/message_list.cpp
+msgid "file"
+msgstr "ファイル"
+
+#: src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
+msgid "Downloading %1"
+msgstr "%1をダウンロード中"
+
 #: src/app/screens/common/file_dialogs.cpp
 msgid "Attach files"
 msgstr "ファイルを添付"
@@ -870,10 +882,6 @@ msgstr "一時停止"
 msgid "Play"
 msgstr "再生"
 
-#: src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
-msgid "Downloading %1"
-msgstr "%1をダウンロード中"
-
 #: src/app/screens/messages/audio_card.cpp
 msgid "Download failed"
 msgstr "ダウンロードに失敗しました"
@@ -906,7 +914,7 @@ msgstr "検索結果"
 msgid "Frequently used"
 msgstr "よく使う絵文字"
 
-#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Custom"
 msgstr "カスタム"
 
@@ -1050,13 +1058,9 @@ msgstr "後で見るために保存"
 msgid "Ask agent"
 msgstr "エージェントに質問"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Share"
 msgstr "共有"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "file"
-msgstr "ファイル"
 
 #: src/app/screens/messages/message_list.cpp src/app/screens/shell/typing_indicator.cpp
 msgid "%1 is typing…"
@@ -1615,19 +1619,19 @@ msgstr "ダーク"
 msgid "Color theme"
 msgstr "カラーテーマ"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Font size"
 msgstr "文字サイズ"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Small"
 msgstr "小"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Medium (default)"
 msgstr "中（デフォルト）"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Large"
 msgstr "大"
 
@@ -1659,7 +1663,7 @@ msgstr "12時間表示（午後2:34）"
 msgid "24-hour clock (14:34)"
 msgstr "24時間表示（14:34）"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
 msgid "Threads"
 msgstr "スレッド"
 
@@ -2006,6 +2010,14 @@ msgid "All unread messages"
 msgstr "すべての未読メッセージ"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Workspace icon dots"
+msgstr "ワークスペースアイコンのドット"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Follow each channel's notification level"
+msgstr "各チャンネルの通知レベルに従う"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Sample notifications"
 msgstr "通知のサンプル"
 
@@ -2275,6 +2287,26 @@ msgid "Clear state"
 msgstr "状態をクリア"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Downloads"
+msgstr "ダウンロード"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Save dialogs open in this folder."
+msgstr "保存ダイアログはこのフォルダーで開きます。"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Change…"
+msgstr "変更…"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Use default"
+msgstr "既定に戻す"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Chosen by the system"
+msgstr "システムが選択"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Version %1, built %2"
 msgstr "バージョン %1（ビルド: %2）"
 
@@ -2290,7 +2322,7 @@ msgstr ""
 "オフにすると、msga は自動で更新サーバーに接続しません。\n"
 "新しいバージョンを探すときは下のボタンを使ってください。"
 
-#: src/app/screens/settings/settings_pages.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
 msgid "Check for updates"
 msgstr "アップデートを確認"
 
@@ -2331,8 +2363,16 @@ msgid "Check failed: %1"
 msgstr "確認に失敗しました: %1"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Menu bar"
+msgstr "メニューバー"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
 msgid "Window"
 msgstr "ウィンドウ"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Keep msga in the menu bar"
+msgstr "msga をメニューバーに表示"
 
 #: src/app/screens/settings/settings_pages.cpp
 msgid "Use tray"
@@ -2369,6 +2409,22 @@ msgstr "プレゼンスは公式Slackアプリに任せる"
 #: src/app/screens/settings/settings_pages.cpp
 msgid "Slack only shows you as active while a Slack app is connected. MSGA can hold that connection itself, so you no longer need the official app open to look online. The Hide button still makes you appear away. Works for workspaces added with a Slack session."
 msgstr "Slackは、Slackアプリが接続されている間だけあなたをアクティブと表示します。MSGAがその接続を自身で維持できるため、オンラインに見せるために公式アプリを開いておく必要はなくなります。非表示ボタンを押せば引き続き離席中と表示されます。Slackセッションで追加したワークスペースで動作します。"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Slack links"
+msgstr "Slackリンク"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Open slack:// links in msga"
+msgstr "slack:// リンクをmsgaで開く"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Registered msga for Slack links."
+msgstr "Slackリンクを開くアプリとしてmsgaを登録しました。"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Couldn't register msga for Slack links."
+msgstr "Slackリンクを開くアプリとしてmsgaを登録できませんでした。"
 
 #: src/app/screens/settings/settings_pages.cpp
 msgid "Slack connection"
@@ -2639,7 +2695,7 @@ msgstr "DM"
 msgid "Mentions"
 msgstr "メンション"
 
-#: src/app/screens/shell/activity_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
 msgid "Unread only"
 msgstr "未読のみ"
 
@@ -2651,7 +2707,7 @@ msgstr "アクティビティを読み込み中…"
 msgid "Couldn't load activity. Try again later."
 msgstr "アクティビティを読み込めませんでした。後でもう一度お試しください。"
 
-#: src/app/screens/shell/activity_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
 msgid "You're all caught up."
 msgstr "すべて確認済みです。"
 
@@ -3155,6 +3211,10 @@ msgid "Remove from msga"
 msgstr "msgaから削除"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Close conversation"
+msgstr "会話を閉じる"
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Log out from %1"
 msgstr "%1からログアウト"
 
@@ -3589,6 +3649,22 @@ msgid "Your %1 session has expired. Click to sign in again."
 msgstr "%1 のセッションの期限が切れました。クリックして再度サインインしてください。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "This Slack link needs an available workspace or conversation."
+msgstr "このSlackリンクを開くには、アクセスできるワークスペースまたは会話が必要です。"
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Couldn't open the chat."
+msgstr "チャットを開けませんでした。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "This Slack file has no shareable link."
+msgstr "このSlackファイルには共有できるリンクがありません。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "メッセージが見つかりませんでした。"
+
+#: src/app/screens/shell/shell.cpp
 msgid "Featured"
 msgstr "おすすめ"
 
@@ -3616,6 +3692,46 @@ msgstr "終了"
 msgid "Notification status: %1"
 msgstr "通知の状態: %1"
 
+#: src/app/screens/shell/shell.cpp
+msgid "View"
+msgstr "表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Help"
+msgstr "ヘルプ"
+
+#: src/app/screens/shell/shell.cpp
+msgid "msga website"
+msgstr "msga ウェブサイト"
+
+#: src/app/screens/shell/shell.cpp
+msgid "About %1"
+msgstr "%1について"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Hide %1"
+msgstr "%1を非表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Hide others"
+msgstr "ほかを非表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Show all"
+msgstr "すべてを表示"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Quit %1"
+msgstr "%1を終了"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Zoom"
+msgstr "拡大/縮小"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Toggle full screen"
+msgstr "フルスクリーンにする"
+
 #: src/app/screens/shell/shell_agents.cpp
 msgid "That session is gone: Claude Code no longer has it."
 msgstr "このセッションはもうありません。Claude Code から削除されています。"
@@ -3641,6 +3757,10 @@ msgid "%1 wrote in #%2:"
 msgstr "%1 が #%2 に書き込みました:"
 
 #: src/app/screens/shell/shell_dialogs.cpp
+msgid "Share Slack file"
+msgstr "Slackファイルを共有"
+
+#: src/app/screens/shell/shell_dialogs.cpp
 msgid "Forward this message"
 msgstr "このメッセージを転送"
 
@@ -3651,10 +3771,6 @@ msgstr "このファイルを転送"
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Add a message, if you'd like."
 msgstr "必要に応じてメッセージを追加できます。"
-
-#: src/app/screens/shell/shell_dialogs.cpp
-msgid "Couldn't open the chat."
-msgstr "チャットを開けませんでした。"
 
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Forwarding %1"
@@ -3672,10 +3788,6 @@ msgstr "ファイルを転送できませんでした。"
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Choose image…"
 msgstr "画像を選択…"
-
-#: src/app/screens/shell/shell_dialogs.cpp
-msgid "Use default"
-msgstr "既定に戻す"
 
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "That file could not be read as an image."
@@ -3780,6 +3892,26 @@ msgstr "メッセージのリマインダーを設定していました。"
 #: src/app/screens/shell/shortcuts.cpp
 msgid "Jump to a conversation"
 msgstr "会話にジャンプ"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous channel or DM"
+msgstr "前のチャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next channel or DM"
+msgstr "次のチャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous unread channel or DM"
+msgstr "前の未読チャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next unread channel or DM"
+msgstr "次の未読チャンネルまたは DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Close right panel"
+msgstr "右パネルを閉じる"
 
 #: src/app/screens/shell/shortcuts.cpp
 msgid "Switch to 1st workspace"
@@ -4379,8 +4511,20 @@ msgid "Show %1 more replies"
 msgstr "他%1件の返信を表示"
 
 #: src/app/screens/shell/threads_page.cpp
+msgid "Mark all as read"
+msgstr "すべて既読にする"
+
+#: src/app/screens/shell/threads_page.cpp
 msgid "Show more threads"
 msgstr "さらにスレッドを表示"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Threads you're following will appear here."
+msgstr "フォロー中のスレッドがここに表示されます。"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Couldn't mark threads as read. Try again later."
+msgstr "スレッドを既読にできませんでした。後でもう一度お試しください。"
 
 #: src/app/screens/shell/threads_page.cpp
 msgid "Loading threads…"
@@ -4389,10 +4533,6 @@ msgstr "スレッドを読み込み中…"
 #: src/app/screens/shell/threads_page.cpp
 msgid "Couldn't load threads. Try again later."
 msgstr "スレッドを読み込めませんでした。後でもう一度お試しください。"
-
-#: src/app/screens/shell/threads_page.cpp
-msgid "Threads you're following will appear here."
-msgstr "フォロー中のスレッドがここに表示されます。"
 
 #: src/app/screens/shell/typing_indicator.cpp
 msgid "%1m %2s"

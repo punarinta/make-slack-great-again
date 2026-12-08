@@ -16,6 +16,18 @@ std::string &lastOpenDir() {
     return dir;
 }
 
+// The folder the last Save went to this session, so the next starts there.
+std::string &lastSaveDir() {
+    static std::string dir;
+    return dir;
+}
+
+// Settings → Storage → Downloads folder; "" = the system's Downloads.
+std::string &chosenDownloads() {
+    static std::string dir;
+    return dir;
+}
+
 #if defined(MSGA_FREEDESKTOP) || defined(MSGA_PORT) // the in-app chooser
 bool forceBuiltin() {
     const char *v = std::getenv("MSGA_FILE_DIALOG");
@@ -32,7 +44,11 @@ void builtin(Context &ctx, const plat::FileDialogDesc &d, PathsDone done) {
 #endif
 
 std::string startIn(Context &ctx, std::string dir) {
-    return dir.empty() ? ctx.app.platform().standardDir(plat::StandardDir::Downloads) : dir;
+    if (!dir.empty())
+        return dir;
+    if (file::isDir(lastSaveDir()))
+        return lastSaveDir();
+    return downloadsFolder(ctx);
 }
 
 PathsDone firstOnly(PathDone done) {
@@ -86,13 +102,33 @@ void pickFiles(
     });
 }
 
-void saveFile(Context &ctx, std::string suggestedName, PathDone done, std::string startDir) {
+void setDownloadsFolder(std::string dir) {
+    if (dir == chosenDownloads())
+        return;
+    chosenDownloads() = std::move(dir);
+    lastSaveDir().clear(); // the new choice wins over this session's last save
+}
+
+std::string downloadsFolder(Context &ctx) {
+    if (file::isDir(chosenDownloads()))
+        return chosenDownloads();
+    return ctx.app.platform().standardDir(plat::StandardDir::Downloads);
+}
+
+void saveFile(Context &ctx, std::string suggestedName, PathDone done, const char *title) {
     plat::FileDialogDesc d;
     d.mode          = plat::FileDialogDesc::Mode::Save;
-    d.title         = i18n::tr("Save file");
-    d.initialDir    = startIn(ctx, std::move(startDir));
+    d.title         = title ? title : i18n::tr("Save file");
+    d.initialDir    = startIn(ctx, {});
     d.suggestedName = std::move(suggestedName);
-    fileDialog(ctx, std::move(d), firstOnly(std::move(done)));
+    fileDialog(ctx, std::move(d), [done = std::move(done)](std::vector<std::string> p) {
+        if (p.empty() || p[0].empty()) {
+            done({});
+            return;
+        }
+        lastSaveDir() = std::string(file::dirName(p[0]));
+        done(std::move(p[0]));
+    });
 }
 
 void pickFolder(Context &ctx, PathDone done, std::string startDir) {

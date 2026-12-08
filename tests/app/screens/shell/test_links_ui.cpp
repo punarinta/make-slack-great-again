@@ -19,6 +19,7 @@
 #include "app/screens/messages/message_list.h"
 
 #include <memory>
+#include "prim/fn.h"
 
 using namespace model;
 
@@ -35,7 +36,7 @@ ui::App &app() {
     return *a;
 }
 
-bool until(const std::function<bool()> &done, int ms = 3000) {
+bool until(const prim::Fn<bool()> &done, int ms = 3000) {
     const int64_t end = base::monotonicMs() + ms;
     while (!done()) {
         if (base::monotonicMs() > end)
@@ -71,7 +72,7 @@ struct OwFake : fake::FakeBackend {
 struct AgentsFake : NullBackend {
     using NullBackend::NullBackend;
     std::string asked, prompt;
-    void        findAgentSessions(std::function<void(std::vector<FoundSession>)> done) override {
+    void        findAgentSessions(prim::Fn<void(std::vector<FoundSession>)> done) override {
         FoundSession s;
         s.id           = "sid-1";
         s.title        = "Importer rewrite";

@@ -96,9 +96,9 @@ bool shell::Settings::*const kAppearanceBools[] = {
     &shell::Settings::animateEmoji,
     &shell::Settings::animateMedia,
 };
+// (The font size is not among them: it applies at once, like the menu bar's
+// View → Font size.)
 int shell::Settings::*const kAppearanceInts[] = {
-    &shell::Settings::fontSize,
-    &shell::Settings::fontPercent,
     &shell::Settings::relevantDays,
     &shell::Settings::names,
     &shell::Settings::quickReactions,
@@ -277,6 +277,7 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     panel->style().column();
 
     auto *head = panel->add<DialogHeader>();
+    _head      = head;
     head->style().row().height(kHeadH).padding(16, 0, 11, 1).items(Align::Center).noShrink();
     head->add<Label>(tr("Settings"), Font::DialogTitle, C::FormText)->style().flex(1);
     auto *close = head->add<IconButton>(gfx::Icon::X, tr("Close"));
@@ -301,6 +302,15 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     _content->style().padding(24, 16, 24, 16).spacing(16);
 
     showPage(first);
+}
+
+void SettingsDialog::fillWindow() {
+    setFillsWindow(true);
+    _head->setVisible(false);
+}
+
+ui::SizeF SettingsDialog::panelSize() {
+    return {kPanelW, kPanelH};
 }
 
 SettingsDialog::~SettingsDialog() {
@@ -343,6 +353,16 @@ void SettingsDialog::showPage(Page p) {
 
 View *SettingsDialog::find(std::string_view name) const {
     return findIn(_content, name);
+}
+
+void SettingsDialog::fontSizeChanged() {
+    _draft.fontSize    = _s.fontSize;
+    _draft.fontPercent = _s.fontPercent;
+    if (!_p || !_p->fontSizes) // not on Appearance
+        return;
+    _p->fontSizes->setSelected(_s.fontSize);
+    _p->fontPct->setValue(_s.fontPercent);
+    _p->fontCustom->setVisible(_s.fontSize == 3);
 }
 
 void SettingsDialog::changed() {
@@ -488,9 +508,20 @@ void SettingsDialog::buildAppearance() {
         custom->style().padding(24, 0, 0, 0); // under its radio
         auto *pct = custom->add<SpinBox>(d.fontPercent, 50, 200, "%");
         pct->style().width(90);
-        pct->onChange = [this](int v) { _draft.fontPercent = v; };
+        // Applied at once (no Save), like the menu bar's View → Font size.
+        pct->onChange = [this](int v) {
+            _draft.fontPercent = _s.fontPercent = v;
+            changed();
+        };
         custom->setVisible(d.fontSize == 3);
-        andThen(sizes, [custom](int i) { custom->setVisible(i == 3); });
+        andThen(sizes, [this, custom](int i) {
+            custom->setVisible(i == 3);
+            _s.fontSize = i;
+            changed();
+        });
+        _p->fontSizes  = sizes;
+        _p->fontPct    = pct;
+        _p->fontCustom = custom;
     }
 
     heading(_content, tr("Language"));
@@ -877,7 +908,6 @@ void SettingsDialog::saveAppearance() {
     _s.quickReactionNames = _draft.quickReactionNames;
     if (_p && _p->smileys)
         _s.smileyMap = smileyMapText(_p->smileys->text());
-    _ctx.app.setUserTextScale(_s.fontScale());
     changed();
     close();
 }
@@ -1186,6 +1216,14 @@ void SettingsDialog::buildNotifications() {
         &d.badgeLevel
     );
 
+    // The dots on the workspace icons down the left.
+    heading(_content, tr("Workspace icon dots"));
+    radios(
+        _content,
+        {tr("All unread messages"), tr("Follow each channel's notification level")},
+        &d.railDotLevel
+    );
+
     heading(_content, tr("Sample notifications"));
     auto *sr = row(_content);
     _p->sample =
@@ -1250,9 +1288,10 @@ void SettingsDialog::syncNotifyEnabled() {
 void SettingsDialog::saveNotifications() {
     for (bool shell::Settings::*f : kNotifyBools)
         _s.*f = _draft.*f;
-    _s.notifyLevel = _draft.notifyLevel;
-    _s.badgeLevel  = _draft.badgeLevel;
-    _s.soundId     = _draft.soundId;
+    _s.notifyLevel  = _draft.notifyLevel;
+    _s.badgeLevel   = _draft.badgeLevel;
+    _s.railDotLevel = _draft.railDotLevel;
+    _s.soundId      = _draft.soundId;
     changed();
     close();
 }

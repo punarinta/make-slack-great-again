@@ -2,6 +2,7 @@
 
 #include "app/mrkdwn/emoji.h"
 #include "app/screens/common/icon_button.h"
+#include "app/screens/common/service_mark.h"
 #include "app/screens/messages/image_cache.h"
 #include "base/i18n.h"
 #include "base/str.h"
@@ -14,6 +15,7 @@
 #include <memory>
 #include <tuple>
 #include <vector>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -165,8 +167,8 @@ public:
     }
     const std::vector<Section> &sections() const { return _sections; }
 
-    std::function<void(const std::string &)> onPick;
-    ScrollView                              *scroll = nullptr;
+    prim::Fn<void(const std::string &)> onPick;
+    ScrollView                         *scroll = nullptr;
 
     SizeF measureContent(float availW, float) override { return {availW, _contentH}; }
     bool  onEvent(Event &e) override {
@@ -331,6 +333,10 @@ constexpr CatDef kCatIcons[] = {
 };
 
 } // namespace
+
+gfx::Icon EmojiPicker::tabIcon(size_t i) const {
+    return static_cast<const CatTab *>(_tabs[i])->icon();
+}
 
 EmojiPicker::EmojiPicker(Context &ctx, Pick onPick) : _ctx(ctx), _onPick(std::move(onPick)) {
     setCard(false);
@@ -641,7 +647,11 @@ void EmojiPicker::filter(std::string_view q) {
         custom.reserve(customs.size());
         for (const auto &c : customs)
             custom.push_back({std::string(c.name), {}, std::string(c.image), false});
-        add(tr("Custom"), Icon::SlackMark, true, std::move(custom));
+        // The workspace's own emoji: under its service's mark.
+        add(tr("Custom"),
+            screens::serviceMark(_ctx.backend().service()).value_or(Icon::Sparkles),
+            true,
+            std::move(custom));
     }
     _grid->setContent(std::move(cells), std::move(sections));
     _scroll->scrollTo(0);

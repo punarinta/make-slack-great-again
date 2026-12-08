@@ -15,7 +15,7 @@
 #include "base/observers.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -82,11 +82,11 @@ public:
     // Anything about `key` changed (state, position, duration); also called
     // for the previous key when another file takes over, so both repaint.
     using ObserverId = base::Observers::Id;
-    ObserverId observe(std::function<void(const std::string &key)> fn);
+    ObserverId observe(prim::Fn<void(const std::string &key)> fn);
     void       unobserve(ObserverId id);
 
     // Tests: replaces plat::audio::Player::create.
-    std::function<std::unique_ptr<plat::audio::Player>()> playerFactory;
+    prim::Fn<std::unique_ptr<plat::audio::Player>()> playerFactory;
 
 private:
     void        ensureEngine();

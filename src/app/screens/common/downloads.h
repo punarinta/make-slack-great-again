@@ -12,6 +12,7 @@
 
 #include "app/model/backend.h"
 
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -20,6 +21,15 @@ class App;
 }
 
 namespace screens {
+
+struct Context;
+
+// Open an attachment that wasn't handled by an inline viewer. Slack uploads
+// are opened from their content or saved. A native Slack link can have only
+// partial file metadata. Keep deferred actions tied to their original view.
+void openFileContent(
+    Context &ctx, const model::File &file, std::weak_ptr<void> owner, bool fromSlackLink = false
+);
 
 void fetchFile(
     plat::App           &app,

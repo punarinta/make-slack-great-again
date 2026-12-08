@@ -11,6 +11,7 @@
 #include "screens/shell/shell_text.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 using namespace ui;
 using i18n::tr;
@@ -31,7 +32,7 @@ model::Ts activityOf(const model::Conversation &c) {
 } // namespace
 
 TeammatePage::TeammatePage(
-    screens::Context &ctx, Avatars &avatars, Settings &settings, std::function<void()> saveSettings
+    screens::Context &ctx, Avatars &avatars, Settings &settings, prim::Fn<void()> saveSettings
 )
     : _ctx(ctx), _avatars(avatars), _settings(settings), _saveSettings(std::move(saveSettings)) {
     style().column().flex(1);
@@ -308,7 +309,7 @@ void TeammatePage::showFolderMenu() {
     });
 }
 
-std::function<bool(const std::string &)> TeammatePage::folderCheck() const {
+prim::Fn<bool(const std::string &)> TeammatePage::folderCheck() const {
     // Another machine's folders can't be looked at from here: any absolute
     // path may be one (starting a session there says if it isn't).
     if (!_ctx.backend().agentHost().empty())

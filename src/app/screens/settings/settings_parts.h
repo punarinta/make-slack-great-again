@@ -39,6 +39,9 @@ struct SettingsDialog::Parts {
     ui::CheckBox                *inverted = nullptr, *gradient = nullptr;
     ui::Label                   *daysLabel = nullptr, *daysDesc = nullptr;
     ui::SpinBox                 *days          = nullptr;
+    ui::RadioGroup              *fontSizes     = nullptr;
+    ui::SpinBox                 *fontPct       = nullptr;
+    ui::View                    *fontCustom    = nullptr;
     ui::CheckBox                *trayCheck     = nullptr;
     ui::Button                  *trayChange    = nullptr;
     ui::View                    *spellGrid     = nullptr;
@@ -73,8 +76,10 @@ struct SettingsDialog::Parts {
     ui::Label     *modeRestart = nullptr, *credStatus = nullptr, *giphyStatus = nullptr;
     ui::View      *sessionBox = nullptr, *appKeysBox = nullptr;
     ui::TextField *credId = nullptr, *credSecret = nullptr, *credXapp = nullptr, *giphy = nullptr;
+    ui::Label     *dlFolder = nullptr; // Storage → Downloads: the folder
+    ui::Button    *dlReset  = nullptr; // …and "Use default", while one is chosen
     // System → Claude Code
-    ui::View      *ccBox  = nullptr;
+    ui::View      *ccBox    = nullptr;
     ui::TextField *ccDest = nullptr, *ccMsga = nullptr;
     ui::Label     *ccStatus = nullptr;
 

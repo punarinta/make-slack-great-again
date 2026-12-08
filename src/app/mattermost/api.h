@@ -16,7 +16,7 @@
 #include "base/json.h"
 #include "net/net.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,7 +47,7 @@ std::string normalizeServer(std::string_view typed);
 std::string errorOf(const net::Response &r, const json::Document &doc);
 
 // `doc` is the parsed answer; a callback that keeps it may move it out.
-using JsonDone = std::function<void(json::Document &doc, const std::string &error)>;
+using JsonDone = prim::Fn<void(json::Document &doc, const std::string &error)>;
 
 // One REST call: `path` under <server>/api/v4, an optional JSON body. The
 // answer is parsed on the net worker; `done` on the UI thread (never after
@@ -71,9 +71,7 @@ struct SignIn {
     std::string server, login, password, mfa, token;
 };
 void signIn(
-    net::Client                                                     &client,
-    SignIn                                                           in,
-    std::function<void(std::vector<Credentials>, std::string error)> done
+    net::Client &client, SignIn in, prim::Fn<void(std::vector<Credentials>, std::string error)> done
 );
 
 } // namespace mattermost

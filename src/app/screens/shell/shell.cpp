@@ -13,9 +13,12 @@
 #include "base/thread.h"
 #include "base/time.h"
 #include "gfx/icons_generated.h"
+#include "net/net.h"
 #include "screens/common/avatar_initial.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/mention_rank.h"
+#include "screens/common/downloads.h"
+#include "screens/common/message_text.h"
 #include "screens/common/remote_images.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/canvas_page.h"
@@ -40,6 +43,7 @@
 #include "screens/shell/shortcuts.h"
 #include "screens/shell/shell_text.h"
 #include "screens/shell/sidebar_footer.h"
+#include "screens/shell/slack_deep_link.h"
 #include "screens/shell/standin.h"
 #include "screens/shell/status_dialog.h"
 #include "screens/shell/typing_indicator.h"
@@ -61,10 +65,12 @@
 #endif
 
 #include <algorithm>
+#include <utility>
 #include <tuple>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -214,8 +220,8 @@ public:
     }
 
     std::string                        key;
-    std::function<bool(Event &)>       filter; // the rail's drag handling, first
-    std::function<void(PointF)>        onMenu; // window position
+    prim::Fn<bool(Event &)>            filter; // the rail's drag handling, first
+    prim::Fn<void(PointF)>             onMenu; // window position
     std::shared_ptr<const gfx::Bitmap> bitmap;
     std::shared_ptr<gfx::Bitmap>       scaled;
     int                                dot    = 0;
@@ -236,9 +242,9 @@ public:
     static constexpr float kLiftScale  = 1.06f; // the picked-up bubble's scale
     static constexpr float kAnimFactor = 0.35f; // per 16 ms: ~95% of the way in ~130 ms
 
-    std::function<void(const std::string &key)>               onClick;
-    std::function<void(const std::string &key, PointF)>       onMenu;
-    std::function<void(const std::vector<std::string> &keys)> onReorder;
+    prim::Fn<void(const std::string &key)>               onClick;
+    prim::Fn<void(const std::string &key, PointF)>       onMenu;
+    prim::Fn<void(const std::vector<std::string> &keys)> onReorder;
 
     WorkspaceStack() { style().width(kRailW).noShrink(); }
 
@@ -511,6 +517,7 @@ private:
 // The windowed frame: the right panel keeps 4 px off the window's right and
 // bottom edges unless maximized, full screen or flush (window decorations
 // turned off), and the rail colour shows there (a nav-coloured margin).
+// macOS goes without: the window's own rounded frame edges the panel.
 class InsetPane final : public View {
 public:
     explicit InsetPane(bool flushEdges) : _flushEdges(flushEdges) {}
@@ -522,8 +529,13 @@ public:
         p.fillRect({0, 0, width() - pad.r, height() - pad.b}, color(C::Surface));
     }
     void layout() override {
+#ifdef __APPLE__
+        constexpr bool kNoMargin = true;
+#else
+        constexpr bool kNoMargin = false;
+#endif
         const bool edge =
-            _flushEdges ||
+            kNoMargin || _flushEdges ||
             (window() && (window()->native().isMaximized() || window()->native().isFullscreen()));
         const float want = edge ? 0 : 4;
         if (currentStyle().pad.r != want || currentStyle().pad.b != want) {
@@ -543,8 +555,7 @@ private:
 class Splitter final : public View {
 public:
     static constexpr float kW = 7;
-    explicit Splitter(std::function<void(float dx, bool pressed)> onDrag)
-        : _onDrag(std::move(onDrag)) {
+    explicit Splitter(prim::Fn<void(float dx, bool pressed)> onDrag) : _onDrag(std::move(onDrag)) {
         style().width(kW).noShrink();
         setCursor(plat::Cursor::ResizeH);
         setHoverRepaint(true);
@@ -573,8 +584,8 @@ public:
     }
 
 private:
-    std::function<void(float, bool)> _onDrag;
-    float                            _from = 0;
+    prim::Fn<void(float, bool)> _onDrag;
+    float                       _from = 0;
 };
 
 // The messages and the thread panel side by side. The panel keeps its saved
@@ -613,8 +624,8 @@ public:
         return thread && thread->visible() && width() < kMessagesW + kPaneMinW + Splitter::kW;
     }
     // The panel over the messages (full or narrow), as last laid out.
-    bool                      covering() const { return _covering; }
-    std::function<void(bool)> onCoveringChanged;
+    bool                 covering() const { return _covering; }
+    prim::Fn<void(bool)> onCoveringChanged;
 
     void layout() override {
         bool cover = false;
@@ -741,10 +752,37 @@ public:
     Ts              root     = 0;
 };
 
+// The shortcuts table's rows (shortcuts.h inHelp rows, in table order),
+// added to `into`: each an action name and its keys as chips. The welcome
+// screen and Help → Keyboard shortcuts both list them.
+std::vector<View *> addShortcutRows(View *into) {
+    std::vector<View *> rows;
+    for (size_t i = 0; i < shortcuts::tableSize(); ++i) {
+        const shortcuts::Def &d = shortcuts::table()[i];
+        if (!d.inHelp)
+            continue;
+        auto *row = into->add<View>();
+        row->style().row().height(36).spacing(8).items(Align::Center);
+        row->add<Label>(tr(d.label), Font::Body)->style().flex(1);
+        bool first = true;
+        for (const std::string &k : shortcuts::keyChips(d.id)) {
+            if (!first)
+                row->add<Label>("+", Font::Small, C::Border);
+            first      = false;
+            auto *chip = row->add<View>();
+            chip->setBackground(C::Hover, 5);
+            chip->setBorder(C::Border);
+            chip->style().padding(9, 3);
+            chip->add<Label>(k, Font::Caption);
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
 // The welcome screen: "Keyboard shortcuts", generated from the table
-// (shortcuts.h inHelp rows, in table order), each row an action name and its
-// keys as chips. Rows that do not fit drop from the bottom (the table lists
-// them in descending usefulness) instead of being clipped.
+// (addShortcutRows). Rows that do not fit drop from the bottom (the table
+// lists them in descending usefulness) instead of being clipped.
 class ShortcutsPanel final : public View {
 public:
     ShortcutsPanel() {
@@ -761,27 +799,7 @@ public:
     void rebuild() {
         while (_content->childCount() > 2)
             _content->remove(_content->child(2));
-        _rows.clear();
-        for (size_t i = 0; i < shortcuts::tableSize(); ++i) {
-            const shortcuts::Def &d = shortcuts::table()[i];
-            if (!d.inHelp)
-                continue;
-            auto *row = _content->add<View>();
-            row->style().row().height(36).spacing(8).items(Align::Center);
-            row->add<Label>(tr(d.label), Font::Body)->style().flex(1);
-            bool first = true;
-            for (const std::string &k : shortcuts::keyChips(d.id)) {
-                if (!first)
-                    row->add<Label>("+", Font::Small, C::Border);
-                first      = false;
-                auto *chip = row->add<View>();
-                chip->setBackground(C::Hover, 5);
-                chip->setBorder(C::Border);
-                chip->style().padding(9, 3);
-                chip->add<Label>(k, Font::Caption);
-            }
-            _rows.push_back(row);
-        }
+        _rows = addShortcutRows(_content);
         invalidateLayout();
     }
     void layout() override {
@@ -884,6 +902,7 @@ Shell::Shell(
     ctx.quickReactions   = [this] { return quickReactions(); };
     ctx.openProfile      = [this](model::UserRef u) { showProfile(u); };
     ctx.openUrl          = [this](const std::string &url) { _ctx.app.platform().openUrl(url); };
+    ctx.openSlackLink    = [this](const std::string &url) { return openSlackLink(url); };
     // A channel we never joined is joined first.
     ctx.openMessage      = [this](ConvRef c, Ts ts, Ts thread) {
         const model::Conversation *cv =
@@ -892,10 +911,12 @@ Shell::Shell(
             jumpToMessage(c, ts, thread);
             return;
         }
-        std::weak_ptr<int> alive = _agentAlive;
+        cancelMessageJump();
+        const uint64_t     request = _messageJump;
+        std::weak_ptr<int> alive   = _agentAlive;
         _ctx.backend().joinChannel(
-            c, [this, alive, ts, thread](ConvRef joined, const std::string &err) {
-                if (alive.expired())
+            c, [this, alive, request, ts, thread](ConvRef joined, const std::string &err) {
+                if (alive.expired() || request != _messageJump)
                     return;
                 if (joined == kNoConv)
                     showError(err);
@@ -913,13 +934,17 @@ Shell::Shell(
     auto *screen = win.root().add<View>();
     screen->style().column();
     buildTitleBar(screen);
-    bool hideDecorations = false;
+    // A single-surface system (a port without PORT_CAP_WINDOWS: PEOS) has
+    // nothing to minimise, maximise or pin, and its own switcher closes the
+    // app: no title strip, no frame margin. Every desktop backend has windows
+    // and keeps the strip.
+    bool hideDecorations = !ctx.app.platform().hasWindows();
 #ifdef MSGA_FREEDESKTOP
     // On Wayland, QT_WAYLAND_DISABLE_WINDOWDECORATION=1 (set by tiling-WM
     // users for all their apps) drops the title strip and the frame margin.
     if (std::strcmp(ctx.app.platform().backendName(), "wayland") == 0) {
         const char *v   = std::getenv("QT_WAYLAND_DISABLE_WINDOWDECORATION");
-        hideDecorations = v && std::strcmp(v, "1") == 0;
+        hideDecorations = hideDecorations || (v && std::strcmp(v, "1") == 0);
     }
 #endif
     if (hideDecorations)
@@ -1004,7 +1029,7 @@ Shell::Shell(
                      return r && r->store == st;
                  }}
             );
-        _forward = showForwardDialog(
+        trackForward(showForwardDialog(
             _ctx,
             _win,
             c,
@@ -1028,12 +1053,7 @@ Shell::Shell(
                 }
                 prefillTeammate(role, std::move(text), std::move(paths));
             }
-        );
-        if (_forward)
-            _forward->onClosed = [this, f = _forward] {
-                if (_forward == f)
-                    _forward = nullptr;
-            };
+        ));
     };
     ctx.openAiSettings = [this] { openAiSettings(); };
     // What the screens report through their backend slot (a failed move, a
@@ -1090,8 +1110,16 @@ Shell::Shell(
     shortcuts::install(win, Id::NavForward, [this] { navigateHistory(false); });
     shortcuts::install(win, Id::CloseFrontmost, [this] { closeFrontmost(); });
     shortcuts::install(win, Id::CloseThread, [this] { closeThreadOnEscape(); });
+    shortcuts::install(win, Id::CloseRightPanel, [this] {
+        if (!topDialog() && !settingsOverWindow())
+            closeThread();
+    });
     shortcuts::install(win, Id::SearchMessages, [this] { openSearch(); });
     shortcuts::install(win, Id::QuickSwitch, [this] { showQuickSwitcher(); });
+    shortcuts::install(win, Id::OpenThreads, [this] {
+        if (!topDialog() && !settingsOverWindow() && pageAvailable(Page::Threads))
+            showPage(Page::Threads);
+    });
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
@@ -1099,7 +1127,7 @@ Shell::Shell(
         });
     win.keyFilter = [this](const Event &e) {
         noteActivity();
-        if (removeIdleSession(e))
+        if (removeIdleSession(e) || moveInSidebar(e))
             return true;
         typeIntoComposer(e);
         return false;
@@ -1400,6 +1428,17 @@ Shell::~Shell() {
     // their drafts into the store from their destructors, so nothing of ours
     // may answer a store change once the tree below is cleared.
     _ctx.store.unobserve(_observer);
+    _ctx.app.cancelTimer(_textScaleTimer);
+    if (_shortcutsDlg)
+        _shortcutsDlg->onClosed = nullptr;
+    // Settings' own window goes first, without telling us it closed.
+    _ctx.app.cancelTimer(_settingsWinTimer);
+    if (_settingsWin) {
+        if (_settingsDlg)
+            _settingsDlg->onClosed = nullptr;
+        _settingsWin.reset();
+        _settingsDlg = nullptr;
+    }
     _win.closeAllPopups();
     _win.keyFilter = nullptr;
     _win.root().clearChildren();
@@ -1446,8 +1485,8 @@ public:
         if (onStyleChanged)
             onStyleChanged();
     }
-    std::function<void(PointF)> onContextMenu;
-    std::function<void()>       onStyleChanged; // a theme or palette switch
+    prim::Fn<void(PointF)> onContextMenu;
+    prim::Fn<void()>       onStyleChanged; // a theme or palette switch
 };
 
 void Shell::buildTitleBar(View *parent) {
@@ -1472,7 +1511,8 @@ void Shell::buildTitleBar(View *parent) {
     _titleBar->style().row().height(kTitleBarH).noShrink().items(Align::Center);
     _titleBar->add<View>()->style().flex(1);
 #endif
-    strip->onStyleChanged = [this] { syncChrome(); };
+    strip->onStyleChanged = [this] { styleChanged(); };
+    _builtTextScale       = textScale();
     syncChrome();
 #ifndef __APPLE__ // macOS keeps its traffic lights
     auto chrome = [&](Icon icon, const char *tip, bool danger) {
@@ -1535,15 +1575,54 @@ void Shell::buildTitleBar(View *parent) {
     };
 }
 
+// What is shown in the message list and the thread panel, built again: the
+// rows bake the time format, link previews and their text sizes in.
+void Shell::rebuildMessageViews() {
+    if (_current == kNoConv)
+        return;
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->showConversation(_current);
+#else
+    static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
+#endif
+    if (threadOpen())
+        _thread->show(_thread->conv, _thread->root);
+}
+
+// The text's scale as ui::font applies it (the OS's and the app's own).
+float Shell::textScale() const {
+    const double ts = _ctx.app.settings().textScale;
+    return float((ts > 0 ? ts : 1.0) * _ctx.app.userTextScale());
+}
+
+// A style change (theme, text size) reached the window. A new text size
+// rebuilds the message views, once the window's walk over the tree is done.
+void Shell::styleChanged() {
+    syncChrome();
+    if (textScale() == _builtTextScale || _textScaleTimer)
+        return;
+    _textScaleTimer = _ctx.app.addTimer(0, false, [this] {
+        _textScaleTimer = 0;
+        if (textScale() == _builtTextScale)
+            return;
+        _builtTextScale = textScale();
+        rebuildMessageViews();
+    });
+}
+
 // The native chrome (macOS's title-bar rim and
 // traffic lights) dark when the content surface is, whatever the system's
 // own appearance — a dark theme on a light-mode Mac would otherwise get a
 // bright rim along the top edge. Custom palettes included.
 void Shell::syncChrome() {
-    const Color c = color(C::Surface);
-    const int   r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
-    const int   hsl = std::max({r, g, b}) + std::min({r, g, b}); // HSL lightness * 2
-    _win.native().setDarkChrome(hsl < 255);
+    const auto dark = [](Color c) {
+        const int r = int((c >> 16) & 0xff), g = int((c >> 8) & 0xff), b = int(c & 0xff);
+        return std::max({r, g, b}) + std::min({r, g, b}) < 255; // HSL lightness * 2
+    };
+    _win.native().setDarkChrome(dark(color(C::Surface)));
+    // Settings' own window by its panel's colour.
+    if (_settingsWin)
+        _settingsWin->native().setDarkChrome(dark(color(C::FormBg)));
 }
 
 void Shell::syncFullScreenChrome() {
@@ -1614,6 +1693,7 @@ void Shell::buildRail(View *parent) {
         const RectF r = add->windowRect(); // the menu opens at its top-right
         addWorkspace({r.x + r.w, r.y});
     };
+    rebuildAppMenu(); // macOS: the same in the app menu
     _rail->add<View>()->style().flex(1);
     auto *prefs    = _rail->add<GhostButton>(Icon::Settings2, tr("Settings"));
     _prefsBtn      = prefs;
@@ -1740,10 +1820,8 @@ void Shell::buildMain(View *parent, bool flushEdges) {
 #endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
     _search                    = areaHost->add<MessageSearch>(_ctx);
-    // A result: the conversation opened the usual way, then the
-    // jump (it waits for the first page if that is still loading).
-    _search->onResult          = [this](ConvRef conv, Ts ts) { jumpToMessage(conv, ts, 0); };
-    _search->onHidden          = [this] {
+    _search->onResult = [this](ConvRef conv, Ts ts, Ts thread) { jumpToMessage(conv, ts, thread); };
+    _search->onHidden = [this] {
         if (_current != kNoConv)
             _composer->edit().focus();
     };
@@ -1928,7 +2006,7 @@ void Shell::noteActivity() {
     eachBackend([](model::Backend &b) { b.noteUserActivity(); });
 }
 
-void Shell::eachBackend(const std::function<void(model::Backend &)> &fn) {
+void Shell::eachBackend(prim::FnRef<void(model::Backend &)> fn) {
     if (_running.empty())
         fn(_ctx.backend());
     for (const auto &r : _running)
@@ -1950,7 +2028,7 @@ void Shell::syncWindowVisible() {
 // The Settings dialog's sample notification with the workspace
 // icon (illustrative only); the outcome goes back to the dialog.
 void Shell::showSampleNotification(
-    plat::Notification n, std::function<void(const std::string &)> result
+    plat::Notification n, prim::Fn<void(const std::string &)> result
 ) {
 #ifdef __APPLE__
     result(tr("Submitting notification to macOS\xE2\x80\xA6"));
@@ -2010,7 +2088,7 @@ void Shell::workspaceChanged() {
     loadCollapsed();
 }
 
-std::function<void(ConvRef)> Shell::opener() {
+prim::Fn<void(ConvRef)> Shell::opener() {
     return [this, alive = std::weak_ptr<int>(_agentAlive)](ConvRef c) {
         if (!alive.expired() && c != kNoConv)
             open(c);
@@ -2244,7 +2322,7 @@ void Shell::closeFrontmost() {
         d->close();
         return;
     }
-    if (_settingsDlg) {
+    if (settingsOverWindow()) {
         _settingsDlg->close();
         return;
     }
@@ -2310,7 +2388,7 @@ bool typesText(const Event &e) {
 // on a message (or on the list to bring the window back after dropping a
 // file on it) typing just goes on.
 void Shell::typeIntoComposer(const Event &e) {
-    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || _settingsDlg)
+    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || settingsOverWindow())
         return;
     View *f = _win.focusView();
     if (!f || f->role() == Role::TextInput)
@@ -2325,7 +2403,8 @@ void Shell::typeIntoComposer(const Event &e) {
 }
 
 bool Shell::removeIdleSession(const Event &e) {
-    if (!shortcuts::matches(shortcuts::Id::RemoveIdleSession, e) || topDialog() || _settingsDlg)
+    if (!shortcuts::matches(shortcuts::Id::RemoveIdleSession, e) || topDialog() ||
+        settingsOverWindow())
         return false;
     if (View *f = _win.focusView();
         f && f->role() == Role::TextInput && static_cast<const TextEdit *>(f)->hasSelection())
@@ -2343,9 +2422,53 @@ bool Shell::removeIdleSession(const Event &e) {
     return true;
 }
 
+// Alt+Up/Down: the previous/next row of the sidebar, in on-screen order
+// (collapsed sections skipped), stopping at the ends. With Shift, the
+// previous/next row painted unread (bold or badged), round the end.
+// From a page (no conversation open): the first or last row.
+bool Shell::moveInSidebar(const Event &e) {
+    using shortcuts::Id;
+    const bool prev =
+        shortcuts::matches(Id::PrevConversation, e) || shortcuts::matches(Id::PrevUnread, e);
+    const bool next = !prev && (shortcuts::matches(Id::NextConversation, e) ||
+                                shortcuts::matches(Id::NextUnread, e));
+    // A menu, a picker, the @ list or a dialog keeps its arrows.
+    if ((!prev && !next) || !_signedIn || _win.topPopup() || settingsOverWindow())
+        return false;
+    const bool unread =
+        shortcuts::matches(Id::PrevUnread, e) || shortcuts::matches(Id::NextUnread, e);
+    const std::vector<ConvRef> order = _sidebar->order();
+    if (order.empty())
+        return true;
+    const int n    = int(order.size());
+    const int at   = int(std::find(order.begin(), order.end(), _current) - order.begin());
+    const int dir  = prev ? -1 : 1;
+    const int from = at < n ? at : prev ? n : -1; // a page open: _current is none
+    for (int step = 1; step <= n; ++step) {
+        int i = from + dir * step;
+        if (unread)
+            i = ((i % n) + n) % n; // round the end
+        else if (i < 0 || i >= n)
+            break;
+        if (!unread) {
+            open(order[size_t(i)]);
+            break;
+        }
+        if (i == from)
+            break; // all the way round: nothing else unread
+        const Sidebar::RowState r = _sidebar->rowState(order[size_t(i)]);
+        if (r.bold || r.badge > 0) {
+            open(order[size_t(i)]);
+            break;
+        }
+    }
+    return true;
+}
+
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
+    cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
 #ifdef MSGA_HAVE_MESSAGES
@@ -2354,7 +2477,9 @@ void Shell::openThread(ConvRef conv, Ts root) {
 #endif
     _thread->setVisible(true); // ThreadBody fits the saved width to the window
     _splitter->setVisible(true);
+#ifndef MSGA_HAVE_MESSAGES
     _ctx.backend().loadThread(conv, root, nullptr);
+#endif
     _ctx.backend().setActiveConversation(conv, root);
     // Navigation works in the thread immediately. The first printable key
     // hands focus to its composer through typeIntoComposer. A reply being
@@ -2366,6 +2491,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
 void Shell::closeThread() {
     if (!threadOpen())
         return;
+    cancelMessageJump();
     _thread->composer->stashNow();
     static_cast<ThreadBody *>(_thread->parent())->setFull(false);
     _thread->setVisible(false);
@@ -2401,9 +2527,12 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    // A thread or channel: the channel (and
-    // the thread panel) the usual way.
-    _threadsPage->onOpenThread  = [this](ConvRef c, Ts root) { openThread(c, root); };
+    _threadsPage->onOpenThread = [this](ConvRef c, Ts root, Ts message) {
+        if (message)
+            jumpToMessage(c, message, root);
+        else
+            openThread(c, root);
+    };
     _threadsPage->onOpenChannel = [this](ConvRef c) { open(c); };
     _sidebar->onThreads         = [this] { showPage(Page::Threads); };
 }
@@ -2413,9 +2542,6 @@ void Shell::buildThreadsPage(View *stack) {
 void Shell::buildActivityPage(View *stack) {
     _activityPage = stack->add<ActivityPage>(_ctx, _avatars);
     _activityPage->setVisible(false);
-    // A thread: the channel and the thread panel; a message: the jump to
-    // it (inside its thread for a reply).
-    _activityPage->onOpenThread  = [this](ConvRef c, Ts root) { openThread(c, root); };
     _activityPage->onOpenMessage = [this](ConvRef c, Ts ts, Ts thread) {
         jumpToMessage(c, ts, thread);
     };
@@ -2481,6 +2607,7 @@ void Shell::showPage(Page p) {
 }
 
 void Shell::leaveConversationChrome(bool keepComposer) {
+    cancelMessageJump();
     _search->hideNow();
     if (threadOpen())
         closeThread();
@@ -2540,6 +2667,200 @@ void Shell::buildScheduledPage(View *stack) {
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
 }
 
+bool Shell::openSlackLink(const std::string &url) {
+    using Kind                      = SlackDeepLink::Kind;
+    const SlackDeepLink link        = parseSlackDeepLink(url);
+    const bool          native      = isSlackUrl(url);
+    const auto          unavailable = [this, native] {
+        if (native)
+            showError(tr("This Slack link needs an available workspace or conversation."));
+        return native;
+    };
+    if (link.kind == Kind::None)
+        return unavailable();
+    _pendingSlackLink.clear();
+    if (link.kind == Kind::Workspace && link.team.empty()) {
+        if (_signedIn && _activeKey.starts_with("slack:"))
+            return true;
+        for (const auto &r : _running)
+            if (r->key.starts_with("slack:") && showWorkspaceOf(r->store))
+                return true;
+        return true; // slack://open can launch msga at the sign-in screen
+    }
+    if (link.kind == Kind::App) {
+        // App Home is rendered by Slack. Go directly to the web client to
+        // avoid a browser redirect back into our own slack:// handler.
+        std::string team = link.team;
+        if (team.empty() && _signedIn && _activeKey.starts_with("slack:"))
+            team = _ctx.store().workspaceId;
+        if (team.empty() || !_ctx.openUrl)
+            return unavailable();
+        std::string web = str::concat({"https://app.slack.com/client/", team, "/", link.id});
+        if (!link.tab.empty())
+            web += "?tab=" + link.tab;
+        _ctx.openUrl(web);
+        return true;
+    }
+
+    const Running *target     = nullptr;
+    ConvRef        conv       = kNoConv;
+    bool           connecting = false;
+    const bool     useCurrent = link.team.empty() && link.host.empty() &&
+                                (native || link.channelName || link.kind != Kind::Conversation);
+    for (const auto &r : _running) {
+        if (!r->key.starts_with("slack:"))
+            continue;
+        model::Store &store = *r->store;
+        if ((useCurrent && r->key != _activeKey) ||
+            (!link.team.empty() && !store.workspaceId.empty() && link.team != store.workspaceId))
+            continue;
+        if (!link.host.empty()) {
+            net::Url workspace;
+            if ((!store.workspaceUrl.empty() || r->live) &&
+                (!workspace.parse(store.workspaceUrl) || workspace.host != link.host))
+                continue;
+        }
+        if (!r->live) {
+            connecting = true;
+            continue;
+        }
+        ConvRef found = kNoConv;
+        if (link.kind == Kind::Conversation) {
+            if (link.channelName) {
+                for (ConvRef c = 0; c < store.conversationCount(); ++c)
+                    if (!store.conversation(c).isDirect() &&
+                        store.conversation(c).name == link.id) {
+                        found = c;
+                        break;
+                    }
+            } else {
+                found = store.findConversation(link.id);
+            }
+            if (found == kNoConv)
+                continue;
+            const model::Conversation &c = store.conversation(found);
+            if (!c.member && !c.isDirect())
+                continue;
+        }
+        if (target)
+            return unavailable(); // an unqualified link may match multiple workspaces
+        target = r.get();
+        conv   = found;
+    }
+    if (connecting && (!target || (link.team.empty() && link.host.empty() && !useCurrent))) {
+        _pendingSlackLink = url;
+        return true;
+    }
+    if (!target || !showWorkspaceOf(target->store))
+        return unavailable();
+
+    switch (link.kind) {
+    case Kind::Conversation:
+        if (link.message)
+            jumpToMessage(conv, link.message, link.thread);
+        else
+            open(conv);
+        break;
+    case Kind::User: {
+        const std::string    key   = _activeKey;
+        std::weak_ptr<int>   alive = _agentAlive;
+        const model::UserRef user  = _ctx.store().internUser(link.id);
+        _ctx.backend().openDm(user, [this, alive, key](ConvRef dest) {
+            if (alive.expired() || key != _activeKey)
+                return;
+            if (dest == kNoConv)
+                showError(tr("Couldn't open the chat."));
+            else
+                open(dest);
+        });
+        break;
+    }
+    case Kind::File:
+    case Kind::ShareFile:
+        openSlackFile(link.id, link.kind == Kind::ShareFile);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+void Shell::openSlackFile(const std::string &id, bool share) {
+    const std::string  key   = _activeKey;
+    std::weak_ptr<int> alive = _agentAlive;
+    _ctx.backend().loadFile(
+        id, [this, alive, key, share](model::File file, const std::string &error) {
+            if (alive.expired() || key != _activeKey)
+                return;
+            if (!error.empty() || file.id.empty()) {
+                showError(tr("Couldn't open the Slack file."));
+                return;
+            }
+            if (share) {
+                if (file.permalink.empty()) {
+                    showError(tr("This Slack file has no shareable link."));
+                    return;
+                }
+                trackForward(showSlackFileShareDialog(
+                    _ctx,
+                    _win,
+                    file.name,
+                    [this, alive, key, url = std::move(file.permalink)](
+                        ConvRef conv, model::UserRef user
+                    ) {
+                        auto send = [this, alive, key, url](ConvRef dest) {
+                            if (alive.expired() || key != _activeKey)
+                                return;
+                            if (dest == kNoConv)
+                                showError(tr("Couldn't open the chat."));
+                            else
+                                _ctx.backend().send(dest, url, 0, nullptr);
+                        };
+                        if (conv != kNoConv)
+                            send(conv);
+                        else if (user != model::kNoUser)
+                            _ctx.backend().openDm(user, std::move(send));
+                    }
+                ));
+                return;
+            }
+#ifdef MSGA_HAVE_MESSAGES
+            if (file.hasPreview()) {
+                screens::showFileViewer(_ctx, _win, nullptr, 0, file);
+                return;
+            }
+#endif
+            screens::openFileContent(_ctx, file, alive, true);
+        }
+    );
+}
+
+void Shell::trackForward(ui::Popup *p) {
+    _forward = p;
+    if (p)
+        p->onClosed = [this, p] {
+            if (_forward == p)
+                _forward = nullptr;
+        };
+}
+
+void Shell::cancelMessageJump() {
+    ++_messageJump;
+#ifdef MSGA_HAVE_MESSAGES
+    static_cast<screens::MessageList *>(_messages)->cancelJump();
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
+        panel->list().cancelJump();
+#endif
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+void Shell::revealThreadMessage(ConvRef conv, Ts ts, Ts root) {
+    openThread(conv, root);
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
+        panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
+}
+#endif
+
 void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
     if (conv == kNoConv || !ts)
         return;
@@ -2548,14 +2869,42 @@ void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
     if (conv != _current)
         return;
 #ifdef MSGA_HAVE_MESSAGES
-    if (!thread) {
-        showMessageArea();
-        static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+    showTab(ConvTabs::kMessages);
+    if (thread) {
+        revealThreadMessage(conv, ts, thread);
         return;
     }
-    openThread(conv, thread);
-    if (screens::ThreadPanel *p = static_cast<screens::ThreadPanel *>(threadPanel()))
-        p->list().jumpTo(ts);
+    auto          &messages = *static_cast<screens::MessageList *>(_messages);
+    const uint64_t request  = _messageJump;
+    messages.jumpTo(ts, [this, conv, ts, request] {
+        if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
+            revealThreadMessage(conv, ts, m->threadTs);
+            return;
+        }
+        std::weak_ptr<int> alive = _agentAlive;
+        _ctx.backend().loadMessage(
+            conv, ts, [this, alive, request, conv, ts](bool ok, model::Message message) {
+                if (alive.expired() || request != _messageJump)
+                    return;
+                if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
+                    static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+                    return;
+                }
+                if (!ok || message.ts != ts) {
+                    showError(tr("Couldn't find the message."));
+                    return;
+                }
+                if (message.isReply()) {
+                    revealThreadMessage(conv, ts, message.threadTs);
+                    return;
+                }
+                // An isolated old message belongs in the thread viewer.
+                // Inserting it into the channel history would skip the intervening pages.
+                _ctx.store().setThreadRoot(conv, std::move(message));
+                revealThreadMessage(conv, ts, ts);
+            }
+        );
+    });
 #else
     (void)ts;
     if (thread)
@@ -2634,6 +2983,7 @@ void Shell::showCanvas(bool on) {
 }
 
 void Shell::showTab(int tab) {
+    cancelMessageJump();
     showMessageArea(); // the tabs live where the messages are
     if (_current == kNoConv || (tab != ConvTabs::kCanvas && tab != ConvTabs::kFiles))
         tab = ConvTabs::kMessages;
@@ -3163,6 +3513,7 @@ void Shell::setUpdater(update::Updater *u) {
     if (_updater)
         _updater->unlisten(_updateListener);
     _updater = u;
+    rebuildMenuBar(); // Help → Check for updates comes and goes with it
     if (!u)
         return;
     _updateListener = u->listen([this](const update::Updater::Event &e) {
@@ -3238,6 +3589,40 @@ void Shell::handleAppEvent(const plat::Event &e) {
     case T::QuitRequested: // macOS Cmd+Q, the Dock's Quit: the tray's Quit
         quit();
         break;
+    case T::SettingsRequested: // the macOS app menu's Settings…
+        restore({});
+        openSettings();
+        break;
+    case T::AboutRequested: // the macOS app menu's About msga
+        restore({});
+        openSettingsPage(uint8_t(settings::SettingsDialog::Page::About));
+        break;
+    case T::AppMenuItem:
+        if (e.id == kAppMenuAddWorkspace) {
+            restore({});
+            // The rail's + when it shows, as if it were clicked; else the
+            // window's top-left corner.
+            const RectF r = _addBtn && _addBtn->visible() && !(_signedOut && _signedOut->visible())
+                                ? _addBtn->windowRect()
+                                : RectF{8, titleBarHeight(), 0, 0};
+            addWorkspace({r.x + r.w, r.y});
+        } else if (e.id >= kAppMenuFontSize && e.id < kAppMenuFontSize + 4) {
+            setFontSize(int(e.id - kAppMenuFontSize));
+        } else if (e.id >= kAppMenuAddService) {
+            if (onAddService) {
+                restore({});
+                onAddService(int(e.id - kAppMenuAddService));
+            }
+        } else if (e.id == kAppMenuShortcuts) {
+            showShortcutsDialog();
+#ifdef MSGA_SELF_UPDATE
+        } else if (e.id == kAppMenuCheckUpdates) {
+            checkForUpdates();
+#endif
+        } else if (e.id == kAppMenuWebsite) {
+            _ctx.app.platform().openUrl("https://msga.app");
+        }
+        break;
     case T::TrayActivated:
         // Like Telegram: restore the window when it is
         // tucked away in the tray or minimised; otherwise do nothing.
@@ -3298,9 +3683,10 @@ void Shell::updateAttention() {
         _ctx.app.cancelTimer(_attentionTimer);
         _attentionTimer = 0;
     }
-    const model::Store      &open     = _ctx.store();
-    const model::NotifyLevel fallback = defaultLevel();
-    const bool               bold     = _settings.boldMentionsOnly;
+    const model::Store      &open      = _ctx.store();
+    const model::NotifyLevel fallback  = defaultLevel();
+    const bool               bold      = _settings.boldMentionsOnly;
+    const bool               allUnread = _settings.railDotLevel == 0;
     std::vector<Attention>   unmuted;
     bool                     attached = false;
     for (const auto &r : _running) {
@@ -3313,14 +3699,14 @@ void Shell::updateAttention() {
             r->dirty = false;
         }
         if (RailTile *t = _wsStack->find(r->key))
-            t->setDot(r->att.dot());
+            t->setDot(railDot(r->att, allUnread));
         if (!r->store->workspaceMuted)
             unmuted.push_back(r->att);
     }
     if (!attached && _signedIn) { // the demo, tests: the open Store alone
         const Attention a = workspaceAttention(open, fallback, _ctx.backend().nowSecs(), bold);
         if (RailTile *t = _wsStack->find(_activeKey))
-            t->setDot(a.dot());
+            t->setDot(railDot(a, allUnread));
         if (!open.workspaceMuted)
             unmuted.push_back(a);
     }
@@ -3439,8 +3825,11 @@ void Shell::openAiSettings() {
 }
 
 void Shell::openSettingsAt(uint8_t page) {
-    if (_settingsDlg)
+    if (_settingsDlg) {
+        if (_settingsWin) // in its own window: bring that forward
+            _settingsWin->native().activate();
         return;
+    }
     settings::SettingsDialog::Hooks hooks;
     // What the dialog changes is on disk at once (its pages say so).
     hooks.changed = [this] {
@@ -3450,15 +3839,14 @@ void Shell::openSettingsAt(uint8_t page) {
 #ifdef MSGA_SELF_UPDATE
     hooks.updater = _updater;
 #endif
-    hooks.restart = [this] { restart(); };
-    hooks.testNotification =
-        [this](plat::Notification n, std::function<void(const std::string &)> result) {
-            showSampleNotification(std::move(n), std::move(result));
-        };
-    hooks.pickTrayIcon = [this](std::function<void()> after) {
+    hooks.restart          = [this] { restart(); };
+    hooks.testNotification = [this](
+                                 plat::Notification n, prim::Fn<void(const std::string &)> result
+                             ) { showSampleNotification(std::move(n), std::move(result)); };
+    hooks.pickTrayIcon     = [this](prim::Fn<void()> after) {
         Popup *d = showTrayIconDialog(
             _ctx,
-            _win,
+            _settingsWin ? *_settingsWin : _win,
             _settings.customTrayIcon ? _settings.trayIconPath : std::string(),
             _settings.trayMonochrome,
             [this, after](const std::string &path, bool mono) {
@@ -3516,6 +3904,11 @@ void Shell::openSettingsAt(uint8_t page) {
     auto *dlg = new settings::SettingsDialog(
         _ctx, _settings, std::move(hooks), settings::SettingsDialog::Page(page)
     );
+    _settingsDlg = dlg;
+    if (settingsInWindow) {
+        openSettingsWindow(dlg);
+        return;
+    }
     dlg->onClosed = [this, dlg] {
         if (_settingsDlg == dlg)
             _settingsDlg = nullptr;
@@ -3523,13 +3916,57 @@ void Shell::openSettingsAt(uint8_t page) {
         _header->setEnabled(true);
 #endif
     };
-    _settingsDlg = dlg;
 #ifdef __APPLE__
     // Settings covers the body, but the unified header is in the title bar:
     // its actions are blocked while Settings is open.
     _header->setEnabled(false);
 #endif
     _win.showPopup(std::unique_ptr<Popup>(dlg));
+    dlg->sections().focus();
+}
+
+void Shell::openSettingsWindow(settings::SettingsDialog *dlg) {
+    // A plain titled window the size of the panel, centred on the main one.
+    const ui::SizeF  sz = settings::SettingsDialog::panelSize();
+    const int        w0 = int(sz.w), h0 = int(sz.h);
+    plat::WindowDesc desc;
+    desc.title   = tr("Settings");
+    desc.size    = {w0, h0};
+    desc.minSize = {w0 * 4 / 5, h0 * 4 / 5};
+    if (const auto at = _win.native().position()) {
+        const plat::Size main = _win.native().size();
+        desc.position         = plat::Point{
+            at->x + std::max(0, (main.w - w0) / 2), at->y + std::max(0, (main.h - h0) / 2)
+        };
+    }
+    _ctx.app.cancelTimer(_settingsWinTimer);
+    _settingsWinTimer  = 0;
+    _settingsWin       = std::make_unique<ui::Window>(desc);
+    ui::Window &w      = *_settingsWin;
+    // Its close button and Cmd+W close Settings; the window goes after.
+    w.onCloseRequested = [this] {
+        if (_settingsDlg)
+            _settingsDlg->close();
+    };
+    w.addShortcut(plat::Key::W, ui::Window::kPrimary, [this] {
+        if (_settingsDlg)
+            _settingsDlg->close();
+    });
+    dlg->onClosed = [this, dlg] {
+        if (_settingsDlg == dlg)
+            _settingsDlg = nullptr;
+        // Not from inside its own event: once this one is through.
+        _ctx.app.cancelTimer(_settingsWinTimer);
+        _settingsWinTimer = _ctx.app.addTimer(0, false, [this] {
+            _settingsWinTimer = 0;
+            if (!_settingsDlg)
+                _settingsWin.reset();
+        });
+    };
+    dlg->fillWindow();
+    syncChrome();
+    w.showPopup(std::unique_ptr<Popup>(dlg));
+    w.native().activate();
     dlg->sections().focus();
 }
 
@@ -3549,6 +3986,7 @@ void Shell::setWorkspaces(std::vector<Workspace> list, std::string activeKey) {
     _drafts.setScope(_activeKey); // its drafts, not another workspace's
     refreshRail();
     rebuildTrayMenu();
+    rebuildAppMenu(); // Claude Code greys out once added
 }
 
 std::vector<std::string> Shell::railOrder() const {
@@ -3716,6 +4154,11 @@ bool Shell::storeAlive(const model::Store *st) const {
 void Shell::setWorkspaceLive(const std::string &key, bool live) {
     if (Running *r = findRunning(key))
         r->live = live;
+    if (live && !_pendingSlackLink.empty()) {
+        const std::string url = std::exchange(_pendingSlackLink, {});
+        if (!openSlackLink(url) && _ctx.openUrl)
+            _ctx.openUrl(url);
+    }
 }
 
 std::vector<Shell::LiveWorkspace> Shell::liveWorkspaces() const {
@@ -3784,7 +4227,7 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
 void Shell::switchToWorkspaceIndex(size_t i) {
     // Not under a dialog or Settings: they cover the rail, so a click could
     // not switch either.
-    if (topDialog() || _settingsDlg)
+    if (topDialog() || settingsOverWindow())
         return;
     // Rail order, so a drag-reordered rail switches as it reads top to bottom.
     const std::vector<std::string> keys = railOrder();
@@ -3838,7 +4281,7 @@ void Shell::openBrowseDialog(int tab) {
         // Several people: conversations.open makes (or finds) the mpdm. A
         // backend without group DMs gets no "New group DM" button.
         _ctx.backend().capabilities().groupDms
-            ? std::function<void(const std::vector<model::UserRef> &)>(
+            ? prim::Fn<void(const std::vector<model::UserRef> &)>(
                   [this](const std::vector<model::UserRef> &people) {
                       _ctx.backend().openDmGroup(people, opener());
                   }
@@ -3862,7 +4305,129 @@ void Shell::openCreateChannel() {
     );
 }
 
+void Shell::rebuildMenuBar() {
+    using K = plat::MenuItem::Kind;
+    std::vector<plat::MenuItem> sizes;
+    const char *const           names[] = {N_("Small"), N_("Medium (default)"), N_("Large")};
+    for (int i = 0; i < 3; ++i)
+        sizes.push_back(
+            {K::Checkbox,
+             uint32_t(kAppMenuFontSize + i),
+             tr(names[i]),
+             true,
+             _settings.fontSize == i}
+        );
+    // Custom only while it is the one in use (Settings sets its percentage).
+    if (_settings.fontSize == 3)
+        sizes.push_back(
+            {K::Checkbox,
+             uint32_t(kAppMenuFontSize + 3),
+             str::concat({tr("Custom"), " (", str::number(int64_t(_settings.fontPercent)), "%)"}),
+             true,
+             true}
+        );
+    plat::MenuItem fontSize{K::Submenu, 0, tr("Font size")};
+    fontSize.children = std::move(sizes);
+    plat::MenuItem view{K::Submenu, 0, tr("View")};
+    view.children = {std::move(fontSize)};
+    _ctx.app.platform().setMenuBarMenus({std::move(view)});
+    // Help: the shortcuts, an update check where this build updates itself,
+    // and the website.
+    plat::MenuItem help{K::Submenu, 0, tr("Help")};
+    help.children.push_back({K::Action, kAppMenuShortcuts, tr("Keyboard shortcuts")});
+#ifdef MSGA_SELF_UPDATE
+    if (_updater)
+        help.children.push_back(
+            {K::Action,
+             kAppMenuCheckUpdates,
+             str::concat({tr("Check for updates"), "\xE2\x80\xA6"})}
+        );
+#endif
+    help.children.push_back({K::Separator});
+    help.children.push_back({K::Action, kAppMenuWebsite, tr("msga website")});
+    _ctx.app.platform().setHelpMenu(std::move(help));
+#ifdef __APPLE__
+    // The standard items in the same language as ours.
+    plat::App::MenuTitles t;
+    t.about      = i18n::arg(tr("About %1"), "msga");
+    t.settings   = str::concat({tr("Settings"), "\xE2\x80\xA6"});
+    t.hide       = i18n::arg(tr("Hide %1"), "msga");
+    t.hideOthers = tr("Hide others");
+    t.showAll    = tr("Show all");
+    t.quit       = i18n::arg(tr("Quit %1"), "msga");
+    t.window     = tr("Window");
+    t.minimize   = tr("Minimize");
+    t.zoom       = tr("Zoom");
+    t.fullScreen = tr("Toggle full screen");
+    _ctx.app.platform().setMenuTitles(t);
+#endif
+}
+
+// The app menu's Add workspace: a submenu of the services to sign in to;
+// without the list (no accounts controller), the rail's menu at the +.
+void Shell::rebuildAppMenu() {
+    using K = plat::MenuItem::Kind;
+    std::vector<ui::MenuItem> choices;
+    if (addChoices)
+        choices = addChoices();
+    if (choices.empty()) {
+        _ctx.app.platform().setAppMenuItems(
+            {{K::Action, kAppMenuAddWorkspace, std::string(tr("Add workspace")) + "\xE2\x80\xA6"}}
+        );
+        return;
+    }
+    plat::MenuItem add{K::Submenu, 0, tr("Add workspace")};
+    for (const ui::MenuItem &c : choices)
+        add.children.push_back(
+            {K::Action, uint32_t(kAppMenuAddService + c.id), c.label, c.enabled}
+        );
+    _ctx.app.platform().setAppMenuItems({std::move(add)});
+}
+
+void Shell::showShortcutsDialog() {
+    if (_shortcutsDlg)
+        return; // already up
+    auto d = std::make_unique<Dialog>(tr("Keyboard shortcuts"), 460.f);
+    addShortcutRows(d->content());
+    _shortcutsDlg           = _win.showPopup(std::move(d));
+    _shortcutsDlg->onClosed = [this, p = _shortcutsDlg] {
+        if (_shortcutsDlg == p)
+            _shortcutsDlg = nullptr;
+    };
+}
+
+void Shell::openSettingsPage(uint8_t page) {
+    if (_settingsDlg) {
+        _settingsDlg->showPage(settings::SettingsDialog::Page(page));
+        if (_settingsWin)
+            _settingsWin->native().activate();
+    } else {
+        openSettingsAt(page);
+    }
+}
+
+#ifdef MSGA_SELF_UPDATE
+void Shell::checkForUpdates() {
+    openSettingsPage(uint8_t(settings::SettingsDialog::Page::System));
+    if (_updater && !_updater->busy())
+        _updater->checkNow(); // the page shows it from Started on
+}
+#endif
+
+void Shell::setFontSize(int size) {
+    if (size == _settings.fontSize)
+        return;
+    _settings.fontSize = size;
+    saveSettingsAsync();
+    applySettings(); // the text size, the menu's tick
+    if (_settingsDlg)
+        _settingsDlg->fontSizeChanged();
+}
+
 void Shell::applySettings() {
+    // The text size: every window restyles; what bakes sizes in rebuilds.
+    _ctx.app.setUserTextScale(_settings.fontScale());
+    rebuildMenuBar();
     // The send key: the composers read the table on every key; the tooltips
     // and the shortcuts panel show it.
     if (_settings.ctrlEnterSends != shortcuts::ctrlEnterSends()) {
@@ -3944,6 +4509,8 @@ void Shell::applySettings() {
     // …and the downloaded pictures on disk (the cache cap).
     if (_ctx.remote)
         _ctx.remote->setLimitMb(_settings.cacheLimitMb);
+    // Settings → Storage → Downloads folder: where save dialogs start.
+    screens::setDownloadsFolder(_settings.downloadsDir);
     // Rows bake the time format and link previews in: rebuild what is shown.
     if (_builtPreviews != _settings.linkPreviews || _built24h != _settings.use24h ||
         _builtAnimate != _settings.animateMedia || _builtEmoji != _settings.animateEmoji ||
@@ -3953,15 +4520,7 @@ void Shell::applySettings() {
         _builtLanguage = _settings.language;
         _builtAnimate  = _settings.animateMedia;
         _builtEmoji    = _settings.animateEmoji;
-        if (_current != kNoConv) {
-#ifdef MSGA_HAVE_MESSAGES
-            static_cast<screens::MessageList *>(_messages)->showConversation(_current);
-#else
-            static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
-#endif
-            if (threadOpen())
-                _thread->show(_thread->conv, _thread->root);
-        }
+        rebuildMessageViews();
     }
     // Settings → Appearance (relevant days, Agents & apps, External
     // connections, DMs and external conversations first, unreads only and
@@ -4038,10 +4597,11 @@ plat::HitArea Shell::hitTest(plat::Point p) const {
     plat::Window &nat = _win.native();
     const SizeF   sz  = _win.size();
 #ifdef __APPLE__
-    // AppKit resizes from its own edge zone (on and just outside the frame);
-    // ours would only leave a dead band along the unified header's edges,
-    // where the whole title bar drags.
-    const bool resizable = p.y >= titleBarHeight();
+    // AppKit resizes from its own edge zone (on and just outside the frame,
+    // wider at the corners) and takes those presses before the view sees
+    // them; a band of ours would only be a dead strip next to it, where a
+    // press starts nothing (AppKit has no public "begin interactive resize").
+    const bool resizable = false;
 #else
     const bool resizable = true;
 #endif

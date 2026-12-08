@@ -196,20 +196,16 @@ void ThreadPanel::downloadThread() {
     if (conv == model::kNoConv || !rt)
         return;
     // Taken now: the export may outlive this panel and its thread.
-    std::string          title = threadExportTitle(_ctx.store, conv);
-    plat::FileDialogDesc d;
-    d.mode          = plat::FileDialogDesc::Mode::Save;
-    d.title         = tr("Save thread");
-    d.initialDir    = _ctx.app.platform().standardDir(plat::StandardDir::Home);
-    d.suggestedName = str::concat({"thread-", base::isoDate(model::tsSecs(rt)), ".txt"});
-    Context &ctx    = _ctx; // owned by main: outlives the panel
-    fileDialog(
+    std::string title = threadExportTitle(_ctx.store, conv);
+    Context    &ctx   = _ctx; // owned by main: outlives the panel
+    saveFile(
         ctx,
-        std::move(d),
-        [&ctx, conv, rt, title = std::move(title)](std::vector<std::string> paths) mutable {
-            if (!paths.empty() && !paths[0].empty())
-                exportThread(ctx, conv, rt, std::move(title), std::move(paths[0]));
-        }
+        str::concat({"thread-", base::isoDate(model::tsSecs(rt)), ".txt"}),
+        [&ctx, conv, rt, title = std::move(title)](std::string path) mutable {
+            if (!path.empty())
+                exportThread(ctx, conv, rt, std::move(title), std::move(path));
+        },
+        tr("Save thread")
     );
 }
 

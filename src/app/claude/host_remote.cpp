@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -91,10 +92,10 @@ struct RemoteHost::Shared {
     std::shared_ptr<bool>                    alive;
     // On the loop: something in the mirror changed; a line for the host; the
     // link closed (why).
-    std::function<void()>                    changed;
-    std::function<void(const std::string &)> line, closed;
+    prim::Fn<void()>                         changed;
+    prim::Fn<void(const std::string &)>      line, closed;
     // Any thread: asks the relay for a file again (the mirror lost step).
-    std::function<void(const std::string &)> refetch;
+    prim::Fn<void(const std::string &)>      refetch;
 
     void postChanged() {
         if (changePosted.exchange(true))
@@ -158,8 +159,8 @@ struct RemoteHost::Shared {
 };
 
 struct RemoteHost::Task final : HostTask {
-    std::function<void()> cancelFn;
-    bool                  cancel() override {
+    prim::Fn<void()> cancelFn;
+    bool             cancel() override {
         if (cancelFn)
             cancelFn();
         return false; // the relay says how far it got, in its answer
@@ -559,9 +560,7 @@ void RemoteHost::fork(
     });
 }
 
-void RemoteHost::stop(
-    const std::string &sessionId, const std::string &cwd, std::function<void()> done
-) {
+void RemoteHost::stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done) {
     int64_t      id;
     json::Writer w = begin("stop", &id);
     w.key("session").value(sessionId).key("cwd").value(cwd);
@@ -569,10 +568,10 @@ void RemoteHost::stop(
 }
 
 void RemoteHost::remove(
-    const std::string                       &sessionId,
-    const std::string                       &jobId,
-    const std::string                       &cwd,
-    std::function<void(std::string refusal)> done
+    const std::string                  &sessionId,
+    const std::string                  &jobId,
+    const std::string                  &cwd,
+    prim::Fn<void(std::string refusal)> done
 ) {
     int64_t      id;
     json::Writer w = begin("remove", &id);
@@ -582,7 +581,7 @@ void RemoteHost::remove(
     });
 }
 
-void RemoteHost::checkLogin(std::function<void(Login)> done) {
+void RemoteHost::checkLogin(prim::Fn<void(Login)> done) {
     int64_t      id;
     json::Writer w = begin("login", &id);
     call(w, id, [done = std::move(done)](const json::Value *v) {
@@ -591,7 +590,7 @@ void RemoteHost::checkLogin(std::function<void(Login)> done) {
 }
 
 void RemoteHost::listCommands(
-    const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account)> done
+    const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account)> done
 ) {
     int64_t      id;
     json::Writer w = begin("commands", &id);
@@ -738,7 +737,7 @@ bool RemoteHost::canStopCommands() const {
 }
 
 void RemoteHost::stopCommand(
-    const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+    const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
 ) {
     int64_t      id;
     json::Writer w = begin("stopcmd", &id);
@@ -749,7 +748,7 @@ void RemoteHost::stopCommand(
 }
 
 void RemoteHost::commandGone(
-    const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+    const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
 ) {
     int64_t      id;
     json::Writer w = begin("cmdgone", &id);
@@ -761,7 +760,7 @@ void RemoteHost::commandGone(
 }
 
 void RemoteHost::deleteRecord(
-    const std::string &path, const std::string &uuid, std::function<void(bool, std::string)> done
+    const std::string &path, const std::string &uuid, prim::Fn<void(bool, std::string)> done
 ) {
     int64_t      id;
     json::Writer w = begin("delete", &id);
@@ -775,7 +774,7 @@ void RemoteHost::deleteRecord(
 }
 
 void RemoteHost::reapWorktrees(
-    std::vector<WorktreeRef> refs, std::function<void(std::vector<std::string>)> done
+    std::vector<WorktreeRef> refs, prim::Fn<void(std::vector<std::string>)> done
 ) {
     int64_t      id;
     json::Writer w = begin("reap", &id);
@@ -805,16 +804,16 @@ std::string RemoteHost::folderProblem(const std::string &dir) const {
 }
 
 void RemoteHost::upload(
-    std::vector<std::string> files, std::function<void(std::vector<std::string>, std::string)> then
+    std::vector<std::string> files, prim::Fn<void(std::vector<std::string>, std::string)> then
 ) {
     struct Job {
-        std::vector<std::string>                                   files, copies;
-        std::vector<int64_t>                                       ids;
-        std::string                                                failed;
-        size_t                                                     answered = 0;
-        bool                                                       over     = false;
-        std::function<void(std::vector<std::string>, std::string)> then;
-        void                                                       finish(std::string failedPath) {
+        std::vector<std::string>                              files, copies;
+        std::vector<int64_t>                                  ids;
+        std::string                                           failed;
+        size_t                                                answered = 0;
+        bool                                                  over     = false;
+        prim::Fn<void(std::vector<std::string>, std::string)> then;
+        void                                                  finish(std::string failedPath) {
             if (std::exchange(over, true))
                 return;
             if (!failedPath.empty())
@@ -884,7 +883,7 @@ void RemoteHost::upload(
     );
 }
 
-void RemoteHost::catalog(std::function<void(std::vector<CatalogEntry>)> done) {
+void RemoteHost::catalog(prim::Fn<void(std::vector<CatalogEntry>)> done) {
     int64_t      id;
     json::Writer w = begin("catalog", &id);
     call(w, id, [this, alive = _alive, done = std::move(done)](const json::Value *v) {
@@ -929,7 +928,7 @@ std::vector<SessionInfo> RemoteHost::scan(JobStateCache *) {
     return out;
 }
 
-std::function<std::vector<SessionInfo>()> RemoteHost::scanner() const {
+prim::Fn<std::vector<SessionInfo>()> RemoteHost::scanner() const {
     return [roster = _roster] { return roster; };
 }
 

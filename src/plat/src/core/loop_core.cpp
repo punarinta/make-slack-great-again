@@ -1,10 +1,11 @@
 #include "core/loop_core.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace plat::core {
 
-TimerId LoopCore::addTimer(int intervalMs, bool repeat, std::function<void()> fn) {
+TimerId LoopCore::addTimer(int intervalMs, bool repeat, prim::Fn<void()> fn) {
     const auto    iv = std::chrono::milliseconds(std::max(0, intervalMs));
     const TimerId id = _nextTimer++;
     _timers.push_back(Timer{id, Clock::now() + iv, iv, repeat, std::move(fn)});
@@ -66,8 +67,8 @@ void LoopCore::runDueTimers() {
         }
         if (best == n)
             break;
-        Timer                &t = _timers[best];
-        std::function<void()> fn;
+        Timer           &t = _timers[best];
+        prim::Fn<void()> fn;
         if (t.repeat) {
             fn = t.fn; // a copy: the callback may cancel its own timer
             // Re-arm from the scheduled time, not from now, so a repeating
@@ -84,7 +85,7 @@ void LoopCore::runDueTimers() {
     earliest();
 }
 
-void LoopCore::post(std::function<void()> fn) {
+void LoopCore::post(prim::Fn<void()> fn) {
     // `fn`, when dropped, is destroyed after the lock is released. Waking
     // under the lock means no wake() can still be running once shutdown()
     // returns and the backend tears down what it signals.
@@ -110,7 +111,7 @@ bool LoopCore::hasPosted() {
 void LoopCore::runPosted() {
     // The queue takes over the last batch's emptied buffer, so the posts
     // that follow do not reallocate it.
-    std::vector<std::function<void()>> batch;
+    std::vector<prim::Fn<void()>> batch;
     batch.swap(_spare);
     {
         std::lock_guard lock(_postMutex);
@@ -130,8 +131,8 @@ void LoopCore::shutdown() {
     // closure holding a retired net::WebSocket joins its reader thread, which
     // posts its close event while we are still destroying the batch.
     for (;;) {
-        std::vector<Timer>                 timers;
-        std::vector<std::function<void()>> posted;
+        std::vector<Timer>            timers;
+        std::vector<prim::Fn<void()>> posted;
         timers.swap(_timers);
         _nextDue = Clock::time_point::max();
         std::lock_guard lock(_postMutex);

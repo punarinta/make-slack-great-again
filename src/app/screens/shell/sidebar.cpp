@@ -21,6 +21,7 @@
 #include <cmath>
 #include <numeric>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -39,8 +40,11 @@ namespace {
 constexpr float kRowHBase = 30, kTopPad = 6, kPill = 8, kPadH = 12, kContentX = 32;
 constexpr int   kAvatarPx = 40; // 20 logical, sharp at 2x
 
+// The text's scale (ui::font's: the OS's and the app's own).
 float rowH() {
-    return std::round(kRowHBase * (app() ? app()->userTextScale() : 1.f));
+    const double ts = app() ? app()->settings().textScale : 1.0;
+    const double us = app() ? app()->userTextScale() : 1.0;
+    return std::round(float(kRowHBase * (ts > 0 ? ts : 1.0) * us));
 }
 
 // A row's label and icon: the selected pill's ink, bright, or dim.
@@ -131,9 +135,9 @@ public:
         }
         return Clickable::onEvent(e);
     }
-    Icon                  icon;
-    PointF                at;
-    std::function<void()> onRightClick;
+    Icon             icon;
+    PointF           at;
+    prim::Fn<void()> onRightClick;
 };
 
 // A count centred in the view by its ink, not by a Label: centring the line
@@ -252,7 +256,7 @@ public:
 // content that is already being drawn).
 class ListItems : public View {
 public:
-    std::function<void()> onLaidOut;
+    prim::Fn<void()> onLaidOut;
 
     void layout() override {
         View::layout();
@@ -499,13 +503,13 @@ std::string statusTip(const model::Store &store, const model::User &u, int64_t n
 // shown, so a status text changed since the row was built is current.
 class StatusEmoji final : public View {
 public:
-    explicit StatusEmoji(std::function<std::string()> tip) : _tip(std::move(tip)) {
+    explicit StatusEmoji(prim::Fn<std::string()> tip) : _tip(std::move(tip)) {
         style().row().items(Align::Center).margins(4, 0, 0, 0).noShrink();
     }
     std::string tooltip() const override { return _tip(); }
 
 private:
-    std::function<std::string()> _tip;
+    prim::Fn<std::string()> _tip;
 };
 
 // The sidebar's huddle pill: the first participant's avatar, then an
@@ -1089,7 +1093,15 @@ bool Sidebar::relevant(ConvRef ref) const {
     );
 }
 
+void Sidebar::styleChanged() {
+    View::styleChanged();
+    // Not now: styleChanged runs inside the window's walk over the tree.
+    if (_builtRowH > 0 && rowH() != _builtRowH)
+        rebuildSoon(false);
+}
+
 void Sidebar::rebuild() {
+    _builtRowH        = rowH();
     // Keyboard focus on a row survives: it moves to the same conversation's new row.
     Window *win       = window();
     ConvRef focusConv = kNoConv;
@@ -1116,7 +1128,7 @@ void Sidebar::rebuild() {
     const auto &store = _ctx.store();
     const auto  caps  = _ctx.backend().capabilities();
 
-    auto nav = [&](Icon icon, const char *text, std::function<void()> *hook) {
+    auto nav = [&](Icon icon, const char *text, prim::Fn<void()> *hook) {
         auto *r    = _items->add<NavRow>(icon, text);
         r->onClick = [hook] {
             if (*hook)

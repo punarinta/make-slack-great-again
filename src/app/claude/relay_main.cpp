@@ -30,6 +30,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+#include "prim/fn.h"
 #endif
 
 namespace claude {
@@ -77,14 +78,14 @@ public:
         _quit = true;
         wake();
     }
-    void post(std::function<void()> fn) override {
+    void post(prim::Fn<void()> fn) override {
         {
             base::Lock lock(_postLock);
             _posted.push_back(std::move(fn));
         }
         wake();
     }
-    plat::TimerId addTimer(int intervalMs, bool repeat, std::function<void()> fn) override {
+    plat::TimerId addTimer(int intervalMs, bool repeat, prim::Fn<void()> fn) override {
         const plat::TimerId id = ++_nextId;
         _timers.push_back(
             {id, base::monotonicMs() + std::max(intervalMs, 0), intervalMs, repeat, std::move(fn)}
@@ -94,7 +95,7 @@ public:
     void cancelTimer(plat::TimerId id) override {
         std::erase_if(_timers, [id](const Timer &t) { return t.id == id; });
     }
-    uint64_t watchFd(int fd, uint32_t events, std::function<void(uint32_t)> fn) override {
+    uint64_t watchFd(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn) override {
         const uint64_t id = ++_nextId;
         _watches.push_back({id, fd, events, std::move(fn)});
         return id;
@@ -104,7 +105,7 @@ public:
     }
     void setClipboard(std::vector<plat::DataItem>, plat::Selection) override {}
     void requestClipboard(
-        std::string_view, std::function<void(std::optional<std::string>)> cb, plat::Selection
+        std::string_view, prim::Fn<void(std::optional<std::string>)> cb, plat::Selection
     ) override {
         post([cb = std::move(cb)] { cb(std::nullopt); });
     }
@@ -156,7 +157,7 @@ public:
                 }
             }
         }
-        std::vector<std::function<void()>> posted;
+        std::vector<prim::Fn<void()>> posted;
         {
             base::Lock lock(_postLock);
             posted.swap(_posted);
@@ -191,25 +192,25 @@ private:
     }
 
     struct Timer {
-        plat::TimerId         id;
-        int64_t               dueMs;
-        int                   interval;
-        bool                  repeat;
-        std::function<void()> fn;
+        plat::TimerId    id;
+        int64_t          dueMs;
+        int              interval;
+        bool             repeat;
+        prim::Fn<void()> fn;
     };
     struct Watch {
-        uint64_t                      id;
-        int                           fd;
-        uint32_t                      events;
-        std::function<void(uint32_t)> fn;
+        uint64_t                 id;
+        int                      fd;
+        uint32_t                 events;
+        prim::Fn<void(uint32_t)> fn;
     };
-    int                                _wake[2] = {-1, -1};
-    bool                               _quit    = false;
-    uint64_t                           _nextId  = 0;
-    std::vector<Timer>                 _timers;
-    std::vector<Watch>                 _watches;
-    base::Mutex                        _postLock;
-    std::vector<std::function<void()>> _posted;
+    int                           _wake[2] = {-1, -1};
+    bool                          _quit    = false;
+    uint64_t                      _nextId  = 0;
+    std::vector<Timer>            _timers;
+    std::vector<Watch>            _watches;
+    base::Mutex                   _postLock;
+    std::vector<prim::Fn<void()>> _posted;
 };
 
 // Everything to stdout, whole lines, blocking (a slow ssh link slows the

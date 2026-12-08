@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <climits>
+#include "prim/fn.h"
 
 namespace plat::linux_services {
 
@@ -451,19 +452,18 @@ void SniTray::setMenu(std::vector<MenuItem> items) {
 void SniTray::rebuildMenu() {
     _nodes.clear();
     _idOf.clear();
-    std::set<int32_t>                                  used;
-    std::function<void(const std::vector<MenuItem> &)> claim =
-        [&](const std::vector<MenuItem> &items) {
-            for (const auto &m : items) {
-                if (selectable(m) && m.id >= 1 && m.id <= uint32_t(INT32_MAX) &&
-                    used.insert(int32_t(m.id)).second)
-                    _idOf[&m] = int32_t(m.id);
-                claim(m.children);
-            }
-        };
+    std::set<int32_t>                             used;
+    prim::Fn<void(const std::vector<MenuItem> &)> claim = [&](const std::vector<MenuItem> &items) {
+        for (const auto &m : items) {
+            if (selectable(m) && m.id >= 1 && m.id <= uint32_t(INT32_MAX) &&
+                used.insert(int32_t(m.id)).second)
+                _idOf[&m] = int32_t(m.id);
+            claim(m.children);
+        }
+    };
     claim(_menu);
-    int32_t                                                     next = 1;
-    std::function<void(int32_t, const std::vector<MenuItem> &)> build =
+    int32_t                                                next = 1;
+    prim::Fn<void(int32_t, const std::vector<MenuItem> &)> build =
         [&](int32_t parent, const std::vector<MenuItem> &items) {
             for (const auto &m : items) {
                 int32_t id;
@@ -487,7 +487,7 @@ void SniTray::rebuildMenu() {
 }
 
 int32_t SniTray::menuIdFor(uint32_t id) const {
-    std::function<int32_t(const std::vector<MenuItem> &)> find =
+    prim::Fn<int32_t(const std::vector<MenuItem> &)> find =
         [&](const std::vector<MenuItem> &items) -> int32_t {
         for (const auto &m : items) {
             if (m.kind == MenuItem::Kind::Submenu) {

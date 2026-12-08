@@ -7,7 +7,7 @@
 
 #include "app/slack/session.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -30,6 +30,6 @@ bool        localImportSupported();
 LocalImport importLocalSession();
 // importLocalSession on a worker (up to three D-Bus calls of 1.5 s, SQLite,
 // a LevelDB scan, PBKDF2): `done` runs on the UI thread (session.cpp).
-void        importLocalSessionAsync(plat::App &app, std::function<void(LocalImport)> done);
+void        importLocalSessionAsync(plat::App &app, prim::Fn<void(LocalImport)> done);
 
 } // namespace slack

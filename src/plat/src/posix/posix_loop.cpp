@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#include "prim/fn.h"
 
 namespace plat::posix {
 
@@ -53,7 +54,7 @@ void PosixLoop::wakeUp() {
     [[maybe_unused]] auto n = write(_wakeWrite, &b, 1);
 }
 
-uint64_t PosixLoop::watch(int fd, uint32_t events, std::function<void(uint32_t)> fn) {
+uint64_t PosixLoop::watch(int fd, uint32_t events, prim::Fn<void(uint32_t)> fn) {
     const uint64_t id = _nextWatch++;
     _watches.push_back(Watch{id, fd, events, std::move(fn)});
     return id;

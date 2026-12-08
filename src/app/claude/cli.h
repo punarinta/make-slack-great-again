@@ -7,7 +7,7 @@
 
 #include "app/auth/workspaces.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace plat {
@@ -47,6 +47,6 @@ std::string notLoggedInMessage();
 // The add flow: the CLI found, Claude Code's state directory there, the CLI
 // logged in. done(creds, "") when the workspace can be added, done({}, why)
 // when not. On the plat loop, never re-entrantly.
-void checkSetup(plat::App &app, std::function<void(Credentials creds, std::string error)> done);
+void checkSetup(plat::App &app, prim::Fn<void(Credentials creds, std::string error)> done);
 
 } // namespace claude

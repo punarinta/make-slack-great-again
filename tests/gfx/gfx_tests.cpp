@@ -1021,7 +1021,7 @@ void testSnapped() {
 }
 
 void testIcons() {
-    CHECK(kIconCount == 93); // gfx/ui/*.svg + the tray plane + the logo
+    CHECK(kIconCount == 94); // gfx/ui/*.svg + the tray plane + the logo
     for (int size : {16, 20, 24, 48}) {
         int bad = 0;
         for (int i = 0; i < kIconCount; ++i) {

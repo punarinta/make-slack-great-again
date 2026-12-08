@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <memory>
 #include <utility>
+#include "prim/fn.h"
 
 namespace slack {
 
@@ -207,7 +208,7 @@ void SlackBackend::setActivityRead(const ActivityItem &item, bool read) {
         addParam(form, "team_id", _store.workspaceId);
     api(read ? "activity.markRead" : "activity.markUnread",
         std::move(form),
-        std::function<void(const json::Document &)>(),
+        prim::Fn<void(const json::Document &)>(),
         Done());
 }
 

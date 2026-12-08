@@ -13,7 +13,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <sys/stat.h>
@@ -29,7 +29,7 @@ plat::App &app() {
     return *a;
 }
 
-bool pumpUntil(const std::function<bool()> &done, int timeoutMs) {
+bool pumpUntil(const prim::Fn<bool()> &done, int timeoutMs) {
     for (int waited = 0; !done(); waited += 10) {
         if (waited >= timeoutMs)
             return false;

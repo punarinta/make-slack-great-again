@@ -14,6 +14,7 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
+#include "prim/fn.h"
 
 using namespace ui;
 using model::ConvRef;
@@ -27,7 +28,7 @@ namespace {
 
 // Depth-first, visible views only; popups (menus, dialogs, pickers) first,
 // topmost first, then the screen.
-View *find(View *v, const std::function<bool(View *)> &match) {
+View *find(View *v, prim::FnRef<bool(View *)> match) {
     if (!v || !v->visible())
         return nullptr;
     if (match(v))
@@ -88,7 +89,7 @@ void Tour::start() {
     _win.native().setSize({_script.width, _script.height});
     _pos      = {float(_script.width) / 2, float(_script.height) / 2};
     // The first conversation on screen, then a moment for the window to settle.
-    auto wait = std::make_shared<std::function<void()>>();
+    auto wait = std::make_shared<prim::Fn<void()>>();
     *wait     = [this, wait] {
         if (_sh.current() == kNoConv) {
             after(100, *wait);
@@ -138,7 +139,7 @@ void Tour::moveTo(PointF to, Done done) {
     constexpr int kSteps = 14;
     const PointF  from   = _pos;
     auto          i      = std::make_shared<int>(0);
-    auto          step   = std::make_shared<std::function<void()>>();
+    auto          step   = std::make_shared<prim::Fn<void()>>();
     *step                = [this, from, to, i, step, done] {
         const float t = float(++*i) / kSteps;
         const float e = t < 0.5f ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3.f) / 2;
@@ -183,7 +184,7 @@ void Tour::typeText(std::string text, double cps, Done done) {
         _sh.composer().edit().focus();
     const int gap  = int(1000 / std::max(1.0, cps));
     auto      pos  = std::make_shared<size_t>(0);
-    auto      step = std::make_shared<std::function<void()>>();
+    auto      step = std::make_shared<prim::Fn<void()>>();
     *step          = [this, text = std::move(text), gap, pos, step, done] {
         if (*pos >= text.size()) {
             done();
@@ -331,7 +332,7 @@ void Tour::run(const TourStep &step, Done done) {
         park([this, px = step.num, done] {
             const int  n    = std::max(1, int(std::lround(std::fabs(px) / 100)));
             const auto left = std::make_shared<int>(n);
-            auto       tick = std::make_shared<std::function<void()>>();
+            auto       tick = std::make_shared<prim::Fn<void()>>();
             *tick           = [this, px, left, tick, done] {
                 if ((*left)-- <= 0) {
                     after(300, done);
@@ -514,7 +515,7 @@ void Tour::run(const TourStep &step, Done done) {
             };
             _sh.openSettings();
             auto idx  = std::make_shared<size_t>(0);
-            auto next = std::make_shared<std::function<void()>>();
+            auto next = std::make_shared<prim::Fn<void()>>();
             *next     = [this, pages, each, idx, next, done] {
                 settings::SettingsDialog *d = _sh.settingsDialog();
                 if (!d || *idx >= pages.size()) {

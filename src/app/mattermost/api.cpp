@@ -3,6 +3,7 @@
 #include "base/str.h"
 
 #include <memory>
+#include "prim/fn.h"
 
 namespace mattermost {
 
@@ -125,10 +126,10 @@ net::RequestId call(
 namespace {
 
 struct SignInRun {
-    net::Client                                                     *client = nullptr;
-    SignIn                                                           in;
-    std::string                                                      server, token, userId;
-    std::function<void(std::vector<Credentials>, std::string error)> done;
+    net::Client                                                *client = nullptr;
+    SignIn                                                      in;
+    std::string                                                 server, token, userId;
+    prim::Fn<void(std::vector<Credentials>, std::string error)> done;
 };
 using RunPtr = std::shared_ptr<SignInRun>;
 
@@ -227,9 +228,7 @@ void login(const RunPtr &run) {
 } // namespace
 
 void signIn(
-    net::Client                                                     &client,
-    SignIn                                                           in,
-    std::function<void(std::vector<Credentials>, std::string error)> done
+    net::Client &client, SignIn in, prim::Fn<void(std::vector<Credentials>, std::string error)> done
 ) {
     auto run    = std::make_shared<SignInRun>();
     run->client = &client;

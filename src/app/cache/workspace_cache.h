@@ -47,7 +47,7 @@
 #include "base/json.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -85,8 +85,8 @@ public:
     // The same two with the walk on a worker (model::runInBackground):
     // `done` runs on the UI thread. clearAllAsync stops the open caches'
     // writes at once, like clearAll.
-    static void        diskBytesAsync(plat::App &app, std::function<void(int64_t)> done);
-    static void        clearAllAsync(plat::App &app, std::function<void()> done);
+    static void        diskBytesAsync(plat::App &app, prim::Fn<void(int64_t)> done);
+    static void        clearAllAsync(plat::App &app, prim::Fn<void()> done);
     // Sign-out: that workspace's files.
     static void        remove(plat::App &app, std::string_view workspaceKey);
 
@@ -106,9 +106,9 @@ public:
 
     // The backend's own state, written as the members of meta's "x" object;
     // call extrasChanged() when it changed.
-    std::function<void(json::Writer &)> saveExtras;
-    void                                extrasChanged();
-    void                                emojiChanged(); // the Store has no event for emoji
+    prim::Fn<void(json::Writer &)> saveExtras;
+    void                           extrasChanged();
+    void                           emojiChanged(); // the Store has no event for emoji
 
     // Writes what is pending now.
     void flush();

@@ -9,7 +9,7 @@
 #include "app/screens/messages/context_fwd.h"
 #include "app/screens/messages/rich.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -146,7 +146,7 @@ public:
 
     // The pill was pressed (default: the table viewer with every row, the
     // cells rich as here).
-    std::function<void()> onOpenFull;
+    prim::Fn<void()> onOpenFull;
 
     bool      clipped();        // rows cut or columns squeezed (the pill's condition)
     ui::RectF pillRect() const; // local; empty unless clipped and hovered

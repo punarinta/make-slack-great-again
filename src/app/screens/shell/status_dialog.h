@@ -7,6 +7,7 @@
 #include "screens/common/context.h"
 #include "screens/shell/avatars.h"
 #include "ui/ui.h"
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -27,7 +28,7 @@ public:
     // A set or clear the service refused:
     // "Could not set status: …", with the re-sign-in hint a missing scope
     // needs. Outlives the dialog (it is closed by then).
-    std::function<void(const std::string &message)> onError;
+    prim::Fn<void(const std::string &message)> onError;
 
 private:
     void apply(std::string emoji, std::string text, int64_t expiry);

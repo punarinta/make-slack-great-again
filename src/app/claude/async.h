@@ -8,7 +8,7 @@
 
 #include "base/process.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -18,7 +18,7 @@ class App;
 
 namespace claude {
 
-using RunDone = std::function<void(base::RunResult)>;
+using RunDone = prim::Fn<void(base::RunResult)>;
 // base::run(exe, args, opts) on a worker thread; done(result) on the loop.
 void runAsync(
     plat::App               &app,

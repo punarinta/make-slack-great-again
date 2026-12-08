@@ -13,7 +13,7 @@
 #include "screens/shell/avatars.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -45,7 +45,7 @@ public:
         int         presence                       = 0; // 0 none, 1 active, 2 away, 3 dnd
         bool        operator==(const Item &) const = default;
     };
-    using Pick = std::function<void(const Item &)>;
+    using Pick = prim::Fn<void(const Item &)>;
 
     PickList(Avatars *avatars, std::vector<Item> items, bool wide, Pick onPick);
     // Shows it with its bottom edge 4 px above `anchor` (window coordinates).
@@ -89,11 +89,11 @@ private:
 // prefills the first field (editing a link), and the Display text with nothing
 // to show starts as the URL's label text.
 ui::Popup *showLinkPopup(
-    ui::Window                                                           &w,
-    ui::RectF                                                             anchor,
-    std::string                                                           selected,
-    std::function<void(const std::string &url, const std::string &label)> done,
-    std::string                                                           url = {}
+    ui::Window                                                      &w,
+    ui::RectF                                                        anchor,
+    std::string                                                      selected,
+    prim::Fn<void(const std::string &url, const std::string &label)> done,
+    std::string                                                      url = {}
 );
 
 // The chip a link under the pointer carries: the URL, Edit and Unlink.
@@ -103,33 +103,33 @@ ui::Popup *showLinkPopup(
 class LinkChip final : public ui::Popup {
 public:
     LinkChip(
-        std::string           url,
-        std::function<void()> onEdit,
-        std::function<void()> onUnlink,
-        std::function<void()> onEnter,
-        std::function<void()> onLeave
+        std::string      url,
+        prim::Fn<void()> onEdit,
+        prim::Fn<void()> onUnlink,
+        prim::Fn<void()> onEnter,
+        prim::Fn<void()> onLeave
     );
     bool onEvent(ui::Event &e) override;
 
 private:
-    std::function<void()> _enter, _leave;
+    prim::Fn<void()> _enter, _leave;
 };
 
 // Shows `url`'s chip beside `anchor` (the link's first line). The chip is the
 // caller's to close; the callbacks say the pointer came back (onEnter) or
 // went (onLeave) so the owner can keep or close it.
 LinkChip *showLinkChip(
-    ui::Window           &w,
-    ui::RectF             anchor,
-    std::string           url,
-    std::function<void()> onEdit,
-    std::function<void()> onUnlink,
-    std::function<void()> onEnter,
-    std::function<void()> onLeave
+    ui::Window      &w,
+    ui::RectF        anchor,
+    std::string      url,
+    prim::Fn<void()> onEdit,
+    prim::Fn<void()> onUnlink,
+    prim::Fn<void()> onEnter,
+    prim::Fn<void()> onLeave
 );
 
 // "Send at" a local date and time (an hour from now), Cancel / Schedule.
-ui::Popup *showSchedulePopup(ui::Window &w, ui::RectF anchor, std::function<void(int64_t)> done);
+ui::Popup *showSchedulePopup(ui::Window &w, ui::RectF anchor, prim::Fn<void(int64_t)> done);
 
 // The GIF picker: the backend's own GIF search (the demo's stand-in GIPHY)
 // or, without one and without a GIPHY key, the setup form (text, "Get a free
@@ -138,10 +138,10 @@ ui::Popup *showSchedulePopup(ui::Window &w, ui::RectF anchor, std::function<void
 // search is GIPHY's own (gif_search.h) with the key; a key GIPHY refuses
 // brings the setup form back with the reason.
 struct GifHooks {
-    std::function<std::string()>                  key;
-    std::function<void(const std::string &)>      setKey;
-    std::function<void(const std::string &)>      openUrl;
-    std::function<void(std::string, std::string)> picked; // url, title
+    prim::Fn<std::string()>                  key;
+    prim::Fn<void(const std::string &)>      setKey;
+    prim::Fn<void(const std::string &)>      openUrl;
+    prim::Fn<void(std::string, std::string)> picked; // url, title
 };
 ui::Popup *showGifPicker(ui::Window &w, ui::RectF anchor, screens::Context &ctx, GifHooks hooks);
 
@@ -171,8 +171,8 @@ public:
     );
     ~HistorySearch() override;
 
-    std::function<void(const std::string &)> onPicked;
-    std::function<void()>                    onCancelled; // Esc, a click on the shade
+    prim::Fn<void(const std::string &)> onPicked;
+    prim::Fn<void()>                    onCancelled; // Esc, a click on the shade
 
     const std::string       &query() const;
     std::vector<std::string> matches() const; // newest first

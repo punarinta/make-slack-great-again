@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <thread>
+#include "prim/fn.h"
 #endif
 
 namespace base {
@@ -124,7 +125,7 @@ DWORD WINAPI trampoline(void *p) {
 #else
 void *trampoline(void *p) {
 #endif
-    auto *fn = static_cast<std::function<void()> *>(p);
+    auto *fn = static_cast<prim::Fn<void()> *>(p);
     (*fn)();
     delete fn;
 #ifndef MSGA_PORT
@@ -137,10 +138,10 @@ Thread::~Thread() {
     join();
 }
 
-bool Thread::start(std::function<void()> fn, size_t stackBytes) {
+bool Thread::start(prim::Fn<void()> fn, size_t stackBytes) {
     if (_handle)
         return false;
-    auto *heap = new std::function<void()>(std::move(fn));
+    auto *heap = new prim::Fn<void()>(std::move(fn));
 #if defined(MSGA_PORT)
     port_thread *t = nullptr;
     if (port_thread_start(&t, trampoline, heap, stackBytes) != PORT_OK) {
@@ -244,7 +245,7 @@ void WorkerPool::loop(Worker *self) {
                 }
             return;
         }
-        std::function<void()> task = std::move(_queue.front());
+        prim::Fn<void()> task = std::move(_queue.front());
         _queue.pop_front();
         lock.unlock();
         task();
@@ -253,7 +254,7 @@ void WorkerPool::loop(Worker *self) {
     }
 }
 
-void WorkerPool::post(std::function<void()> task, bool front) {
+void WorkerPool::post(prim::Fn<void()> task, bool front) {
     {
         Lock lock(_mutex);
         if (_stopping)
@@ -277,7 +278,7 @@ void WorkerPool::post(std::function<void()> task, bool front) {
 }
 
 void WorkerPool::stop() {
-    std::deque<std::function<void()>>    dropped;
+    std::deque<prim::Fn<void()>>         dropped;
     std::vector<std::unique_ptr<Worker>> workers;
     {
         Lock lock(_mutex);

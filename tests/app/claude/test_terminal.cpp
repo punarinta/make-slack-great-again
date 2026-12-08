@@ -19,7 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -310,7 +310,7 @@ TestApp headlessApp() {
     return app;
 }
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms = 5000) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms = 5000) {
     const int64_t until = base::monotonicMs() + ms;
     while (!pred() && base::monotonicMs() < until)
         app.pump(10);
@@ -815,7 +815,7 @@ TEST("terminal: a permission question is read, then answered by its option") {
         std::optional<PermissionQuestion>    question;
         std::string                          detail;
     };
-    auto run = [&](std::function<std::shared_ptr<AttachAnswer>(AttachAnswer::Result)> start) {
+    auto run = [&](prim::Fn<std::shared_ptr<AttachAnswer>(AttachAnswer::Result)> start) {
         auto                        r = std::make_shared<Result>();
         std::weak_ptr<AttachAnswer> weak =
             start([r](AttachAnswer::Outcome o, std::optional<PermissionQuestion> q, std::string d) {

@@ -10,6 +10,7 @@
 
 #if defined(__GLIBC__) && !defined(MSGA_PORT) // a port build reaches no libc extension
 #include <malloc.h>
+#include "prim/fn.h"
 #endif
 
 namespace spell {
@@ -41,9 +42,7 @@ std::string normalized(std::string_view word) {
 
 // `work` then `then`, where the backend allows: on a worker (offThread), else
 // both on the UI thread in a later turn — never inside the caller.
-void workerOrPost(
-    plat::App &app, bool offThread, std::function<void()> work, std::function<void()> then
-) {
+void workerOrPost(plat::App &app, bool offThread, prim::Fn<void()> work, prim::Fn<void()> then) {
     if (offThread)
         return model::runInBackground(app, std::move(work), std::move(then));
     app.post([work = std::move(work), then = std::move(then)] {
@@ -185,7 +184,7 @@ void Checker::apply() {
 }
 
 void Checker::check(
-    std::string text, std::vector<Span> excluded, std::function<void(std::vector<Span>)> done
+    std::string text, std::vector<Span> excluded, prim::Fn<void(std::vector<Span>)> done
 ) {
     if (!_state || !_app) {
         if (_app)
@@ -218,7 +217,7 @@ void Checker::check(
         [t, words, excluded = std::move(excluded)] { *words = checkableWords(*t, excluded); },
         [app, st, t, words, bad, done = std::move(done)]() mutable {
             auto next = std::make_shared<size_t>(0);
-            auto step = std::make_shared<std::function<void()>>();
+            auto step = std::make_shared<prim::Fn<void()>>();
             *step     = [app, st, t, words, bad, next, step, done = std::move(done)] {
                 {
                     base::Lock lock(st->m);
@@ -239,9 +238,7 @@ void Checker::check(
     );
 }
 
-void Checker::suggest(
-    std::string word, int max, std::function<void(std::vector<std::string>)> done
-) {
+void Checker::suggest(std::string word, int max, prim::Fn<void(std::vector<std::string>)> done) {
     if (!_state || !_app) {
         if (_app)
             _app->post([done = std::move(done)] { done({}); });
@@ -292,7 +289,7 @@ void Checker::ignore(const std::string &word) {
     changed();
 }
 
-Checker::ObserverId Checker::observe(std::function<void()> fn) {
+Checker::ObserverId Checker::observe(prim::Fn<void()> fn) {
     return _observers.add([fn = std::move(fn)](const std::string &) { fn(); });
 }
 
@@ -331,7 +328,7 @@ void Checker::setBackendForTesting(plat::App &app, std::unique_ptr<Backend> back
     changed();
 }
 
-void listLanguages(plat::App &app, std::function<void(Available)> done) {
+void listLanguages(plat::App &app, prim::Fn<void(Available)> done) {
     auto out = std::make_shared<Available>();
     auto run = [out, preferred = app.preferredLanguages()] {
         out->languages = detail::availableLanguages();

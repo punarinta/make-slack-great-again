@@ -6,7 +6,7 @@
 // for a sound shipped in the app, "system:<native>" for an OS sound.
 #pragma once
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -30,7 +30,7 @@ std::vector<Entry> bundled();
 // The OS's sounds, enumerated on a worker thread (Linux asks gsettings, a
 // fresh list per call so a newly added sound shows up); done(list) on the UI
 // thread, never inside this call.
-void systemSounds(plat::App &app, std::function<void(std::vector<Entry>)> done);
+void systemSounds(plat::App &app, prim::Fn<void(std::vector<Entry>)> done);
 
 // plat::Notification::silent for every notification the app shows, per OS:
 // on macOS the notification never carries a sound (the app plays its own

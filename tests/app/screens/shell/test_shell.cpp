@@ -28,14 +28,18 @@
 #include "screens/shell/channel_dialogs.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/context_menus.h"
+#include "screens/shell/files_page.h"
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
+#include "screens/shell/message_search.h"
+#include "screens/shell/saved_page.h"
 #include "screens/shell/sidebar_footer.h"
 #include "screens/shell/profile_card.h"
 #include "screens/shell/shell_dialogs.h"
 #include "ui/controls.h"
 #include "screens/shell/quick_switcher.h"
 #include "screens/shell/shortcuts.h"
+#include "screens/shell/slack_deep_link.h"
 #include "screens/shell/shell.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/threads_page.h"
@@ -46,12 +50,13 @@
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
+#include "app/screens/messages/rich.h"
 #include "app/screens/messages/thread_panel.h"
 #endif
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <set>
@@ -77,6 +82,22 @@ void pump(int n = 10) {
     for (int i = 0; i < n; ++i)
         app().pump(2);
 }
+
+#ifdef MSGA_HAVE_MESSAGES
+bool showsJump(screens::MessageList &list, Ts ts) {
+    if (!list.visible() || !list.flashing(ts))
+        return false;
+    for (int i = std::max(0, list.list().firstVisible());
+         i <= list.list().lastVisible() && size_t(i) < list.items().size();
+         ++i) {
+        const auto &item = list.items()[size_t(i)];
+        using Kind       = screens::MessageList::ItemKind;
+        if (item.ts == ts && (item.kind == Kind::Message || item.kind == Kind::System))
+            return true;
+    }
+    return false;
+}
+#endif
 
 // A whole shell over the test fixture, loaded synchronously.
 struct Harness {
@@ -642,7 +663,7 @@ TEST("sidebar: hovering a DM's status emoji shows the status and when it ends") 
         const ui::View *row = sb.rowView(mira);
         if (!row)
             return "(no row)";
-        std::function<std::string(const ui::View &)> find = [&](const ui::View &v) {
+        prim::Fn<std::string(const ui::View &)> find = [&](const ui::View &v) {
             for (size_t i = 0; i < v.childCount(); ++i) {
                 const ui::View &c = *v.child(i);
                 std::string     t = c.tooltip();
@@ -1557,7 +1578,21 @@ TEST("menus: channel, DM, group DM and workspace menus, item by item") {
         labels(m.chatItems(h.conv("C0GENERAL"))).rfind("Unstar channel|Move to section|-|", 0) == 0
     );
     // showDmContextMenu (not an agent session)
-    CHECK_STR(labels(m.chatItems(h.conv("D0MIRA"))), "Star conversation|Move to section|-|Mute");
+    CHECK_STR(
+        labels(m.chatItems(h.conv("D0MIRA"))),
+        "Star conversation|Move to section|-|Mute|-|Close conversation"
+    );
+    // Not red: its next message brings it back (Store::addMessage).
+    CHECK_FALSE(m.chatItems(h.conv("D0MIRA")).back().danger);
+    // An app's DM (Agents & apps): that list is shown or hidden as a whole.
+    {
+        const model::UserRef u = h.store.conversation(h.conv("D0MIRA")).dmUser;
+        h.store.user(u).bot    = true;
+        CHECK_STR(
+            labels(m.chatItems(h.conv("D0MIRA"))), "Star conversation|Move to section|-|Mute"
+        );
+        h.store.user(u).bot = false;
+    }
     // showMpdmContextMenu
     CHECK_STR(
         labels(m.chatItems(h.conv("G0TRIO"))),
@@ -1577,7 +1612,10 @@ TEST("menus: channel, DM, group DM and workspace menus, item by item") {
     h.backend.setMuted(h.conv("C0ENG"), true);
     CHECK(m.chatItems(h.conv("C0ENG"))[6].checked);
     h.backend.setMuted(h.conv("D0MIRA"), true);
-    CHECK_STR(labels(m.chatItems(h.conv("D0MIRA"))), "Star conversation|Move to section|-|Unmute");
+    CHECK_STR(
+        labels(m.chatItems(h.conv("D0MIRA"))),
+        "Star conversation|Move to section|-|Unmute|-|Close conversation"
+    );
 }
 
 TEST("menus: conversation actions go through the backend") {
@@ -1614,6 +1652,11 @@ TEST("menus: conversation actions go through the backend") {
     CHECK_FALSE(h.store.conversation(design).member);
     CHECK_FALSE(h.sh->sidebar().rowState(design).exists);
     CHECK(h.sh->current() == next);
+    // "Close conversation" on a DM: off the list.
+    m.run(shell::Menus::kLeave, mira);
+    pump();
+    CHECK_FALSE(h.store.conversation(mira).member);
+    CHECK_FALSE(h.sh->sidebar().rowState(mira).exists);
     // A group DM's local name ("Name conversation…"): the dialog saves it.
     const ConvRef trio = h.conv("G0TRIO");
     m.run(shell::Menus::kRename, trio);
@@ -1699,7 +1742,7 @@ TEST("attention: the app icon badge, DMs and mentions only or all unread") {
     plat::TestHooks *hooks = app().platform().testHooks();
     REQUIRE(hooks != nullptr);
     // Unread changes are recounted after a 50 ms settle (Shell::attentionSoon).
-    auto settles = [](const std::function<bool()> &done) {
+    auto settles = [](const prim::Fn<bool()> &done) {
         for (int i = 0; i < 400 && !done(); ++i)
             app().pump(5);
         return done();
@@ -1990,8 +2033,11 @@ TEST("files: no OS dialog shows the in-app browser, which answers the same way")
 #endif
 
 TEST("files: save as suggests the name in Downloads and answers the path") {
-    Harness           h;
-    Files             f;
+    Harness h;
+    Files   f;
+    // A change of the setting forgets earlier cases' last save.
+    screens::setDownloadsFolder(f.dir);
+    screens::setDownloadsFolder({});
     const std::string dest = f.at("copy.txt");
     REQUIRE(hooks().fileDialogRespond({dest}));
     std::optional<std::string> got;
@@ -2011,6 +2057,28 @@ TEST("files: save as suggests the name in Downloads and answers the path") {
     pump();
     REQUIRE(got.has_value());
     CHECK(got->empty());
+    // That cancel started where the save before it went; so does the next.
+    REQUIRE(hooks().lastFileDialog(&d));
+    CHECK_STR(d.initialDir, f.dir);
+    REQUIRE(hooks().fileDialogRespond({}));
+    screens::saveFile(h.ctx, "report.txt", [](std::string) {}, "Save thread");
+    pump();
+    REQUIRE(hooks().lastFileDialog(&d));
+    CHECK_STR(d.initialDir, f.dir);
+    CHECK_STR(d.title, "Save thread");
+    // A chosen downloads folder wins over the last save, while it exists.
+    screens::setDownloadsFolder(f.at("sub"));
+    CHECK_STR(screens::downloadsFolder(h.ctx), f.at("sub"));
+    REQUIRE(hooks().fileDialogRespond({}));
+    screens::saveFile(h.ctx, "report.txt", [](std::string) {});
+    pump();
+    REQUIRE(hooks().lastFileDialog(&d));
+    CHECK_STR(d.initialDir, f.at("sub"));
+    screens::setDownloadsFolder(f.at("missing"));
+    CHECK_STR(
+        screens::downloadsFolder(h.ctx), app().platform().standardDir(plat::StandardDir::Downloads)
+    );
+    screens::setDownloadsFolder({});
 }
 
 TEST("files: pick folder answers one folder") {
@@ -2184,9 +2252,9 @@ TEST("forward: pick a channel, add a comment, the message is re-posted there") {
     REQUIRE(dlg != nullptr);
     typeInto(*h.win, "#gen");        // "#": channels only
     press(*h.win, plat::Key::Enter); // the first match
-    const size_t                          before = h.store.conversation(general).messages.size();
+    const size_t                     before = h.store.conversation(general).messages.size();
     // Enter in the dialog's composer forwards.
-    std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Add a message, if you'd like.")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2247,8 +2315,8 @@ TEST("forward: the text is quoted, under its author's and the channel's names") 
     REQUIRE(dlg != nullptr);
     typeInto(*h.win, "#gen");
     press(*h.win, plat::Key::Enter);
-    const size_t                          before = h.store.conversation(general).messages.size();
-    std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+    const size_t                     before = h.store.conversation(general).messages.size();
+    prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Forward")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2301,8 +2369,8 @@ TEST("forward: a private channel or DM is not named, and the author's name is es
         REQUIRE(dlg != nullptr);
         typeInto(*h.win, "#gen");
         press(*h.win, plat::Key::Enter);
-        const size_t before = h.store.conversation(general).messages.size();
-        std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+        const size_t                     before = h.store.conversation(general).messages.size();
+        prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
             if (v->accessibleName() == "Forward")
                 return v;
             for (size_t i = 0; i < v->childCount(); ++i)
@@ -2336,7 +2404,7 @@ TEST("forward: the picker matches people case-insensitively beyond ASCII") {
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *, std::string_view)> byName =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
         [&](ui::View *v, std::string_view n) -> ui::View * {
         if (v->accessibleName() == n)
             return v;
@@ -2382,7 +2450,7 @@ TEST("forward: a person with many group DMs is still pickable as themselves") {
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *, std::string_view)> byName =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
         [&](ui::View *v, std::string_view n) -> ui::View * {
         if (v->accessibleName() == n)
             return v;
@@ -2425,7 +2493,7 @@ TEST("forward: a person with many group DMs and no DM yet is still pickable") {
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *, std::string_view)> byName =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
         [&](ui::View *v, std::string_view n) -> ui::View * {
         if (v->accessibleName() == n)
             return v;
@@ -2466,7 +2534,7 @@ TEST("forward: the picker's field follows the theme, so its text stays readable"
         pump();
         auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
         REQUIRE(dlg != nullptr);
-        std::function<ui::View *(ui::View *, std::string_view)> byName =
+        prim::Fn<ui::View *(ui::View *, std::string_view)> byName =
             [&](ui::View *v, std::string_view n) -> ui::View * {
             if (v->accessibleName() == n)
                 return v;
@@ -2527,7 +2595,7 @@ TEST("forward: Down moves the picker's highlight and Enter takes that row") {
     pump();
     CHECK(h.win->topPopup() == dlg); // the list closed on the pick
     // The chip shows the second row.
-    std::function<bool(ui::View *)> shows = [&](ui::View *v) -> bool {
+    prim::Fn<bool(ui::View *)> shows = [&](ui::View *v) -> bool {
         if (v->visible() && v->accessibleName() == second)
             return true;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2562,7 +2630,7 @@ TEST("forward: Copy link copies the message's permalink, link or not in its text
     pump();
     auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
     REQUIRE(dlg != nullptr);
-    std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Copy link")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -2685,7 +2753,7 @@ struct HostingHarness {
         REQUIRE(dlg != nullptr);
         typeInto(*win, "#gen");
         press(*win, plat::Key::Enter);
-        std::function<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
+        prim::Fn<ui::View *(ui::View *)> byName = [&](ui::View *v) -> ui::View * {
             if (v->accessibleName() == "Add a message, if you'd like.")
                 return v;
             for (size_t i = 0; i < v->childCount(); ++i)
@@ -2699,7 +2767,7 @@ struct HostingHarness {
         press(*win, plat::Key::Enter);
         pump();
     }
-    bool waitFor(const std::function<bool()> &pred) {
+    bool waitFor(const prim::Fn<bool()> &pred) {
         for (int i = 0; i < 500 && !pred(); ++i)
             app().pump(5);
         return pred();
@@ -3028,7 +3096,7 @@ bool showsText(ui::View *v, std::string_view text) {
     return false;
 }
 
-bool until(const std::function<bool()> &done, int ms = 3000) {
+bool until(const prim::Fn<bool()> &done, int ms = 3000) {
     const double end = app().nowMs() + ms;
     while (!done()) {
         if (app().nowMs() > end)
@@ -3344,7 +3412,7 @@ TEST("avatars: a URL hands out a blank that fills in place when the download lan
     {
         screens::RemoteImages remote(app().platform(), nullptr, dir);
         int                   asked = 0;
-        remote.setFetch([&](net::Request q, std::function<void(net::Response)> done) {
+        remote.setFetch([&](net::Request q, prim::Fn<void(net::Response)> done) {
             ++asked;
             net::Response r;
             r.status = 200;
@@ -3632,6 +3700,79 @@ TEST("threads page: participants, and a feed that can't be loaded") {
     );
 }
 
+TEST("threads page: Unread only filters the cards; Mark all as read reads them all") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    const size_t all = page.cardCount();
+    // All read: nothing to mark, and the filter shows nothing.
+    CHECK(!page.markAllButton()->enabled());
+    page.setUnreadOnly(true);
+    CHECK(page.shownCount() == 0);
+    CHECK_STR(page.statusText(), "You're all caught up.");
+    page.setUnreadOnly(false);
+    CHECK(page.shownCount() == all);
+    CHECK_STR(page.statusText(), "");
+
+    // The first card's thread unread again from its last reply.
+    const ConvRef conv    = page.card(0).conv();
+    const Ts      root    = page.card(0).root();
+    const auto   *replies = h.store.replies(conv, root);
+    REQUIRE(replies && !replies->empty());
+    REQUIRE(h.backend.canMarkThreadUnread(conv, root));
+    h.backend.markThreadUnread(conv, root, replies->back().ts);
+    CHECK(h.store.unreadThreads() == 1);
+    CHECK(page.markAllButton()->enabled()); // the entry's count, before any reload
+
+    // Kept across a reload; only the unread card.
+    page.setUnreadOnly(true);
+    page.open();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() == all);
+    CHECK(page.unreadOnly());
+    CHECK(page.shownCount() == 1);
+    size_t unreadAt = all;
+    for (size_t i = 0; i < all; ++i)
+        if (page.card(i).visible())
+            unreadAt = i;
+    REQUIRE(unreadAt < all);
+    CHECK(page.card(unreadAt).conv() == conv && page.card(unreadAt).root() == root);
+    CHECK(page.card(unreadAt).newPill()->visible());
+    CHECK_STR(page.statusText(), "");
+
+    // All of it read at once: the cards, the Threads entry, the filter empty.
+    page.markAllRead();
+    CHECK(h.store.unreadThreads() == 0);
+    CHECK(!page.card(unreadAt).unread());
+    CHECK(!page.card(unreadAt).newPill()->visible());
+    CHECK(page.shownCount() == 0);
+    CHECK_STR(page.statusText(), "You're all caught up.");
+    pump();
+    CHECK(!page.markAllButton()->enabled());
+    page.setUnreadOnly(false);
+    CHECK(page.shownCount() == all);
+}
+
+TEST("threads page: Mark all as read refused says so") {
+    struct Refusing : fake::FakeBackend {
+        using FakeBackend::FakeBackend;
+        void markAllThreadsRead(prim::Fn<void(bool)> done) override {
+            app().platform().post([done] { done(false); });
+        }
+    };
+    Harness            h;
+    Refusing           rb{h.store, app().platform()};
+    screens::Context   ctx{app(), h.store, rb, h.ctx.images, {}, {}, {}, {}, {}};
+    shell::ThreadsPage page(ctx, h.sh->avatars(), h.sh->drafts(), nullptr);
+    page.open();
+    waitForThreads(page);
+    page.markAllRead();
+    pump();
+    CHECK_STR(page.statusText(), "Couldn't mark threads as read. Try again later.");
+}
+
 // ── The Activity page ───────────────────────────────────────────────────────
 
 namespace {
@@ -3719,10 +3860,17 @@ TEST("activity page: an item opens its message or its thread and is read") {
     const size_t dm = firstOf(page, Kind::Dm);
     REQUIRE(dm != SIZE_MAX);
     const ConvRef dmConv = page.item(dm).conv;
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts dmTarget = page.item(dm).ts;
+#endif
     page.activate(dm);
     CHECK(!h.sh->pageOpen(shell::Shell::Page::Activity));
     CHECK(h.sh->current() == dmConv);
     CHECK(!h.sh->threadOpen());
+#ifdef MSGA_HAVE_MESSAGES
+    auto &messages = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    CHECK(until([&] { return showsJump(messages, dmTarget); }));
+#endif
 
     // A thread: its thread panel. Read since: unread no more after a reload.
     h.sh->showPage(shell::Shell::Page::Activity);
@@ -3732,10 +3880,17 @@ TEST("activity page: an item opens its message or its thread and is read") {
     REQUIRE(th != SIZE_MAX);
     const ConvRef thConv = page.item(th).conv;
     const Ts      root   = page.item(th).thread;
-    const auto    key    = page.item(th).key;
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts reply = page.item(th).ts;
+#endif
+    const auto key = page.item(th).key;
     page.activate(th);
     CHECK(h.sh->current() == thConv);
     CHECK(h.sh->threadOpen());
+#ifdef MSGA_HAVE_MESSAGES
+    auto &list = static_cast<screens::ThreadPanel *>(h.sh->threadPanel())->list();
+    CHECK(until([&] { return showsJump(list, reply); }));
+#endif
     h.sh->showPage(shell::Shell::Page::Activity);
     waitForActivity(page);
     for (size_t i = 0; i < page.itemCount(); ++i)
@@ -4136,12 +4291,40 @@ struct LiveFake : fake::FakeBackend {
     }
     bool threadFollowed(ConvRef, Ts root) const override { return root == followedRoot; }
     void requestPresence(UserRef u) override { presenceAsked.push_back(u); }
-    std::vector<UserRef> presenceAsked;
-    PresenceMode         mode         = PresenceMode::Native;
-    int                  activity     = 0;
-    bool                 huddles      = false; // Slack's: banner, pills, huddle notifications
-    bool                 fileUpload   = true;  // false: a forward's files go as links
-    Ts                   followedRoot = 0;
+    void loadFile(const std::string &id, FileDone done) override {
+        requestedFile = id;
+        done(fileForLink, {});
+    }
+    void downloadFile(const std::string &url, std::string toPath, Done done) override {
+        if (!onFileDownload) {
+            fake::FakeBackend::downloadFile(url, std::move(toPath), std::move(done));
+            return;
+        }
+        onFileDownload(url, std::move(toPath), std::move(done));
+    }
+    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override {
+        if (searchHits.empty())
+            fake::FakeBackend::search(std::move(query), std::move(done));
+        else
+            done(searchHits);
+    }
+    void loadMessage(ConvRef c, Ts ts, MessageDone done) override {
+        if (onLookupMessage)
+            onLookupMessage(c, ts, std::move(done));
+        else
+            fake::FakeBackend::loadMessage(c, ts, std::move(done));
+    }
+    std::vector<SearchHit>                                 searchHits;
+    prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
+    prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
+    std::string                                            requestedFile;
+    File                                                   fileForLink;
+    std::vector<UserRef>                                   presenceAsked;
+    PresenceMode                                           mode     = PresenceMode::Native;
+    int                                                    activity = 0;
+    bool huddles      = false; // Slack's: banner, pills, huddle notifications
+    bool fileUpload   = true;  // false: a forward's files go as links
+    Ts   followedRoot = 0;
 };
 
 // Two signed-in workspaces the way Accounts runs them: each its own Store
@@ -5049,6 +5232,33 @@ TEST("window: full screen drops the title bar strip and puts the header over the
 }
 #endif
 
+TEST("title strip: every desktop keeps it and its buttons; a single surface (PEOS) has none") {
+    Harness h;
+    pump();
+    const bool windows = app().platform().hasWindows();
+    CHECK(h.sh->titleStripShown() == windows);
+    // The rail and the sidebar start under the strip, or at the top without it.
+    if (windows)
+        CHECK(h.sh->sidebar().windowRect().y > 0);
+    else
+        CHECK(h.sh->sidebar().windowRect().y == 0);
+#ifndef __APPLE__ // macOS draws its own traffic lights
+    // The strip's Minimize and Close, shown only where it is.
+    prim::Fn<bool(const ui::View &, const char *)> shown = [&](const ui::View &v, const char *tip) {
+        if (!v.visible())
+            return false;
+        if (v.tooltip() == tip)
+            return true;
+        for (size_t i = 0; i < v.childCount(); ++i)
+            if (shown(*v.child(i), tip))
+                return true;
+        return false;
+    };
+    CHECK(shown(h.win->root(), "Minimize") == windows);
+    CHECK(shown(h.win->root(), "Close") == windows);
+#endif
+}
+
 TEST("window: fit to screen — shrink to the work area, pull back, refit (issue #45)") {
     if (!app().platform().hasWindows())
         return; // it resizes the window: a single surface keeps the size the OS gives
@@ -5262,7 +5472,7 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
     auto *dlg = static_cast<ui::Dialog *>(w.win->topPopup());
     REQUIRE(dlg != nullptr);
     // A dropdown of workspaces, on the message's own.
-    std::function<ui::View *(ui::View *, std::string_view)> named =
+    prim::Fn<ui::View *(ui::View *, std::string_view)> named =
         [&](ui::View *v, std::string_view name) -> ui::View * {
         if (v->accessibleName() == name)
             return v;
@@ -5301,6 +5511,612 @@ TEST("forward: with two workspaces a picker sends it into the other one") {
         )
     );
     CHECK(w.a.conversation(design).messages.size() == inA); // nothing in the source
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("search jumps: a reply result opens its thread and shows the exact reply") {
+    TwoWorkspaces        w;
+    const ConvRef        conv   = w.a.findConversation("C0DESIGN");
+    const Ts             root   = w.a.conversation(conv).messages.front().ts;
+    const Ts             target = root + 70000000;
+    std::vector<Message> replies;
+    for (int i = 1; i <= 100; ++i) {
+        Message reply;
+        reply.ts       = root + i * 1000000;
+        reply.threadTs = root;
+        reply.user     = w.a.me;
+        reply.text     = reply.ts == target ? "Needle in this thread" : "Another reply";
+        replies.push_back(std::move(reply));
+    }
+    w.a.addPage(conv, std::move(replies));
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.runSearch("Needle in this thread");
+    REQUIRE(until([&] { return search.results().size() == 1; }));
+    CHECK(search.results().front().thread == root);
+    search.activate(0);
+    REQUIRE(w.sh->threadOpen());
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    CHECK(list.threadRoot() == root);
+    REQUIRE(until([&] { return showsJump(list, target); }));
+}
+
+TEST("search jumps: a result in the current channel switches back from Canvas to Messages") {
+    TwoWorkspaces w;
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      target = w.a.conversation(conv).messages.front().ts;
+    for (int i = 0; i < 60; ++i)
+        w.post(w.a, "C0DESIGN", "A more recent message");
+    auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
+    list.list().scrollToBottom();
+    w.sh->showCanvas(true);
+    REQUIRE(!list.visible());
+    w.fa.searchHits = {{conv, target, 0, "A hit in the current channel"}};
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.runSearch("query");
+    search.activate(0);
+    REQUIRE(until([&] { return showsJump(list, target); }));
+}
+
+TEST("search jumps: an old result opens by timestamp without adding gaps to the channel") {
+    TwoWorkspaces w;
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      target = w.a.conversation(conv).messages.front().ts - 1000000000;
+    w.a.updateConversation(conv, [](Conversation &c) { c.hasMoreBefore = true; });
+    w.fa.searchHits = {{conv, target, 0, "An old result"}};
+    model::Backend::MessageDone lookup;
+    w.fa.onLookupMessage = [&](ConvRef got, Ts ts, model::Backend::MessageDone done) {
+        CHECK(got == conv);
+        CHECK(ts == target);
+        lookup = std::move(done);
+    };
+    const auto select = [&] {
+        w.sh->openSearch();
+        auto &search = *w.sh->messageSearch();
+        search.runSearch("query");
+        search.activate(0);
+    };
+    const auto answer = [&] {
+        Message old;
+        old.ts   = target;
+        old.user = w.a.me;
+        old.text = "An old result";
+        std::exchange(lookup, {})(true, std::move(old));
+    };
+
+    select();
+    REQUIRE(until([&] { return bool(lookup); }));
+    w.sh->showCanvas(true); // the old result must not take over a later navigation
+    answer();
+    CHECK_FALSE(w.sh->threadOpen());
+    CHECK(w.a.findMessage(conv, target) == nullptr);
+
+    select();
+    REQUIRE(until([&] { return bool(lookup); }));
+    answer();
+    REQUIRE(w.sh->threadOpen());
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    REQUIRE(until([&] { return showsJump(list, target); }));
+    CHECK(w.a.indexOf(conv, target) == SIZE_MAX); // history can still page from its real beginning
+}
+
+TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {
+    TwoWorkspaces w;
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      root   = w.a.conversation(conv).messages.back().ts;
+    const Ts      target = root + 1500000;
+    w.a.workspaceUrl     = "https://lumen.slack.com/";
+    w.fa.onLookupMessage = [&](ConvRef got, Ts ts, model::Backend::MessageDone done) {
+        CHECK(got == conv);
+        CHECK(ts == target);
+        Message reply;
+        reply.ts       = target;
+        reply.threadTs = root;
+        reply.user     = w.a.me;
+        reply.text     = "The omitted original reply";
+        done(true, std::move(reply));
+    };
+    REQUIRE(w.sh->openSlackLink(w.a.permalink(conv, target)));
+    REQUIRE(w.sh->threadOpen());
+    Message reply;
+    reply.ts       = target;
+    reply.threadTs = root;
+    reply.user     = w.a.me;
+    reply.text     = "The omitted original reply";
+    w.a.addMessage(conv, std::move(reply));
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    CHECK(list.threadRoot() == root);
+    REQUIRE(until([&] { return showsJump(list, target); }));
+}
+
+TEST("message jumps: Saved and Threads reveal the selected reply") {
+    TwoWorkspaces        w;
+    const ConvRef        conv   = w.a.findConversation("C0DESIGN");
+    const Ts             root   = w.a.conversation(conv).messages.front().ts;
+    const Ts             target = root + 90000000;
+    std::vector<Message> replies;
+    for (int i = 1; i <= 90; ++i) {
+        Message reply;
+        reply.ts       = root + i * 1000000;
+        reply.threadTs = root;
+        reply.user     = w.a.me;
+        reply.text     = "A reply in the followed thread";
+        replies.push_back(std::move(reply));
+    }
+    w.a.addPage(conv, std::move(replies));
+    w.a.setSavedItem(conv, target, true);
+    w.a.setSavedPreview(conv, target, w.a.findMessage(conv, target));
+    w.sh->showPage(shell::Shell::Page::Saved);
+    auto &saved = *w.sh->savedPage();
+    REQUIRE(saved.cardCount() == 1);
+    saved.activate(0);
+    REQUIRE(w.sh->threadOpen());
+    auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
+    REQUIRE(until([&] { return showsJump(list, target); }));
+
+    w.fa.setThreadFollowed(conv, root, true);
+    w.sh->showPage(shell::Shell::Page::Threads);
+    auto &threads = *w.sh->threadsPage();
+    REQUIRE(until([&] { return threads.cardCount() != 0; }));
+    for (size_t i = 0; i < threads.cardCount(); ++i)
+        if (threads.card(i).root() == root) {
+            threads.card(i).openThread(target - 1000000);
+            break;
+        }
+    REQUIRE(w.sh->threadOpen());
+    REQUIRE(until([&] { return showsJump(list, target - 1000000); }));
+}
+
+TEST("workspaces: a labeled Slack permalink opens the original thread in its workspace") {
+    TwoWorkspaces w;
+    w.a.workspaceUrl   = "https://lumen.slack.com/";
+    w.b.workspaceUrl   = "https://second.slack.com/";
+    const ConvRef dest = w.b.findConversation("C0DESIGN");
+    const Ts      root = w.b.conversation(dest).messages.back().ts + 1000000;
+    Message       parent;
+    parent.ts   = root;
+    parent.user = w.b.me;
+    parent.text = "Original thread";
+    w.b.addMessage(dest, std::move(parent));
+    const Ts                 replyTs = root + 30000000;
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    const auto followOriginal = [&](const std::string &url) {
+        std::vector<screens::LinkTarget> targets;
+        const auto                       label =
+            screens::richText(w.ctx, "<" + url + "|View original message>", {}, nullptr, &targets);
+        CHECK_STR(label.text, "View original message");
+        REQUIRE(targets.size() == 1);
+        screens::activateTarget(w.ctx, targets.front(), w.win.get(), {}, {});
+    };
+    // Both workspaces have this channel ID. The permalink names the second.
+    const std::string original = w.b.permalink(dest, replyTs, root);
+    followOriginal(original);
+    CHECK(opened.empty());
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->current() == dest);
+    auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+    REQUIRE(thread != nullptr);
+    CHECK(thread->list().threadRoot() == root);
+    REQUIRE(thread->list().state() == screens::MessageList::State::Loading);
+    // Slack writes the fetched replies to the store before the load callback.
+    std::vector<Message> replies;
+    for (int i = 1; i <= 80; ++i) {
+        Message reply;
+        reply.ts       = root + i * 1000000;
+        reply.threadTs = root;
+        reply.user     = w.b.me;
+        reply.text     = reply.ts == replyTs ? "The original message" : "Another reply";
+        replies.push_back(std::move(reply));
+    }
+    w.b.addPage(dest, std::move(replies));
+    auto      &messages = thread->list();
+    const auto showing  = [&](Ts ts) {
+        for (int i = std::max(0, messages.list().firstVisible());
+             i <= messages.list().lastVisible();
+             ++i)
+            if (messages.items()[size_t(i)].ts == ts)
+                return messages.flashing(ts);
+        return false;
+    };
+    REQUIRE(until([&] { return showing(replyTs); }));
+
+    // A cached thread still refreshes if the linked reply is missing.
+    const Ts uncachedTs = root + 70500000;
+    followOriginal(w.b.permalink(dest, uncachedTs, root));
+    CHECK(messages.state() == screens::MessageList::State::None);
+    Message uncached;
+    uncached.ts       = uncachedTs;
+    uncached.threadTs = root;
+    uncached.user     = w.b.me;
+    uncached.text     = "Original reply absent from the cache";
+    w.b.addMessage(dest, std::move(uncached));
+    REQUIRE(until([&] { return showing(uncachedTs); }));
+
+    // A neutral host cannot identify one of two workspaces with the same channel.
+    const std::string neutral = "https://slack.com" + original.substr(w.b.workspaceUrl.size() - 1);
+    screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, neutral}, w.win.get(), {}, {});
+    REQUIRE(opened.size() == 1);
+    CHECK_STR(opened.back(), neutral);
+}
+
+TEST("workspaces: Slack message permalinks open in channels and DMs") {
+    TwoWorkspaces w;
+    w.a.workspaceUrl = "https://lumen.slack.com/";
+    struct Chat {
+        const char *id;
+        ConvKind    kind;
+    };
+    const Chat chats[] = {
+        {"C0PUBLIC", ConvKind::Channel},
+        {"G0PRIVATE", ConvKind::Private},
+        {"D0DIRECT", ConvKind::Dm},
+        {"G0GROUP", ConvKind::Group},
+    };
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    constexpr Ts root = 1786008939071009;
+    for (const Chat &chat : chats) {
+        Conversation conversation;
+        conversation.id    = chat.id;
+        conversation.name  = chat.id;
+        conversation.kind  = chat.kind;
+        const ConvRef dest = w.a.addConversation(std::move(conversation));
+        Message       message;
+        message.ts   = root;
+        message.user = w.a.me;
+        message.text = "Original";
+        w.a.addMessage(dest, std::move(message));
+
+        const std::string original = w.a.permalink(dest, root);
+        const auto        chip     = mrkdwn::refToToken(mrkdwn::parseMessageLink(original));
+        screens::activateTarget(w.ctx, {mrkdwn::Kind::MessageLink, chip}, w.win.get(), {}, {});
+        CHECK(w.sh->current() == dest);
+        CHECK(!w.sh->threadOpen());
+
+        const std::string reply = w.a.permalink(dest, root + 1000, root);
+        screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, reply}, w.win.get(), {}, {});
+        REQUIRE(w.sh->threadOpen());
+        auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+        REQUIRE(thread != nullptr);
+        CHECK(thread->list().threadRoot() == root);
+    }
+    CHECK(opened.empty());
+}
+
+TEST("workspaces: a Slack desktop message link scrolls and flashes its target") {
+    TwoWorkspaces w;
+    const ConvRef dest    = w.b.findConversation("C0DESIGN");
+    const Ts      root    = w.b.conversation(dest).messages.front().ts;
+    const Ts      replyTs = root + 1000;
+    Message       reply;
+    reply.ts       = replyTs;
+    reply.threadTs = root;
+    reply.user     = w.b.me;
+    reply.text     = "A thread reply";
+    w.b.addMessage(dest, std::move(reply));
+    for (int i = 0; i < 60; ++i)
+        w.post(w.b, "C0DESIGN", "A more recent message");
+    w.show(kKeyB);
+    w.sh->open(dest);
+    pump();
+    auto *messages = static_cast<screens::MessageList *>(w.sh->messagesView());
+    messages->list().scrollToBottom();
+    pump();
+    const auto rootVisible = [&] {
+        for (int i = std::max(0, messages->list().firstVisible());
+             i <= messages->list().lastVisible() && size_t(i) < messages->items().size();
+             ++i)
+            if (messages->items()[size_t(i)].ts == root)
+                return true;
+        return false;
+    };
+    REQUIRE(!rootVisible());
+
+    const std::string channel = "slack://channel?team=T0SECOND&id=C0DESIGN&host=slack.com";
+    REQUIRE(w.sh->openSlackLink(channel + "&message=" + model::formatTs(root)));
+    CHECK(messages->flashing(root));
+    REQUIRE(until(rootVisible));
+    CHECK(!w.sh->threadOpen());
+
+    REQUIRE(w.sh->openSlackLink(
+        channel + "&message=" + model::formatTs(replyTs) + "&thread_ts=" + model::formatTs(root)
+    ));
+    auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+    REQUIRE(thread != nullptr && w.sh->threadOpen());
+    CHECK(thread->root() == root);
+    REQUIRE(until([&] { return thread->list().flashing(replyTs); }));
+}
+#endif
+TEST("workspaces: Slack deep links switch workspaces, open conversations and open DMs") {
+    TwoWorkspaces            w;
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    CHECK(w.sh->openSlackLink("slack://open?team=T0SECOND"));
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->openSlackLink("slack://open"));
+    CHECK(&w.ctx.store() == &w.b);
+
+    w.sh->setWorkspaceLive(kKeyB, false);
+    w.show(kKeyA);
+    CHECK(w.sh->openSlackLink("slack://channel?team=T0SECOND&id=C0DESIGN"));
+    CHECK(&w.ctx.store() == &w.a); // cold launch, the target is still connecting
+    w.sh->setWorkspaceLive(kKeyB, true);
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->current() == w.b.findConversation("C0DESIGN"));
+
+    CHECK(w.sh->openSlackLink("https://slack.com/app_redirect?channel=general&team=T0SECOND"));
+    CHECK(w.sh->current() == w.b.findConversation("C0GENERAL"));
+
+    CHECK(w.sh->openSlackLink("slack://user?id=U0MIRA&team=T0SECOND"));
+    REQUIRE(until([&] { return w.sh->current() == w.b.findConversation("D0MIRA"); }));
+    const Conversation &dm = w.b.conversation(w.sh->current());
+    CHECK(dm.kind == ConvKind::Dm);
+    CHECK(dm.dmUser == w.b.findUser("U0MIRA"));
+    CHECK(opened.empty());
+}
+
+TEST("workspaces: Slack App Home links hand the requested tab to the web client") {
+    TwoWorkspaces w;
+    std::string   opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened = url; };
+    for (const std::string tab : {"home", "about", "messages"}) {
+        CHECK(w.sh->openSlackLink("slack://app?team=T0SECOND&id=A0TEST&tab=" + tab));
+        CHECK_STR(opened, "https://app.slack.com/client/T0SECOND/A0TEST?tab=" + tab);
+    }
+    CHECK(w.sh->openSlackLink("https://slack.com/app_redirect?team=T0SECOND&app=A0TEST"));
+    CHECK_STR(opened, "https://app.slack.com/client/T0SECOND/A0TEST");
+}
+
+TEST("workspaces: a Slack video handoff opens local media without reopening the file page") {
+    TwoWorkspaces w;
+    auto         &video            = w.fb.fileForLink;
+    video.id                       = "F0VIDEO";
+    video.name                     = "Demo clip.mp4";
+    video.mime                     = "video/mp4";
+    video.path                     = "https://files.slack.com/files-pri/T0SECOND-F0VIDEO/Demo.mp4";
+    video.permalink                = "https://second.slack.com/files/U0MIRA/F0VIDEO";
+    const std::string    native    = "slack://file?team=T0SECOND&id=F0VIDEO";
+    int                  downloads = 0;
+    std::string          destination;
+    model::Backend::Done complete;
+    w.fb.onFileDownload = [&](const std::string &from, std::string to, model::Backend::Done done) {
+        CHECK_STR(from, video.path);
+        ++downloads;
+        destination = std::move(to);
+        complete    = std::move(done);
+    };
+    std::vector<std::string> urls;
+    w.ctx.openUrl = [&](const std::string &url) {
+        urls.push_back(url);
+        // Model Slack Web handing this same file back to its desktop handler.
+        if (url == video.permalink && urls.size() == 1)
+            CHECK(w.sh->openSlackLink(native));
+    };
+    REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(complete);
+    REQUIRE(w.sh->openSlackLink(native)); // another click while the same file is downloading
+    CHECK(downloads == 1);
+    CHECK(urls.empty());
+    REQUIRE(file::writeAtomic(destination, "synthetic video bytes"));
+    complete(true, {});
+    REQUIRE(until([&] { return !urls.empty(); }));
+    REQUIRE(urls.size() == 1);
+    CHECK(downloads == 1);
+    CHECK(&w.ctx.store() == &w.b);
+    const std::string local = file::fromFileUrl(urls.front());
+    REQUIRE(!local.empty());
+    CHECK(file::extension(local) == "mp4");
+    std::string bytes;
+    CHECK(file::readAll(local, &bytes));
+    CHECK_STR(bytes, "synthetic video bytes");
+    REQUIRE(w.sh->openSlackLink(native)); // the completed local copy is reusable
+    CHECK(downloads == 1);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[0], urls[1]);
+    file::remove(local);
+
+    // Failed downloads don't send the user back into Slack Web either.
+    w.fb.onFileDownload = [&](const std::string &, std::string, model::Backend::Done done) {
+        ++downloads;
+        done(false, "not_authed");
+    };
+    REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(until([&] { return downloads == 2; }));
+    CHECK(urls.size() == 2);
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("workspaces: Word attachments save the original from messages, Files and Slack links") {
+    TwoWorkspaces w;
+    w.show(kKeyB);
+    w.b.workspaceUrl = "https://second.slack.com/";
+    auto &doc        = w.fb.fileForLink;
+    doc.id           = "F0WORD";
+    doc.name         = "Report.docx";
+    doc.mime         = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    doc.permalink    = "https://second.slack.com/files/U0MIRA/F0WORD/report.docx";
+    doc.path         = "https://files.slack.com/files-pri/T0SECOND-F0WORD/report.docx";
+    doc.original     = "https://files.slack.com/files-pri/T0SECOND-F0WORD/download/report.docx";
+
+    Conversation chat;
+    chat.id            = "C0FILES";
+    chat.name          = "files";
+    const ConvRef conv = w.b.addConversation(std::move(chat));
+    Message       msg;
+    msg.ts   = 1786000000000000;
+    msg.user = w.b.me;
+    msg.extras().files.push_back(doc);
+    w.b.addMessage(conv, std::move(msg));
+    w.sh->open(conv);
+    pump();
+    auto *messages = w.sh->messagesView();
+    auto *card     = static_cast<ui::Clickable *>(findNamed(messages, doc.name));
+    REQUIRE(card);
+    auto *page = w.win->root().add<shell::FilesPage>(w.ctx);
+    page->open(conv);
+    REQUIRE(page->rowCount() == 1);
+    const std::string native    = "slack://file?team=T0SECOND&id=F0WORD";
+    int               downloads = 0;
+    w.fb.onFileDownload =
+        [&](const std::string &from, std::string path, model::Backend::Done done) {
+            CHECK_STR(from, doc.original);
+            ++downloads;
+            done(file::writeAtomic(path, "Word upload bytes"), {});
+        };
+    std::vector<std::string> urls;
+    w.ctx.openUrl         = [&](const std::string &url) { urls.push_back(url); };
+    const std::string dir = base::test::makeTempDir("word-attachment-");
+    for (const auto &activate : std::vector<prim::Fn<void()>>{
+             [&] { card->activate(); },
+             [&] { page->activate(0); },
+             [&] { CHECK(w.sh->openSlackLink(native)); },
+             [&] { CHECK(w.sh->openSlackLink(doc.permalink)); }
+         }) {
+        const std::string path = file::join(dir, std::to_string(downloads) + ".docx");
+        REQUIRE(hooks().fileDialogRespond({path}));
+        activate();
+        REQUIRE(until([&] { return file::exists(path); }));
+        plat::FileDialogDesc d;
+        REQUIRE(hooks().lastFileDialog(&d));
+        CHECK(d.mode == plat::FileDialogDesc::Mode::Save);
+        CHECK_STR(d.suggestedName, doc.name);
+        std::string bytes;
+        CHECK(file::readAll(path, &bytes));
+        CHECK_STR(bytes, "Word upload bytes");
+    }
+    CHECK(downloads == 4);
+    REQUIRE(hooks().fileDialogRespond({}));
+    CHECK(w.sh->openSlackLink(native));
+    pump();
+    CHECK(downloads == 4);
+    CHECK(urls.empty());
+
+    // A cached card with only an ID gets fresh metadata once from its own workspace.
+    File partial;
+    partial.id              = doc.id;
+    const std::string fresh = file::join(dir, "resolved.docx");
+    w.fb.requestedFile.clear();
+    REQUIRE(hooks().fileDialogRespond({fresh}));
+    static_cast<screens::MessageList *>(messages)->openFile(partial);
+    REQUIRE(until([&] { return file::exists(fresh); }));
+    CHECK_STR(w.fb.requestedFile, doc.id);
+    CHECK(downloads == 5);
+    CHECK(urls.empty());
+
+    // The Save dialog may answer after another workspace was selected.
+    REQUIRE(hooks().fileDialogRespond({file::join(dir, "other-workspace.docx")}));
+    CHECK(w.sh->openSlackLink(native));
+    w.ctx.backend.setTarget(w.fa);
+    pump();
+    CHECK(downloads == 5);
+    CHECK(!file::exists(file::join(dir, "other-workspace.docx")));
+    CHECK(urls.empty());
+    w.ctx.backend.setTarget(w.fb);
+}
+
+#endif
+
+TEST("workspaces: a file link opens its external provider or reports an unusable Slack upload") {
+    TwoWorkspaces w;
+    auto         &f                 = w.fb.fileForLink;
+    f.id                            = "F0EXTERNAL";
+    f.name                          = "Report.docx";
+    f.permalink                     = "https://second.slack.com/files/U0MIRA/F0EXTERNAL";
+    f.external                      = "https://provider.example/document";
+    const std::string        native = "slack://file?team=T0SECOND&id=F0EXTERNAL";
+    std::vector<std::string> urls;
+    std::vector<std::string> errors;
+    w.ctx.openUrl         = [&](const std::string &url) { urls.push_back(url); };
+    w.ctx.backend.onError = [&](const std::string &msg) { errors.push_back(msg); };
+    w.fb.onFileDownload   = [&](const std::string &, std::string, model::Backend::Done) {
+        CHECK(false); // No trusted upload URL in these records.
+    };
+    REQUIRE(w.sh->openSlackLink(native));
+    REQUIRE(urls.size() == 1);
+    CHECK_STR(urls.front(), f.external);
+    CHECK(errors.empty());
+    f.external.clear();
+    for (const std::string source :
+         {"",
+          "https://files.slack.com.example/files-pri/T0SECOND-F0EXTERNAL/file",
+          "http://files.slack.com/files-pri/T0SECOND-F0EXTERNAL/file",
+          "https://files.slack.com:444/files-pri/T0SECOND-F0EXTERNAL/file",
+          "https://second.slack.com/files/U0MIRA/F0EXTERNAL",
+          "file:///tmp/example"}) {
+        f.path = source;
+        errors.clear();
+        CHECK(w.sh->openSlackLink(native));
+        CHECK(errors.size() == 1);
+        CHECK(urls.size() == 1);
+    }
+}
+
+TEST("workspaces: Slack file links open the file and only share on confirmation") {
+    TwoWorkspaces w;
+    w.fb.fileForLink.id        = "F0TEST";
+    w.fb.fileForLink.name      = "Test document";
+    w.fb.fileForLink.permalink = "https://second.slack.com/files/U0MIRA/F0TEST";
+    std::string opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened = url; };
+
+    CHECK(w.sh->openSlackLink("slack://file?team=T0SECOND&id=F0TEST"));
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK_STR(w.fb.requestedFile, "F0TEST");
+    CHECK(opened.empty()); // A permalink alone cannot open the file without redirecting again.
+
+    const ConvRef general = w.b.findConversation("C0GENERAL");
+    const size_t  before  = w.b.conversation(general).messages.size();
+    CHECK(w.sh->openSlackLink("slack://share-file?team=T0SECOND&id=F0TEST"));
+    pump();
+    auto *dialog = w.win->topPopup();
+    REQUIRE(dialog != nullptr);
+    CHECK(w.b.conversation(general).messages.size() == before);
+    typeInto(*w.win, "#gen");
+    press(*w.win, plat::Key::Enter);
+    auto *share = static_cast<ui::Clickable *>(findNamed(dialog, "Share"));
+    REQUIRE(share != nullptr && share->enabled());
+    share->onClick();
+    pump();
+    REQUIRE(w.b.conversation(general).messages.size() == before + 1);
+    CHECK_STR(w.b.conversation(general).messages.back().text, w.fb.fileForLink.permalink);
+}
+
+TEST("Slack deep links reject malformed IDs, hosts and timestamps") {
+    using Kind = shell::SlackDeepLink::Kind;
+    CHECK(shell::parseSlackDeepLink("slack://unknown?team=T0123").kind == Kind::Workspace);
+    CHECK(shell::parseSlackDeepLink("slack://channel?id=%430123").id == "C0123");
+    CHECK(shell::parseSlackDeepLink("slack://file?team=T0123&id=F1%2Fbad").kind == Kind::None);
+    CHECK(
+        shell::parseSlackDeepLink("https://app.slack.com.evil.test/client/T0123/C0123").kind ==
+        Kind::None
+    );
+    CHECK(
+        shell::parseSlackDeepLink("https://example.slack.com/archives/C0123/p999999999999123456")
+            .kind == Kind::None
+    );
+    CHECK(
+        shell::parseSlackDeepLink("https://second.slack.com.example/files/U1/F1/a").kind ==
+        Kind::None
+    );
+    CHECK(
+        shell::parseSlackDeepLink("https://second.slack.com/files/U1/F1%2Fother/a").kind ==
+        Kind::None
+    );
+    const auto teamFile = shell::parseSlackDeepLink("https://app.slack.com/files/T0123/F0123/name");
+    CHECK(teamFile.kind == Kind::File);
+    CHECK_STR(teamFile.team, "T0123");
+    const auto web = shell::parseSlackDeepLink(
+        "https://app.slack.com/client/T0123/C0123/p1786008939071009?thread_ts=1786008933.000000"
+    );
+    CHECK(web.kind == Kind::Conversation);
+    CHECK_STR(web.team, "T0123");
+    CHECK(web.message == 1786008939071009);
+    CHECK(web.thread == 1786008933000000);
 }
 
 TEST("workspaces: the presence mode and real input reach every running workspace") {
@@ -5570,6 +6386,9 @@ TEST("reminders: the due notification names the place; its click opens the messa
     w.sh->open(a.findConversation("C0DESIGN"));
     pump();
     const Message &m = a.conversation(general).messages.front();
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts target = m.ts;
+#endif
     a.setSavedItem(general, m.ts, true, 1);
     a.setSavedPreview(general, m.ts, &m);
     const uint64_t before = lastNotification(nullptr);
@@ -5587,6 +6406,10 @@ TEST("reminders: the due notification names the place; its click opens the messa
     w.sh->handleAppEvent(e);
     pump();
     CHECK(w.sh->current() == general);
+#ifdef MSGA_HAVE_MESSAGES
+    auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
+    CHECK(until([&] { return showsJump(list, target); }));
+#endif
     // Without a preview: the stand-in sentence.
     a.setSavedItem(general, m.ts, false);
     a.setSavedItem(general, m.ts + 1, true, 1);
@@ -5694,7 +6517,7 @@ TEST("workspace icon: a picture that can't be saved keeps the dialog open and sa
     // The picture is checked by decoding it on the worker.
     REQUIRE(until([&] { return h.ctx.images.pending() == 0; }));
     pump();
-    std::function<ui::View *(ui::View *)> saveBtn = [&](ui::View *v) -> ui::View * {
+    prim::Fn<ui::View *(ui::View *)> saveBtn = [&](ui::View *v) -> ui::View * {
         if (v->accessibleName() == "Save")
             return v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -5726,6 +6549,8 @@ TEST("quit: an app-level quit request (Cmd+Q, the Dock's Quit) quits like the tr
 }
 
 TEST("title bar: controls take their presses, empty space drags the window") {
+    if (!app().platform().hasWindows())
+        return; // a single surface has no title strip ("title strip" case)
     Harness h;
     using H                   = plat::HitArea;
     shell::ConvHeader &hd     = h.sh->header();
@@ -5742,7 +6567,7 @@ TEST("title bar: controls take their presses, empty space drags the window") {
     CHECK(at({400, 20}) == H::Caption); // empty header space
     CHECK(at({600, 2}) == H::Caption);  // its edges too: AppKit resizes from its own zone
     CHECK(at({2, 20}) == H::Caption);
-    CHECK(at({2, 300}) == H::ResizeLeft);
+    CHECK(at({2, 300}) == H::Client); // AppKit's edge zone takes resize presses first
     // Settings blocks the header's actions; its backdrop still drags.
     h.sh->openSettings();
     pump();

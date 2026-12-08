@@ -7,7 +7,7 @@
 #include "ui/ui.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -89,7 +89,7 @@ public:
     // The empty state shown instead of the list ("" while there are results).
     std::string                        emptyText() const;
     // A pick in another workspace's tab: switch there, then open it.
-    std::function<void(const std::string &key, model::ConvRef conv)> onChooseIn;
+    prim::Fn<void(const std::string &key, model::ConvRef conv)> onChooseIn;
 
     // Matches with their scores, in the tab's order (best first once ranked).
     using Scored = std::vector<std::pair<double, model::ConvRef>>;

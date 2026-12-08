@@ -40,7 +40,7 @@
 #include "net/net.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -62,9 +62,9 @@ public:
     // from inside a callback.
     struct Sink {
         // An events_api envelope's payload: team_id, authorizations, event…
-        std::function<void(const json::Value &payload)> event;
-        std::function<void()>                           reconnected;
-        std::function<void(int otherConnections)>       contended;
+        prim::Fn<void(const json::Value &payload)> event;
+        prim::Fn<void()>                           reconnected;
+        prim::Fn<void(int otherConnections)>       contended;
     };
     using SinkId = uint32_t;
     SinkId addSink(Sink sink);

@@ -6,7 +6,7 @@
 
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,7 +24,7 @@ class PickerList final : public ui::Popup {
 public:
     // `labels`: one per row. `onPick(i)` runs on a click on row i (the
     // owner closes the list).
-    PickerList(std::vector<std::string> labels, std::function<void(size_t)> onPick);
+    PickerList(std::vector<std::string> labels, prim::Fn<void(size_t)> onPick);
     ~PickerList() override;
 
     ui::SizeF measureContent(float, float) override;
@@ -42,14 +42,14 @@ public:
     // The owner's search field keys: Up/Down step; Escape asks `close`
     // when there is one (none: Escape goes on, the forward dialog closes
     // with its list). True when the key was the list's.
-    bool handleKey(const ui::Event &e, const std::function<void()> &close);
+    bool handleKey(const ui::Event &e, const prim::Fn<void()> &close);
 
 private:
     float rowH() const;
     int   rowAt(float y) const;
 
     std::vector<std::string>                   _labels;
-    std::function<void(size_t)>                _onPick;
+    prim::Fn<void(size_t)>                     _onPick;
     std::vector<std::unique_ptr<text::Layout>> _lines; // by row, shaped as last painted
     std::vector<gfx::Color>                    _lineFg;
     float                                      _w = 300, _scroll = 0;

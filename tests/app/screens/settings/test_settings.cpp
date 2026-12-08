@@ -15,6 +15,7 @@
 #include "support/test.h"
 #include "base/time.h"
 #include "plat/testing.h"
+#include "screens/common/file_dialogs.h"
 #include "screens/settings/settings_dialog.h"
 #include "app/mrkdwn/markdown.h"
 #include "screens/shell/composer.h"
@@ -29,7 +30,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
+#include "prim/fn.h"
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -300,6 +301,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.quickReactions                     = 2;
     s.quickReactionNames                 = {"tada", "fire", "eyes"};
     s.lastAttachDir                      = "/tmp/pics";
+    s.downloadsDir                       = "/tmp/saved";
     s.provider("anthropic")->key         = "sk-ant-abcd1234";
     s.ai.push_back({"custom-1", "vLLM", "http://localhost:8000/v1", "", "qwen", ""});
     s.aiDefault = "custom-1";
@@ -351,6 +353,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     REQUIRE(r.quickReactionNames.size() == 3);
     CHECK_STR(r.quickReactionNames[1], "fire");
     CHECK_STR(r.lastAttachDir, "/tmp/pics");
+    CHECK_STR(r.downloadsDir, "/tmp/saved");
     REQUIRE(r.ai.size() == 3);
     CHECK_STR(r.provider("anthropic")->key, "sk-ant-abcd1234");
     CHECK(r.provider("openai") != nullptr);
@@ -533,17 +536,23 @@ TEST("settings: the pages and their sections, in order") {
           "250 MB",
           "Clear cache",
           "State",
-          "Clear state"}},
+          "Clear state",
+          "Downloads",
+          "Save dialogs open in this folder.",
+          "Change\xE2\x80\xA6"}},
         {SettingsDialog::Page::System,
          {"Version",
 #ifdef MSGA_SELF_UPDATE // built without it: no update checks
           "Check for updates automatically",
           "Check for updates",
 #endif
+#ifndef __APPLE__ // macOS minimizes to the Dock; the tray is the menu bar's
           "Window",
           "Use tray",
-#ifndef __APPLE__ // macOS minimizes to the Dock
           "Minimize to tray",
+#else
+          "Menu bar",
+          "Keep msga in the menu bar",
 #endif
           "Presence",
           "Slack connection",
@@ -767,11 +776,12 @@ TEST("settings: Appearance changes wait for Save, which applies them and closes"
     lang->onChange(2); // 日本語
     pump();
     CHECK_STR(d.draft().language, "ja");
-    // Nothing applied or saved yet.
+    // Nothing applied or saved yet, but for the font size: it applies at
+    // once, like the menu bar's View → Font size.
     CHECK_STR(base::dateLanguage(), "en");
-    CHECK(h.settings.fontSize == 1);
+    CHECK(h.settings.fontSize == 2);
+    CHECK(app().userTextScale() > 1.1f);
     CHECK_FALSE(h.settings.use24h);
-    CHECK(app().userTextScale() == 1.f);
     // The draft survives switching pages.
     d.showPage(SettingsDialog::Page::About);
     pump();
@@ -1208,6 +1218,54 @@ TEST("settings: AI providers connect through the inline editor") {
     file::remove(path);
 }
 
+TEST("settings: Storage → Downloads picks the folder save dialogs open in") {
+    const std::string path = testPath();
+    file::remove(path);
+    const std::string dir    = base::test::makeTempDir("msga-settings-dl-");
+    const std::string system = app().platform().standardDir(plat::StandardDir::Downloads);
+    Harness           h(path);
+    SettingsDialog   &d = h.open();
+    d.showPage(SettingsDialog::Page::Storage);
+    pump();
+    // The system's folder until one is chosen; nothing to reset.
+    CHECK(d.find("Use default") == nullptr); // hidden
+    if (!system.empty())
+        CHECK(d.find(system.c_str()) != nullptr);
+
+    REQUIRE(hooks().fileDialogRespond({dir}));
+    h.click(d.find("Change\xE2\x80\xA6"));
+    pump();
+    plat::FileDialogDesc fd;
+    REQUIRE(hooks().lastFileDialog(&fd));
+    CHECK(fd.mode == plat::FileDialogDesc::Mode::PickFolder);
+    CHECK_STR(h.settings.downloadsDir, dir);
+    CHECK(d.find(dir.c_str()) != nullptr);
+    ui::View *reset = d.find("Use default");
+    REQUIRE(reset != nullptr);
+    CHECK_STR(h.saved().downloadsDir, dir);
+    CHECK_STR(screens::downloadsFolder(h.ctx), dir);
+    // A file's Save starts there.
+    REQUIRE(hooks().fileDialogRespond({}));
+    screens::saveFile(h.ctx, "a.txt", [](std::string) {});
+    pump();
+    REQUIRE(hooks().lastFileDialog(&fd));
+    CHECK_STR(fd.initialDir, dir);
+
+    // A cancelled pick changes nothing.
+    REQUIRE(hooks().fileDialogRespond({}));
+    h.click(d.find("Change\xE2\x80\xA6"));
+    pump();
+    CHECK_STR(h.settings.downloadsDir, dir);
+
+    h.click(reset);
+    CHECK(h.settings.downloadsDir.empty());
+    CHECK(d.find("Use default") == nullptr);
+    CHECK_STR(h.saved().downloadsDir, "");
+    CHECK_STR(screens::downloadsFolder(h.ctx), system);
+    file::remove(dir);
+    file::remove(path);
+}
+
 TEST("settings: System and Storage controls persist at once") {
     const std::string path = testPath();
     file::remove(path);
@@ -1230,9 +1288,11 @@ TEST("settings: System and Storage controls persist at once") {
     CHECK(minimize->enabled());
     CHECK(minimize->checked());
 #else
-    h.click(d.find("Use tray"));
+    CHECK(d.find("Use tray") == nullptr); // the menu bar's wording instead
+    h.click(d.find("Keep msga in the menu bar"));
     CHECK_FALSE(h.settings.useTray);
-    h.click(d.find("Use tray"));
+    h.click(d.find("Keep msga in the menu bar"));
+    CHECK(h.settings.useTray);
 #endif
     h.click(d.find("Leave my presence to the official Slack apps"));
     CHECK(h.settings.presence == 2);
@@ -1249,9 +1309,9 @@ TEST("settings: System and Storage controls persist at once") {
     h.click(gif->eye());
     CHECK_FALSE(gif->masked());
     gif->setText("  giphy-key ");
-    ui::View                       *save = nullptr;
+    ui::View                  *save = nullptr;
     // The GIF picker's Save is the last "Save" on the page.
-    std::function<void(ui::View *)> walk = [&](ui::View *v) {
+    prim::Fn<void(ui::View *)> walk = [&](ui::View *v) {
         if (v->visible() && v->accessibleName() == "Save")
             save = v;
         for (size_t i = 0; i < v->childCount(); ++i)
@@ -1337,7 +1397,7 @@ TEST("settings: Send with Ctrl+Enter makes Enter a new line") {
 }
 
 namespace {
-bool until(const std::function<bool()> &done, int ms = 10000) {
+bool until(const prim::Fn<bool()> &done, int ms = 10000) {
     const double end = app().nowMs() + ms;
     while (!done()) {
         if (app().nowMs() > end)

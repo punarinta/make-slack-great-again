@@ -1097,6 +1097,23 @@ TEST("transcript: files sent to a session ride the prompt as mentions") {
     CHECK(file::exists(notes));
     CHECK_STR(cacheUpload(dir + "/in/shot.png"), shot);
     CHECK(cacheUpload(dir + "/in/missing.png").empty());
+    // A macOS screenshot's name has U+202F before "am": the copy's is a
+    // plain space, so the path still leads to it when copied back as text.
+    REQUIRE(
+        file::writeAtomic(
+            dir + "/in/Shot 9.43\xE2\x80\xAF"
+                  "am.png",
+            "shot"
+        )
+    );
+    const std::string am = cacheUpload(
+        dir + "/in/Shot 9.43\xE2\x80\xAF"
+              "am.png"
+    );
+    CHECK(str::endsWith(am, "/Shot 9.43 am.png"));
+    CHECK(file::exists(am));
+    // Other characters stay as they were, a broken byte too.
+    CHECK_STR(plainSpaces("caf\xC3\xA9\xC2\xA0x\xE3\x80\x80y\xFFz"), "caf\xC3\xA9 x y\xFFz");
 
     // Mentions first — typed live, one ending the prompt would lose the Enter to
     // the completion list — a path with spaces quoted.

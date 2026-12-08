@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include "prim/fn.h"
 
 namespace fake {
 
@@ -24,7 +25,7 @@ void FakeBackend::setFixture(std::string path, int64_t nowSecs) {
     _now  = nowSecs;
 }
 
-void FakeBackend::later(int ms, std::function<void()> fn) {
+void FakeBackend::later(int ms, prim::Fn<void()> fn) {
     _timers.after(ms, std::move(fn));
 }
 
@@ -143,6 +144,18 @@ void FakeBackend::markThreadRead(ConvRef conv, Ts root, Ts ts) {
     cursor     = std::max(cursor, ts);
     publishUnreadThreads();
     _store.threadRead(conv, root, ts);
+}
+
+void FakeBackend::markAllThreadsRead(prim::Fn<void(bool ok)> done) {
+    for (ThreadRead &r : _threadRead)
+        if (const std::vector<model::Message> *replies = _store.replies(r.conv, r.root);
+            replies && !replies->empty() && replies->back().ts > r.read) {
+            r.read = replies->back().ts;
+            _store.threadRead(r.conv, r.root, r.read);
+        }
+    publishUnreadThreads();
+    if (done)
+        done(true);
 }
 
 bool FakeBackend::canMarkThreadUnread(ConvRef conv, Ts root) const {
@@ -399,7 +412,7 @@ void FakeBackend::leave(ConvRef conv) {
     setConvFlag(conv, ConvFlag::Member, 0);
 }
 
-void FakeBackend::openDm(model::UserRef user, std::function<void(ConvRef)> done) {
+void FakeBackend::openDm(model::UserRef user, prim::Fn<void(ConvRef)> done) {
     later(kReadLatencyMs, [this, user, done = std::move(done)] {
         ConvRef found = model::kNoConv;
         if (user < _store.userCount()) {
@@ -427,7 +440,7 @@ void FakeBackend::openDm(model::UserRef user, std::function<void(ConvRef)> done)
 }
 
 void FakeBackend::openDmGroup(
-    const std::vector<model::UserRef> &users, std::function<void(ConvRef)> done
+    const std::vector<model::UserRef> &users, prim::Fn<void(ConvRef)> done
 ) {
     std::vector<model::UserRef> members;
     for (model::UserRef u : users)
@@ -559,7 +572,7 @@ void FakeBackend::loadBookmarks(ConvRef conv, BookmarksDone done) {
 }
 
 void FakeBackend::lookUpWorkflow(
-    const std::string &trigger, std::function<void(model::WorkflowLink)> done
+    const std::string &trigger, prim::Fn<void(model::WorkflowLink)> done
 ) {
     const Workflow     *w = _fx.workflow(trigger);
     model::WorkflowLink l = w ? w->link : model::WorkflowLink{trigger, {}, {}};
@@ -593,9 +606,7 @@ void FakeBackend::startWorkflow(ConvRef conv, const std::string &trigger, FormDo
 }
 
 void FakeBackend::submitForm(
-    const model::Form              &form,
-    std::vector<model::FormAnswer>  answers,
-    std::function<void(FormResult)> done
+    const model::Form &form, std::vector<model::FormAnswer> answers, prim::Fn<void(FormResult)> done
 ) {
     ConvRef     conv = model::kNoConv;
     std::string by;
@@ -683,7 +694,7 @@ int64_t FakeBackend::nowSecs() const {
     return _now ? _now : Backend::nowSecs();
 }
 
-void FakeBackend::loadMyProfile(std::function<void(MyProfile)> done) {
+void FakeBackend::loadMyProfile(prim::Fn<void(MyProfile)> done) {
     later(kReadLatencyMs, [this, done = std::move(done)] {
         const model::User &me = _store.user(_store.me);
         if (done)
@@ -723,7 +734,7 @@ void FakeBackend::setPhoto(std::string path, Done done) {
     });
 }
 
-void FakeBackend::searchGifs(std::string, std::function<void(std::vector<Gif>)> done) {
+void FakeBackend::searchGifs(std::string, prim::Fn<void(std::vector<Gif>)> done) {
     std::vector<Gif>            gifs;
     std::vector<file::DirEntry> entries;
     const std::string           dir = _fx.gifDir;
@@ -758,7 +769,7 @@ void FakeBackend::userTyping(ConvRef, Ts) {
     // Nobody is watching the fake workspace type.
 }
 
-void FakeBackend::search(std::string query, std::function<void(std::vector<SearchHit>)> done) {
+void FakeBackend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
     std::vector<SearchHit> hits;
     // Trimmed, case-insensitive substring over the rendered text (so a query
     // never matches markup like "<@U…>").

@@ -9,6 +9,7 @@
 #include "screens/shell/shell_text.h"
 
 #include <memory>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -48,7 +49,7 @@ std::string friendlyBrowserError(const std::string &reason) {
 }
 
 // A link button: link-coloured text that acts on a click.
-Label *linkButton(View *parent, std::string text, std::function<void()> fn) {
+Label *linkButton(View *parent, std::string text, prim::Fn<void()> fn) {
     text::Style st = pxFont(13, text::Weight::Regular, themed(C::FormLink));
     st.linkId      = 1;
     st.underline   = true;
@@ -318,7 +319,7 @@ private:
 class MattermostSignInDialog final : public Dialog {
 public:
     MattermostSignInDialog(
-        net::Client &client, std::function<void(std::vector<mattermost::Credentials>)> added
+        net::Client &client, prim::Fn<void(std::vector<mattermost::Credentials>)> added
     )
         : Dialog(tr("Add Mattermost server"), 560), _client(client), _added(std::move(added)) {
         View *c = content();
@@ -436,8 +437,8 @@ private:
         _status->setVisible(!msg.empty());
     }
 
-    net::Client                                              &_client;
-    std::function<void(std::vector<mattermost::Credentials>)> _added;
+    net::Client                                         &_client;
+    prim::Fn<void(std::vector<mattermost::Credentials>)> _added;
     TextField *_server = nullptr, *_login = nullptr, *_password = nullptr, *_mfa = nullptr,
               *_token                = nullptr;
     Label                *_tokenLink = nullptr, *_status = nullptr;
@@ -451,10 +452,10 @@ private:
 
 #ifdef MSGA_MULTIBACKEND
 Popup *showMattermostSignInDialog(
-    screens::Context                                         &ctx,
-    Window                                                   &w,
-    net::Client                                              &client,
-    std::function<void(std::vector<mattermost::Credentials>)> added
+    screens::Context                                    &ctx,
+    Window                                              &w,
+    net::Client                                         &client,
+    prim::Fn<void(std::vector<mattermost::Credentials>)> added
 ) {
     (void)ctx;
     auto  d   = std::make_unique<MattermostSignInDialog>(client, std::move(added));

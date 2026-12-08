@@ -15,7 +15,7 @@
 #include "support/test.h"
 
 #include <cstdio>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -197,9 +197,8 @@ public:
         ++watches;
         turn = std::move(t);
     }
-    void agentSessionMovedOn(
-        const std::string &, const std::string &, std::function<void(bool)> d
-    ) override {
+    void
+    agentSessionMovedOn(const std::string &, const std::string &, prim::Fn<void(bool)> d) override {
         const bool m = movedOn;
         _app.post([d, m] { d(m); });
     }
@@ -305,7 +304,7 @@ struct Rig {
         agents->started = nullptr;
         open();
     }
-    bool wait(const std::function<bool()> &pred, int ms = 3000) {
+    bool wait(const prim::Fn<bool()> &pred, int ms = 3000) {
         const int64_t end = base::monotonicMs() + ms;
         while (!pred()) {
             if (base::monotonicMs() > end)

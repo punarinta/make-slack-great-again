@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace slack {
 
@@ -138,10 +139,10 @@ int parseDndMinutes(std::string_view args) {
 // is going), a failure is logged and `done` hears it; on ok, onOk(doc) runs
 // first, then done(true).
 void SlackBackend::api(
-    std::string_view                            method,
-    std::string                                 form,
-    std::function<void(const json::Document &)> onOk,
-    Done                                        done
+    std::string_view                       method,
+    std::string                            form,
+    prim::Fn<void(const json::Document &)> onOk,
+    Done                                   done
 ) {
     api(method,
         std::move(form),
@@ -205,9 +206,9 @@ struct SlackBackend::Write {
     model::Store      &store() { return b._store; }
     const std::string &meId() { return store().user(store().me).id; }
 
-    void later(int ms, std::function<void()> fn) { timers.after(ms, std::move(fn)); }
+    void later(int ms, prim::Fn<void()> fn) { timers.after(ms, std::move(fn)); }
     // `done` later, never from inside the call (the Backend contract).
-    void post(std::function<void()> fn) { model::postWhileAlive(b._app, b._alive, std::move(fn)); }
+    void post(prim::Fn<void()> fn) { model::postWhileAlive(b._app, b._alive, std::move(fn)); }
     // `done` answered later with `args`, without a call (nothing to do, or
     // refused here); a null one is never called.
     template <class Fn, class... Args>
@@ -219,7 +220,7 @@ struct SlackBackend::Write {
     // A request outside the form-encoded Web API (an upload's bytes, a
     // multipart photo, a file's bytes), on the transfer pool: the backend's
     // destructor cancels it.
-    void raw(net::Request req, std::function<void(net::Response)> done) {
+    void raw(net::Request req, prim::Fn<void(net::Response)> done) {
         b.transfers().send(std::move(req), std::move(done));
     }
 
@@ -230,10 +231,7 @@ struct SlackBackend::Write {
     // so a lost connection, a gateway page or a 429 is retried with backoff
     // instead of landing only locally.
     void write(
-        std::string_view      method,
-        std::string           form,
-        std::function<void()> undo,
-        const char           *fine = nullptr
+        std::string_view method, std::string form, prim::Fn<void()> undo, const char *fine = nullptr
     ) {
         b.readCall(
             std::string(method),
@@ -1180,8 +1178,7 @@ struct SlackBackend::Write {
     }
 
     // users.profile.set with a JSON profile; `apply` patches my User on success.
-    void
-    setProfile(const json::Writer &profile, std::function<void(model::User &)> apply, Done done) {
+    void setProfile(const json::Writer &profile, prim::Fn<void(model::User &)> apply, Done done) {
         b.api(
             "users.profile.set",
             net::formEncode({{"profile", profile.str()}}),
@@ -1829,10 +1826,15 @@ void SlackBackend::leave(ConvRef conv) {
         c.starred = false; // Slack drops a left channel from Starred too
     });
     // A DM or group DM is closed, not left (conversations.leave refuses IMs).
+    const bool direct = _store.conversation(conv).isDirect();
+    if (direct)
+        closedHere(conv, true);
     _write->write(
-        _store.conversation(conv).isDirect() ? "conversations.close" : "conversations.leave",
+        direct ? "conversations.close" : "conversations.leave",
         net::formEncode({{"channel", convId(conv)}}),
-        [this, conv, wasStarred] {
+        [this, conv, wasStarred, direct] {
+            if (direct)
+                closedHere(conv, false);
             _store.updateConversation(conv, [wasStarred](model::Conversation &c) {
                 c.member  = true;
                 c.starred = wasStarred;
@@ -1841,7 +1843,7 @@ void SlackBackend::leave(ConvRef conv) {
     );
 }
 
-void SlackBackend::openDm(model::UserRef user, std::function<void(ConvRef)> done) {
+void SlackBackend::openDm(model::UserRef user, prim::Fn<void(ConvRef)> done) {
     if (user >= _store.userCount()) {
         _write->answer(std::move(done), model::kNoConv);
         return;
@@ -1863,7 +1865,7 @@ void SlackBackend::openDm(model::UserRef user, std::function<void(ConvRef)> done
 }
 
 void SlackBackend::openConversation(
-    std::string users, model::Conversation fresh, std::function<void(ConvRef)> done
+    std::string users, model::Conversation fresh, prim::Fn<void(ConvRef)> done
 ) {
     api("conversations.open",
         net::formEncode({{"users", users}}),
@@ -1902,7 +1904,7 @@ void SlackBackend::openConversation(
 // mpdm, or answers the one that already exists (Slack keeps one per set).
 // Me is never in the list; a single person is a DM.
 void SlackBackend::openDmGroup(
-    const std::vector<model::UserRef> &users, std::function<void(ConvRef)> done
+    const std::vector<model::UserRef> &users, prim::Fn<void(ConvRef)> done
 ) {
     std::vector<model::UserRef> members;
     for (model::UserRef u : users)
@@ -2067,7 +2069,7 @@ void SlackBackend::setStatus(std::string emoji, std::string text, int64_t expiry
     );
 }
 
-void SlackBackend::loadMyProfile(std::function<void(MyProfile)> done) {
+void SlackBackend::loadMyProfile(prim::Fn<void(MyProfile)> done) {
     api("users.profile.get",
         {},
         [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
@@ -2182,7 +2184,7 @@ void SlackBackend::setPhoto(std::string path, Done done) {
 
 // ── Search ──────────────────────────────────────────────────────────────────
 
-void SlackBackend::search(std::string query, std::function<void(std::vector<SearchHit>)> done) {
+void SlackBackend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
     // The contract is newest first, hence the timestamp sort (msga took
     // Slack's default "score" order).
     api("search.messages",
@@ -2246,9 +2248,20 @@ void SlackBackend::loadBookmarks(ConvRef conv, BookmarksDone done) {
         });
 }
 
-void SlackBackend::loadConversationFiles(
-    ConvRef conv, int page, std::function<void(FilesPage)> done
-) {
+void SlackBackend::loadFile(const std::string &id, FileDone done) {
+    api("files.info",
+        net::formEncode({{"file", id}}),
+        [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (!done || err == "cancelled")
+                return;
+            model::File file;
+            if (err.empty())
+                file = mapjson::toSharedFile(doc.root()["file"], _store).file;
+            done(std::move(file), err);
+        });
+}
+
+void SlackBackend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesPage)> done) {
     const std::string &id = convId(conv);
     if (id.empty()) {
         if (done)
@@ -2323,7 +2336,7 @@ std::string markdownContent(std::string_view markdown) {
 
 } // namespace
 
-void SlackBackend::loadChannelCanvas(ConvRef conv, std::function<void(std::string)> done) {
+void SlackBackend::loadChannelCanvas(ConvRef conv, prim::Fn<void(std::string)> done) {
     const std::string &id = convId(conv);
     if (id.empty()) {
         _write->answer(std::move(done), std::string());
@@ -2721,7 +2734,7 @@ void SlackBackend::pressButton(ConvRef conv, Ts ts, const std::string &buttonId,
 
 // ── The account's Slack theme ───────────────────────────────────────────────
 
-void SlackBackend::loadSidebarTheme(std::function<void(SidebarTheme, std::string)> done) {
+void SlackBackend::loadSidebarTheme(prim::Fn<void(SidebarTheme, std::string)> done) {
     if (!_creds.sessionAuth()) {
         _write->answer(std::move(done), SidebarTheme(), "not_supported");
         return;

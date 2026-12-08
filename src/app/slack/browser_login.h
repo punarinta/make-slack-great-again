@@ -24,7 +24,7 @@
 #include "base/process.h"
 #include "net/net.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -47,19 +47,19 @@ public:
     // address). On failure cookie is "" and error one of no_browser,
     // launch_failed, no_devtools, cdp_failed, cancelled, timeout.
     using Done =
-        std::function<void(std::string cookie, std::vector<TeamSession> teams, std::string error)>;
+        prim::Fn<void(std::string cookie, std::vector<TeamSession> teams, std::string error)>;
 
     BrowserLogin(plat::App &app, net::Client &client);
     ~BrowserLogin(); // aborts: closes the browser, wipes the profile; no callback
 
     // done runs exactly once (later, on the UI thread).
-    void start(std::function<void(std::string)> progress, Done done);
+    void start(prim::Fn<void(std::string)> progress, Done done);
 
     // ── Pure helpers (tests) ────────────────────────────────────────────────
     static std::string parseDebuggerUrl(std::string_view jsonVersion);
 
 private:
-    using Handler = std::function<void(const json::Value &result, bool ok)>;
+    using Handler = prim::Fn<void(const json::Value &result, bool ok)>;
 
     void probe();
     void openCdp(const std::string &wsUrl);
@@ -95,7 +95,7 @@ private:
     std::unordered_map<std::string, std::string> _pageSessions; // target id → session
     std::unordered_map<int, Handler>             _pending;      // CDP id → continuation
     int                                          _nextId = 1;
-    std::function<void(std::string)>             _progress;
+    prim::Fn<void(std::string)>                  _progress;
     Done                                         _onDone;
 };
 

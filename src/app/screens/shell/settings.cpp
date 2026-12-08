@@ -77,6 +77,7 @@ const struct {
     {"quickReactions", &Settings::quickReactions, 0, 2},
     {"notifyLevel", &Settings::notifyLevel, 0, 1},
     {"badgeLevel", &Settings::badgeLevel, 0, 1},
+    {"railDotLevel", &Settings::railDotLevel, 0, 1},
     {"cacheLimitMb", &Settings::cacheLimitMb, 50, 10240},
     {"presence", &Settings::presence, 0, 2},
     {"emojiSkinTone", &Settings::emojiSkinTone, 0, 6},
@@ -102,6 +103,7 @@ const struct {
     {"giphyKey", &Settings::giphyKey, "gif/giphy/apiKey"},
     {"claudeLastDir", &Settings::claudeLastDir},
     {"lastAttachDir", &Settings::lastAttachDir},
+    {"downloadsDir", &Settings::downloadsDir},
 };
 
 // Lists of strings (JSON arrays).

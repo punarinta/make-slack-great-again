@@ -17,7 +17,7 @@
 #include "screens/shell/swipe_nav.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -70,14 +70,18 @@ public:
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
     // sidebar and the conversation.
-    void                                   setSignedIn(bool on);
-    bool                                   signedIn() const { return _signedIn; }
+    void                                  setSignedIn(bool on);
+    bool                                  signedIn() const { return _signedIn; }
     // The rail's "+" and "Log in to workspace";
     // `anchor` is where the service menu opens (window coordinates).
-    std::function<void(ui::PointF anchor)> onAddWorkspace;
+    prim::Fn<void(ui::PointF anchor)>     onAddWorkspace;
+    // The services Add workspace offers (the accounts controller's ids), and
+    // one chosen from the macOS app menu's Add workspace submenu.
+    prim::Fn<std::vector<ui::MenuItem>()> addChoices;
+    prim::Fn<void(int id)>                onAddService;
     // The workspace's name, icon or URL changed (signed in, switched): the
     // rail tile, the tray menu and the header follow.
-    void                                   workspaceChanged();
+    void                                  workspaceChanged();
     // The rail: every signed-in workspace, in the
     // saved order, and the one the Store holds ("" when signed out). The
     // active tile shows the Store's name and icon; the others these.
@@ -95,15 +99,15 @@ public:
     ui::View                     *workspaceTile(const std::string &key) const; // tests
     int workspaceDot(const std::string &key) const; // tests: its tile's dot (0, 1 blue, 2 red)
     // A click on a tile or its tray item, and a drop that reordered the rail.
-    std::function<void(const std::string &key)>               onSwitchWorkspace;
-    std::function<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
+    prim::Fn<void(const std::string &key)>               onSwitchWorkspace;
+    prim::Fn<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
     // Settings → System → Slack connection (the accounts controller's).
-    std::function<void()> onImportSlackSession, onConvertToSession;
-    std::function<int()>  oauthSlackWorkspaces;
+    prim::Fn<void()>                                     onImportSlackSession, onConvertToSession;
+    prim::Fn<int()>                                      oauthSlackWorkspaces;
     // Settings → System → Claude Code → "Runs on" (the accounts controller's;
     // see SettingsDialog::Hooks).
-    std::function<bool(std::string *destination, std::string *msga)>             claudeHost;
-    std::function<void(const std::string &destination, const std::string &msga)> setClaudeHost;
+    prim::Fn<bool(std::string *destination, std::string *msga)>             claudeHost;
+    prim::Fn<void(const std::string &destination, const std::string &msga)> setClaudeHost;
     // Every running workspace: the accounts
     // controller attaches each signed-in workspace's Store and Backend while
     // it runs, open or in the background. Its new messages notify (the title
@@ -148,6 +152,8 @@ public:
     void               showError(const std::string &message);
     void               hideError();                                 // its close button
     ui::Label         *errorBanner() const { return _errorBanner; } // tests
+    // tests: the title strip shows (not on a single surface, PEOS)
+    bool               titleStripShown() const { return titleBarHeight() > 0; }
     // The parallel-usage banner: the same app keys run on another device and
     // keep interrupting the realtime connection. Stays until closed.
     void               showParallelUsage();
@@ -277,6 +283,11 @@ public:
     // …on its AI assistance page (the Summarize notice's "Open settings").
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
+    // Settings opens in a window of its own (macOS: main sets it) instead
+    // of over the main window, which stays in use meanwhile. Set before the
+    // first openSettings().
+    bool                      settingsInWindow = false;
+    ui::Window               *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
     // ends the first-load state (waiting()).
@@ -287,6 +298,7 @@ public:
     // until the conversations arrive. On while signed in with none yet.
     bool waiting() const { return _waiting; }
     // App-level plat events: tray, notification clicks, second instances.
+    bool openSlackLink(const std::string &url);
     void handleAppEvent(const plat::Event &e);
 
     Sidebar                    &sidebar() { return *_sidebar; }
@@ -336,13 +348,13 @@ public:
     void                        saveSettingsSoon();
     // Shows and raises the window, un-hiding and un-minimising it (tray
     // clicks, notification clicks, second instances).
-    void                  restore(const std::string &activationToken = {}, bool inPlace = false);
+    void             restore(const std::string &activationToken = {}, bool inPlace = false);
     // The main window shows: not hidden to the tray, not minimised (where
     // the OS says). Every running backend hears it (Backend::setWindowVisible).
-    bool                  windowVisible() const { return _windowVisible; }
+    bool             windowVisible() const { return _windowVisible; }
     // Tray "Quit": saves state, then onQuit.
-    void                  quit();
-    std::function<void()> onQuit;
+    void             quit();
+    prim::Fn<void()> onQuit;
 
     // Quit, then the same executable starts again with
     // restartArgs (base::relaunchOnExit) — an applied update, Slack app keys.
@@ -356,7 +368,18 @@ public:
 #endif
 
 private:
+    void        openSlackFile(const std::string &id, bool share);
+    // Holds p as _forward until it closes (detachWorkspace closes it).
+    void        trackForward(ui::Popup *p);
+    std::string _pendingSlackLink;
+    void        cancelMessageJump();
+    uint64_t    _messageJump = 0;
+#ifdef MSGA_HAVE_MESSAGES
+    void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
+#endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
+    // Settings on that page: an open one turns to it (and comes forward).
+    void        openSettingsPage(uint8_t page);
     void        buildTitleBar(ui::View *parent);
     void        buildRail(ui::View *parent);
     void        buildMain(ui::View *parent, bool flushEdges);
@@ -409,9 +432,9 @@ private:
     // The first of `paths` with a picture, for an OS notification, to `fn`:
     // at once when decoded already (or there is none to wait for), else once
     // the worker has decoded it.
-    void notificationImage(std::vector<std::string> paths, std::function<void(plat::Image)> fn);
-    std::string        workspaceIconFor(const model::Store &st) const;
-    uint64_t           post(const plat::Notification &n);
+    void        notificationImage(std::vector<std::string> paths, prim::Fn<void(plat::Image)> fn);
+    std::string workspaceIconFor(const model::Store &st) const;
+    uint64_t    post(const plat::Notification &n);
     model::NotifyLevel defaultLevel() const; // Settings → Notifications: All or Mentions
     model::NotifyLevel effectiveLevel(const model::Conversation &c) const;
 
@@ -427,17 +450,36 @@ private:
     struct Running; // an attached workspace
     Running   *findRunning(const std::string &key);
     // Every running workspace's backend, else (none attached) the slot's own.
-    void       eachBackend(const std::function<void(model::Backend &)> &fn);
+    void       eachBackend(prim::FnRef<void(model::Backend &)> fn);
     void       refreshTrayIcon(int mentions, bool unread);
     void       rebuildTrayMenu();
     void       resetWindowGeometry();
     uint64_t   _fitMonitor = 0; // the monitor the window was last fitted on
     ui::Popup *topDialog() const;
     bool       removeIdleSession(const ui::Event &e); // the window's key filter
+    bool       moveInSidebar(const ui::Event &e);     // the key filter too
     void       typeIntoComposer(const ui::Event &e);  // the key filter too
     bool       navInput(const plat::Event &e);        // the window's input filter
     // A workspace's tray item is kTrayWorkspace + its index on the rail.
     enum : uint32_t { kTraySettings = 1, kTrayResetSize, kTrayQuit, kTrayWorkspace = 100 };
+    // The macOS menu bar's own items: the app menu's, View → Font size
+    // (kAppMenuFontSize + Settings::fontSize), then Help's.
+    enum : uint32_t {
+        kAppMenuAddWorkspace = 1,
+        kAppMenuFontSize     = 10,
+        kAppMenuShortcuts    = 20,
+        kAppMenuCheckUpdates,
+        kAppMenuWebsite,
+        kAppMenuAddService = 100, // + the service's id (addChoices)
+    };
+    void       rebuildAppMenu();      // Add workspace: a submenu of the services
+    void       rebuildMenuBar();      // View → Font size (its tick on the current size), Help
+    void       showShortcutsDialog(); // Help → Keyboard shortcuts
+    ui::Popup *_shortcutsDlg = nullptr;
+#ifdef MSGA_SELF_UPDATE
+    void checkForUpdates(); // Help → Check for updates: Settings' System page shows it
+#endif
+    void          setFontSize(int size); // from the menu: applied, saved and shown at once
     void          showWorkspaceMenu(const std::string &key, ui::PointF at);
     // Switch to the i-th workspace on the rail (0-based), as Cmd/Ctrl+1..9 do;
     // a no-op when the rail has no such tile or it is already open, and
@@ -488,8 +530,7 @@ private:
     // _notified) so it's never reused across a restart -- a backend only
     // knows about requests from its own run, so we own uniqueness instead.
     uint64_t      nextNotifyId();
-    void
-    showSampleNotification(plat::Notification n, std::function<void(const std::string &)> result);
+    void showSampleNotification(plat::Notification n, prim::Fn<void(const std::string &)> result);
     void sampleNotificationReady(const plat::Notification &n); // its picture is there
 #ifdef MSGA_SELF_UPDATE
     void applyUpdate(); // the update bar's button
@@ -505,7 +546,7 @@ private:
 
     // A conversation-made callback (openDm, ...) that opens it: not after a
     // failure (kNoConv) or once the Shell is gone.
-    std::function<void(model::ConvRef)> opener();
+    prim::Fn<void(model::ConvRef)> opener();
 
     // Claude Code UI for agent sessions: the
     // composer's lock and suggestion, slash commands that msga runs itself,
@@ -635,13 +676,23 @@ private:
     plat::TimerId                            _attentionTimer = 0;
     ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
-    settings::SettingsDialog *_settingsDlg   = nullptr;
+    settings::SettingsDialog   *_settingsDlg = nullptr;
+    std::unique_ptr<ui::Window> _settingsWin;          // settingsInWindow: the dialog's own
+    plat::TimerId               _settingsWinTimer = 0; // drops it after the dialog closed
+    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    // Settings covers the main window (in it, not in a window of its own).
+    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
+    float                    textScale() const;     // as ui::font applies it
+    void                     styleChanged();        // theme or text size: the window's style walk
+    float                    _builtTextScale = 1;
+    plat::TimerId            _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
-    bool                      _builtPreviews = true, _built24h = false, _builtAnimate = true;
-    std::string               _builtLanguage; // the date language the rows were built in
-    bool                      _builtEmoji = true;
-    std::string               _trayImagePath; // the custom tray picture, decoded
-    std::vector<std::string>  _quickShown;    // the one-click reactions last shown
+    bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
+    std::string              _builtLanguage; // the date language the rows were built in
+    bool                     _builtEmoji = true;
+    std::string              _trayImagePath; // the custom tray picture, decoded
+    std::vector<std::string> _quickShown;    // the one-click reactions last shown
     std::shared_ptr<const gfx::Bitmap> _trayImage;
     // While it decodes off the UI thread the tray keeps what it shows; the
     // last state asked for is drawn once the picture is in.
@@ -684,8 +735,8 @@ private:
     update::Updater *_updater        = nullptr;
     int              _updateListener = 0;
 #endif
-    uint64_t                                 _sampleNotification = 0;
-    std::function<void(const std::string &)> _sampleResult;
+    uint64_t                            _sampleNotification = 0;
+    prim::Fn<void(const std::string &)> _sampleResult;
 };
 
 } // namespace shell
