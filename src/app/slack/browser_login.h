@@ -73,6 +73,7 @@ private:
     void collectCookies(const json::Value &result);
     void discoverTeams();
     void readLocalConfig(const std::string &session);
+    void windowClosed();
     void finish(std::string cookie, std::vector<TeamSession> teams, std::string error);
     void shutdown();
     std::vector<TeamSession> hostTeams() const;
