@@ -1562,9 +1562,16 @@ bool TextEdit::onEvent(Event &e) {
         if (hasSelection())
             deleteSelection(EditKind::Backspace);
         else if (_caret > 0) {
-            uint32_t from =
-                word ? wordLeft(_caret) : toModel(docMoveCaret(toDisplay(_caret), -1, 0));
-            if (from >= _caret)
+            uint32_t from;
+#ifdef __APPLE__
+            // Cmd+Backspace: to the start of the line, as Cmd+Left moves
+            // (AppKit's deleteToBeginningOfLine:).
+            if (m & plat::ModSuper)
+                from = lineEdge(_caret, false);
+            else
+#endif
+                from = word ? wordLeft(_caret) : toModel(docMoveCaret(toDisplay(_caret), -1, 0));
+            if (from >= _caret) // at a line's start: join it to the line above
                 from = prevChar(_caret);
             replace(from, _caret, {}, nullptr, 0, EditKind::Backspace);
         }
