@@ -121,6 +121,10 @@ public:
     size_t cachedBytes() const;             // without them: what clearing frees
     size_t budget() const { return _budget; }
     void   setBudget(size_t b);
+    // What one animation's frames may take (bytes) before it shows its first
+    // frame still: 0, half the budget; Settings → Allow large GIFs, the cache
+    // limit. A change drops the decoded animations, to be decoded again.
+    void   setAnimationBudget(size_t b);
     size_t entryCount() const;
     // Requests queued or decoding (tests pump until this is 0).
     size_t pending() const;
@@ -170,6 +174,7 @@ private:
     };
     std::unordered_map<std::string, SizeMemo> _sizes; // bounded (kMaxSizeMemos)
     size_t                                    _bytes = 0, _budget, _sizeProbes = 0;
+    size_t                                    _animBudget   = 0; // 0: _budget / 2
     uint64_t                                  _nextId       = 1;
     bool                                      _animate      = true;
     bool                                      _animateEmoji = true;

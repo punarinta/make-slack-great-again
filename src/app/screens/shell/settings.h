@@ -84,6 +84,9 @@ struct Settings {
     bool                     unreadsOnlyAppliesToCustomSections = false;
     bool                     unreadsOnlyAppliesToStarred        = false;
     bool                     animateEmoji = true, animateMedia = true;
+    // A GIF whose frames pass the image cache's share for one animation
+    // plays anyway, up to the cache limit (off: it shows its first frame).
+    bool                     allowLargeGifs = false;
     // The message toolbar's one-click reactions: 0 off, 1 the most used (the
     // emoji picker's Frequently used), 2 quickReactionNames.
     int                      quickReactions = 0;

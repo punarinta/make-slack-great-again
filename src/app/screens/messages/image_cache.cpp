@@ -295,8 +295,9 @@ void ImageCache::load(Entry &e) {
 
 void ImageCache::decode(uint64_t id, Request r, bool animated, bool urgent) {
     // One animation's frames take half the budget at most (they don't
-    // count against it while shown); a longer one shows its first frame.
-    const int64_t maxPixels = int64_t(_budget / 2 / 4);
+    // count against it while shown), or what Allow large GIFs gives them; a
+    // longer one shows its first frame.
+    const int64_t maxPixels = int64_t((_animBudget ? _animBudget : _budget / 2) / 4);
     _impl->worker.post(
         [impl = _impl, id, r = std::move(r), animated, maxPixels]() mutable {
             Impl::run(impl, id, r, animated, maxPixels);
@@ -432,6 +433,23 @@ void ImageCache::evict() {
 void ImageCache::setBudget(size_t b) {
     _budget = b;
     evict();
+}
+
+void ImageCache::setAnimationBudget(size_t b) {
+    if (b == _animBudget)
+        return;
+    _animBudget = b;
+    // The animations decoded under the old one (a long one cut to its first
+    // frame, or kept whole) go; views ask again as they repaint.
+    for (Entry *e = _lruTail; e;) {
+        Entry *const prev = e->prev;
+        if (e->animated) {
+            lruUnlink(*e);
+            _bytes -= e->bytes;
+            _entries.erase(e->key()); // destroys it; held handles expire
+        }
+        e = prev;
+    }
 }
 
 size_t ImageCache::cachedBytes() const {

@@ -690,7 +690,7 @@ private:
     // What the message views were built with (a change rebuilds them).
     bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
     std::string              _builtLanguage; // the date language the rows were built in
-    bool                     _builtEmoji = true;
+    bool                     _builtEmoji = true, _builtLarge = false;
     std::string              _trayImagePath; // the custom tray picture, decoded
     std::vector<std::string> _quickShown;    // the one-click reactions last shown
     std::shared_ptr<const gfx::Bitmap> _trayImage;

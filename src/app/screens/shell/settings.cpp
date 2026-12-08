@@ -46,6 +46,7 @@ const struct {
     {"unreadsOnlyAppliesToStarred", &Settings::unreadsOnlyAppliesToStarred},
     {"animateEmoji", &Settings::animateEmoji},
     {"animateMedia", &Settings::animateMedia},
+    {"allowLargeGifs", &Settings::allowLargeGifs},
     {"customTrayIcon", &Settings::customTrayIcon},
     {"notifications", &Settings::notifications},
     {"notifyHuddles", &Settings::notifyHuddles},

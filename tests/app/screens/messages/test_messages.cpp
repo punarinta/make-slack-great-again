@@ -492,6 +492,38 @@ TEST("image: animations decode at the asked size, frame by frame") {
         CHECK(a.frame.width() == 80 && a.frame.height() == 60);
 }
 
+TEST("image: a GIF past one animation's share shows still unless large GIFs are allowed") {
+    const ImageCache::Request r{asset("gifs/party-confetti.gif"), 80, 60};
+    size_t                    all = 0; // its frames' bytes, whole
+    {
+        ImageCache cache(app().platform());
+        cache.frames(r);
+        REQUIRE(until([&] { return cache.pending() == 0; }));
+        ImageCache::Frames f = cache.frames(r);
+        REQUIRE(f != nullptr);
+        REQUIRE(f->size() > 2);
+        all = f->size() * 80 * 60 * 4;
+    }
+    // Half this budget holds half the frames: the first frame alone, still.
+    ImageCache cache(app().platform(), all);
+    cache.frames(r);
+    REQUIRE(until([&] { return cache.pending() == 0; }));
+    ImageCache::Frames f = cache.frames(r);
+    REQUIRE(f != nullptr);
+    CHECK(f->size() == 1);
+    // Allowed: the still goes, and the whole animation is decoded again.
+    cache.setAnimationBudget(all);
+    CHECK(cache.entryCount() == 0);
+    cache.frames(r);
+    REQUIRE(until([&] { return cache.pending() == 0; }));
+    f = cache.frames(r);
+    REQUIRE(f != nullptr);
+    CHECK(f->size() * 80 * 60 * 4 == all);
+    // The same again changes nothing: no decode.
+    cache.setAnimationBudget(all);
+    CHECK(cache.entryCount() == 1 && cache.pending() == 0);
+}
+
 TEST("image: animation off paints a still and holds one frame, not all of them") {
     Env e(false);
     e.images.setAnimate(false);
