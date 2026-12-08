@@ -437,6 +437,17 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(failed.returncode, 2, failed.stdout)
             self.assertIn(json.loads(failed.stderr)["error"], ("unknown-field", "invalid-arguments"))
 
+    def test_unknown_workspace_lists_the_ones_there_are(self):
+        run = lambda *args: subprocess.run(
+            [BINARY, *args], env=self.env, text=True, capture_output=True, timeout=10)
+        for words in (("channels", "list"), ("read", "CROOM", "--live")):
+            proc = run(*words, "--workspace", "nosuch")
+            self.assertEqual(proc.returncode, 13, proc.stderr)
+            detail = json.loads(proc.stderr)
+            self.assertEqual(detail["error"], "workspace-not-found")
+            self.assertEqual([row["id"] for row in detail["candidates"]], [TEAM], words)
+        self.assertEqual(self.jobs, [])
+
     def test_status_fetches_real_identity_and_reuses_socket(self):
         self.teams = LIST + [{"id": "TSECOND", "name": "Second"}]
         row = self.assert_ok(self.call("status", "--live"))

@@ -390,8 +390,8 @@ std::optional<Reply> selectLiveWorkspace(
         return unverifiedPermalinkWorkspace();
     if (rows.empty() && !workspace.empty()) {
         json::Writer w;
-        w.beginObject().key("error").value("workspace-not-found").key("candidates").beginArray();
-        return Reply(13, w.endArray().endObject().take());
+        w.beginObject().key("error").value("workspace-not-found").key("candidates");
+        return Reply(13, w.value(doc.root()["workspaces"]).endObject().take());
     }
     if (auto failure = requireOneWorkspace(rows, workspace.empty()))
         return failure;
