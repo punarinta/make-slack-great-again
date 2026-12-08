@@ -258,6 +258,9 @@ private:
                                "\xE2\x80\x94 the cookie has probably expired, or it belongs to an "
                                "account without access to that workspace. Sign in to Slack again "
                                "and copy a fresh cookie.");
+                    else if (!error.empty())
+                        // Slack's own code, so a report says what really failed.
+                        why = str::concat({why, " (", error, ")"});
                     revealManual(why, true);
                     return;
                 }

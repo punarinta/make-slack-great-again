@@ -340,6 +340,10 @@ size_t TokenDeriver::queueWorkspaces(const json::Value &teams) {
 }
 
 void TokenDeriver::fail(std::string why) {
+    // The host and the code only: never the token or the cookie.
+    LOG_WARN(
+        "slack", "session sign-in at %s: %s", _queue[_index].workspaceUrl.c_str(), why.c_str()
+    );
     _lastError = std::move(why);
     ++_index;
     next();
@@ -361,6 +365,7 @@ void TokenDeriver::derive(const TeamSession &cand) {
         // workspace root with 403, token and all. A logged-out page has no
         // xoxc- run ("api_token":null), so a stale cookie still fails.
         if (r.body.empty()) {
+            LOG_WARN("slack", "boot page: status %d, %s", r.status, r.error.c_str());
             fail("network");
             return;
         }
