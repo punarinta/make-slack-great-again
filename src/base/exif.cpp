@@ -60,20 +60,6 @@ int png(std::string_view b) {
     return 1;
 }
 
-int webp(std::string_view b) {
-    // RIFF chunks, each padded to an even size; EXIF usually comes last.
-    size_t i = 12;
-    while (i + 8 <= b.size()) {
-        const size_t len = le32(u8(b) + i + 4);
-        if (len > b.size() - i - 8)
-            return 1;
-        if (b.substr(i, 4) == "EXIF")
-            return orientationOfExif(b.substr(i + 8, len));
-        i += 8 + len + (len & 1);
-    }
-    return 1;
-}
-
 } // namespace
 
 int orientationOfExif(std::string_view t) {
@@ -112,8 +98,6 @@ int orientation(std::string_view b) {
         return jpeg(b);
     if (b.size() >= 8 && b.substr(0, 8) == "\x89PNG\r\n\x1a\n")
         return png(b);
-    if (b.size() >= 12 && b.substr(0, 4) == "RIFF" && b.substr(8, 4) == "WEBP")
-        return webp(b);
     return 1;
 }
 

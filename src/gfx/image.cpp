@@ -156,7 +156,8 @@ bool decodeWebp(std::string_view bytes, Bitmap *out) {
     uint8_t *rgba = WebPDecodeRGBA(d, bytes.size(), &w, &h);
     if (!rgba)
         return false;
-    premultiplyUpright(rgba, w, h, exif::orientation(bytes), out);
+    *out = Bitmap(w, h);
+    premultiplyRgba(rgba, out->pixels(), size_t(w) * size_t(h));
     WebPFree(rgba);
     return true;
 }
