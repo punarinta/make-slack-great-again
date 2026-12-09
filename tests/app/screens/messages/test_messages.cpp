@@ -1123,6 +1123,32 @@ TEST("actions: a reaction pill toggles mine; the newest message on screen marks 
     CHECK(e.win->topPopup() != nullptr);
 }
 
+TEST("actions: the hover toolbar on the list's top message comes down to stay whole") {
+    Env           e(true);
+    const ConvRef design = e.conv("C0DESIGN");
+    e.list->showConversation(design);
+    pump(10);
+    // The topmost row on screen: no room above it for the card.
+    const ui::RectF list = e.list->windowRect();
+    ui::View       *top  = nullptr;
+    for (const model::Message &m : e.store.conversation(design).messages)
+        if (ui::View *r = e.row(m.ts); r && r->visible() && r->windowRect().y + 30 > list.y) {
+            top = r;
+            break;
+        }
+    REQUIRE(top != nullptr);
+    const ui::RectF rr = top->windowRect();
+    REQUIRE(rr.y - list.y < 36); // the card would stick out above the list
+    app().platform().testHooks()->injectPointerMove(
+        e.win->native(), {rr.x + 300, std::max(rr.y, list.y) + 20}
+    );
+    pump(4);
+    REQUIRE(e.list->toolbarRow() != nullptr);
+    ui::View *card = e.list->quickReactionBar()->parent();
+    REQUIRE(card->visible());
+    CHECK(std::fabs(card->windowRect().y - list.y) <= 1);
+}
+
 TEST("actions: the toolbar's one-click reactions add mine, and a second click takes it back") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
@@ -2344,8 +2370,9 @@ TEST("actions: the hover toolbar — react, reply, forward, save, more; save tog
     CHECK_FALSE(card->child(5)->visible());
     CHECK_STR(card->child(6)->tooltip(), "More actions");
     CHECK(near(card->frame().w, 16 + 5 * 28 + 4 * 4) && near(card->frame().h, 40));
-    // It straddles the row's top edge, 12 px from the right.
-    CHECK(near(card->windowRect().y, rr.y - 20, 1));
+    // Above the row, its bottom tenth over the row's top edge (40 × 0.9 = 36
+    // above it), 12 px from the right.
+    CHECK(near(card->windowRect().y, rr.y - 36, 1));
     CHECK(near(card->windowRect().x + card->frame().w, e.win->size().w - 12, 1));
     // Forward asks the shell for its dialog; Save toggles the bookmark.
     static_cast<ui::Clickable *>(card->child(3))->activate();

@@ -1399,12 +1399,15 @@ void MessageList::placeToolbar() {
     _tbAgent->setVisible(link.offered);
     _tbAgent->setInk(link.linked ? C::Accent : C::FormIconStrong);
     _tbAgent->setTooltip(link.linked ? tr("Open agent thread") : tr("Ask agent"));
-    const ui::SizeF  sz = _toolbar->measure(ui::kInf, ui::kInf);
-    const ui::RectF  rr = _toolbarRow->windowRect();
-    const ui::PointF o  = mapFromWindow({rr.x, rr.y});
-    // cardTop = message top − cardH/2 (straddling the row's top edge),
-    // 12 px from the right; clipped at the viewport's top.
-    _toolbar->setFrame({std::floor(width() - 12 - sz.w), std::floor(o.y - sz.h / 2), sz.w, sz.h});
+    const ui::SizeF  sz  = _toolbar->measure(ui::kInf, ui::kInf);
+    const ui::RectF  rr  = _toolbarRow->windowRect();
+    const ui::PointF o   = mapFromWindow({rr.x, rr.y});
+    // Above the message, 12 px from the right: its bottom tenth over the
+    // row's top edge (so the pointer goes from the row onto it), the rest
+    // over the message before, leaving this one's text clear. At the
+    // viewport's top it comes down to stay whole.
+    const float      top = std::max(0.f, std::floor(o.y - sz.h * 0.9f));
+    _toolbar->setFrame({std::floor(width() - 12 - sz.w), top, sz.w, sz.h});
     _toolbar->setVisible(o.y < height() - _typingH);
 }
 
