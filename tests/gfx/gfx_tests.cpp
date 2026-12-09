@@ -729,6 +729,32 @@ const unsigned char kJpeg[] = {
     0x12, 0x1a, 0xaa, 0x13, 0x5e, 0x03, 0xff, 0xd9,
 };
 
+// A 3×2 RGBA PNG, every pixel its own colour (red 40·(x + 3y) + 20), with
+// an eXIf chunk asking for orientation `o` (stb checks neither CRC nor
+// Adler: they're left zero). The deflate is one stored block.
+std::string orientedPng(int o) {
+    const auto be32 = [](size_t v) {
+        return std::string{char(v >> 24), char(v >> 16), char(v >> 8), char(v)};
+    };
+    const auto chunk = [&](const char *type, const std::string &data) {
+        return be32(data.size()) + type + data + std::string(4, '\0');
+    };
+    std::string raw;
+    for (int y = 0; y < 2; ++y) {
+        raw += '\0'; // filter: none
+        for (int x = 0; x < 3; ++x)
+            raw += std::string{char(40 * (x + 3 * y) + 20), '\0', '\0', char(255)};
+    }
+    const size_t      n    = raw.size();
+    const std::string zlib = std::string("\x78\x01\x01", 3) + char(n & 255) + char(n >> 8) +
+                             char(~n & 255) + char((~n >> 8) & 255) + raw + std::string(4, '\0');
+    const std::string ihdr = be32(3) + be32(2) + std::string("\x08\x06\0\0\0", 5);
+    const std::string exif = std::string("MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0", 19) +
+                             char(o) + std::string(6, '\0');
+    return std::string("\x89PNG\r\n\x1a\n", 8) + chunk("IHDR", ihdr) + chunk("eXIf", exif) +
+           chunk("IDAT", zlib) + chunk("IEND", "");
+}
+
 void testDecode() {
     const std::string dir = MSGA_TEST_ASSETS;
     for (const char *name : {"alex", "mira", "deploybot"}) {
@@ -762,6 +788,83 @@ void testDecode() {
             CHECK((l >> 24) == 255 && ((l >> 16) & 255) > 240 && (l & 255) < 16);
             CHECK(((r >> 16) & 255) < 16 && (r & 255) > 240);
         }
+    }
+    {
+        // The same JPEG with an EXIF orientation (a phone's photo): turned
+        // upright, so where the red half ends up says which way.
+        const std::string jpeg(reinterpret_cast<const char *>(kJpeg), sizeof kJpeg);
+        struct Case {
+            int  o;
+            bool tall;  // 8×32 once turned
+            char redAt; // the red half: l(eft) r(ight) t(op) b(ottom)
+        };
+        for (const Case k :
+             {Case{1, false, 'l'},
+              Case{2, false, 'r'},
+              Case{3, false, 'r'},
+              Case{4, false, 'l'},
+              Case{5, true, 't'},
+              Case{6, true, 't'},
+              Case{7, true, 'b'},
+              Case{8, true, 'b'}}) {
+            // APP1: "Exif\0\0", a big-endian byte-order header, one entry.
+            const std::string exif =
+                std::string("Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0", 25) +
+                char(k.o) + std::string("\0\0\0\0\0\0", 6);
+            const size_t      len = exif.size() + 2;
+            const std::string app1 =
+                std::string("\xff\xe1") + char(len >> 8) + char(len & 255) + exif;
+            const std::string bytes = jpeg.substr(0, 2) + app1 + jpeg.substr(2);
+            Bitmap            b;
+            CHECK(decodeImage(bytes, &b));
+            CHECK(b.width() == (k.tall ? 8 : 32) && b.height() == (k.tall ? 32 : 8));
+            if (b.width() != (k.tall ? 8 : 32))
+                continue;
+            const uint32_t first = px(b, 4, 4), last = k.tall ? px(b, 4, 28) : px(b, 28, 4);
+            const auto red  = [](uint32_t c) { return ((c >> 16) & 255) > 240 && (c & 255) < 16; };
+            const auto blue = [](uint32_t c) { return ((c >> 16) & 255) < 16 && (c & 255) > 240; };
+            const bool redFirst = k.redAt == 'l' || k.redAt == 't';
+            CHECK(red(redFirst ? first : last));
+            CHECK(blue(redFirst ? last : first));
+        }
+    }
+    for (int o = 1; o <= 8; ++o) {
+        // Every pixel where the orientation puts it, read back the other
+        // way: the stored pixel (sx, sy) each upright (x, y) shows.
+        Bitmap b;
+        CHECK(decodeImage(orientedPng(o), &b));
+        const bool tall = o >= 5;
+        CHECK(b.width() == (tall ? 2 : 3) && b.height() == (tall ? 3 : 2));
+        if (b.width() != (tall ? 2 : 3))
+            continue;
+        for (int y = 0; y < b.height(); ++y)
+            for (int x = 0; x < b.width(); ++x) {
+                int sx = x, sy = y; // 1
+                switch (o) {
+                case 2:
+                    sx = 2 - x;
+                    break;
+                case 3:
+                    sx = 2 - x, sy = 1 - y;
+                    break;
+                case 4:
+                    sy = 1 - y;
+                    break;
+                case 5:
+                    sx = y, sy = x;
+                    break;
+                case 6:
+                    sx = y, sy = 1 - x;
+                    break;
+                case 7:
+                    sx = 2 - y, sy = 1 - x;
+                    break;
+                case 8:
+                    sx = 2 - y, sy = x;
+                    break;
+                }
+                CHECK(((px(b, x, y) >> 16) & 255) == uint32_t(40 * (sx + 3 * sy) + 20));
+            }
     }
     Bitmap junk;
     CHECK(!decodeImage("not an image at all", &junk));

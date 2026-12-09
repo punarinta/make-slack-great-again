@@ -338,6 +338,31 @@ TEST("fixture: image headers give dimensions without decoding") {
     CHECK_FALSE(model::imageSize(MSGA_TEST_ASSETS "/fixture.json", &w, &h));
 }
 
+TEST("fixture: a photo to be turned a quarter gives its upright size") {
+    // A JPEG's header alone: EXIF orientation `o`, then a 32×8 frame.
+    const std::string dir = base::test::makeTempDir("msga-exif");
+    for (const int o : {1, 3, 6, 8}) {
+        const std::string exif =
+            std::string("Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0", 24) + char(o) +
+            std::string(7, '\0');
+        const size_t      len = exif.size() + 2;
+        const std::string jpeg =
+            std::string("\xff\xd8\xff\xe1", 4) + char(len >> 8) + char(len & 255) + exif +
+            std::string("\xff\xc0\0\x11\x08\0\x08\0\x20\x03", 10) + std::string(9, '\0');
+        const std::string path = dir + "/photo.jpg";
+        FILE             *f    = std::fopen(path.c_str(), "wb");
+        REQUIRE(f);
+        std::fwrite(jpeg.data(), 1, jpeg.size(), f);
+        std::fclose(f);
+        int32_t w = 0, h = 0;
+        CHECK(model::imageSize(path, &w, &h));
+        if (o >= 5)
+            CHECK((w == 8 && h == 32));
+        else
+            CHECK((w == 32 && h == 8));
+    }
+}
+
 // ── FakeBackend ───────────────────────────────────────────────────────────────
 
 TEST("fake backend: connect and reads complete asynchronously") {
