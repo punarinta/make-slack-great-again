@@ -1863,11 +1863,11 @@ msgstr "オフにすると静止画が表示され、メモリとCPUを節約で
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid ""
-"A GIF too long to keep in memory shows still unless large GIFs are allowed;\n"
-"each can then use up to the cache limit (Storage)."
+"Large GIFs show as a still image unless this is on. When on, each one\n"
+"can use memory up to the cache limit (Storage)."
 msgstr ""
-"メモリに収まらない長いGIFは、大きなGIFを許可しない限り静止画で表示されます。\n"
-"許可すると、1つにつきキャッシュの上限（ストレージ）まで使えます。"
+"オフの場合、大きなGIFは静止画で表示されます。オンにすると、\n"
+"1つにつきキャッシュの上限（ストレージ）までメモリを使えます。"
 
 #: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Tray icon"

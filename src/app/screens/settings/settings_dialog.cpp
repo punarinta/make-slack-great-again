@@ -764,8 +764,8 @@ void SettingsDialog::buildAppearance() {
         );
         caption(
             g,
-            tr("A GIF too long to keep in memory shows still unless large GIFs are allowed;\n"
-               "each can then use up to the cache limit (Storage).")
+            tr("Large GIFs show as a still image unless this is on. When on, each one\n"
+               "can use memory up to the cache limit (Storage).")
         );
     }
 
