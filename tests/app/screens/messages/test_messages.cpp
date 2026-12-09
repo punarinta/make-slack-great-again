@@ -2139,8 +2139,13 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     still.id          = "FSTILL";
     still.path        = asset("avatars/mira.png");
     still.original    = asset("gifs/bouncing-ball.gif");
-    model::Message m  = msg(0, t0, "look");
-    m.extras().files  = {gif, still};
+    // Mattermost's GIF: one URL, the file itself, with no .gif to go by.
+    model::File bare  = gif;
+    bare.id           = "FBARE";
+    bare.path         = "/api/v4/files/FBARE";
+    bare.original.clear();
+    model::Message m = msg(0, t0, "look");
+    m.extras().files = {gif, still, bare};
     std::vector<model::Message> ms;
     ms.push_back(std::move(m));
     e.list->showConversation(addConv(e.store, std::move(ms)));
@@ -2172,6 +2177,16 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     CHECK_FALSE(shown[0]->animated());
     CHECK_STR(shown[1]->path(), still.original);
     CHECK(shown[1]->animated());
+    viewer->close();
+    pump(2);
+    e.list->openFileViewer(ts, bare.path);
+    pump(2);
+    viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    shown = images(viewer);
+    REQUIRE(shown.size() == 1);
+    CHECK_STR(shown[0]->path(), bare.path);
+    CHECK(shown[0]->animated());
     viewer->close();
     pump(2);
 }
