@@ -129,6 +129,8 @@ struct Settings {
     std::string             aiDefault;     // the provider the assistant uses
     std::string             aiLanguage;    // "" = follow the app language
     std::string             voiceGlossary; // one term per line
+    // Preserve the configured command across builds. Only MSGA_AGENT_INQUIRY runs it.
+    std::string             agenticInquiryHandler;
     bool                    voiceCleanup = true;
 
     // ── Storage / System ────────────────────────────────────────────────────

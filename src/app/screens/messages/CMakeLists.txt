@@ -14,6 +14,9 @@ add_library(msga_screens_messages STATIC
     message_dialogs.cpp
     summary.cpp
 )
+if(MSGA_AGENT_INQUIRY)
+    target_sources(msga_screens_messages PRIVATE inquiry_dialog.cpp)
+endif()
 # The scroll torture test (msga --debug-scroll): demo workspace only.
 if(MSGA_DEMO)
     target_sources(msga_screens_messages PRIVATE debug_scroll.cpp)

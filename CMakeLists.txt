@@ -190,6 +190,12 @@ foreach(opt MSGA_SELF_UPDATE MSGA_INSTALL_LAUNCHER)
     endif()
 endforeach()
 
+# A user-configured Bash command for edited message quotations.
+option(MSGA_AGENT_INQUIRY "Enable the Tell agent about... message action" OFF)
+if(MSGA_AGENT_INQUIRY)
+    target_compile_definitions(msga_flags INTERFACE MSGA_AGENT_INQUIRY)
+endif()
+
 # The Multibackend build: the services beyond Slack and Claude Code
 # (Mattermost) compiled in. Off, the standard build carries none of their
 # code; on, the release assets carry a "-multi" suffix (app/update), so each

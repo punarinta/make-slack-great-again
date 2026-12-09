@@ -11,6 +11,9 @@
 
 #include "app/screens/messages/emoji_picker.h"
 #include "app/screens/messages/message_dialogs.h"
+#ifdef MSGA_AGENT_INQUIRY
+#include "app/screens/messages/inquiry_dialog.h"
+#endif
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list_model.h"
 #include "app/screens/messages/rich.h"
@@ -532,6 +535,9 @@ MessageList::MessageList(Context &ctx)
     _state          = add<ListState>();
     _list->onScroll = [this] {
         hideToolbar();
+#ifdef MSGA_AGENT_INQUIRY
+        _inquiryActions->setVisible(false);
+#endif
         _fileView = nullptr;
         _fileBar->setVisible(false);
         scheduleEdgeCheck();
@@ -605,6 +611,25 @@ MessageList::MessageList(Context &ctx)
         openFileMenu(_fileTs, _filePath, {r.x, r.y + r.h});
     };
     _fileBar->setVisible(false);
+#ifdef MSGA_AGENT_INQUIRY
+    _inquiryActions = add<ToolbarCard>();
+    const auto addInquiryAction =
+        [this](std::string label, ui::Button::Kind kind, std::string question) {
+            auto *button =
+                _inquiryActions->add<ui::Button>(std::move(label), kind, ui::Button::Form::Small);
+            button->onClick = [this, question = std::move(question)] {
+                openInquiry(std::min(_selAnchor.ts, _selFocus.ts), selectedText(true), question);
+            };
+        };
+    addInquiryAction(tr("Tell agent about..."), ui::Button::Kind::Primary, {});
+    addInquiryAction(
+        tr("Why?"), ui::Button::Kind::Secondary, inquiryQuestionText(InquiryQuestion::Why)
+    );
+    addInquiryAction(
+        tr("Sure"), ui::Button::Kind::Secondary, inquiryQuestionText(InquiryQuestion::Sure)
+    );
+    _inquiryActions->setVisible(false);
+#endif
 }
 
 ui::View *MessageList::replyButton() const {
@@ -1521,6 +1546,9 @@ bool MessageList::onEvent(ui::Event &e) {
                     l->lineAt(l->textView().mapFromWindow(e.windowPos), &a, &b);
                 _selDragging = false;
                 select({tp.ts, base + a}, {tp.ts, base + b});
+#ifdef MSGA_AGENT_INQUIRY
+                showInquiryActions(e.windowPos);
+#endif
                 return true;
             }
         }
@@ -1553,7 +1581,12 @@ bool MessageList::onEvent(ui::Event &e) {
             if (e.type == ui::EventType::PointerUp)
                 if (const std::string code = codeAt(e.windowPos); !code.empty())
                     copyCode(_ctx, code, window(), e.windowPos);
+            return true;
         }
+#ifdef MSGA_AGENT_INQUIRY
+        if (e.type == ui::EventType::PointerUp)
+            showInquiryActions(e.windowPos);
+#endif
         return true;
     case ui::EventType::KeyDown:
         if (!hasSelection())
@@ -1820,6 +1853,9 @@ constexpr ui::MenuDef kItemDefs[] = {
      nullptr,
      "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
+#ifdef MSGA_AGENT_INQUIRY
+    {MessageList::kAgentInquiry, uint16_t(gfx::Icon::Bot), N_("Tell agent about..."), nullptr, "A"},
+#endif
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},
@@ -1966,6 +2002,9 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     } else {
         addItem(items, kCopyText);
     }
+#ifdef MSGA_AGENT_INQUIRY
+    addItem(items, kAgentInquiry);
+#endif
     ui::addMenuSeparator(items);
     // A reply only where the thread has a cursor of its own to move back
     // (a followed thread); otherwise the conversation's, where I'm in it.
@@ -2172,6 +2211,17 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
     case kCopyText: // shortened link labels copy as their full URLs
         copy = plainText(_ctx.store(), msg->text, true);
         break;
+#ifdef MSGA_AGENT_INQUIRY
+    case kAgentInquiry: {
+        std::string text = messageTextInRange(*this, *msg, 0, SIZE_MAX, true);
+        for (const auto &file : msg->files()) {
+            if (!text.empty())
+                text += '\n';
+            text += file.name;
+        }
+        openInquiry(ts, text);
+    } break;
+#endif
     case kMarkUnread:
         markUnread(ts);
         break;
@@ -2593,6 +2643,9 @@ void MessageList::select(TextPos a, TextPos f) {
 void MessageList::clearSelection() {
     _selDragging = false;
     stopDragScroll();
+#ifdef MSGA_AGENT_INQUIRY
+    _inquiryActions->setVisible(false);
+#endif
     if (_selAnchor.ts || _selFocus.ts)
         select({}, {});
 }
@@ -2620,6 +2673,10 @@ void MessageList::applySelection(MessageRow &row) const {
 }
 
 std::string MessageList::selectedText() const {
+    return selectedText(false);
+}
+
+std::string MessageList::selectedText(bool inquiry) const {
     if (!hasSelection())
         return {};
     TextPos a = _selAnchor, f = _selFocus;
@@ -2639,17 +2696,10 @@ std::string MessageList::selectedText() const {
         const model::Message *m = message(it.ts);
         if (!m)
             continue;
-        // Joined by '\n', as the offsets count.
-        const std::vector<std::string> parts = selectableTexts(*this, *m);
-        std::string                    text;
-        for (size_t k = 0; k < parts.size(); ++k) {
-            if (k)
-                text += '\n';
-            text += parts[k];
-        }
-        const size_t from = it.ts == a.ts ? std::min<size_t>(a.offset, text.size()) : 0;
-        const size_t to   = it.ts == f.ts ? std::min<size_t>(f.offset, text.size()) : text.size();
-        if (to <= from)
+        const size_t      from = it.ts == a.ts ? a.offset : 0;
+        const size_t      to   = it.ts == f.ts ? f.offset : SIZE_MAX;
+        const std::string text = messageTextInRange(*this, *m, from, to, inquiry);
+        if (text.empty())
             continue;
         if (first) {
             if (!multiple) {
@@ -2661,7 +2711,7 @@ std::string MessageList::selectedText() const {
         } else {
             first = m;
         }
-        out.append(text, from, to - from);
+        out += text;
     }
     return out;
 }
@@ -2670,6 +2720,58 @@ void MessageList::copySelection() {
     if (hasSelection())
         _ctx.app.platform().setClipboardText(selectedText());
 }
+
+#ifdef MSGA_AGENT_INQUIRY
+void MessageList::showInquiryActions(ui::PointF windowPos) {
+    if (!hasSelection() || str::trim(selectedText()).empty())
+        return;
+    const ui::PointF at     = mapFromWindow(windowPos);
+    const ui::SizeF  size   = _inquiryActions->measure(ui::kInf, ui::kInf);
+    const float      bottom = _list->height() - size.h;
+    if (width() < size.w || bottom < 0)
+        return;
+    const float above = at.y - size.h - 12;
+    const float below = at.y + 12;
+    if (above < 0 && below > bottom)
+        return;
+    _inquiryActions->setFrame(
+        {std::clamp(at.x, 0.f, width() - size.w),
+         above >= 0 ? std::min(above, bottom) : below,
+         size.w,
+         size.h}
+    );
+    _inquiryActions->setVisible(true);
+}
+
+void MessageList::openInquiry(Ts ts, const std::string &text, std::string_view question) {
+    const model::Message *msg = message(ts);
+    if (!window() || !msg)
+        return;
+    std::string prompt;
+    if (!str::trim(text).empty()) {
+        for (const auto line : str::split(text, '\n'))
+            prompt += line.empty() ? ">\n" : str::concat({"> ", line, "\n"});
+        prompt += '\n';
+    }
+    const Store &store = _ctx.store;
+    prompt +=
+        arg(tr("In %1, message from %2 at %3"),
+            store.displayName(_conv),
+            authorName(store, *msg),
+            base::formatTime(model::tsSecs(ts)));
+    if (!_ctx.backend().isAgentSession(_conv))
+        prompt += str::concat(
+            {" (", store.permalink(_conv, ts, msg->isReply() ? msg->threadTs : 0), ")"}
+        );
+    prompt += "\n\n";
+    prompt += question;
+    _inquiryActions->setVisible(false);
+    showInquiryDialog(
+        *window(), std::move(prompt), std::string(str::trim(_ctx.agenticInquiryHandler))
+    );
+}
+
+#endif
 
 // ── Opening position ────────────────────────────────────────────────────────
 // A conversation shown before

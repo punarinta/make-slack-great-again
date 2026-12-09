@@ -96,6 +96,7 @@ const struct {
     {"aiDefault", &Settings::aiDefault},
     {"aiLanguage", &Settings::aiLanguage},
     {"voiceGlossary", &Settings::voiceGlossary},
+    {"agenticInquiryHandler", &Settings::agenticInquiryHandler},
     {"smileyMap", &Settings::smileyMap},
     {"slackClientId", &Settings::slackClientId},
     {"slackClientSecret", &Settings::slackClientSecret, "credentials/slackClientSecret"},

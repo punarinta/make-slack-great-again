@@ -100,6 +100,20 @@ std::string formatRam(uint64_t b) {
 // ── AI assistance ───────────────────────────────────────────────────────────
 
 void SettingsDialog::buildAi() {
+#ifdef MSGA_AGENT_INQUIRY
+    auto *handler = fieldRow(_content, tr("Agentic Inquiry Handler"), tr("Bash command"));
+    handler->setText(_s.agenticInquiryHandler);
+    handler->edit().onChange = [this, handler] {
+        _s.agenticInquiryHandler = handler->text();
+        changed();
+    };
+    caption(
+        _content,
+        tr("Runs when you send an inquiry to the agent. The command reads the prompt from "
+           "standard input.")
+    );
+#endif
+
     heading(_content, tr("AI provider"));
     caption(
         _content,
