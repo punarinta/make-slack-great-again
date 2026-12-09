@@ -496,6 +496,7 @@ TEST("image: a GIF too long to keep plays from its file, a frame at a time") {
     Env e(false);
     // Room for two 80×60 frames at most: the confetti GIF has more.
     e.images.setBudget(size_t(80) * 60 * 4 * 2 * 2);
+    e.images.setPlayLarge(true); // off by default
     auto *img = e.win->root().add<CachedImage>(
         e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
     );

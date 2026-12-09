@@ -158,7 +158,8 @@ public:
     // frame only); null for any other, and while large GIFs don't play.
     // `waiter` repaints when its first frame is in.
     std::unique_ptr<FrameStream> openStream(const Handle &held, ui::View *waiter);
-    // Settings → Play large GIFs: off, such a GIF shows its first frame.
+    // Settings → Play large GIFs (off by default): off, such a GIF shows its
+    // first frame.
     void                         setPlayLarge(bool on) { _playLarge = on; }
     bool                         playLarge() const { return _playLarge; }
     // Whether `held` is such a GIF (cut to its first frame, playable from
@@ -217,7 +218,7 @@ private:
     uint64_t                                  _nextId       = 1;
     bool                                      _animate      = true;
     bool                                      _animateEmoji = true;
-    bool                                      _playLarge    = true;
+    bool                                      _playLarge    = false;
 };
 
 // A view showing one cached image at its own size (avatars, favicons,
