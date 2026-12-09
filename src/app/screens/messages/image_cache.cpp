@@ -3,6 +3,7 @@
 #include "app/model/image_size.h"
 #include "app/screens/common/remote_images.h"
 #include "base/file.h"
+#include "base/i18n.h"
 #include "base/thread.h"
 #include "base/time.h"
 
@@ -12,6 +13,8 @@
 #include "prim/fn.h"
 
 namespace screens {
+
+using i18n::tr;
 
 namespace {
 
@@ -529,6 +532,15 @@ int FrameStream::shown() const {
     return _s->shown;
 }
 
+bool FrameStream::failed() const {
+    return _s->failed;
+}
+
+bool ImageCache::streamable(const Handle &held) const {
+    const std::shared_ptr<Entry> e = held._e.lock();
+    return e && !e->streamFrom.empty();
+}
+
 std::unique_ptr<FrameStream> ImageCache::openStream(const Handle &held, ui::View *waiter) {
     const std::shared_ptr<Entry> e = held._e.lock();
     if (!_playLarge || !e || e->streamFrom.empty())
@@ -629,6 +641,7 @@ void CachedImage::setLoadingText(std::string text, ui::C color) {
 
 void CachedImage::styleChanged() {
     _loadingLayout.reset(); // theme or text size changed
+    _stillNoteLayout.reset();
     View::styleChanged();
 }
 
@@ -790,6 +803,19 @@ void CachedImage::paint(gfx::Painter &p) {
             _streamAsked = true;
             _stream      = _cache.openStream(_held, this);
         }
+        // A large GIF left still says why: the setting is off, or its file
+        // couldn't be played.
+        const char *note = nullptr;
+        if (_frames->size() == 1) {
+            if (_stream && _stream->failed())
+                note = tr("Couldn't play this GIF");
+            else if (!_stream && !_cache.playLarge() && _cache.streamable(_held))
+                note = tr("Large GIF: turn on Play large GIFs to play it");
+        }
+        if ((note ? std::string_view(note) : std::string_view()) != _stillNote) {
+            _stillNote = note ? note : "";
+            _stillNoteLayout.reset();
+        }
         const gfx::AnimFrame *streamed = _stream ? _stream->current() : nullptr;
         bmp = streamed ? &streamed->frame : &(*_frames)[size_t(_frame) % _frames->size()].frame;
         _painted = true;
@@ -824,6 +850,23 @@ void CachedImage::paint(gfx::Painter &p) {
         bmp->width() == q.width && bmp->height() == q.height ? gfx::Sampling::Nearest
                                                              : gfx::Sampling::Bilinear
     );
+    // Why it's still: a small dark pill over the picture's foot (a line under
+    // it would move the list once the GIF is in). Only where it fits.
+    if (_stillNote.empty() || r.w < 160 || r.h < 60)
+        return;
+    if (!_stillNoteLayout)
+        _stillNoteLayout = text::layoutPlain(
+            _stillNote, ui::font(ui::Font::Small, ui::C::TooltipText), windowScale()
+        );
+    const text::Layout &l  = *_stillNoteLayout;
+    const float         pw = std::min(r.w - 16, std::ceil(l.width()) + 16);
+    const float         ph = std::ceil(l.height()) + 6;
+    const ui::RectF     pill{r.x + 8, r.y + r.h - 8 - ph, pw, ph};
+    p.fillRoundRect(pill, ph / 2, 0xb3000000U);
+    p.save();
+    p.clipRect(pill);
+    l.paint(p, snapPx({pill.x + 8, pill.y + 3}));
+    p.restore();
 }
 
 } // namespace screens

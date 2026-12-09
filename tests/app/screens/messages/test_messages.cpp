@@ -521,6 +521,9 @@ TEST("image: a GIF too long to keep plays from its file, a frame at a time") {
     REQUIRE(until([&] { return e.images.pending() == 0; }));
     pump();
     CHECK(off->stream() == nullptr);
+    // …and says why; the one playing doesn't.
+    CHECK_STR(off->stillNote(), "Large GIF: turn on Play large GIFs to play it");
+    CHECK(img->stillNote().empty());
     // A cache with room for it all keeps the frames: no stream.
     Env   roomy(false);
     auto *whole = roomy.win->root().add<CachedImage>(

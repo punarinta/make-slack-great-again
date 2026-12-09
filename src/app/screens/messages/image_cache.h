@@ -59,7 +59,8 @@ public:
     // On to the next frame if it is decoded (true); else this one stays, the
     // next on its way. Each step asks for the one after.
     bool                  advance();
-    int                   shown() const; // frames shown so far (tests)
+    int                   shown() const;  // frames shown so far (tests)
+    bool                  failed() const; // the file gone or broken: it stopped
 
     struct State;
 
@@ -160,6 +161,9 @@ public:
     // Settings → Play large GIFs: off, such a GIF shows its first frame.
     void                         setPlayLarge(bool on) { _playLarge = on; }
     bool                         playLarge() const { return _playLarge; }
+    // Whether `held` is such a GIF (cut to its first frame, playable from
+    // its file), whatever the setting.
+    bool                         streamable(const Handle &held) const;
 
     struct Impl; // worker state, shared with posted results
 
@@ -241,6 +245,8 @@ public:
     const std::string &path() const { return _path; }
     // A GIF too long to keep, playing from its file (tests).
     const FrameStream *stream() const { return _stream.get(); }
+    // Why a GIF shows still, painted over its foot ("" while it plays).
+    const std::string &stillNote() const { return _stillNote; }
 
     void paint(gfx::Painter &p) override;
     void windowChanged() override;
@@ -283,8 +289,11 @@ private:
     uint8_t            _unpaintedSteps = 0;     // steps in a row without one
 
     // A GIF the cache cut to its first frame: played from its file instead.
-    std::unique_ptr<FrameStream> _stream;
-    bool                         _streamAsked = false; // openStream tried for _held
+    std::unique_ptr<FrameStream>  _stream;
+    bool                          _streamAsked = false; // openStream tried for _held
+    // A large GIF shown still: why, and its laid-out label.
+    std::string                   _stillNote;
+    std::unique_ptr<text::Layout> _stillNoteLayout;
 };
 
 } // namespace screens

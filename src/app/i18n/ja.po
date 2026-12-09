@@ -918,6 +918,14 @@ msgstr "よく使う絵文字"
 msgid "Custom"
 msgstr "カスタム"
 
+#: src/app/screens/messages/image_cache.cpp
+msgid "Couldn't play this GIF"
+msgstr "このGIFを再生できませんでした"
+
+#: src/app/screens/messages/image_cache.cpp
+msgid "Large GIF: turn on Play large GIFs to play it"
+msgstr "大きなGIF：再生するには「大きなGIFを再生する」をオンにしてください"
+
 #: src/app/screens/messages/message_dialogs.cpp
 msgid "Delete message"
 msgstr "メッセージを削除"
