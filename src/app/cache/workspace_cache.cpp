@@ -12,6 +12,7 @@
 #include <atomic>
 #include <initializer_list>
 #include <memory>
+#include "prim/fn.h"
 
 namespace cache {
 
@@ -554,7 +555,7 @@ void WorkspaceCache::clearAll(plat::App &app) {
         file::removeTree(r);
 }
 
-void WorkspaceCache::diskBytesAsync(plat::App &app, std::function<void(int64_t)> done) {
+void WorkspaceCache::diskBytesAsync(plat::App &app, prim::Fn<void(int64_t)> done) {
     auto bytes = std::make_shared<int64_t>(0);
     model::runInBackground(
         app,
@@ -566,7 +567,7 @@ void WorkspaceCache::diskBytesAsync(plat::App &app, std::function<void(int64_t)>
     );
 }
 
-void WorkspaceCache::clearAllAsync(plat::App &app, std::function<void()> done) {
+void WorkspaceCache::clearAllAsync(plat::App &app, prim::Fn<void()> done) {
     ++g_clearGen; // at once: caches still open write nothing more
     model::runInBackground(
         app,

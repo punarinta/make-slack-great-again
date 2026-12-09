@@ -418,6 +418,28 @@ TEST("slack realtime: new channels and group DMs join the list; foreign events d
     CHECK(count("conversations.info") == infos + 1);
 }
 
+TEST("slack realtime: a message opens a closed DM again") {
+    if (!haveServer())
+        return;
+    Env e(false, true, {}, R"({"conversations.close": {"ok": true}})");
+    REQUIRE(e.connect());
+    REQUIRE(e.live());
+    const ConvRef d = e.conv("D1");
+    REQUIRE(d != kNoConv);
+    REQUIRE(e.store.conversation(d).member);
+    e.be->leave(d); // "Close conversation": conversations.close
+    CHECK_FALSE(e.store.conversation(d).member);
+    REQUIRE(pumpUntil([&] { return count("conversations.close") == 1; }));
+    pumpFor(100);
+    REQUIRE(!e.store.conversation(d).member); // Slack closed it
+    REQUIRE(push(envelope(
+        "env-dm",
+        R"({"type":"message","channel":"D1","user":"UMIRA","text":"back","ts":"1800000000.000700"})"
+    )));
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(d, model::parseTs("1800000000.000700")); }));
+    CHECK(e.store.conversation(d).member);
+}
+
 TEST("slack realtime: a disconnect warning brings up an overlapping replacement") {
     if (!haveServer())
         return;

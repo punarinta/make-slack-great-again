@@ -5,6 +5,7 @@
 #include "app/llm/voice_input.h"
 #include "base/i18n.h"
 #include "plat/plat.h"
+#include "prim/fn.h"
 
 namespace llm {
 
@@ -23,7 +24,7 @@ void Service::setProviders(std::vector<Provider> providers, std::string defaultI
     _providerObservers.notify();
 }
 
-uint32_t Service::observeProviders(std::function<void()> fn) {
+uint32_t Service::observeProviders(prim::Fn<void()> fn) {
     return _providerObservers.add([fn = std::move(fn)](const std::string &) { fn(); });
 }
 
@@ -51,7 +52,7 @@ const Provider *Service::sttProvider() const {
     return nullptr;
 }
 
-void Service::setStandIn(Provider p, std::function<std::string(std::string_view)> answer) {
+void Service::setStandIn(Provider p, prim::Fn<std::string(std::string_view)> answer) {
     _standInAnswer = std::move(answer);
     _standIn       = std::move(p);
 }

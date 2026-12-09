@@ -22,7 +22,7 @@
 #include "ui/ui.h"
 
 #include <array>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 
@@ -49,7 +49,7 @@ public:
     std::string        elapsedText() const;
 
     // The × button: cancel the dictation (or dismiss the error).
-    std::function<void()> onCancel;
+    prim::Fn<void()> onCancel;
 
     void layout() override;
     void paint(gfx::Painter &p) override;

@@ -50,6 +50,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "prim/fn.h"
 
 namespace plat {
 class App;
@@ -133,10 +134,10 @@ public:
     std::string agentSessionBlocker(const std::string &dir) const override;
     std::string agentHost() const override { return _host->name(); }
     void        startAgentSession(
-        const std::string                                       &dir,
-        bool                                                     skipPermissionChecks,
-        const std::string                                       &role,
-        std::function<void(model::ConvRef, const std::string &)> done
+        const std::string                                  &dir,
+        bool                                                skipPermissionChecks,
+        const std::string                                  &role,
+        prim::Fn<void(model::ConvRef, const std::string &)> done
     ) override;
 
     // ── Agent branches (backend_branch.cpp) ─────────────────────────────────
@@ -158,7 +159,7 @@ public:
     ) override;
     void watchAgentBranch(const std::string &branch, AgentTurnFn turn) override;
     void agentSessionMovedOn(
-        const std::string &session, const std::string &forkPoint, std::function<void(bool)> done
+        const std::string &session, const std::string &forkPoint, prim::Fn<void(bool)> done
     ) override;
     void setAgentBranchLabel(const std::string &branch, std::string label) override;
 
@@ -174,13 +175,13 @@ public:
     // Your reactions, for you alone: Claude never hears of them, and they're
     // kept in memory only — gone when msga quits.
     void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
-    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override;
+    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
     std::vector<AgentRole> agentRoles() const override;
     std::string            saveAgentRole(const AgentRole &role, std::string *error) override;
     void                   removeAgentRole(const std::string &id) override;
     void                   restoreAgentRole(const std::string &id) override;
-    void           findAgentSessions(std::function<void(std::vector<FoundSession>)> done) override;
-    model::ConvRef addFoundSession(const std::string &id) override;
+    void                 findAgentSessions(prim::Fn<void(std::vector<FoundSession>)> done) override;
+    model::ConvRef       addFoundSession(const std::string &id) override;
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
@@ -188,7 +189,7 @@ public:
     ) override;
     std::vector<std::string> promptHistory(model::ConvRef conv) override;
     std::vector<std::string> folderPromptHistory(const std::string &dir) override;
-    void                     loadMyProfile(std::function<void(MyProfile)> done) override;
+    void                     loadMyProfile(prim::Fn<void(MyProfile)> done) override;
     void updateProfile(std::string name, std::string email, std::string phone, Done done) override;
     void setPhoto(std::string path, Done done) override;
 
@@ -229,7 +230,7 @@ private:
     void                       parseOnWorker(Tracked &t);
     // `then` once the session's transcript is read (now, when it isn't being
     // read on a worker).
-    void                       whenParsed(Tracked &t, std::function<void()> then);
+    void                       whenParsed(Tracked &t, prim::Fn<void()> then);
     // What sync() made of the session last time (refreshScan skips a session
     // whose key is the same).
     uint64_t                   syncKey(Tracked &t);
@@ -395,7 +396,7 @@ private:
     void        failSends(Tracked &t, const std::string &reason);
     void        giveBack(Unsent back); // to onUnsent, if anything was in it
     bool        loginKnownGood() const;
-    void        whenLoggedIn(std::function<void(bool loggedIn)> then);
+    void        whenLoggedIn(prim::Fn<void(bool loggedIn)> then);
     bool        typesLive(const Tracked &t) const;
     void        typeLive(Tracked &t);
     void        dispatch(Tracked &t);
@@ -421,8 +422,8 @@ private:
     // Files copied into the cache on a worker (sending them): then(copies,
     // ""), or then({}, the path that couldn't be read).
     void uploadFiles(
-        std::vector<std::string>                                                 files,
-        std::function<void(std::vector<std::string> copies, std::string failed)> then
+        std::vector<std::string>                                            files,
+        prim::Fn<void(std::vector<std::string> copies, std::string failed)> then
     );
     // msga's copy of a message to `target` (a reply relayed to a subagent of
     // it: relayRoot, shown as `shown`), queued; it goes when Claude is free.
@@ -470,7 +471,7 @@ private:
         const std::string              &cwd,
         bool                            background,
         const std::shared_ptr<Cleanup> &cleanup,
-        std::function<void()>           otherwise = {}
+        prim::Fn<void()>                otherwise = {}
     );
     const TranscriptItem *deletableItem(Tracked &t, model::Ts ts);
     Tracked              *queuedHolder(const std::string &convId, model::Ts ts, size_t *index);
@@ -489,9 +490,9 @@ private:
     // The host's link changed: said once in the error banner when it's down.
     void hostStateChanged();
     // Calls fn later on the loop unless this backend is gone by then.
-    void post(std::function<void()> fn);
+    void post(prim::Fn<void()> fn);
     // A one-shot timer that dies with the backend.
-    void after(int ms, std::function<void()> fn);
+    void after(int ms, prim::Fn<void()> fn);
 
     plat::App                                                   &_app;
     Credentials                                                  _creds;
@@ -569,15 +570,15 @@ private:
     int64_t                                                      _typeLiveOffUntilMs = 0;
     // The CLI's login (whenLoggedIn): the last check's answer and when it came.
     Login                                                        _login = Login::Unknown;
-    int64_t                                _loginCheckedMs = 0; // 0 = never, or to be checked again
-    bool                                   _loginChecking  = false;
-    std::vector<std::function<void(bool)>> _loginWaiters;
-    int64_t                                _loginFailedSeen = 0; // newest parser loginFailedAt seen
-    bool                                   _zen             = false;
-    std::string                            _myName;       // "" = the login name
-    std::string                            _myAvatarPath; // a copy in msga's data; "" = initials
-    std::string                            _lastConv;     // the conversation open last
-    std::vector<model::Store::Section>     _sections;     // the sidebar's own (Store::sections)
+    int64_t                            _loginCheckedMs = 0; // 0 = never, or to be checked again
+    bool                               _loginChecking  = false;
+    std::vector<prim::Fn<void(bool)>>  _loginWaiters;
+    int64_t                            _loginFailedSeen = 0; // newest parser loginFailedAt seen
+    bool                               _zen             = false;
+    std::string                        _myName;       // "" = the login name
+    std::string                        _myAvatarPath; // a copy in msga's data; "" = initials
+    std::string                        _lastConv;     // the conversation open last
+    std::vector<model::Store::Section> _sections;     // the sidebar's own (Store::sections)
     std::unordered_map<std::string, std::unique_ptr<SubagentFeed>> _subagents; // by transcript path
     uint64_t                        _subagentParses = 0; // parseSubagentOnWorker's, numbered
     std::vector<std::string>        _subagentsReadFor; // conversations synced again (subagentsRead)

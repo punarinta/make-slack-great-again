@@ -22,7 +22,7 @@
 #include "base/str.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -70,10 +70,10 @@ struct Request {
     // Download progress (an update's tens of megabytes): the answer's body
     // bytes so far and its whole size (0 when the server doesn't say), on
     // the UI thread, a few times a second at most and never after `done`.
-    std::function<void(int64_t received, int64_t total)> onProgress;
+    prim::Fn<void(int64_t received, int64_t total)> onProgress;
     // Worker-side work on the answer (see Handler); the caller keeps its own
     // reference to read the outcome in `done`.
-    std::shared_ptr<Handler>                             handler;
+    std::shared_ptr<Handler>                        handler;
 };
 
 struct Response {
@@ -102,7 +102,7 @@ public:
 
     // Starts the request; `done` runs on the UI thread with the answer or
     // the failure. Never 0.
-    RequestId send(Request req, std::function<void(Response)> done);
+    RequestId send(Request req, prim::Fn<void(Response)> done);
     // `done` of that request never runs. Unknown / finished ids are ignored.
     void      cancel(RequestId id);
 
@@ -137,13 +137,13 @@ public:
     // Starts the closing handshake; onClosed follows.
     void close(int code = 1000);
 
-    std::function<void()>                 onOpen;
-    std::function<void(std::string text)> onText;   // a whole (reassembled) message
-    std::function<void(std::string data)> onBinary; // unset: binary messages are dropped
+    prim::Fn<void()>                             onOpen;
+    prim::Fn<void(std::string text)>             onText;   // a whole (reassembled) message
+    prim::Fn<void(std::string data)>             onBinary; // unset: binary messages are dropped
     // Once per open(): the close code (1000 normal, 1006 dropped) and reason,
     // or code 0 and an error ("dns", "connect", "tls", "handshake", "timeout",
     // "unsupported" …) when it never opened.
-    std::function<void(int code, std::string reason)> onClosed;
+    prim::Fn<void(int code, std::string reason)> onClosed;
 
     struct Impl;
 

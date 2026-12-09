@@ -3,6 +3,7 @@
 #include "base/time.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace shell::recent_folders {
 
@@ -52,10 +53,10 @@ std::vector<Entry> bumped(std::vector<Entry> list, std::string_view path, int64_
 }
 
 std::vector<Choice> rank(
-    const std::vector<Entry>                       &remembered,
-    const std::vector<SessionFolder>               &sessions,
-    const std::function<bool(const std::string &)> &exists,
-    int                                             cap
+    const std::vector<Entry>                  &remembered,
+    const std::vector<SessionFolder>          &sessions,
+    const prim::Fn<bool(const std::string &)> &exists,
+    int                                        cap
 ) {
     std::vector<Choice> out;
     // Index of `raw`'s row in out (added on first sight), -1 for no path.
@@ -101,9 +102,9 @@ std::string teammateFolder(const Settings &s, const std::string &role, const std
 }
 
 std::string existingFolder(
-    std::string_view                                path,
-    const std::string                              &home,
-    const std::function<bool(const std::string &)> &exists
+    std::string_view                           path,
+    const std::string                         &home,
+    const prim::Fn<bool(const std::string &)> &exists
 ) {
     const std::string h = normalized(home);
     std::string       p = normalized(path);

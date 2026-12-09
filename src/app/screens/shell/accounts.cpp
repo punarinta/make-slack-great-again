@@ -30,6 +30,7 @@
 #include "screens/shell/signin_dialogs.h"
 
 #include <cstdlib>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -100,14 +101,14 @@ struct Accounts::Running {
 };
 
 Accounts::Accounts(
-    screens::Context     &ctx,
-    Shell                &shell,
-    ui::Window           &win,
-    Settings             &settings,
-    std::function<void()> saveSettings,
-    model::Backend       &none,
-    net::Client          &client,
-    std::string           storePath
+    screens::Context &ctx,
+    Shell            &shell,
+    ui::Window       &win,
+    Settings         &settings,
+    prim::Fn<void()>  saveSettings,
+    model::Backend   &none,
+    net::Client      &client,
+    std::string       storePath
 )
     : _ctx(ctx), _shell(shell), _win(win), _settings(settings),
       _saveSettings(std::move(saveSettings)), _client(client), _store(std::move(storePath)),
@@ -182,7 +183,7 @@ void Accounts::startNext() {
     });
 }
 
-void Accounts::promptAdd(ui::PointF anchor) {
+std::vector<ui::MenuItem> Accounts::addChoices() const {
     // Slack, and Claude Code (a single-workspace service, greyed out once
     // added). Teams and IMAP are not part of this app.
     std::vector<ui::MenuItem> items;
@@ -194,19 +195,25 @@ void Accounts::promptAdd(ui::PointF anchor) {
 #ifdef MSGA_MULTIBACKEND
     items.push_back({kAddMattermost, "Mattermost"});
 #endif
-    ui::Menu::popupAt(_win, anchor, std::move(items), [this](int id) {
-        // After the menu has gone, before a browser opens.
-        _ctx.app.platform().post([this, id] {
-            if (id == kAddSlack)
-                connectSlack();
-            else if (id == kAddClaudeCode)
-                connectClaudeCode();
+    return items;
+}
+
+void Accounts::add(int id) {
+    // After the menu has gone, before a browser opens.
+    _ctx.app.platform().post([this, id] {
+        if (id == kAddSlack)
+            connectSlack();
+        else if (id == kAddClaudeCode)
+            connectClaudeCode();
 #ifdef MSGA_MULTIBACKEND
-            else if (id == kAddMattermost)
-                connectMattermost();
+        else if (id == kAddMattermost)
+            connectMattermost();
 #endif
-        });
     });
+}
+
+void Accounts::promptAdd(ui::PointF anchor) {
+    ui::Menu::popupAt(_win, anchor, addChoices(), [this](int id) { add(id); });
 }
 
 void Accounts::connectClaudeCode() {

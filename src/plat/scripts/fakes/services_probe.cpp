@@ -18,7 +18,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
+#include "prim/fn.h"
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,7 +33,7 @@ int                  g_themeChanges = 0;
 int                  g_failures     = 0;
 std::vector<Event>   g_events;
 
-bool pumpUntil(const std::function<bool()> &pred, int ms) {
+bool pumpUntil(const prim::Fn<bool()> &pred, int ms) {
     const auto end = Clock::now() + std::chrono::milliseconds(ms);
     while (!pred() && Clock::now() < end)
         g_app->pump(10);

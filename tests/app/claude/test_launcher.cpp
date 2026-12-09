@@ -16,7 +16,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,7 +57,7 @@ TestApp headlessApp() {
     return app;
 }
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms = 10'000) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms = 10'000) {
     const int64_t until = base::monotonicMs() + ms;
     while (!pred() && base::monotonicMs() < until)
         app.pump(10);

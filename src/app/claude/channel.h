@@ -3,7 +3,7 @@
 // tests `msga --cc-relay` itself — or anything else a test plugs in.
 #pragma once
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -13,8 +13,8 @@ namespace claude {
 
 class Channel {
 public:
-    using Line   = std::function<void(std::string_view line)>;
-    using Closed = std::function<void(std::string why)>;
+    using Line   = prim::Fn<void(std::string_view line)>;
+    using Closed = prim::Fn<void(std::string why)>;
     virtual ~Channel();
 
     // Starts it. Lines arrive through `onLine` in order, without their

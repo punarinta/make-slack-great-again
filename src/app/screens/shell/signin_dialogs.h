@@ -10,7 +10,7 @@
 #endif
 #include "screens/common/context.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <vector>
 
 namespace net {
@@ -21,8 +21,8 @@ namespace shell {
 
 struct SessionImportHooks {
     // Verified workspaces (one or more), with session credentials.
-    std::function<void(std::vector<slack::Credentials>)> imported;
-    std::function<void()>                                useAppKeys; // the dialog closes first
+    prim::Fn<void(std::vector<slack::Credentials>)> imported;
+    prim::Fn<void()>                                useAppKeys; // the dialog closes first
 };
 
 // A message box: a title, the text, OK.
@@ -37,10 +37,10 @@ ui::Popup *showSessionImportDialog(
 // one-time code when the account has MFA) or an access token. `added` gets
 // one record's credentials per team of the account.
 ui::Popup *showMattermostSignInDialog(
-    screens::Context                                         &ctx,
-    ui::Window                                               &w,
-    net::Client                                              &client,
-    std::function<void(std::vector<mattermost::Credentials>)> added
+    screens::Context                                    &ctx,
+    ui::Window                                          &w,
+    net::Client                                         &client,
+    prim::Fn<void(std::vector<mattermost::Credentials>)> added
 );
 #endif
 

@@ -9,8 +9,10 @@
 #include "plat/testing.h"
 #include "base/utf8.h"
 #include "screens/common/message_text.h"
+#include "screens/settings/settings_dialog.h"
 #include "screens/shell/activity_page.h"
 #include "screens/shell/composer.h"
+#include "screens/shell/context_menus.h"
 #include "screens/shell/header.h"
 #include "screens/shell/message_search.h"
 #include "screens/shell/quick_switcher.h"
@@ -24,7 +26,9 @@
 #endif
 
 #include <cstring>
+#include <map>
 #include <memory>
+#include <set>
 
 using namespace model;
 using shell::shortcuts::Id;
@@ -76,7 +80,8 @@ struct Harness {
     std::unique_ptr<shell::Shell> sh;
     int                           closeRequests = 0;
 
-    Harness() {
+    explicit Harness(int fontSize = 1) {
+        settings.fontSize = fontSize;
         backend.setFixture(MSGA_TEST_ASSETS, base::fromLocal(2026, 9, 21, 16, 0));
         bool done = false;
         backend.connect([&](bool ok, const std::string &) { done = ok; });
@@ -94,11 +99,15 @@ struct Harness {
         sh->open(store.findConversation("C0DESIGN"));
         pump();
     }
-    ~Harness() { shell::shortcuts::setCtrlEnterSends(false); }
+    ~Harness() {
+        shell::shortcuts::setCtrlEnterSends(false);
+        app().setUserTextScale(1); // the App outlives every case
+    }
     ConvRef conv(const char *id) const { return store.findConversation(id); }
 
     // A key with portable modifiers (shortcuts::Ctrl = the primary key).
-    void chord(uint8_t mods, K k) {
+    void chord(uint8_t mods, K k) { chordIn(*win, mods, k); }
+    void chordIn(ui::Window &w, uint8_t mods, K k) {
         const K       ctrl   = plat::primaryMod() == plat::ModSuper ? K::SuperLeft : K::ControlLeft;
         const K       held[] = {ctrl, K::AltLeft, K::ShiftLeft};
         const uint8_t bit[]  = {
@@ -106,12 +115,12 @@ struct Harness {
         };
         for (int i = 0; i < 3; ++i)
             if (mods & bit[i])
-                hooks().injectKey(win->native(), held[i], true);
-        hooks().injectKey(win->native(), k, true);
-        hooks().injectKey(win->native(), k, false);
+                hooks().injectKey(w.native(), held[i], true);
+        hooks().injectKey(w.native(), k, true);
+        hooks().injectKey(w.native(), k, false);
         for (int i = 3; i-- > 0;)
             if (mods & bit[i])
-                hooks().injectKey(win->native(), held[i], false);
+                hooks().injectKey(w.native(), held[i], false);
         pump(10);
     }
     void             key(K k) { chord(0, k); }
@@ -134,6 +143,12 @@ TEST("shortcuts: one row per action, the help panel's rows in order") {
     const char *help[] = {
         "Open settings",
         "Jump to a conversation",
+        "Previous channel or DM",
+        "Next channel or DM",
+        "Previous unread channel or DM",
+        "Next unread channel or DM",
+        "Threads",
+        "Close right panel",
         "Search messages",
         "Send message",
         "New line in message",
@@ -247,6 +262,89 @@ TEST("shortcuts: Ctrl+K opens the switcher once, Enter opens the pick, Ctrl+W cl
     CHECK(h.closeRequests == 0); // the dialog went, not the window
 }
 
+TEST("switcher: after the wheel scrolls its results, Down still moves the pick") {
+    Harness h;
+    h.chord(kCtrl, K::K);
+    auto *sw = h.sh->quickSwitcher();
+    REQUIRE(sw != nullptr);
+    pump();
+    REQUIRE(sw->results().size() > 2);
+    const ui::RectF  r  = sw->windowRect();
+    const ui::PointF at = {r.x + r.w / 2, r.y + r.h / 2};
+    ui::View        *v  = h.win->viewAt(at);
+    while (v && v->role() != ui::Role::List)
+        v = v->parent();
+    REQUIRE(v != nullptr);
+    auto &list = *static_cast<ui::ScrollArea *>(v);
+    REQUIRE(list.canScroll());
+    hooks().injectPointerMove(h.win->native(), {at.x, at.y});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    for (int i = 0; i < 100 && list.scrollOffset() < 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(list.scrollOffset() >= 4);
+    REQUIRE(sw->field().focused());
+    h.key(K::Down);
+    const ConvRef want = sw->results()[1];
+    h.key(K::Enter);
+    pump();
+    CHECK(h.sh->current() == want);
+}
+
+TEST("shortcuts: Settings in a window of its own leaves the main one in use") {
+    Harness h;
+    h.sh->settingsInWindow = true;
+    h.chord(kCtrl, K::Comma);
+    settings::SettingsDialog *d = h.sh->settingsDialog();
+    REQUIRE(d != nullptr);
+    ui::Window *sw = h.sh->settingsWindow();
+    REQUIRE(sw != nullptr);
+    CHECK(sw != h.win.get());
+    CHECK(sw->topPopup() == d);
+    CHECK(h.win->topPopup() == nullptr); // nothing over the main window
+    // The panel is the whole window: no backdrop, no margin.
+    const ui::SizeF size = settings::SettingsDialog::panelSize();
+    CHECK(sw->size().w == size.w);
+    CHECK(sw->size().h == size.h);
+    CHECK(d->panel()->frame().x == 0);
+    CHECK(d->panel()->frame().y == 0);
+    CHECK(d->panel()->frame().w == size.w);
+    CHECK(d->panel()->frame().h == size.h);
+    h.chord(kCtrl, K::Comma); // already open: the same one
+    CHECK(h.sh->settingsDialog() == d);
+    CHECK(h.sh->settingsWindow() == sw);
+
+    // The main window's Ctrl+W closes the main window, not Settings.
+    h.chord(kCtrl, K::W);
+    CHECK(h.closeRequests == 1);
+    CHECK(h.sh->settingsDialog() == d);
+    // Settings' own Ctrl+W closes it, and its window goes too.
+    h.chordIn(*sw, kCtrl, K::W);
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+
+    // Its close button and Escape do the same.
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.sh->settingsWindow()->onCloseRequested();
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.chordIn(*h.sh->settingsWindow(), 0, K::Escape);
+    pump();
+    CHECK(h.sh->settingsDialog() == nullptr);
+    CHECK(h.sh->settingsWindow() == nullptr);
+
+    // Closing the shell with Settings open takes its window along.
+    h.chord(kCtrl, K::Comma);
+    REQUIRE(h.sh->settingsWindow() != nullptr);
+    h.sh.reset();
+    pump();
+}
+
 TEST("shortcuts: Ctrl+, opens Settings, Ctrl+W closes it, then the window") {
     Harness h;
     h.chord(kCtrl, K::Comma);
@@ -328,6 +426,89 @@ TEST("search: Enter searches, the arrows pick a result, Enter opens it and close
         pump(5);
     CHECK_FALSE(s->visible());
     CHECK(h.edit().focused());
+}
+
+TEST("search: wheel, touchpad and paging keep arrows and Enter on the exact result") {
+    Harness              h;
+    const ConvRef        conv   = h.conv("C0DESIGN");
+    const Ts             latest = h.store.conversation(conv).messages.back().ts;
+    const std::string    query  = "scrollable search fixture";
+    std::vector<Message> history;
+    for (int i = 1; i <= 135; ++i) {
+        Message m;
+        m.ts   = latest + i * 1000000;
+        m.user = h.store.me;
+        m.text = i <= 80 ? query + " " + std::to_string(i) : "More recent channel history";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    h.chord(kCtrl, K::F);
+    auto &search = *h.sh->messageSearch();
+    auto &list   = *static_cast<ui::ScrollView *>(search.list());
+    REQUIRE(search.field().focused());
+    search.field().setText(query);
+    h.key(K::Enter);
+    const auto waitFor = [](auto condition) {
+        const int64_t end = base::monotonicMs() + 2500;
+        while (!condition() && base::monotonicMs() < end)
+            app().pump(8);
+        return condition();
+    };
+    REQUIRE(waitFor([&] { return search.results().size() == 80 && list.canScroll(); }));
+    h.key(K::Down);
+    REQUIRE(search.selected() == 0);
+    const ui::RectF area = list.windowRect();
+    hooks().injectPointerMove(h.win->native(), {area.x + area.w / 2, area.y + 50});
+    hooks().injectScroll(h.win->native(), 0, 1);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 4; }));
+    list.stopScrolling();
+    h.key(K::Down);
+    REQUIRE(search.selected() == 1);
+    REQUIRE(search.field().focused());
+
+    list.scrollTo(0);
+    using Phase = plat::ScrollPhase;
+    hooks().injectPhasedScroll(h.win->native(), 0, 0, Phase::Begin);
+    hooks().injectPhasedScroll(h.win->native(), 0, 42, Phase::Update);
+    hooks().injectPhasedScroll(h.win->native(), 0, 0, Phase::End);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 4; }));
+    list.stopScrolling();
+    h.key(K::Down);
+    REQUIRE(search.selected() == 2);
+
+    list.scrollTo(0);
+    h.key(K::PageDown);
+    REQUIRE(waitFor([&] { return list.scrollOffset() > 50; }));
+    list.stopScrolling();
+    const float paged = list.scrollOffset();
+    h.key(K::PageUp);
+    REQUIRE(waitFor([&] { return list.scrollOffset() < paged - 30; }));
+    list.stopScrolling();
+    CHECK(search.selected() == 2);
+
+    search.field().setSelection(2, 2);
+    h.key(K::End);
+    CHECK(search.field().caret() == query.size());
+    h.key(K::Home);
+    CHECK(search.field().caret() == 0);
+#ifdef MSGA_HAVE_MESSAGES
+    const Ts   selected      = search.results()[2].ts;
+    auto      &messages      = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    const auto messageInView = [&] {
+        for (int i = messages.list().firstVisible(); i >= 0 && i <= messages.list().lastVisible();
+             ++i)
+            if (size_t(i) < messages.items().size() && messages.items()[size_t(i)].ts == selected)
+                return true;
+        return false;
+    };
+    CHECK_FALSE(messageInView());
+#endif
+    h.key(K::Enter);
+    REQUIRE(!search.shown());
+    CHECK(h.sh->current() == conv);
+#ifdef MSGA_HAVE_MESSAGES
+    REQUIRE(waitFor([&] { return messages.flashing(selected) && messageInView(); }));
+#endif
 }
 
 TEST("search: a user resolving later renames the rows in place; the pick stays") {
@@ -444,6 +625,76 @@ TEST("shortcuts: Alt+Left/Right and Back/Forward walk the conversations opened")
     CHECK(h.sh->current() == eng);
 }
 
+TEST("shortcuts: Alt+Up/Down walk the sidebar, with Shift its unread rows") {
+    Harness h;
+    pump();
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(order.size() >= 3);
+    // From the composer: it doesn't keep Alt+Up/Down for itself.
+    h.sh->open(order[1]);
+    REQUIRE(h.edit().focused());
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[2]);
+    h.chord(kAlt, K::Up);
+    h.chord(kAlt, K::Up);
+    CHECK(h.sh->current() == order[0]);
+    h.chord(kAlt, K::Up); // the top: it stays
+    CHECK(h.sh->current() == order[0]);
+    h.sh->open(order.back());
+    h.chord(kAlt, K::Down); // the bottom: it stays
+    CHECK(h.sh->current() == order.back());
+
+    // With Shift: the next row painted unread, round the end; the read ones skipped.
+    const auto unreadRow = [&](ConvRef c) {
+        const shell::Sidebar::RowState r = h.sh->sidebar().rowState(c);
+        return r.bold || r.badge > 0;
+    };
+    h.sh->open(order[0]);
+    pump();
+    std::vector<ConvRef> unread;
+    for (ConvRef c : h.sh->sidebar().order())
+        if (c != order[0] && unreadRow(c))
+            unread.push_back(c);
+    REQUIRE(unread.size() >= 2);
+    h.chord(kAlt | kShift, K::Down);
+    CHECK(h.sh->current() == unread[0]);
+    h.sh->open(order[0]);
+    pump();
+    h.chord(kAlt | kShift, K::Up); // round the top to the last unread
+    CHECK(h.sh->current() == unread.back());
+
+    // A menu or dialog keeps its arrows.
+    h.sh->open(order[1]);
+    h.sh->menus().showChat(order[1], {100, 100});
+    pump();
+    REQUIRE(h.win->topPopup() != nullptr);
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[1]);
+}
+
+TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
+    Harness h;
+    pump();
+    const bool has = h.backend.capabilities().threadsView;
+    // Not under a dialog: it covers the window the page would open in.
+    h.chord(kCtrl, K::K);
+    REQUIRE(h.sh->quickSwitcher() != nullptr);
+    h.chord(kCtrl | kShift, K::T);
+    CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
+    h.chord(0, K::Escape);
+    pump();
+    REQUIRE(h.sh->quickSwitcher() == nullptr);
+    h.chord(kCtrl | kShift, K::T);
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Threads) == has);
+    if (!has)
+        return;
+    // From the page, Alt+Down starts at the top of the sidebar.
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(!order.empty());
+    h.chord(kAlt, K::Down);
+    CHECK(h.sh->current() == order[0]);
+}
+
 #ifdef MSGA_HAVE_MESSAGES
 TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation") {
     Harness              h;
@@ -513,6 +764,45 @@ TEST("shortcuts: Activity scrolls on opening and after wheel focus without a cli
     CHECK(!scroll.atEnd());
 }
 
+#ifdef MSGA_HAVE_MESSAGES
+TEST("composer: after the wheel scrolls the timeline, Down still moves the @ pick") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Wheel and mention fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(list.canScroll());
+    h.edit().focus();
+    h.edit().insertText("@");
+    pump();
+    shell::PickList *pick = h.composer().pickList();
+    REQUIRE(pick != nullptr);
+    REQUIRE(pick->count() > 2);
+    const int       before = pick->selected();
+    const float     offset = list.scrollOffset();
+    const ui::RectF r      = list.windowRect();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w / 2, r.y + 20});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    for (int i = 0; i < 100 && list.scrollOffset() > offset - 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(list.scrollOffset() <= offset - 4);
+    REQUIRE(h.composer().pickList() == pick);
+    h.key(K::Down);
+    CHECK(pick->selected() == before + 1);
+    CHECK(h.edit().focused());
+}
+#endif
+
 TEST("typing: a click on the message list, then typing, goes on in the composer") {
     Harness h;
     auto   &edit = h.sh->composer().edit();
@@ -571,6 +861,30 @@ TEST("typing: opening a thread leaves its editor unfocused until the first print
     h.sh->openThread(conv, root);
     CHECK(!reply.focused());
     h.key(K::Escape);
+    CHECK(!h.sh->threadOpen());
+}
+
+TEST("shortcuts: Ctrl+. closes the thread panel wherever the focus is") {
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    const Ts      root = h.store.conversation(conv).messages.front().ts;
+    // From the channel's composer (where Escape leaves the thread be).
+    h.sh->openThread(conv, root);
+    pump();
+    h.edit().focus();
+    REQUIRE(h.sh->threadOpen());
+    h.chord(kCtrl, K::Period);
+    CHECK(!h.sh->threadOpen());
+    CHECK(h.edit().focused());
+    // From the thread's own composer, mid-reply.
+    h.sh->openThread(conv, root);
+    pump();
+    h.key(K::H);
+    REQUIRE(h.sh->threadComposer()->edit().focused());
+    h.chord(kCtrl, K::Period);
+    CHECK(!h.sh->threadOpen());
+    // Nothing open: nothing happens.
+    h.chord(kCtrl, K::Period);
     CHECK(!h.sh->threadOpen());
 }
 
@@ -941,4 +1255,168 @@ TEST("shortcuts: the panel shows while no conversation is open") {
     };
     walk(walk, &win.root());
     CHECK(found);
+}
+
+// ── Text size ───────────────────────────────────────────────────────────────
+
+namespace {
+// Every shown text's size, by its text (rows scrolled off have none).
+void textSizes(ui::View *v, std::map<std::string, std::set<std::pair<float, float>>> &out) {
+    if (!v->visible())
+        return;
+    const ui::RectF r = v->windowRect();
+    if (v->role() == ui::Role::Text && !v->accessibleName().empty() && r.w > 0)
+        out[v->accessibleName()].insert({r.w, r.h});
+    for (size_t i = 0; i < v->childCount(); ++i)
+        textSizes(v->child(i), out);
+}
+} // namespace
+
+TEST("text size: a change while running lays out like a start at that size") {
+    std::map<std::string, std::set<std::pair<float, float>>> live, fresh, before;
+    float                                                    rowLive = 0, rowFresh = 0;
+    // The sidebar row holding the "design" channel's label.
+    const auto                                               rowOf = [](Harness &h) -> ui::View                                               *{
+        std::vector<ui::View *> stack{&h.sh->sidebar()};
+        while (!stack.empty()) {
+            ui::View *v = stack.back();
+            stack.pop_back();
+            if (v->role() == ui::Role::Text && v->accessibleName() == "design")
+                return v->parent();
+            for (size_t i = 0; i < v->childCount(); ++i)
+                stack.push_back(v->child(i));
+        }
+        return nullptr;
+    };
+    {
+        Harness h;
+        textSizes(&h.win->root(), before);
+        // View → Font size → Large (Shell's kAppMenuFontSize + 2).
+        h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 12});
+        pump(40); // the rebuilds wait for the style walk to end
+        textSizes(&h.win->root(), live);
+        if (ui::View *r = rowOf(h))
+            rowLive = r->frame().h;
+    }
+    {
+        Harness h(2); // started at Large
+        pump(40);
+        textSizes(&h.win->root(), fresh);
+        if (ui::View *r = rowOf(h))
+            rowFresh = r->frame().h;
+    }
+    app().setUserTextScale(1.f);
+    pump();
+    CHECK(rowFresh > 30);       // 30 at Medium
+    CHECK(rowLive == rowFresh); // the sidebar's rows
+    int compared = 0, grew = 0;
+    for (const auto &[text, sizes] : live) {
+        const auto f = fresh.find(text);
+        if (f == fresh.end())
+            continue;
+        ++compared;
+        bool same = false;
+        for (const auto &s : sizes)
+            same = same || f->second.count(s);
+        if (!CHECK(same))
+            std::fprintf(stderr, "  stale after a live change: \"%s\"\n", text.c_str());
+        const auto b = before.find(text);
+        grew += b != before.end() && *b->second.begin() != *sizes.begin();
+    }
+    CHECK(compared > 30); // the header, the sidebar and the messages
+    CHECK(grew > 30);
+}
+
+TEST("text size: View → Font size in the menu bar applies at once") {
+    Harness h;
+    // Shell's kAppMenuFontSize + Settings::fontSize: 12 is Large.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 12});
+    pump();
+    CHECK(h.settings.fontSize == 2);
+    CHECK(app().userTextScale() > 1.1f);
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 10});
+    pump();
+    CHECK(h.settings.fontSize == 0);
+    CHECK(app().userTextScale() < 1.f);
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 11});
+    pump();
+    CHECK(h.settings.fontSize == 1);
+    CHECK(app().userTextScale() == 1.f);
+}
+
+// ── Help menu ───────────────────────────────────────────────────────────────
+
+namespace {
+// How many shown texts read `text` in `v`'s tree.
+int countText(ui::View *v, const std::string &text) {
+    if (!v->visible())
+        return 0;
+    int n = v->role() == ui::Role::Text && static_cast<ui::Label *>(v)->text() == text;
+    for (size_t i = 0; i < v->childCount(); ++i)
+        n += countText(v->child(i), text);
+    return n;
+}
+} // namespace
+
+TEST("help menu: Keyboard shortcuts opens the table over the conversation") {
+    Harness     h;
+    // The first row the panel lists, by its action's name.
+    std::string first;
+    for (size_t i = 0; i < shell::shortcuts::tableSize() && first.empty(); ++i)
+        if (shell::shortcuts::table()[i].inHelp)
+            first = shell::shortcuts::table()[i].label;
+    CHECK(!h.win->topPopup());
+    // Shell's kAppMenuShortcuts; a second choice keeps the one dialog.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    ui::Popup *p = h.win->topPopup();
+    CHECK(p);
+    if (p)
+        CHECK(countText(p, first) == 1);
+    CHECK(h.sh->current() == h.conv("C0DESIGN")); // the conversation stays open
+    if (p)
+        p->close();
+    pump();
+    // Closed, it opens again.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 20});
+    pump();
+    CHECK(h.win->topPopup());
+}
+
+TEST("help menu: the website opens msga.app") {
+    Harness h;
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 22}); // kAppMenuWebsite
+    std::string url;
+    CHECK(hooks().lastOpenedUrl(&url));
+    CHECK_STR(url, "https://msga.app");
+}
+
+TEST("app menu: About opens Settings on its About page") {
+    Harness h;
+    h.sh->handleAppEvent({.type = plat::EventType::AboutRequested});
+    pump();
+    settings::SettingsDialog *d = h.sh->settingsDialog();
+    REQUIRE(d != nullptr);
+    CHECK(d->page() == settings::SettingsDialog::Page::About);
+    // Already open on another page: it turns to About.
+    d->showPage(settings::SettingsDialog::Page::Appearance);
+    h.sh->handleAppEvent({.type = plat::EventType::AboutRequested});
+    pump();
+    CHECK(h.sh->settingsDialog() == d);
+    CHECK(d->page() == settings::SettingsDialog::Page::About);
+}
+
+TEST("app menu: Add workspace's submenu signs in to the chosen service") {
+    Harness          h;
+    std::vector<int> chosen;
+    h.sh->addChoices   = [] { return std::vector<ui::MenuItem>{{1, "Slack"}, {2, "Claude Code"}}; };
+    h.sh->onAddService = [&](int id) { chosen.push_back(id); };
+    // Shell's kAppMenuAddService + the service's id.
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 102});
+    h.sh->handleAppEvent({.type = plat::EventType::AppMenuItem, .id = 101});
+    pump();
+    CHECK(chosen == std::vector<int>({2, 1}));
+    CHECK(!h.win->topPopup()); // no menu at the rail's + on the way
 }

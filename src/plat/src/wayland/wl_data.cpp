@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
+#include "prim/fn.h"
 
 namespace plat::wl {
 
@@ -289,7 +290,7 @@ void WlApp::setClipboard(std::vector<DataItem> items, Selection sel) {
     wl_display_flush(display);
 }
 
-void WlApp::requestClipboardMimes(std::function<void(std::vector<std::string>)> cb, Selection sel) {
+void WlApp::requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) {
     std::vector<std::string> mimes;
     if (const Items &own = _clip[size_t(sel)]) {
         for (const auto &i : *own)
@@ -306,7 +307,7 @@ void WlApp::requestClipboardMimes(std::function<void(std::vector<std::string>)> 
 }
 
 void WlApp::requestClipboard(
-    std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+    std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
 ) {
     if (const Items &own = _clip[size_t(sel)]) {
         // Our own selection: answered locally. Through the compositor it
@@ -423,9 +424,7 @@ void WlApp::serve(const Items &items, const char *mime, int fd) {
 }
 
 void WlApp::receive(
-    const std::function<void(int)>                 &ask,
-    int                                             timeoutMs,
-    std::function<void(std::optional<std::string>)> done
+    prim::FnRef<void(int)> ask, int timeoutMs, prim::Fn<void(std::optional<std::string>)> done
 ) {
     int fds[2];
     if (pipe2(fds, O_CLOEXEC) != 0) {

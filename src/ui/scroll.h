@@ -5,7 +5,7 @@
 
 #include "ui/view.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <vector>
 
@@ -45,7 +45,7 @@ public:
     void         setHomeKeyEnabled(bool on) { _homeKeyEnabled = on; }
 
     // After every offset change (load older history near the top, etc.).
-    std::function<void()> onScroll;
+    prim::Fn<void()> onScroll;
 
     // An overlay thumb for lists instead of the default bar: a fixed
     // 4 px pill in one colour (no hover widening or darkening), full height,

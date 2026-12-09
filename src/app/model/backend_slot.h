@@ -7,7 +7,7 @@
 
 #include "app/model/backend.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace model {
@@ -25,7 +25,7 @@ public:
     // Something a screen wants the user to hear about (a failure no call
     // waits for): the shell's error banner, whichever backend is current.
     // Set by the shell.
-    std::function<void(const std::string &message)> onError;
+    prim::Fn<void(const std::string &message)> onError;
 
 private:
     Backend *_b;

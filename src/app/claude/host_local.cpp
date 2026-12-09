@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -86,7 +87,7 @@ void LocalHost::probeAlive() {
     );
 }
 
-std::function<std::vector<SessionInfo>()> LocalHost::scanner() const {
+prim::Fn<std::vector<SessionInfo>()> LocalHost::scanner() const {
     return [paths = _paths] { return scanSessions(paths); };
 }
 
@@ -127,27 +128,25 @@ void LocalHost::fork(
     _launcher.fork(sessionId, cwd, prompt, std::move(done), deniedTools);
 }
 
-void LocalHost::stop(
-    const std::string &sessionId, const std::string &cwd, std::function<void()> done
-) {
+void LocalHost::stop(const std::string &sessionId, const std::string &cwd, prim::Fn<void()> done) {
     _launcher.stop(sessionId, cwd, std::move(done));
 }
 
 void LocalHost::remove(
-    const std::string                       &sessionId,
-    const std::string                       &jobId,
-    const std::string                       &cwd,
-    std::function<void(std::string refusal)> done
+    const std::string                  &sessionId,
+    const std::string                  &jobId,
+    const std::string                  &cwd,
+    prim::Fn<void(std::string refusal)> done
 ) {
     _launcher.remove(sessionId, jobId, cwd, std::move(done));
 }
 
-void LocalHost::checkLogin(std::function<void(Login)> done) {
+void LocalHost::checkLogin(prim::Fn<void(Login)> done) {
     _launcher.checkLogin(std::move(done));
 }
 
 void LocalHost::listCommands(
-    const std::string &cwd, std::function<void(std::vector<SlashCommand>, Account)> done
+    const std::string &cwd, prim::Fn<void(std::vector<SlashCommand>, Account)> done
 ) {
     _launcher.listCommands(cwd, std::move(done));
 }
@@ -222,7 +221,7 @@ bool LocalHost::canStopCommands() const {
 }
 
 void LocalHost::stopCommand(
-    const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+    const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
 ) {
     // Found and signalled on a worker (a walk over /proc).
     auto stopped = std::make_shared<bool>(false);
@@ -240,7 +239,7 @@ void LocalHost::stopCommand(
 }
 
 void LocalHost::commandGone(
-    const std::string &sessionId, const std::string &output, std::function<void(bool)> done
+    const std::string &sessionId, const std::string &output, prim::Fn<void(bool)> done
 ) {
     auto gone = std::make_shared<bool>(false);
     model::runInBackground(
@@ -254,7 +253,7 @@ void LocalHost::commandGone(
 }
 
 void LocalHost::deleteRecord(
-    const std::string &path, const std::string &uuid, std::function<void(bool, std::string)> done
+    const std::string &path, const std::string &uuid, prim::Fn<void(bool, std::string)> done
 ) {
     struct Job {
         bool        ok = false;
@@ -272,7 +271,7 @@ void LocalHost::deleteRecord(
 }
 
 void LocalHost::reapWorktrees(
-    std::vector<WorktreeRef> refs, std::function<void(std::vector<std::string>)> done
+    std::vector<WorktreeRef> refs, prim::Fn<void(std::vector<std::string>)> done
 ) {
     claude::reapWorktrees(
         _app,
@@ -304,7 +303,7 @@ std::string LocalHost::folderProblem(const std::string &dir) const {
 }
 
 void LocalHost::upload(
-    std::vector<std::string> files, std::function<void(std::vector<std::string>, std::string)> then
+    std::vector<std::string> files, prim::Fn<void(std::vector<std::string>, std::string)> then
 ) {
     struct Job {
         std::vector<std::string> files, copies;
@@ -332,7 +331,7 @@ void LocalHost::upload(
     );
 }
 
-void LocalHost::catalog(std::function<void(std::vector<CatalogEntry>)> done) {
+void LocalHost::catalog(prim::Fn<void(std::vector<CatalogEntry>)> done) {
     auto entries = std::make_shared<std::vector<CatalogEntry>>();
     model::runInBackground(
         _app,

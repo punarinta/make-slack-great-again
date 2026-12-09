@@ -6,13 +6,13 @@
 
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 
 namespace screens {
 
 class LoadingIndicator {
 public:
-    explicit LoadingIndicator(std::function<void()> onStep) : _onStep(std::move(onStep)) {}
+    explicit LoadingIndicator(prim::Fn<void()> onStep) : _onStep(std::move(onStep)) {}
     ~LoadingIndicator();
     LoadingIndicator(const LoadingIndicator &)            = delete;
     LoadingIndicator &operator=(const LoadingIndicator &) = delete;
@@ -28,9 +28,9 @@ public:
     static constexpr float kDiameter = 52, kStroke = 7;
 
 private:
-    std::function<void()> _onStep;
-    plat::TimerId         _timer = 0;
-    int                   _step  = 0;
+    prim::Fn<void()> _onStep;
+    plat::TimerId    _timer = 0;
+    int              _step  = 0;
 };
 
 } // namespace screens

@@ -24,7 +24,7 @@
 #include "app/model/backend.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -128,15 +128,15 @@ public:
     const std::vector<std::unique_ptr<Link>> &all() const { return _links; } // tests
 
     // Something the user should hear about (the error banner).
-    std::function<void(const std::string &message)>                           onError;
+    prim::Fn<void(const std::string &message)>                           onError;
     // A link came, went or changed (the robot, the menus, the chip follow).
-    std::function<void()>                                                     onChanged;
+    prim::Fn<void()>                                                     onChanged;
     // A message's mrkdwn as plain text, names resolved (the screens'
     // plainText); unset: the mrkdwn as it is.
-    std::function<std::string(const model::Store &, std::string_view mrkdwn)> plainText;
+    prim::Fn<std::string(const model::Store &, std::string_view mrkdwn)> plainText;
     // The tools a branch goes without: everything that acts on the machine
     // or reaches out (the asker's text is untrusted).
-    static const std::vector<std::string>                                    &deniedTools();
+    static const std::vector<std::string>                               &deniedTools();
     // Tests: the quiet wait before a turn and the gap between status edits.
     void setTimings(int debounceMs, int editGapMs);
 

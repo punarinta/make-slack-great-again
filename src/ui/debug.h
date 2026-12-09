@@ -5,7 +5,7 @@
 
 #include "ui/view.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <vector>
 
 namespace ui::debug {
@@ -18,7 +18,7 @@ namespace ui::debug {
 // the content. A backend without phased-scroll hooks gets the gestures as
 // synthetic plat events instead. `done` runs after `events` steps. Returns
 // false (and calls nothing) when the backend has no TestHooks at all.
-bool scrollTour(Window &w, RectF area, int events, std::function<void()> done);
+bool scrollTour(Window &w, RectF area, int events, prim::Fn<void()> done);
 
 // Visible views with the given role, in tree order (Role::List finds the
 // message lists without RTTI).

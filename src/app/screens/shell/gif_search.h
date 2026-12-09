@@ -13,7 +13,7 @@
 
 #include "model/backend.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -42,7 +42,7 @@ public:
     };
     // An empty query fetches the trending set (what the picker shows before
     // anything is typed). `done` always runs later, on the UI thread.
-    void search(std::string query, std::string key, std::function<void(Result)> done);
+    void search(std::string query, std::string key, prim::Fn<void(Result)> done);
     void cancel();
 
     // GIPHY caps a beta key at 50 per call; 30 fills the panel without waste.

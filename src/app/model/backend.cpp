@@ -3,6 +3,7 @@
 #include "base/str.h"
 
 #include <algorithm>
+#include "prim/fn.h"
 
 namespace model {
 
@@ -17,12 +18,12 @@ void Backend::setMuted(ConvRef, bool) {}
 void Backend::setNotifyLevel(ConvRef, NotifyLevel) {}
 void Backend::leave(ConvRef) {}
 
-void Backend::openDm(UserRef, std::function<void(ConvRef)> done) {
+void Backend::openDm(UserRef, prim::Fn<void(ConvRef)> done) {
     if (done)
         done(kNoConv);
 }
 
-void Backend::openDmGroup(const std::vector<UserRef> &users, std::function<void(ConvRef)> done) {
+void Backend::openDmGroup(const std::vector<UserRef> &users, prim::Fn<void(ConvRef)> done) {
     // A backend without group DMs still has DMs: one person is a DM, and a
     // list of nobody is nothing at all.
     if (users.size() == 1)
@@ -39,7 +40,7 @@ void Backend::userTyping(ConvRef, Ts) {}
 
 // A reply sent to the channel too sits in the channel's list without its
 // thread (mapPage drops threadTs there): only the service knows its root.
-void Backend::resolveThreadRoot(ConvRef conv, Ts ts, std::function<void(Ts)> done) {
+void Backend::resolveThreadRoot(ConvRef conv, Ts ts, prim::Fn<void(Ts)> done) {
     if (const Message *m = _store.findMessage(conv, ts); m && m->subtype() != "thread_broadcast") {
         if (done)
             done(m->threadTs ? m->threadTs : m->ts);
@@ -55,12 +56,12 @@ std::string Backend::selfName() const {
     return std::string(_store.user(_store.me).label());
 }
 
-void Backend::search(std::string, std::function<void(std::vector<SearchHit>)> done) {
+void Backend::search(std::string, prim::Fn<void(std::vector<SearchHit>)> done) {
     if (done)
         done({});
 }
 
-void Backend::loadConversationFiles(ConvRef conv, int page, std::function<void(FilesPage)> done) {
+void Backend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesPage)> done) {
     FilesPage out;
     if (conv < _store.conversationCount() && page <= 1) {
         const Conversation &c    = _store.conversation(conv);

@@ -12,7 +12,7 @@
 
 #include "app/model/types.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -177,7 +177,7 @@ public:
     std::string         displayName(ConvRef c) const;
     // Changes conversation fields, then fires Meta if any changed (the
     // loaded messages and threads aren't fields here).
-    void updateConversation(ConvRef c, const std::function<void(Conversation &)> &fn);
+    void                updateConversation(ConvRef c, prim::FnRef<void(Conversation &)> fn);
 
     // ── Messages ────────────────────────────────────────────────────────────
     // A message by ts, top-level, in any loaded thread or a thread's detached
@@ -207,7 +207,7 @@ public:
     // the thread view can show it. Fires Update.
     void setThreadRoot(ConvRef c, Message root);
     // Edits a message in place (top-level or reply), then fires Update.
-    bool updateMessage(ConvRef c, Ts ts, const std::function<void(Message &)> &fn);
+    bool updateMessage(ConvRef c, Ts ts, prim::FnRef<void(Message &)> fn);
     bool removeMessage(ConvRef c, Ts ts); // a removed reply also decrements its root
 
     // ── Bounding history over a long run ────────────────────────────────────
@@ -298,6 +298,11 @@ public:
     // sidebar's Threads entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadThreads() const { return _unreadThreads; }
     void           setUnreadThreads(int n);
+    // Unread mentions of me in those threads, where the service counts them
+    // apart from its channels' (Mattermost with collapsed threads): red on
+    // the rail, tray and app badge. Fires Meta (kNoConv).
+    int            unreadThreadMentions() const { return _unreadThreadMentions; }
+    void           setUnreadThreadMentions(int n);
     // Unread items in the service's activity feed (the sidebar's Activity
     // entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadActivity() const { return _unreadActivity; }
@@ -456,7 +461,7 @@ public:
     EmojiGlyph emojiFor(std::string_view name) const;
 
     // ── Observers ───────────────────────────────────────────────────────────
-    using Observer                    = std::function<void(const Change &)>;
+    using Observer                    = prim::Fn<void(const Change &)>;
     using ObserverId                  = uint32_t;
     static constexpr ConvRef kAnyConv = kNoConv - 1;
     // conv = one conversation's changes (+ Roster/Users, which concern all),
@@ -506,10 +511,11 @@ private:
     std::vector<Usergroup>                       _usergroups;
     std::unordered_map<std::string, std::string> _channelNames;
     std::unordered_map<std::string, UserRef>     _linkedAuthors; // "conv/ts"
-    const Message                               *_arrived        = nullptr;
-    int                                          _unreadThreads  = 0;
-    int                                          _unreadActivity = 0;
-    bool                                         _realNames      = true;
+    const Message                               *_arrived              = nullptr;
+    int                                          _unreadThreads        = 0;
+    int                                          _unreadThreadMentions = 0;
+    int                                          _unreadActivity       = 0;
+    bool                                         _realNames            = true;
 
     std::unordered_map<std::string, AiTranscript> _aiTranscripts;
 

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "prim/fn.h"
 
 namespace ui {
 
@@ -105,16 +106,22 @@ void CheckBox::styleChanged() {
 }
 
 const text::Layout *CheckBox::labelFor(float w) {
-    const float tw = std::max(1.f, w - kBox - kBoxGap);
+    const float tw    = std::max(1.f, w - kBox - kBoxGap);
+    // One physical pixel of slack, as Label has: snapping flex edges to the
+    // pixel grid can give the box a frame that much narrower than it
+    // measured, which must not wrap the label's last word (issue #240).
+    const float slack = 1.f / windowScale();
     // Wrapped text that fits lays out the same at any width between its own
     // and the one it was built for (wider too, as a single line).
     const bool  same =
         _l && _builtW >= 0 &&
-        (tw == _builtW ||
-         (_l->width() + 0.01f < tw && (tw <= _builtW || _l->lineCount() <= 1) && !_l->truncated()));
+        (tw == _builtW || (_l->width() <= tw + slack + 0.01f &&
+                           (tw <= _builtW || _l->lineCount() <= 1) && !_l->truncated()));
     if (!same) {
         _builtW = tw;
-        _l = layoutText(_label, _font, enabled() ? _color : C::FormTextFaint, windowScale(), tw);
+        _l      = layoutText(
+            _label, _font, enabled() ? _color : C::FormTextFaint, windowScale(), tw + slack
+        );
     }
     return _l.get();
 }
@@ -215,7 +222,7 @@ namespace {
 
 // A choice made: the callback copied first, so it may replace or drop
 // itself (a dialog closing on the pick) while it runs.
-void notifyChosen(const std::function<void(int)> &onChange, int i) {
+void notifyChosen(const prim::Fn<void(int)> &onChange, int i) {
     if (onChange) {
         auto cb = onChange;
         cb(i);
@@ -926,12 +933,12 @@ Button *Dialog::makeButton(std::string label, Button::Kind k) {
 }
 
 std::unique_ptr<Dialog> Dialog::confirm(
-    std::string                               title,
-    std::string                               text,
-    std::string                               confirmLabel,
-    Button::Kind                              kind,
-    Color                                     textColor,
-    const std::function<void(View *content)> &extra
+    std::string                          title,
+    std::string                          text,
+    std::string                          confirmLabel,
+    Button::Kind                         kind,
+    Color                                textColor,
+    const prim::Fn<void(View *content)> &extra
 ) {
     auto d = std::make_unique<Dialog>(std::move(title));
     styledLabel(d->content(), std::move(text), pxFont(15, text::Weight::Regular, textColor));
@@ -997,6 +1004,15 @@ Dialog::Dialog(float w, float h) : _w(w), _h(h) {
 
 Dialog::~Dialog() = default;
 
+void Dialog::setFillsWindow(bool on) {
+    _fills = on;
+    _panel->setBackground(C::FormBg, on ? 0 : metric(M::RadiusL));
+    _panel->setBorder(on ? C::None : C::FormDividerStrong);
+    _panel->style().padding(on ? 0 : 1);
+    invalidateLayout();
+    update();
+}
+
 void Dialog::layout() {
     if (_h <= 0) { // the titled card: as tall as its content
         const float W = width(), H = height(), avail = std::max(0.f, W - 80);
@@ -1010,6 +1026,10 @@ void Dialog::layout() {
         if (!sameRect(f, _panel->frame()))
             update(); // the backdrop and the shadow cover the whole window
         _panel->setFrame(f);
+        return;
+    }
+    if (_fills) {
+        _panel->setFrame(bounds());
         return;
     }
     const float w = std::min(_w, std::max(0.f, width() - 2 * kScrimMargin));
@@ -1028,13 +1048,15 @@ void Dialog::paint(gfx::Painter &p) {
         p.dropShadow(_panel->frame(), kCardRadius, 40, {0, 6}, 0x46000000U);
         return;
     }
+    if (_fills)
+        return;
     p.fillRect(bounds(), kScrim);
     p.dropShadow(_panel->frame(), metric(M::RadiusL), 16, color(C::Shadow));
 }
 
 bool Dialog::onEvent(Event &e) {
     // A press on the backdrop (not on the card) dismisses, like Escape.
-    if (e.type == EventType::PointerDown && !_panel->frame().contains(e.pos)) {
+    if (e.type == EventType::PointerDown && !_fills && !_panel->frame().contains(e.pos)) {
         reject();
         return true;
     }

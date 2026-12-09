@@ -519,6 +519,31 @@ TEST("slack features: the Threads entry — unread from the feed, read by markTh
     CHECK(e.store.unreadThreads() == 0);
 }
 
+TEST("slack features: Mark all as read reads every thread the Threads entry counts") {
+    if (!haveServer())
+        return;
+    Env e(R"({"subscriptions.thread.getView": {"ok": true, "total_unread_replies": 1, "threads": [
+        {"root_msg": {"channel": "C1", "ts": "1800000000.000100", "user": "UME", "text": "root",
+                      "last_read": "1800000000.000100"},
+         "unread_replies": [{"ts": "1800000001.000100", "user": "UMIRA", "text": "reply",
+                             "thread_ts": "1800000000.000100"}]}]}})");
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.store.unreadThreads() == 1; }, 5000));
+    bool done = false, ok = false;
+    e.be->markAllThreadsRead([&](bool o) {
+        done = true;
+        ok   = o;
+    });
+    CHECK(done && ok);
+    CHECK(e.store.unreadThreads() == 0);
+    // Up to its newest reply, on Slack too.
+    REQUIRE(pumpUntil([&] { return count("subscriptions.thread.mark") == 1; }, 3000));
+    CHECK_STR(Log().get("subscriptions.thread.mark")["form"]["ts"].str(), "1800000001.000100");
+    // The feed, not yet told, doesn't bring it back.
+    pumpFor(300);
+    CHECK(e.store.unreadThreads() == 0);
+}
+
 TEST("slack features: on Grid the thread feed refused without team_id goes again with it") {
     if (!haveServer())
         return;

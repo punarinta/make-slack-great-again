@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include "prim/fn.h"
 
 namespace net {
 
@@ -153,10 +154,10 @@ struct Client::Impl : std::enable_shared_from_this<Client::Impl> {
 
     // A request the caller is still waiting for (UI thread only).
     struct Pending {
-        RequestId                             id = 0;
-        std::function<void(Response)>         done;
-        std::shared_ptr<detail::Cancel>       flag;
-        std::function<void(int64_t, int64_t)> progress; // null: the caller set none
+        RequestId                        id = 0;
+        prim::Fn<void(Response)>         done;
+        std::shared_ptr<detail::Cancel>  flag;
+        prim::Fn<void(int64_t, int64_t)> progress; // null: the caller set none
     };
 
     plat::App           &app;
@@ -430,7 +431,7 @@ Client::~Client() {
         detail::closeIdleConnections();
 }
 
-RequestId Client::send(Request req, std::function<void(Response)> done) {
+RequestId Client::send(Request req, prim::Fn<void(Response)> done) {
     Impl           &d        = *_impl;
     const RequestId id       = d.nextId++;
     auto            flag     = std::make_shared<detail::Cancel>();

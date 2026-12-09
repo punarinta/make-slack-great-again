@@ -15,7 +15,7 @@
 
 #include "screens/shell/overview_page.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -37,10 +37,8 @@ public:
     // Drops the items and any load in flight (workspace switch).
     void clear() override;
 
-    // A thread item: the thread (channel + thread panel). Any other: the
-    // message, inside its thread for a reply.
-    std::function<void(model::ConvRef, model::Ts root)>                 onOpenThread;
-    std::function<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
+    // Open the item's message, inside its thread for a reply or thread item.
+    prim::Fn<void(model::ConvRef, model::Ts ts, model::Ts thread)> onOpenMessage;
 
     // The tabs and the checkbox (a click does the same).
     void      setFilter(Filter f);

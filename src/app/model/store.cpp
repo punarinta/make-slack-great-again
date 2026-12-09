@@ -10,6 +10,7 @@
 #include <charconv>
 #include <limits>
 #include <cstdio>
+#include "prim/fn.h"
 
 namespace model {
 
@@ -506,7 +507,7 @@ std::string Store::displayName(ConvRef ref) const {
     }
 }
 
-void Store::updateConversation(ConvRef c, const std::function<void(Conversation &)> &fn) {
+void Store::updateConversation(ConvRef c, prim::FnRef<void(Conversation &)> fn) {
     if (c >= _convs.size())
         return;
     // An edit that changed nothing (the same flag again, a page that says
@@ -773,7 +774,7 @@ void Store::setThreadRoot(ConvRef ref, Message root) {
     emit({ChangeKind::Update, ref, 0, ts});
 }
 
-bool Store::updateMessage(ConvRef ref, Ts ts, const std::function<void(Message &)> &fn) {
+bool Store::updateMessage(ConvRef ref, Ts ts, prim::FnRef<void(Message &)> fn) {
     Message *m = findMessage(ref, ts);
     if (!m)
         return false;
@@ -1404,6 +1405,14 @@ void Store::setUnreadThreads(int n) {
     emit({ChangeKind::Meta, kNoConv});
 }
 
+void Store::setUnreadThreadMentions(int n) {
+    n = std::max(n, 0);
+    if (n == _unreadThreadMentions)
+        return;
+    _unreadThreadMentions = n;
+    emit({ChangeKind::Meta, kNoConv});
+}
+
 void Store::setUnreadActivity(int n) {
     n = std::max(n, 0);
     if (n == _unreadActivity)
@@ -1649,7 +1658,7 @@ void Store::unobserve(ObserverId id) {
         if (s.id == id) {
             if (_dispatching) {
                 // Can't erase under a running loop (or destroy the running
-                // std::function): mark it dead and compact afterwards.
+                // prim::Fn): mark it dead and compact afterwards.
                 s.id          = 0;
                 _needsCompact = true;
             } else {

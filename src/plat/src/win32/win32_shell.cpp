@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include "prim/fn.h"
 
 namespace plat::win32 {
 
@@ -266,7 +267,7 @@ std::string fromHString(HSTRING h) {
 struct ToastSink {
     std::mutex mutex;
     Win32App  *app = nullptr;
-    void       post(std::function<void()> fn) {
+    void       post(prim::Fn<void()> fn) {
         std::lock_guard lock(mutex);
         if (app)
             app->post(std::move(fn));

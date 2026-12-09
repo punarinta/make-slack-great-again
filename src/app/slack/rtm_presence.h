@@ -31,7 +31,7 @@
 #include "app/slack/web_api.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,7 +48,7 @@ public:
     using Link    = model::Backend::PresenceLink;
     // `connect` performs rtm.connect with the workspace's token, cookie and
     // host (the backend's api()); `cookie` rides the WebSocket handshake.
-    using Connect = std::function<void(std::string form, ApiDone done)>;
+    using Connect = prim::Fn<void(std::string form, ApiDone done)>;
     RtmPresence(plat::App &app, Connect connect, std::string cookie);
     ~RtmPresence(); // closes; onStateChanged never runs afterwards
     RtmPresence(const RtmPresence &)            = delete;
@@ -75,14 +75,14 @@ public:
     // done(true) once the link is up (hello came), now if it is; false when
     // it can't be (unavailable, nothing holds it) or not within timeoutMs.
     // Never after the destructor.
-    void whenActive(int timeoutMs, std::function<void(bool up)> done);
+    void whenActive(int timeoutMs, prim::Fn<void(bool up)> done);
 
-    std::function<void(Link)>                             onStateChanged;
+    prim::Fn<void(Link)>                             onStateChanged;
     // A presence_change for a subscribed user (or any Slack volunteers).
-    std::function<void(const std::string &, bool active)> onPresence;
+    prim::Fn<void(const std::string &, bool active)> onPresence;
     // A view_opened frame (a form a workflow or app opened) or a
     // workflow_execution_outcome_changed one (how a run stands), whole.
-    std::function<void(const json::Value &frame)>         onWorkflow;
+    prim::Fn<void(const json::Value &frame)>         onWorkflow;
 
     // ── Test seams ──────────────────────────────────────────────────────────
     struct Timing {
@@ -136,8 +136,8 @@ private:
     uint64_t                        _reconnectTimer = 0;
     int                             _holds          = 0;
     struct Waiter {
-        uint64_t                  key = 0, timer = 0; // key: its timer finds it by
-        std::function<void(bool)> done;
+        uint64_t             key = 0, timer = 0; // key: its timer finds it by
+        prim::Fn<void(bool)> done;
     };
     std::vector<Waiter>   _waiters; // whenActive's
     uint64_t              _nextWaiter = 0;

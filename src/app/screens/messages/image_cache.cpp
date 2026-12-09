@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -304,7 +305,7 @@ void ImageCache::decode(uint64_t id, Request r, bool animated, bool urgent) {
     );
 }
 
-void ImageCache::decodeOnce(Request r, std::function<void(gfx::Bitmap)> done, bool urgent) {
+void ImageCache::decodeOnce(Request r, prim::Fn<void(gfx::Bitmap)> done, bool urgent) {
     ++_impl->inflight; // until deliver()
     const uint64_t id = _nextId++;
     _once.emplace(id, std::move(done));

@@ -32,6 +32,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "prim/fn.h"
 
 namespace plat {
 class App;
@@ -47,16 +48,16 @@ public:
     SlackBackend(model::Store &store, plat::App &app, net::Client &client, Credentials creds);
     ~SlackBackend() override; // cancels everything; no callback runs afterwards
 
-    const Credentials                            &credentials() const { return _creds; }
-    const Auth                                   &auth() const { return _auth; }
+    const Credentials                       &credentials() const { return _creds; }
+    const Auth                              &auth() const { return _auth; }
     // An answer that means the credentials are dead (not a network hiccup):
     // the workspace must be signed in again.
-    static bool                                   authError(const std::string &error);
+    static bool                              authError(const std::string &error);
     // Fired (UI thread) when a later call finds the credentials dead.
-    std::function<void(const std::string &error)> onAuthLost;
+    prim::Fn<void(const std::string &error)> onAuthLost;
 
     // Reachability of the requests the workspace loading screen is waiting for.
-    std::function<void(bool lost)> onConnectionLostChanged;
+    prim::Fn<void(bool lost)> onConnectionLostChanged;
 
     // ── The workspace cache (slack_backend.cpp) ─────────────────────────────
     // Opens this workspace's disk cache (app/cache/workspace_cache.h: the
@@ -79,6 +80,7 @@ public:
     void         loadThread(model::ConvRef conv, model::Ts root, Done done) override;
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
+    Service      service() const override { return Service::Slack; }
     SelfPresence selfPresence() const override;
     int64_t      nowSecs() const override;
     // The Threads page: subscriptions.thread.getView (session tokens only).
@@ -121,9 +123,9 @@ public:
     void deleteSection(const std::string &id) override;
     void moveToSection(model::ConvRef conv, const std::string &id) override;
     void moveSection(const std::string &id, int step) override;
-    void openDm(model::UserRef user, std::function<void(model::ConvRef)> done) override;
+    void openDm(model::UserRef user, prim::Fn<void(model::ConvRef)> done) override;
     void openDmGroup(
-        const std::vector<model::UserRef> &users, std::function<void(model::ConvRef)> done
+        const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
     void joinChannel(model::ConvRef conv, ConvDone done) override;
     void createChannel(std::string name, bool isPrivate, ConvDone done) override;
@@ -137,7 +139,7 @@ public:
     void userTyping(model::ConvRef conv, model::Ts threadTs) override;
     void setPresence(bool away, Done done) override;
     void setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
-    void loadMyProfile(std::function<void(MyProfile)> done) override;
+    void loadMyProfile(prim::Fn<void(MyProfile)> done) override;
     void updateProfile(std::string name, std::string email, std::string phone, Done done) override;
     void setPhoto(std::string path, Done done) override;
     void
@@ -166,15 +168,16 @@ public:
     void refreshScheduled() override;
     void cancelScheduled(const std::string &id, Done done) override;
     void loadMembers(model::ConvRef conv, MembersDone done) override;
-    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override;
+    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
-    void loadConversationFiles(
-        model::ConvRef conv, int page, std::function<void(FilesPage)> done
-    ) override;
-    void loadChannelCanvas(model::ConvRef conv, std::function<void(std::string)> done) override;
+    void loadFile(const std::string &id, FileDone done) override;
+    void
+    loadConversationFiles(model::ConvRef conv, int page, prim::Fn<void(FilesPage)> done) override;
+    void loadChannelCanvas(model::ConvRef conv, prim::Fn<void(std::string)> done) override;
     void loadCanvasMeta(const std::string &fileId, CanvasMetaDone done) override;
     void loadCanvasContent(const std::string &fileId, CanvasHtmlDone done) override;
     void
@@ -193,7 +196,7 @@ public:
     void setDndSnooze(int minutes, Done done);
     void
     pressButton(model::ConvRef conv, model::Ts ts, const std::string &buttonId, Done done) override;
-    void loadSidebarTheme(std::function<void(SidebarTheme, std::string)> done) override;
+    void loadSidebarTheme(prim::Fn<void(SidebarTheme, std::string)> done) override;
 
     // ── Workflows (slack_workflows.cpp) ─────────────────────────────────────
     // Session tokens only (the methods are the web client's). A start:
@@ -204,14 +207,13 @@ public:
     // kFormWaitMs means no form. Forms: views.submit (never retried; the
     // next step's form comes in its answer) and views.close.
     static constexpr int kFormWaitMs = 15'000;
-    void                 lookUpWorkflow(
-        const std::string &trigger, std::function<void(model::WorkflowLink)> done
-    ) override;
+    void
+    lookUpWorkflow(const std::string &trigger, prim::Fn<void(model::WorkflowLink)> done) override;
     void startWorkflow(model::ConvRef conv, const std::string &trigger, FormDone done) override;
     void submitForm(
-        const model::Form              &form,
-        std::vector<model::FormAnswer>  answers,
-        std::function<void(FormResult)> done
+        const model::Form             &form,
+        std::vector<model::FormAnswer> answers,
+        prim::Fn<void(FormResult)>     done
     ) override;
     void closeForm(const model::Form &form) override;
 
@@ -252,33 +254,35 @@ public:
     // The app's Socket Mode socket (one per app token, shared by every
     // workspace: see socket_mode.h), or null: polling only. Before connect().
     // Session workspaces never take one (session mode has no push).
-    void                                     setRealtime(std::shared_ptr<SocketMode> socket);
+    void                                setRealtime(std::shared_ptr<SocketMode> socket);
     // True while events are pushed: the polls slow down to a safety net.
-    bool                                     hasRealtimePush() const;
+    bool                                hasRealtimePush() const;
     // The app registration a rotating OAuth token is refreshed with.
-    void                                     setAppConfig(AppConfig cfg);
+    void                                setAppConfig(AppConfig cfg);
     // Fired (UI thread) after a refresh rotated the token: persist creds.
-    std::function<void(const Credentials &)> onCredentialsChanged;
+    prim::Fn<void(const Credentials &)> onCredentialsChanged;
     // Fired (at most every 5 min) when the app's socket is contended: the
     // same app keys run on another device and steal events.
-    std::function<void()>                    onParallelUsage;
-    void                                     setPresenceMode(PresenceMode mode) override;
+    prim::Fn<void()>                    onParallelUsage;
+    void                                setPresenceMode(PresenceMode mode) override;
     // Service: Slack's own "Names" preference, read at every connect
     // (session tokens only: OAuth ones show full names).
-    void                                     setNamesMode(NamesMode mode) override;
-    PresenceLink                             presenceLink() const override;
-    void                                     noteUserActivity() override;
-    void                                     setWindowVisible(bool visible) override;
-    RtmPresence                             *presenceLinkForTest() const; // null: OAuth
+    void                                setNamesMode(NamesMode mode) override;
+    PresenceLink                        presenceLink() const override;
+    void                                noteUserActivity() override;
+    void                                setWindowVisible(bool visible) override;
+    RtmPresence                        *presenceLinkForTest() const; // null: OAuth
     // The wall clock nowSecs() reads (0: the real one).
-    void setNowSecsForTest(int64_t secs) { _nowSecsForTest = secs; }
+    void                                setNowSecsForTest(int64_t secs) { _nowSecsForTest = secs; }
     // How many of the open chat's polled head pages were mapped (tests: an
     // unchanged one isn't).
-    int  headPagesMappedForTest() const;
+    int                                 headPagesMappedForTest() const;
     // readCall, for the tests of the lanes.
     void readCallForTest(std::string method, std::string form, ApiDone done, bool background) {
         readCall(std::move(method), std::move(form), std::move(done), background);
     }
+    // A users.info lookup as a sweep (background) or the screen asks for it.
+    void resolveUserForTest(model::UserRef u, bool background);
 
     // ── Shared by both halves ───────────────────────────────────────────────
     // A Web API call with this workspace's auth; tracked so the destructor
@@ -288,16 +292,16 @@ public:
     // A users.channelSections.* edit: counted while in flight (no list lands
     // meanwhile), a refusal shown in the error banner and set right by a list.
     void sectionCall(
-        std::string_view method, std::string form, std::function<void(const json::Document &)> onOk
+        std::string_view method, std::string form, prim::Fn<void(const json::Document &)> onOk
     );
     // The same for a call whose answer is ok or an error (slack_actions.cpp):
     // a cancel is silent, a failure is logged and `done` hears it; on ok
     // onOk(doc) runs first, then done(true). Either may be null.
     void
-                       api(std::string_view                            method,
-                           std::string                                 form,
-                           std::function<void(const json::Document &)> onOk,
-                           Done                                        done);
+                       api(std::string_view                       method,
+                           std::string                            form,
+                           prim::Fn<void(const json::Document &)> onOk,
+                           Done                                   done);
     // users.channelSections.set: the section's name and emoji as the Store
     // has them; with a `next`, placed before that section.
     void               setSection(const std::string &id, std::string_view next);
@@ -312,7 +316,7 @@ public:
     void               markAlive(const std::string &id);
     // Re-poll my presence snapshot (users.getPresence: manual_away, online…);
     // `then` runs once it answered (not after ~SlackBackend).
-    void               refreshSelfPresence(std::function<void()> then);
+    void               refreshSelfPresence(prim::Fn<void()> then);
     // Users whose presence only the presence link can bring (Slack Connect:
     // users.getPresence answers user_not_found); no-op without the link.
     void               subscribePresence(std::vector<std::string> ids);
@@ -353,6 +357,9 @@ private:
     // Merges a conversation the server just described (channel_created,
     // conversations.info) keeping what only this client knows.
     model::ConvRef       mergeConversation(model::Conversation fresh);
+    // A DM or group DM closed here (on), or Slack refused it (off): a
+    // reload keeps it closed until something newer comes.
+    void                 closedHere(model::ConvRef c, bool on);
     // Merges a user the server just described (users.list, users.info,
     // user_change) keeping presence and DND: polled separately, never in
     // the user object. The caller notifies (usersChanged).
@@ -383,7 +390,7 @@ private:
     // slack_backend.cpp): which conversations, and one conversations.info
     // on the paced lane (null: it failed; channel_not_found marks it dead).
     std::vector<std::string> directConversationIds() const;
-    void sweepInfo(const std::string &id, std::function<void(model::Conversation *info)> done);
+    void sweepInfo(const std::string &id, prim::Fn<void(model::Conversation *info)> done);
     // A read call — or a write that is safe to repeat — with rate limits,
     // lost connections and transient errors waited out; background: the
     // paced 1.2 s lane, which holds while a Normal call is outstanding.
@@ -391,18 +398,18 @@ private:
     // Every page of a cursored read call (next_cursor), on the read lane:
     // onPage(root[key]) per page, then onDone("" or the first error).
     void readPages(
-        std::string                              method,
-        std::string                              form,
-        std::string                              key,
-        std::function<void(const json::Value &)> onPage,
-        std::function<void(const std::string &)> onDone
+        std::string                         method,
+        std::string                         form,
+        std::string                         key,
+        prim::Fn<void(const json::Value &)> onPage,
+        prim::Fn<void(const std::string &)> onDone
     );
     // The read half's poll tick (slack_realtime.cpp): the socket's health
     // check, and a poll that found what the socket should have pushed.
     void realtimeTick();
     void realtimeMissed();
     // A rotating token was rejected or expires: refresh it, then `then(ok)`.
-    void refreshToken(std::function<void(bool ok)> then);
+    void refreshToken(prim::Fn<void(bool ok)> then);
     bool canRefresh() const;
     bool refreshInFlight() const;
     // quiet: a 429 is not put on the banner (the caller waits it out unseen).
@@ -419,7 +426,7 @@ private:
     // DM it answers, reopened, or `fresh` with that id when the roster lacks
     // it; a failure goes to onError and done(kNoConv) (slack_actions.cpp).
     void openConversation(
-        std::string users, model::Conversation fresh, std::function<void(model::ConvRef)> done
+        std::string users, model::Conversation fresh, prim::Fn<void(model::ConvRef)> done
     );
     // A reminder was set or moved here: the alarm re-arms (slack_backend.cpp).
     void rearmReminders();

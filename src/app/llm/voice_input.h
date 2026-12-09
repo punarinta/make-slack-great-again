@@ -23,7 +23,7 @@
 #include "app/llm/voice_prompt.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -84,14 +84,14 @@ public:
     bool                            cleanup() const { return _cleanup; }
 
     // Tests: replaces plat::audio::Recorder::create.
-    std::function<std::unique_ptr<plat::audio::Recorder>()> recorderFactory;
+    prim::Fn<std::unique_ptr<plat::audio::Recorder>()> recorderFactory;
 
     struct Listener {
-        std::function<void(State)>                                      stateChanged;
-        std::function<void(float peak)>                                 level; // while Recording
+        prim::Fn<void(State)>                                      stateChanged;
+        prim::Fn<void(float peak)>                                 level; // while Recording
         // The final text (cleaned up when that is on) / a translated error.
-        std::function<void(const void *owner, const std::string &text)> finished;
-        std::function<void(const void *owner, const std::string &err)>  failed;
+        prim::Fn<void(const void *owner, const std::string &text)> finished;
+        prim::Fn<void(const void *owner, const std::string &err)>  failed;
     };
     using ObserverId = uint32_t;
     ObserverId observe(Listener l);

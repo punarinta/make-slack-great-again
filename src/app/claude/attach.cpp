@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <utility>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -43,7 +44,7 @@ void disarm(plat::App &app, uint64_t &slot) {
     slot = 0;
 }
 
-void arm(plat::App &app, uint64_t &slot, int ms, std::function<void()> fn) {
+void arm(plat::App &app, uint64_t &slot, int ms, prim::Fn<void()> fn) {
     disarm(app, slot);
     uint64_t *s = &slot; // the owner cancels its timers before it goes
     slot        = app.addTimer(ms, false, [s, fn = std::move(fn)] {
@@ -189,7 +190,7 @@ void AttachSession::submit() {
     _pty->write("\r");
 }
 
-void AttachSession::end(const std::function<void()> &report) {
+void AttachSession::end(prim::FnRef<void()> report) {
     disarm(_app, _quiet);
     disarm(_app, _limit);
     // The terminal goes once `attach` has exited (or been made to); the

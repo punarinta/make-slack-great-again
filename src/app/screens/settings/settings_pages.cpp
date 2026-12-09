@@ -8,6 +8,7 @@
 #include "app/llm/discussion_summary.h"
 #include "app/llm/service.h"
 #include "app/llm/wire.h"
+#include "app/screens/common/file_dialogs.h"
 #include "app/screens/common/remote_images.h"
 #include "app/spell/spell.h"
 #ifdef MSGA_SELF_UPDATE
@@ -630,6 +631,49 @@ void SettingsDialog::buildStorage() {
         else
             changed();
     };
+
+    heading(_content, tr("Downloads"))->style().margins(0, 12, 0, 0);
+    caption(_content, tr("Save dialogs open in this folder."));
+    auto *r      = row(_content, 8);
+    _p->dlFolder = body(r, "", C::FormText);
+    _p->dlFolder->setMaxLines(1);
+    _p->dlFolder->style().flex(1);
+    auto *change =
+        r->add<Button>(tr("Change\xE2\x80\xA6"), Button::Kind::Secondary, Button::Form::Small);
+    change->style().noShrink();
+    _p->dlReset = r->add<Button>(tr("Use default"), Button::Kind::Ghost, Button::Form::Small);
+    _p->dlReset->style().noShrink();
+    change->onClick = [this, alive = std::weak_ptr<char>(_p->alive)] {
+        screens::pickFolder(
+            _ctx,
+            [this, alive](std::string dir) {
+                if (alive.expired() || dir.empty())
+                    return;
+                _s.downloadsDir = std::move(dir);
+                changed();
+                refreshDownloads();
+            },
+            screens::downloadsFolder(_ctx)
+        );
+    };
+    _p->dlReset->onClick = [this] {
+        _s.downloadsDir.clear();
+        changed();
+        refreshDownloads();
+    };
+    refreshDownloads();
+}
+
+void SettingsDialog::refreshDownloads() {
+    if (!_p->dlFolder)
+        return;
+    // The chosen folder (even while it is missing: it may be a drive not
+    // plugged in), else the system's.
+    std::string dir = _s.downloadsDir;
+    if (dir.empty())
+        dir = _ctx.app.platform().standardDir(plat::StandardDir::Downloads);
+    _p->dlFolder->setText(dir.empty() ? std::string(tr("Chosen by the system")) : dir);
+    _p->dlReset->setVisible(!_s.downloadsDir.empty());
 }
 
 void SettingsDialog::refreshCache() {
@@ -752,10 +796,19 @@ void SettingsDialog::buildSystem() {
 #endif
     }
 
+    // The tray is the menu bar's status item on macOS, so it says so there.
+#ifdef __APPLE__
+    heading(_content, tr("Menu bar"));
+#else
     heading(_content, tr("Window"));
+#endif
     {
-        auto *g       = group(_content);
+        auto *g = group(_content);
+#ifdef __APPLE__
+        auto *useTray = check(g, tr("Keep msga in the menu bar"), &_s.useTray, false);
+#else
         auto *useTray = check(g, tr("Use tray"), &_s.useTray, false);
+#endif
 #ifndef __APPLE__ // macOS minimizes to the Dock; hiding the window there would surprise
         // Needs the tray: greyed out and shown off without one, the choice
         // kept for when it is back.
@@ -801,6 +854,23 @@ void SettingsDialog::buildSystem() {
                "added with a Slack session.")
         );
     }
+
+#if defined(MSGA_FREEDESKTOP) || defined(_WIN32)
+    if (!identity::flatpak()) {
+        heading(_content, tr("Slack links"));
+        auto *links = group(_content);
+        auto *makeDefault =
+            button(links, tr("Open slack:// links in msga"), Button::Kind::Secondary);
+        auto *status         = caption(links, {});
+        makeDefault->onClick = [this, status] {
+            const bool registered = _ctx.app.platform().registerUrlScheme("slack");
+            status->setText(
+                registered ? tr("Registered msga for Slack links.")
+                           : tr("Couldn't register msga for Slack links.")
+            );
+        };
+    }
+#endif
 
     heading(_content, tr("Slack connection"));
     caption(_content, tr("Choose how msga connects to Slack."));

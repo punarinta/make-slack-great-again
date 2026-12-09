@@ -36,7 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <functional>
+#include "prim/fn.h"
 #include <map>
 #include <memory>
 #include <optional>
@@ -507,7 +507,7 @@ std::string fakeLoginCli(const std::string &dir, bool loggedIn) {
 
 #endif
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms = 5000) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms = 5000) {
     const int64_t end = base::monotonicMs() + ms;
     while (!pred()) {
         if (base::monotonicMs() > end)
@@ -570,7 +570,7 @@ struct Rig {
         model::waitBackground();
     }
 
-    bool wait(const std::function<bool()> &pred, int ms = 8000) { return waitFor(*app, pred, ms); }
+    bool wait(const prim::Fn<bool()> &pred, int ms = 8000) { return waitFor(*app, pred, ms); }
     void pump(int ms) { pumpFor(*app, ms); }
 
     ConvRef ref(std::string_view id) const { return store.findConversation(id); }

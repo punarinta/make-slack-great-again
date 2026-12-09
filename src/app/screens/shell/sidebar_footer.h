@@ -18,7 +18,7 @@
 #include "screens/shell/avatars.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -35,22 +35,22 @@ public:
     void refresh(); // my avatar, presence and the toggle from the Store/backend
 
     // The avatar menu's items; unset ones show disabled.
-    std::function<void()>        onManageProfile, onManageStatus;
+    prim::Fn<void()>        onManageProfile, onManageStatus;
     // The zen toggle was clicked; `on` is the new state (already shown).
-    std::function<void(bool on)> onZenToggled;
-    void                         setZenOn(bool on);
-    bool                         zenOn() const { return _zenOn; }
-    void                         toggleZen();
-    ui::Clickable               *zenToggle() const;
+    prim::Fn<void(bool on)> onZenToggled;
+    void                    setZenOn(bool on);
+    bool                    zenOn() const { return _zenOn; }
+    void                    toggleZen();
+    ui::Clickable          *zenToggle() const;
 
     // The rail item was picked; `shown` is the new state.
-    std::function<void(bool shown)> onRailToggled;
-    void                            setRailShown(bool shown) { _railShown = shown; }
-    bool                            railShown() const { return _railShown; }
-    void                            toggleRail();
+    prim::Fn<void(bool shown)> onRailToggled;
+    void                       setRailShown(bool shown) { _railShown = shown; }
+    bool                       railShown() const { return _railShown; }
+    void                       toggleRail();
 
     // The presence toggle's change failed: the message for the error banner.
-    std::function<void(const std::string &message)> onError;
+    prim::Fn<void(const std::string &message)> onError;
 
     void           showAvatarMenu();
     void           togglePresence();

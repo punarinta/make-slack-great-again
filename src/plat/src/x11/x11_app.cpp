@@ -27,6 +27,7 @@
 #include <cstring>
 #include <poll.h>
 #include <sys/socket.h>
+#include "prim/fn.h"
 
 namespace plat::x11 {
 
@@ -550,7 +551,7 @@ void X11App::connectionLost() {
         w->emit({.type = EventType::CloseRequested});
 }
 
-bool X11App::waitForEvent(const std::function<bool(xcb_generic_event_t *)> &match, int timeoutMs) {
+bool X11App::waitForEvent(prim::FnRef<bool(xcb_generic_event_t *)> match, int timeoutMs) {
     for (auto it = _deferred.begin(); it != _deferred.end(); ++it) {
         if (match(*it)) {
             std::free(*it);

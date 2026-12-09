@@ -26,6 +26,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "prim/fn.h"
 
 namespace plat {
 class App;
@@ -38,23 +39,28 @@ public:
     Backend(model::Store &store, plat::App &app, net::Client &client, Credentials creds);
     ~Backend() override; // cancels everything; no callback runs afterwards
 
-    const Credentials                            &credentials() const { return _creds; }
+    const Credentials                       &credentials() const { return _creds; }
     // Fired (UI thread) when a later call finds the token dead.
-    std::function<void(const std::string &error)> onAuthLost;
+    prim::Fn<void(const std::string &error)> onAuthLost;
     // A URL of this server, which needs this workspace's token.
-    bool                                          ownsUrl(std::string_view url) const;
-    void                                          addAuthHeader(std::vector<net::Header> &h) const;
+    bool                                     ownsUrl(std::string_view url) const;
+    void                                     addAuthHeader(std::vector<net::Header> &h) const;
 
     void         connect(Done done) override;
     void         loadHistory(model::ConvRef conv, model::Ts before, Done done) override;
     void         loadThread(model::ConvRef conv, model::Ts root, Done done) override;
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
+    Service      service() const override { return Service::Mattermost; }
+    // A WebSocket frame, as if the server sent it (tests: the fake server has
+    // no socket).
+    void         socketFrameForTest(std::string text);
 
     // Collapsed threads: the sidebar's Threads page and entry, read marks
     // and following, all kept by the server per team.
     void loadThreadsView(std::string cursor, ThreadsViewDone done) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     bool threadFollowed(model::ConvRef conv, model::Ts root) const override;
@@ -82,33 +88,35 @@ public:
     void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
     void markRead(model::ConvRef conv, model::Ts ts) override;
     void markUnread(model::ConvRef conv, model::Ts ts) override;
+    void
+    pressButton(model::ConvRef conv, model::Ts ts, const std::string &buttonId, Done done) override;
     void setStarred(model::ConvRef conv, bool starred) override;
     void setMuted(model::ConvRef conv, bool muted) override;
     void setNotifyLevel(model::ConvRef conv, model::NotifyLevel level) override;
     void leave(model::ConvRef conv) override;
-    void openDm(model::UserRef user, std::function<void(model::ConvRef)> done) override;
+    void openDm(model::UserRef user, prim::Fn<void(model::ConvRef)> done) override;
     void openDmGroup(
-        const std::vector<model::UserRef> &users, std::function<void(model::ConvRef)> done
+        const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
-    void setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
-    void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
-    void downloadFile(const std::string &url, std::string toPath, Done done) override;
-    void joinChannel(model::ConvRef conv, ConvDone done) override;
-    void createChannel(std::string name, bool isPrivate, ConvDone done) override;
-    void loadChannelDirectory() override;
-    void userTyping(model::ConvRef conv, model::Ts threadTs) override;
-    void setPresence(bool away, Done done) override;
-    void setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
-    void loadMembers(model::ConvRef conv, MembersDone done) override;
-    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override;
-    void loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
-    void resolveUser(model::UserRef u) override;
-    void requestPresence(model::UserRef u) override;
+    void         setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
+    void         deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
+    void         downloadFile(const std::string &url, std::string toPath, Done done) override;
+    void         joinChannel(model::ConvRef conv, ConvDone done) override;
+    void         createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    void         loadChannelDirectory() override;
+    void         userTyping(model::ConvRef conv, model::Ts threadTs) override;
+    void         setPresence(bool away, Done done) override;
+    void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
+    void         loadMembers(model::ConvRef conv, MembersDone done) override;
+    void         search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
+    void         loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
+    void         resolveUser(model::UserRef u) override;
+    void         requestPresence(model::UserRef u) override;
     // Hidden: the poll that stands in for a dropped socket slows down.
-    void setWindowVisible(bool visible) override;
+    void         setWindowVisible(bool visible) override;
     // My own status (users/me/status): the footer's dot and presence toggle.
-    SelfPresence         selfPresence() const override;
-    void                 noteUserActivity() override;
+    SelfPresence selfPresence() const override;
+    void         noteUserActivity() override;
     // The server's slash commands (commands/autocomplete), run by the
     // server (commands/execute); its answers only to me show in the chat.
     std::vector<Command> commands(model::ConvRef conv) override;

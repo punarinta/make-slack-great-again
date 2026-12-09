@@ -8,7 +8,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -29,7 +29,7 @@ public:
     static constexpr size_t kMaxDepth = 32;
     // Entries go stale (a workspace signed out, a channel left); goBack and
     // goForward drop the ones the validator rejects.
-    using Validator                   = std::function<bool(const NavLocation &)>;
+    using Validator                   = prim::Fn<bool(const NavLocation &)>;
 
     // A direct open: the previous location goes on the back stack, the
     // forward stack is cleared.

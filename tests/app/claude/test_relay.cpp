@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <csignal>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <utility>
@@ -104,7 +104,7 @@ std::string turnEnd(std::string_view ts) {
     );
 }
 
-bool waitFor(plat::App &app, const std::function<bool()> &pred, int ms = 8000) {
+bool waitFor(plat::App &app, const prim::Fn<bool()> &pred, int ms = 8000) {
     const int64_t end = base::monotonicMs() + ms;
     while (!pred()) {
         if (base::monotonicMs() > end)
@@ -264,7 +264,7 @@ struct RemoteRig {
         lb.reset();
         model::waitBackground();
     }
-    bool wait(const std::function<bool()> &pred, int ms = 8000) { return waitFor(*app, pred, ms); }
+    bool    wait(const prim::Fn<bool()> &pred, int ms = 8000) { return waitFor(*app, pred, ms); }
     ConvRef ref(std::string_view id) const { return store.findConversation(id); }
     bool    listed(std::string_view id) const {
         const ConvRef r = ref(id);
@@ -615,7 +615,9 @@ TEST("relay: files attached to a prompt are uploaded to the server") {
         std::string bytes;
         for (int i = 0; i < 600'000; ++i)
             bytes.push_back(char((i * 7) & 0xff));
-        const std::string local = tempDir("local") + "/shot one.png";
+        // U+202F in the name (a macOS screenshot's): the copy's is a plain space.
+        const std::string local = tempDir("local") + "/shot\xE2\x80\xAF"
+                                                     "one.png";
         writeFile(local, bytes);
 
         std::vector<std::string> copies;

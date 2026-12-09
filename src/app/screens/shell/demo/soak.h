@@ -15,7 +15,7 @@
 
 #include "app/model/types.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace screens {
@@ -30,12 +30,12 @@ namespace demo {
 
 // `appStats`: the app's own numbers for the round line (caches, Store).
 void runSoak(
-    screens::Context            &ctx,
-    shell::Shell                &sh,
-    model::ConvRef               start,
-    int                          rounds,
-    std::function<std::string()> appStats,
-    std::function<void()>        done
+    screens::Context       &ctx,
+    shell::Shell           &sh,
+    model::ConvRef          start,
+    int                     rounds,
+    prim::Fn<std::string()> appStats,
+    prim::Fn<void()>        done
 );
 
 } // namespace demo

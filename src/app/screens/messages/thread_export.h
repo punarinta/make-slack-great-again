@@ -16,7 +16,7 @@
 
 #include "screens/common/context.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 
 namespace screens {
@@ -25,12 +25,12 @@ namespace screens {
 // name; empty: no header line). done(ok) on the UI thread, never inside the
 // call; ok = the file was written.
 void exportThread(
-    Context                  &ctx,
-    ConvRef                   conv,
-    Ts                        root,
-    std::string               title,
-    std::string               path,
-    std::function<void(bool)> done = {}
+    Context             &ctx,
+    ConvRef              conv,
+    Ts                   root,
+    std::string          title,
+    std::string          path,
+    prim::Fn<void(bool)> done = {}
 );
 
 // The header label exportThread takes for conv (the

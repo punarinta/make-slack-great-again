@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <sys/stat.h>
+#include "prim/fn.h"
 
 namespace plat::linux_services {
 
@@ -371,7 +372,7 @@ void Bus::replyError(DBusMessage *call, const char *name, const char *msg) {
 }
 
 uint64_t Bus::subscribe(
-    std::string rule, std::string iface, std::string member, std::function<void(DBusMessage *)> fn
+    std::string rule, std::string iface, std::string member, prim::Fn<void(DBusMessage *)> fn
 ) {
     const uint64_t id = _nextSub++;
     if (_ready)
@@ -398,7 +399,7 @@ void Bus::addMatch(const std::string &rule) {
     call(m);
 }
 
-void Bus::watchName(const std::string &name, std::function<void(const std::string &)> fn) {
+void Bus::watchName(const std::string &name, prim::Fn<void(const std::string &)> fn) {
     const bool first = !_names.count(name);
     _names[name].push_back(std::move(fn));
     if (first) {

@@ -20,7 +20,7 @@
 #include "app/screens/messages/thread_panel.h"
 #endif
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 
 using namespace model;
@@ -482,7 +482,7 @@ TEST("message buttons: drawn under the message, a press goes to the backend") {
 }
 
 namespace {
-bool until(const std::function<bool()> &done, int ms = 3000) {
+bool until(const prim::Fn<bool()> &done, int ms = 3000) {
     const int64_t end = base::monotonicMs() + ms;
     while (!done()) {
         if (base::monotonicMs() > end)

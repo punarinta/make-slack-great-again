@@ -16,6 +16,7 @@
 
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 namespace fake {
 
@@ -56,11 +57,11 @@ public:
     void setMuted(model::ConvRef conv, bool muted) override;
     void setNotifyLevel(model::ConvRef conv, model::NotifyLevel level) override;
     void leave(model::ConvRef conv) override;
-    void openDm(model::UserRef user, std::function<void(model::ConvRef)> done) override;
+    void openDm(model::UserRef user, prim::Fn<void(model::ConvRef)> done) override;
     // The group DM of exactly those people: reopened if the Store knows it,
     // else created. One person asks openDm.
     void openDmGroup(
-        const std::vector<model::UserRef> &users, std::function<void(model::ConvRef)> done
+        const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
     void joinChannel(model::ConvRef conv, ConvDone done) override;
     // A new, empty channel with me as its only member.
@@ -70,11 +71,12 @@ public:
     void setReminder(model::ConvRef conv, model::Ts ts, int64_t dueSecs) override;
     void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
     void userTyping(model::ConvRef conv, model::Ts threadTs) override;
-    void search(std::string query, std::function<void(std::vector<SearchHit>)> done) override;
+    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
     // The demo feed: the threads I started or replied in, the last three
     // replies each, one page; every fixture thread starts out read.
     void loadThreadsView(std::string cursor, ThreadsViewDone done) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     // Started or replied in, unless turned off by hand; or followed by hand.
@@ -96,18 +98,20 @@ public:
     // broadcast replies or scheduled sends. I look phantom-away (no official
     // client); the toggle and status round-trip but change nothing.
     Capabilities capabilities() const override;
+    // The fixture stands in for a Slack workspace (its mark on custom emoji).
+    Service      service() const override { return Service::Slack; }
     SelfPresence selfPresence() const override { return {true, false, false, false}; }
     void         setPresence(bool away, Done done) override;
     void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
     void         loadMembers(model::ConvRef conv, MembersDone done) override;
     // My profile round-trips through the Store (the phone is kept here).
-    void         loadMyProfile(std::function<void(MyProfile)> done) override;
+    void         loadMyProfile(prim::Fn<void(MyProfile)> done) override;
     void updateProfile(std::string name, std::string email, std::string phone, Done done) override;
     void setPhoto(std::string path, Done done) override;
     // The stand-in GIPHY: every GIF in the fixture's gif directory, whatever the query.
     bool gifSearchAvailable() const override { return true; }
     int64_t nowSecs() const override;
-    void    searchGifs(std::string query, std::function<void(std::vector<Gif>)> done) override;
+    void    searchGifs(std::string query, prim::Fn<void(std::vector<Gif>)> done) override;
     // Canvases in memory: the fixture's HTML until an edit, then the saved
     // markdown rendered back to the HTML Slack would serve.
     // The fixture's bookmarks; the files come from the Store (the default).
@@ -115,14 +119,13 @@ public:
     // The fixture's workflows: a start shows its form a moment later (none:
     // it posts that it ran); a submit posts the answers as its author in the
     // conversation it started from.
-    void    lookUpWorkflow(
-        const std::string &trigger, std::function<void(model::WorkflowLink)> done
-    ) override;
+    void
+    lookUpWorkflow(const std::string &trigger, prim::Fn<void(model::WorkflowLink)> done) override;
     void startWorkflow(model::ConvRef conv, const std::string &trigger, FormDone done) override;
     void submitForm(
-        const model::Form              &form,
-        std::vector<model::FormAnswer>  answers,
-        std::function<void(FormResult)> done
+        const model::Form             &form,
+        std::vector<model::FormAnswer> answers,
+        prim::Fn<void(FormResult)>     done
     ) override;
     void closeForm(const model::Form &form) override;
     void loadCanvasMeta(const std::string &fileId, CanvasMetaDone done) override;
@@ -158,7 +161,7 @@ public:
 private:
     enum class ConvFlag : uint8_t { Starred, Muted, Notify, Member };
     void           setConvFlag(model::ConvRef conv, ConvFlag f, int v);
-    void           later(int ms, std::function<void()> fn);
+    void           later(int ms, prim::Fn<void()> fn);
     model::Ts      nextTs();
     void           scheduleAutoReply(model::ConvRef conv, model::Ts thread);
     void           scheduleUnfurl(model::ConvRef conv, model::Ts ts);

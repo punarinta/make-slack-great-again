@@ -3,6 +3,7 @@
 // Windows/macOS builds can swap it for WIC/ImageIO.
 #include "gfx/internal.h"
 
+#include "base/exif.h"
 #include "base/mime.h"
 
 #include "stb/stb_config.h"
@@ -14,23 +15,72 @@
 #endif
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 
 namespace gfx {
 
 namespace {
 
+// One straight RGBA pixel → premultiplied 0xAARRGGBB.
+inline uint32_t premultiplied(const uint8_t *s) {
+    const uint32_t a = s[3];
+    if (a == 255)
+        return 0xff000000u | (uint32_t(s[0]) << 16) | (uint32_t(s[1]) << 8) | s[2];
+    if (a == 0)
+        return 0;
+    return (a << 24) | (div255(s[0] * a) << 16) | (div255(s[1] * a) << 8) | div255(s[2] * a);
+}
+
 // Straight RGBA bytes → premultiplied 0xAARRGGBB.
 void premultiplyRgba(const uint8_t *src, uint32_t *dst, size_t n) {
-    for (size_t i = 0; i < n; ++i, src += 4) {
-        const uint32_t a = src[3];
-        if (a == 255)
-            dst[i] = 0xff000000u | (uint32_t(src[0]) << 16) | (uint32_t(src[1]) << 8) | src[2];
-        else if (a == 0)
-            dst[i] = 0;
-        else
-            dst[i] = (a << 24) | (div255(src[0] * a) << 16) | (div255(src[1] * a) << 8) |
-                     div255(src[2] * a);
+    for (size_t i = 0; i < n; ++i, src += 4)
+        dst[i] = premultiplied(src);
+}
+
+// A decoded w×h RGBA image into *out, premultiplied and turned upright by
+// its EXIF orientation (exif.h) in the same pass: no second bitmap. Each
+// destination row walks the source from `base` by `dx` per pixel, `dy` per
+// row (in pixels; negative for a mirror).
+void premultiplyUpright(const uint8_t *rgba, int w, int h, int o, Bitmap *out) {
+    if (o < 2 || o > 8) {
+        *out = Bitmap(w, h);
+        premultiplyRgba(rgba, out->pixels(), size_t(w) * size_t(h));
+        return;
+    }
+    const ptrdiff_t W = w, last = ptrdiff_t(h - 1) * W; // the last row's start
+    ptrdiff_t       base = 0, dx = 1, dy = W;
+    switch (o) {
+    case 2: // mirrored left-right
+        base = W - 1, dx = -1, dy = W;
+        break;
+    case 3: // turned 180°
+        base = last + W - 1, dx = -1, dy = -W;
+        break;
+    case 4: // mirrored top-bottom
+        base = last, dx = 1, dy = -W;
+        break;
+    case 5: // transposed
+        base = 0, dx = W, dy = 1;
+        break;
+    case 6: // 90° clockwise
+        base = last, dx = -W, dy = 1;
+        break;
+    case 7: // transversed
+        base = last + W - 1, dx = -W, dy = -1;
+        break;
+    default: // 8: 90° anticlockwise
+        base = W - 1, dx = W, dy = -1;
+        break;
+    }
+    const bool swap = exif::swapsSides(o);
+    *out            = Bitmap(swap ? h : w, swap ? w : h);
+    const int ow = out->width(), oh = out->height();
+    uint32_t *dst = out->pixels();
+    for (int y = 0; y < oh; ++y) {
+        ptrdiff_t i = base + y * dy;
+        for (int x = 0; x < ow; ++x, i += dx)
+            *dst++ = premultiplied(rgba + i * 4);
     }
 }
 
@@ -193,8 +243,9 @@ bool decodeImage(std::string_view bytes, Bitmap *out) {
     stbi_uc *rgba = stbi_load_from_memory(d, n, &w, &h, &comp, 4);
     if (!rgba)
         return false;
-    *out = Bitmap(w, h);
-    premultiplyRgba(rgba, out->pixels(), size_t(w) * size_t(h));
+    // A phone's photo comes as the sensor saw it, with a tag saying how to
+    // turn it upright (a server's preview of it is turned already).
+    premultiplyUpright(rgba, w, h, exif::orientation(bytes), out);
     stbi_image_free(rgba);
     return true;
 }

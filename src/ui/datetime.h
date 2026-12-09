@@ -14,7 +14,7 @@
 #include "ui/widgets.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 
@@ -47,7 +47,7 @@ public:
     void    setSection(int i);
     void    step(int dir); // the current section, ±1 (wrapping within it)
 
-    std::function<void()> onChange;
+    prim::Fn<void()> onChange;
 
     SizeF measureContent(float availW, float availH) override;
     void  paint(gfx::Painter &p) override;

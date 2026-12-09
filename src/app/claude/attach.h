@@ -38,7 +38,7 @@
 #include "app/claude/vt.h"
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -87,7 +87,7 @@ protected:
     // (once `attach` has exited, or been made to; the session goes on),
     // `report` tells the caller, and the hold on itself goes once `attach`
     // is gone, or after a while.
-    void        end(const std::function<void()> &report);
+    void        end(prim::FnRef<void()> report);
     std::string ptyError() const;
 
     plat::App                     &_app;
@@ -116,7 +116,7 @@ public:
         // and redraws the box as it likes: only the transcript can tell.
         Unconfirmed,
     };
-    using Done = std::function<void(Outcome, std::string detail)>;
+    using Done = prim::Fn<void(Outcome, std::string detail)>;
 
     // `program` + `args` run `claude attach <short>` (the caller's CLI path,
     // wrapped as it needs to be on Windows, see Launcher::attachCommand).
@@ -183,9 +183,8 @@ public:
         Failed,   // Enter was pressed but the question stayed
     };
     // Whether the question on screen is the one meant (the job's `needs`).
-    using Match = std::function<bool(const PermissionQuestion &)>;
-    using Result =
-        std::function<void(Outcome, std::optional<PermissionQuestion>, std::string detail)>;
+    using Match  = prim::Fn<bool(const PermissionQuestion &)>;
+    using Result = prim::Fn<void(Outcome, std::optional<PermissionQuestion>, std::string detail)>;
 
     // Option `number` ("label" on screen) picked; number 0 = nothing pressed,
     // the question only read.

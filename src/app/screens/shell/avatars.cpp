@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -64,7 +65,7 @@ Avatars::Picture Avatars::get(const std::string &path, int px) {
     return out;
 }
 
-void Avatars::whenReady(const std::string &path, int px, std::function<void(Picture)> fn) {
+void Avatars::whenReady(const std::string &path, int px, prim::Fn<void(Picture)> fn) {
     const Picture p = get(path, px);
     if (!p || !p->empty()) {
         fn(p);

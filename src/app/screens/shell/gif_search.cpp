@@ -10,6 +10,7 @@
 
 #include <cstdlib>
 #include <utility>
+#include "prim/fn.h"
 
 using i18n::tr;
 
@@ -141,12 +142,12 @@ void GifSearch::cancel() {
         _client->cancel(std::exchange(_inflight, 0));
 }
 
-void GifSearch::search(std::string query, std::string key, std::function<void(Result)> done) {
+void GifSearch::search(std::string query, std::string key, prim::Fn<void(Result)> done) {
     cancel();
     ++_generation; // a cached or keyless answer still to be posted is superseded too
     const std::string ck    = cacheKey(query);
     // Answered later like a fetch, never inside this call.
-    const auto        later = [this](Result r, std::function<void(Result)> cb) {
+    const auto        later = [this](Result r, prim::Fn<void(Result)> cb) {
         std::weak_ptr<char> alive = _alive;
         _app.post([this, alive, gen = _generation, r = std::move(r), cb = std::move(cb)]() mutable {
             if (!alive.expired() && gen == _generation)

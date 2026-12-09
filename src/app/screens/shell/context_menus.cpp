@@ -5,9 +5,11 @@
 #include "gfx/icons_generated.h"
 #include "screens/shell/shell.h"
 #include "screens/shell/shell_dialogs.h"
+#include "screens/shell/sidebar_model.h"
 
 #include <algorithm>
 #include <utility>
+#include "prim/fn.h"
 
 using gfx::Icon;
 using i18n::tr;
@@ -137,6 +139,14 @@ std::vector<ui::MenuItem> Menus::chatItems(ConvRef c) const {
             add(items, kRename).label = tr("Rename session…");
             ui::addMenuSeparator(items);
             add(items, kLeave).label = tr("Remove from msga");
+        } else if (!sidebarIsApp(cv, _ctx.store())) {
+            // Off the list until a new message opens it again (or + opens it).
+            // Not an app's: Agents & apps is shown or hidden as a whole
+            // (Settings), not per conversation.
+            ui::addMenuSeparator(items);
+            ui::MenuItem &close = add(items, kLeave);
+            close.label         = tr("Close conversation");
+            close.danger        = false;
         }
         return items;
     }
@@ -270,10 +280,7 @@ void Menus::runSection(int id, const std::string &section) {
 }
 
 void Menus::showSection(
-    const std::string               &section,
-    SectionSort                      sort,
-    ui::PointF                       at,
-    std::function<void(SectionSort)> onSort
+    const std::string &section, SectionSort sort, ui::PointF at, prim::Fn<void(SectionSort)> onSort
 ) {
     ui::Menu::popupAt(
         _win,

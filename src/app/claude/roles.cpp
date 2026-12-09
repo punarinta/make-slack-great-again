@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include "prim/fn.h"
 
 namespace claude {
 namespace {
@@ -415,9 +416,9 @@ std::string subagentsJson(const std::vector<Role> &roles) {
 }
 
 std::string teammateNote(
-    std::string_view                                        prompt,
-    const std::function<const Role *(std::string_view id)> &find,
-    const std::vector<Role>                                &byName
+    std::string_view                               prompt,
+    prim::FnRef<const Role *(std::string_view id)> find,
+    const std::vector<Role>                       &byName
 ) {
     std::vector<std::string> seen;
     const auto               isSeen = [&](std::string_view id) {

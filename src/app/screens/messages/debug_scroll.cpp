@@ -8,23 +8,24 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 namespace screens {
 
 namespace {
 
 struct Run {
-    Context                           &ctx;
-    ui::Window                        &w;
-    DebugScrollHooks                   hooks;
-    int                                events;
-    std::function<void(int)>           done;
-    std::vector<std::function<void()>> stages;
-    size_t                             next = 0;
-    std::string                        label;
-    std::vector<double>                frameMs, paintMs;
-    int                                lastFrames = 0, stageMismatch0 = 0;
-    bool                               sampling = false;
+    Context                      &ctx;
+    ui::Window                   &w;
+    DebugScrollHooks              hooks;
+    int                           events;
+    prim::Fn<void(int)>           done;
+    std::vector<prim::Fn<void()>> stages;
+    size_t                        next = 0;
+    std::string                   label;
+    std::vector<double>           frameMs, paintMs;
+    int                           lastFrames = 0, stageMismatch0 = 0;
+    bool                          sampling = false;
 };
 
 // The list to scroll: the message list (leftmost) or the thread panel's (rightmost).
@@ -115,8 +116,8 @@ void runNext(const std::shared_ptr<Run> &r) {
 }
 
 // A stage: set up, let it settle, tour the chosen list, go on.
-std::function<void()>
-stage(const std::shared_ptr<Run> &r, std::string label, std::function<void()> setup, bool thread) {
+prim::Fn<void()>
+stage(const std::shared_ptr<Run> &r, std::string label, prim::Fn<void()> setup, bool thread) {
     return [r, label, setup, thread] {
         r->label = label;
         setup();
@@ -131,7 +132,7 @@ stage(const std::shared_ptr<Run> &r, std::string label, std::function<void()> se
 } // namespace
 
 void debugScrollTour(
-    Context &ctx, ui::Window &w, DebugScrollHooks hooks, int events, std::function<void(int)> done
+    Context &ctx, ui::Window &w, DebugScrollHooks hooks, int events, prim::Fn<void(int)> done
 ) {
     auto r = std::make_shared<Run>(Run{ctx, w, std::move(hooks), events, std::move(done)});
     w.setVerify(true);

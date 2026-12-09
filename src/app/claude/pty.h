@@ -8,7 +8,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <string_view>
@@ -43,8 +43,8 @@ public:
     bool               isRunning() const;
     const std::string &errorString() const { return _error; }
 
-    std::function<void(std::string_view bytes)> onOutput;
-    std::function<void()>                       onFinished; // it exited, or its terminal closed
+    prim::Fn<void(std::string_view bytes)> onOutput;
+    prim::Fn<void()>                       onFinished; // it exited, or its terminal closed
 
 private:
     struct Impl;

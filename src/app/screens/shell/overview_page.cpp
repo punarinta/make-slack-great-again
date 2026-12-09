@@ -1,6 +1,7 @@
 #include "screens/shell/overview_page.h"
 
 #include "screens/shell/shell_text.h"
+#include "prim/fn.h"
 
 using namespace ui;
 
@@ -99,9 +100,8 @@ void OverviewPage::setStatus(std::string text) {
 
 // ── Card parts ──────────────────────────────────────────────────────────────
 
-View *cardHeader(
-    View *parent, const model::Store &st, model::ConvRef conv, std::function<void()> onOpen
-) {
+View *
+cardHeader(View *parent, const model::Store &st, model::ConvRef conv, prim::Fn<void()> onOpen) {
     auto *row = parent->add<View>();
     row->style().row().spacing(4).items(Align::Center);
     row->add<IconView>(convIcon(st.conversation(conv)), 15, C::Text);

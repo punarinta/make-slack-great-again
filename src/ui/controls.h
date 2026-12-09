@@ -27,7 +27,7 @@
 #include "ui/textedit.h"
 #include "ui/widgets.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,13 +48,15 @@ public:
     // The label's face (default Font::Control in FormText).
     void setLabelFont(Font f, C color);
 
-    std::function<void(bool on)> onChange;
+    prim::Fn<void(bool on)> onChange;
 
-    void        activate() override;
-    SizeF       measureContent(float availW, float availH) override;
-    void        paint(gfx::Painter &p) override;
-    void        styleChanged() override;
-    std::string accessibleName() const override { return _label; }
+    void                activate() override;
+    SizeF               measureContent(float availW, float availH) override;
+    void                paint(gfx::Painter &p) override;
+    void                styleChanged() override;
+    std::string         accessibleName() const override { return _label; }
+    // The label's current layout (null before the first measure or paint).
+    const text::Layout *labelLayout() const { return _l.get(); }
 
 protected:
     virtual void paintIndicator(gfx::Painter &p, RectF r);
@@ -85,10 +87,10 @@ protected:
 class RadioGroup : public View {
 public:
     explicit RadioGroup(const std::vector<std::string> &options, int selected = 0);
-    void                           setSelected(int index);
-    int                            selected() const { return _selected; }
-    Radio                         *radio(int index) const;
-    std::function<void(int index)> onChange; // user choices only
+    void                      setSelected(int index);
+    int                       selected() const { return _selected; }
+    Radio                    *radio(int index) const;
+    prim::Fn<void(int index)> onChange; // user choices only
 
 private:
     void choose(int index);
@@ -105,7 +107,7 @@ public:
     int                             selected() const { return _selected; }
     const std::vector<std::string> &options() const { return _options; }
     void                            setOptions(std::vector<std::string> options, int selected);
-    std::function<void(int index)>  onChange;
+    prim::Fn<void(int index)>       onChange;
 
     void        styleChanged() override;
     std::string accessibleName() const override;
@@ -146,9 +148,9 @@ class SpinBox : public View {
 public:
     SpinBox(int value, int min, int max, std::string suffix);
     ~SpinBox() override;
-    void                     setValue(int v);
-    int                      value() const { return _value; }
-    std::function<void(int)> onChange;
+    void                setValue(int v);
+    int                 value() const { return _value; }
+    prim::Fn<void(int)> onChange;
 
     SizeF       measureContent(float availW, float availH) override;
     void        paint(gfx::Painter &p) override;
@@ -182,21 +184,21 @@ public:
     ~TextField() override;
     // A counter of the characters left (StyledLineEdit::setMaxLength);
     // input past `n` code points is cut. Takes edit().onChange.
-    void                  setMaxLength(int n);
-    TextEdit             &edit() const { return *_edit; }
-    const std::string    &text() const { return _edit->text(); }
-    void                  setText(std::string_view s) { _edit->setText(s); }
+    void               setMaxLength(int n);
+    TextEdit          &edit() const { return *_edit; }
+    const std::string &text() const { return _edit->text(); }
+    void               setText(std::string_view s) { _edit->setText(s); }
     // Masked input (API keys); reveal adds the eye button that toggles it.
-    void                  setMasked(bool on, bool reveal = false);
+    void               setMasked(bool on, bool reveal = false);
     // StyledLineEdit::setPrefix: a muted label inside the box before the text.
-    void                  setPrefix(std::string text);
+    void               setPrefix(std::string text);
     // The pickers' search look (the emoji and GIF pickers, the members
     // popup, the link popup): the border stays 1 px with focus, the icon is
     // faint, the text keeps the edit's own padding inside a 12-px inset.
-    void                  setQuiet();
-    bool                  masked() const;
-    IconButton           *eye() const { return _eye; }
-    std::function<void()> onReturn; // Enter in a one-line field
+    void               setQuiet();
+    bool               masked() const;
+    IconButton        *eye() const { return _eye; }
+    prim::Fn<void()>   onReturn; // Enter in a one-line field
 
     void        paint(gfx::Painter &p) override;
     bool        onEvent(Event &e) override;
@@ -221,9 +223,9 @@ class SectionList : public View {
 public:
     explicit SectionList(std::vector<std::string> items);
     ~SectionList() override;
-    void                           setSelected(int index);
-    int                            selected() const { return _selected; }
-    std::function<void(int index)> onChange; // user choices only
+    void                      setSelected(int index);
+    int                       selected() const { return _selected; }
+    prim::Fn<void(int index)> onChange; // user choices only
 
     SizeF   measureContent(float availW, float availH) override;
     void    paint(gfx::Painter &p) override;
@@ -285,17 +287,21 @@ public:
     // below it, then [Cancel] [confirmLabel]. Confirming accepts (onAccepted
     // runs); Cancel and × reject. Not shown yet.
     static std::unique_ptr<Dialog> confirm(
-        std::string                               title,
-        std::string                               text,
-        std::string                               confirmLabel,
-        Button::Kind                              kind,
-        Color                                     textColor,
-        const std::function<void(View *content)> &extra = {}
+        std::string                          title,
+        std::string                          text,
+        std::string                          confirmLabel,
+        Button::Kind                         kind,
+        Color                                textColor,
+        const prim::Fn<void(View *content)> &extra = {}
     );
 
-    void                  accept(); // closes, then onAccepted
-    void                  reject(); // closes, then onRejected
-    std::function<void()> onAccepted, onRejected;
+    void             accept(); // closes, then onAccepted
+    void             reject(); // closes, then onRejected
+    // The panel fills the window, square, with no backdrop or shadow: the
+    // dialog is the whole content of a window of its own (Escape still
+    // rejects). The fixed-size form (Dialog(w, h)) only.
+    void             setFillsWindow(bool on);
+    prim::Fn<void()> onAccepted, onRejected;
 
     SizeF measureContent(float availW, float availH) override;
     void  layout() override;
@@ -306,7 +312,7 @@ private:
     View       *_panel, *_content = nullptr;
     ScrollView *_scroll = nullptr;
     float       _w, _h; // _h 0: the titled card, as tall as its content
-    bool        _done = false;
+    bool        _done = false, _fills = false;
 };
 
 // A label in one text::Style (pxFont sizes).

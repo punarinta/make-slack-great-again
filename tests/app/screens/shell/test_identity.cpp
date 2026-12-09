@@ -63,13 +63,13 @@ TEST("identity: the directories earlier versions used") {
 }
 #endif
 
-TEST("desktop entry: the launcher earlier versions installed") {
+TEST("desktop entry: the launcher advertises both URL schemes") {
     const std::string e = shell::desktopEntry("/opt/my apps/msga", "/d/icons/msga.png");
     CHECK(e.find("Exec=\"/opt/my apps/msga\" %u\n") != std::string::npos);
     CHECK(e.find("Icon=/d/icons/msga.png\n") != std::string::npos);
     CHECK(e.find("Name=MSGA\n") != std::string::npos);
     CHECK(e.find("StartupWMClass=msga\n") != std::string::npos);
-    CHECK(e.find("MimeType=x-scheme-handler/msga;\n") != std::string::npos);
+    CHECK(e.find("MimeType=x-scheme-handler/msga;x-scheme-handler/slack;\n") != std::string::npos);
     CHECK(
         shell::desktopEntry("/usr/bin/msga", "msga").find("Exec=/usr/bin/msga %u\n") !=
         std::string::npos

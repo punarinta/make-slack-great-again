@@ -31,6 +31,7 @@
 #include <cmath>
 #include <memory>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using model::ConvKind;
@@ -84,9 +85,9 @@ public:
     }
     ~ConvSelector() override { closeList(); }
 
-    std::function<void(const Target *)> onPick;
-    const Target                       *target() const { return _picked ? &_target : nullptr; }
-    TextEdit                           &edit() { return *_edit; }
+    prim::Fn<void(const Target *)> onPick;
+    const Target                  *target() const { return _picked ? &_target : nullptr; }
+    TextEdit                      &edit() { return *_edit; }
 
     void paint(gfx::Painter &p) override {
         const RectF b = bounds();
@@ -282,17 +283,17 @@ struct ForwardFiles {
 // non-empty error = a download failed, nothing should be sent (and the
 // copies are gone).
 void fetchForwardedFiles(
-    screens::Context                                    &ctx,
-    const std::vector<model::File>                      &files,
-    bool                                                 upload,
-    std::function<void(ForwardFiles, std::string error)> done
+    screens::Context                               &ctx,
+    const std::vector<model::File>                 &files,
+    bool                                            upload,
+    prim::Fn<void(ForwardFiles, std::string error)> done
 ) {
     struct Batch {
-        std::vector<std::string>                             paths; // by file index
-        ForwardFiles                                         out;
-        int                                                  pending = 1;
-        bool                                                 failed  = false;
-        std::function<void(ForwardFiles, std::string error)> done;
+        std::vector<std::string>                        paths; // by file index
+        ForwardFiles                                    out;
+        int                                             pending = 1;
+        bool                                            failed  = false;
+        prim::Fn<void(ForwardFiles, std::string error)> done;
     };
     auto batch  = std::make_shared<Batch>();
     batch->done = std::move(done);
@@ -363,6 +364,7 @@ contextFor(const screens::Context &base, model::Store &store, model::Backend &ba
         new screens::Context{base.app, store, backend, base.images, {}, {}, {}, {}, {}}
     );
     c->openUrl        = base.openUrl;
+    c->openSlackLink  = base.openSlackLink;
     c->profileHover   = base.profileHover;
     c->window         = base.window;
     c->linkPreviews   = base.linkPreviews;
@@ -411,16 +413,46 @@ std::string quotedForward(
     return out;
 }
 
+class SlackFileShareDialog final : public Dialog {
+public:
+    SlackFileShareDialog(
+        screens::Context &ctx, const std::string &name, prim::Fn<void(ConvRef, UserRef)> share
+    )
+        : Dialog(tr("Share Slack file")) {
+        content()->add<Label>(name, Font::Body, C::FormText);
+        _picker    = content()->add<ConvSelector>(ctx);
+        auto *send = makeButton(tr("Share"), V::Primary);
+        send->setEnabled(false);
+        _picker->onPick = [send](const Target *t) { send->setEnabled(t != nullptr); };
+        send->onClick   = [this, share = std::move(share)] {
+            if (const Target *target = _picker->target()) {
+                share(target->conv, target->person);
+                accept();
+            }
+        };
+        addButtonRow(send, makeButton(tr("Cancel"), V::Secondary));
+    }
+
+    void focusPicker() { _picker->edit().focus(); }
+    void willClose() override {
+        _picker->closeList();
+        Dialog::willClose();
+    }
+
+private:
+    ConvSelector *_picker;
+};
+
 class ForwardDialog final : public Dialog {
 public:
     ForwardDialog(
-        screens::Context                        &ctx,
-        ConvRef                                  conv,
-        model::Ts                                ts,
-        std::string                              onlyFile,
-        std::function<void(const std::string &)> onError,
-        std::vector<ForwardWorkspace>            workspaces,
-        PrefillTeammate                          prefillTeammate
+        screens::Context                   &ctx,
+        ConvRef                             conv,
+        model::Ts                           ts,
+        std::string                         onlyFile,
+        prim::Fn<void(const std::string &)> onError,
+        std::vector<ForwardWorkspace>       workspaces,
+        PrefillTeammate                     prefillTeammate
     )
         : Dialog(onlyFile.empty() ? tr("Forward this message") : tr("Forward this file")),
           _conv(conv), _ts(ts), _onlyFile(std::move(onlyFile)), _onError(std::move(onError)),
@@ -662,20 +694,20 @@ private:
         accept();
     }
 
-    ConvRef                                  _conv;
-    model::Ts                                _ts;
-    std::string                              _onlyFile;
-    std::function<void(const std::string &)> _onError;
-    std::vector<ForwardWorkspace>            _workspaces;
-    int                                      _target        = -1;
-    bool                                     _sourceIsSlack = false;
-    std::unique_ptr<screens::Context>        _src, _tctx; // the message's; the pick's (if other)
-    PrefillTeammate                          _prefillTeammate;
-    DraftStash                               _drafts;
-    Dropdown                                *_wsPicker = nullptr;
-    ConvSelector                            *_picker   = nullptr;
-    Composer                                *_composer = nullptr;
-    Button                                  *_fwd      = nullptr;
+    ConvRef                             _conv;
+    model::Ts                           _ts;
+    std::string                         _onlyFile;
+    prim::Fn<void(const std::string &)> _onError;
+    std::vector<ForwardWorkspace>       _workspaces;
+    int                                 _target        = -1;
+    bool                                _sourceIsSlack = false;
+    std::unique_ptr<screens::Context>   _src, _tctx; // the message's; the pick's (if other)
+    PrefillTeammate                     _prefillTeammate;
+    DraftStash                          _drafts;
+    Dropdown                           *_wsPicker = nullptr;
+    ConvSelector                       *_picker   = nullptr;
+    Composer                           *_composer = nullptr;
+    Button                             *_fwd      = nullptr;
 };
 
 // ── Picture dialogs ─────────────────────────────────────────────────────────
@@ -943,12 +975,12 @@ constexpr const char *kIconHint =
 class WorkspaceIconDialog final : public ImagePickDialog {
 public:
     WorkspaceIconDialog(
-        screens::Context                        &ctx,
-        Avatars                                 &avatars,
-        std::string                              workspaceId,
-        std::string                              defaultIcon,
-        std::string                              current,
-        std::function<void(const std::string &)> done
+        screens::Context                   &ctx,
+        Avatars                            &avatars,
+        std::string                         workspaceId,
+        std::string                         defaultIcon,
+        std::string                         current,
+        prim::Fn<void(const std::string &)> done
     )
         : ImagePickDialog(
               ctx,
@@ -987,10 +1019,10 @@ private:
             _done(now);
     }
 
-    Avatars                                 &_avatars;
-    std::string                              _id, _defaultIcon; // the workspace's
-    IconPreview                             *_preview = nullptr;
-    std::function<void(const std::string &)> _done;
+    Avatars                            &_avatars;
+    std::string                         _id, _defaultIcon; // the workspace's
+    IconPreview                        *_preview = nullptr;
+    prim::Fn<void(const std::string &)> _done;
 };
 
 // ── Tray icon ───────────────────────────────────────────────────────────────
@@ -1048,8 +1080,7 @@ public:
 private:
     // Read, decoded and fitted into the square on a worker; done(null) when
     // it isn't a picture. Only the latest call answers.
-    void
-    decode(const std::string &path, std::function<void(std::shared_ptr<const gfx::Bitmap>)> done) {
+    void decode(const std::string &path, prim::Fn<void(std::shared_ptr<const gfx::Bitmap>)> done) {
         const unsigned gen = ++_loading;
         auto           out = std::make_shared<std::shared_ptr<const gfx::Bitmap>>();
         model::runInBackground(
@@ -1115,15 +1146,28 @@ private:
 
 } // namespace
 
+Popup *showSlackFileShareDialog(
+    screens::Context                &ctx,
+    ui::Window                      &w,
+    const std::string               &name,
+    prim::Fn<void(ConvRef, UserRef)> share
+) {
+    auto  dialog = std::make_unique<SlackFileShareDialog>(ctx, name, std::move(share));
+    auto *opened = dialog.get();
+    w.showPopup(std::move(dialog));
+    opened->focusPicker();
+    return opened;
+}
+
 Popup *showForwardDialog(
-    screens::Context                        &ctx,
-    Window                                  &w,
-    ConvRef                                  conv,
-    model::Ts                                ts,
-    const std::string                       &onlyFile,
-    std::function<void(const std::string &)> onError,
-    std::vector<ForwardWorkspace>            workspaces,
-    PrefillTeammate                          prefillTeammate
+    screens::Context                   &ctx,
+    Window                             &w,
+    ConvRef                             conv,
+    model::Ts                           ts,
+    const std::string                  &onlyFile,
+    prim::Fn<void(const std::string &)> onError,
+    std::vector<ForwardWorkspace>       workspaces,
+    PrefillTeammate                     prefillTeammate
 ) {
     if (!ctx.store().findMessage(conv, ts))
         return nullptr;
@@ -1351,11 +1395,11 @@ Popup *showRenameDialog(screens::Context &ctx, Window &w, ConvRef c) {
 }
 
 Popup *showHostFolderDialog(
-    Window                                  &w,
-    const std::string                       &title,
-    const std::string                       &host,
-    const std::string                       &initial,
-    std::function<void(const std::string &)> done
+    Window                             &w,
+    const std::string                  &title,
+    const std::string                  &host,
+    const std::string                  &initial,
+    prim::Fn<void(const std::string &)> done
 ) {
     auto d = std::make_unique<Dialog>(title);
     styledLabel(
@@ -1400,10 +1444,7 @@ void pickAgentFolder(
 }
 
 Popup *showWorkspaceIconDialog(
-    screens::Context                        &ctx,
-    Window                                  &w,
-    Avatars                                 &avatars,
-    std::function<void(const std::string &)> done
+    screens::Context &ctx, Window &w, Avatars &avatars, prim::Fn<void(const std::string &)> done
 ) {
     return showWorkspaceIconDialog(
         ctx, w, avatars, ctx.store().workspaceId, ctx.store().workspaceIcon, std::move(done)
@@ -1411,12 +1452,12 @@ Popup *showWorkspaceIconDialog(
 }
 
 Popup *showWorkspaceIconDialog(
-    screens::Context                        &ctx,
-    Window                                  &w,
-    Avatars                                 &avatars,
-    const std::string                       &workspaceId,
-    const std::string                       &defaultIcon,
-    std::function<void(const std::string &)> done
+    screens::Context                   &ctx,
+    Window                             &w,
+    Avatars                            &avatars,
+    const std::string                  &workspaceId,
+    const std::string                  &defaultIcon,
+    prim::Fn<void(const std::string &)> done
 ) {
     const std::string cur = workspaceIcon(ctx.app.platform(), workspaceId, defaultIcon);
     auto              d   = std::make_unique<WorkspaceIconDialog>(

@@ -379,6 +379,10 @@ cachePastedImage(std::string_view mediaType, std::string_view base64, std::strin
 // with a stand-in text after them when the message has none.
 std::string uploadsDir();                       // <dirs().cache>/uploads
 std::string cacheUpload(std::string_view path); // "" when it can't be copied
+// A copy's name with every other space a plain one: macOS names a screenshot
+// "… 9.43.40 am.png" with U+202F before "am", which reads as a space, so a
+// path to it copied back as text no longer leads to the file.
+std::string plainSpaces(std::string_view name);
 std::string withAttachments(std::string_view text, const std::vector<std::string> &paths);
 std::string takeAttachments(std::string_view prompt, std::vector<std::string> *paths);
 

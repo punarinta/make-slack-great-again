@@ -25,12 +25,13 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include "prim/fn.h"
 
 namespace plat::linux_services {
 
 class FileChooser {
 public:
-    using Callback = std::function<void(FileDialogResult)>;
+    using Callback = prim::Fn<void(FileDialogResult)>;
 
     FileChooser(BackendApp &app, Bus &bus);
     ~FileChooser();

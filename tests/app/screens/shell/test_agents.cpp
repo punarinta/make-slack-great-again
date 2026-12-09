@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include "prim/fn.h"
 
 using namespace model;
 using K      = plat::Key;
@@ -72,10 +73,10 @@ struct AgentFake : fake::FakeBackend {
         return dir == "/nowhere" ? "Not a folder" : "";
     }
     void startAgentSession(
-        const std::string                                &dir,
-        bool                                              skip,
-        const std::string                                &role,
-        std::function<void(ConvRef, const std::string &)> done
+        const std::string                           &dir,
+        bool                                         skip,
+        const std::string                           &role,
+        prim::Fn<void(ConvRef, const std::string &)> done
     ) override {
         startedDir  = dir;
         startedRole = role;
@@ -87,9 +88,7 @@ struct AgentFake : fake::FakeBackend {
         sentText = text;
         fake::FakeBackend::send(c, std::move(text), thread, std::move(d));
     }
-    void findAgentSessions(std::function<void(std::vector<FoundSession>)> done) override {
-        done(found);
-    }
+    void findAgentSessions(prim::Fn<void(std::vector<FoundSession>)> done) override { done(found); }
     ConvRef addFoundSession(const std::string &id) override {
         return id == "gone" ? kNoConv : newSession;
     }

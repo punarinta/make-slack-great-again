@@ -28,7 +28,7 @@ constexpr int64_t kSmallMax    = 1 << 20;
 
 // An attached file's name as given, made safe to be one in a folder.
 std::string safeName(std::string_view name) {
-    std::string out(file::baseName(name));
+    std::string out = plainSpaces(file::baseName(name));
     for (char &c : out)
         if (c == '/' || c == '\\' || static_cast<unsigned char>(c) < 0x20)
             c = '_';

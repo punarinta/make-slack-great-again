@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <map>
 #include <set>
+#include "prim/fn.h"
 
 namespace plat {
 namespace {
@@ -49,7 +50,7 @@ public:
     // Records that the no-re-map path was taken (see plat::Window::activateInPlace).
     void   activateInPlace() override;
     void   setCursor(Cursor c) override { cursor = c; }
-    void   setHitTest(std::function<HitArea(Point)> fn) override { hitTest = std::move(fn); }
+    void   setHitTest(prim::Fn<HitArea(Point)> fn) override { hitTest = std::move(fn); }
     bool   hasSystemDecorations() const override { return _decorations == Decorations::System; }
     void   setTextInput(const TextInputState &s) override { textInput = s; }
     void   requestFrame() override;
@@ -72,22 +73,22 @@ public:
     void setScale(double s);
     void emit(Event e);
 
-    HeadlessApp                  *app;
-    std::string                   title;
-    bool                          visible = false;
-    Cursor                        cursor  = Cursor::Arrow;
-    std::function<HitArea(Point)> hitTest;
-    TextInputState                textInput;
-    std::vector<uint32_t>         pixels; // last presented frame
-    std::vector<uint32_t>         back;   // being painted
-    int                           pw = 0, ph = 0;
-    int                           framesPresented  = 0;
-    bool                          framePending     = false;
-    HitArea                       lastHit          = HitArea::Client;
-    DropAction                    dropReply        = DropAction::Copy;
-    bool                          attention        = false;
-    bool                          activatedInPlace = false; // last activate() was activateInPlace()
-    std::string                   lastToken;
+    HeadlessApp             *app;
+    std::string              title;
+    bool                     visible = false;
+    Cursor                   cursor  = Cursor::Arrow;
+    prim::Fn<HitArea(Point)> hitTest;
+    TextInputState           textInput;
+    std::vector<uint32_t>    pixels; // last presented frame
+    std::vector<uint32_t>    back;   // being painted
+    int                      pw = 0, ph = 0;
+    int                      framesPresented  = 0;
+    bool                     framePending     = false;
+    HitArea                  lastHit          = HitArea::Client;
+    DropAction               dropReply        = DropAction::Copy;
+    bool                     attention        = false;
+    bool                     activatedInPlace = false; // last activate() was activateInPlace()
+    std::string              lastToken;
 
 private:
     Size        _size, _min;
@@ -199,12 +200,12 @@ public:
         }
     }
 
-    void    post(std::function<void()> fn) override { _core.post(std::move(fn)); }
-    TimerId addTimer(int ms, bool repeat, std::function<void()> fn) override {
+    void    post(prim::Fn<void()> fn) override { _core.post(std::move(fn)); }
+    TimerId addTimer(int ms, bool repeat, prim::Fn<void()> fn) override {
         return _core.addTimer(ms, repeat, std::move(fn));
     }
     void     cancelTimer(TimerId id) override { _core.cancelTimer(id); }
-    uint64_t watchFd(int, uint32_t, std::function<void(uint32_t)>) override { return 0; }
+    uint64_t watchFd(int, uint32_t, prim::Fn<void(uint32_t)>) override { return 0; }
     void     unwatchFd(uint64_t) override {}
 
     void setClipboard(std::vector<DataItem> items, Selection sel) override {
@@ -214,7 +215,7 @@ public:
             board.emplace_back(std::move(i));
     }
     void requestClipboard(
-        std::string_view mime, std::function<void(std::optional<std::string>)> cb, Selection sel
+        std::string_view mime, prim::Fn<void(std::optional<std::string>)> cb, Selection sel
     ) override {
         std::optional<std::string> v;
         for (const auto &i : _clipboard[size_t(sel)])
@@ -222,9 +223,8 @@ public:
                 v = i.data;
         post([cb = std::move(cb), v = std::move(v)]() mutable { cb(std::move(v)); });
     }
-    void requestClipboardMimes(
-        std::function<void(std::vector<std::string>)> cb, Selection sel
-    ) override {
+    void
+    requestClipboardMimes(prim::Fn<void(std::vector<std::string>)> cb, Selection sel) override {
         std::vector<std::string> m;
         for (const auto &i : _clipboard[size_t(sel)])
             m.push_back(i.mime);
@@ -281,15 +281,13 @@ public:
         return true;
     }
     std::optional<bool> networkOnline() const override { return _online; }
-    void                showFileDialog(
-        const FileDialogDesc &d, std::function<void(std::vector<std::string>)> cb
-    ) override {
+    void
+    showFileDialog(const FileDialogDesc &d, prim::Fn<void(std::vector<std::string>)> cb) override {
         showFileDialogEx(d, [cb = std::move(cb)](FileDialogResult r) { cb(std::move(r.paths)); });
     }
     // The fake dialog: answered by fileDialogRespond() (queued or later), or
     // at once with Unavailable after setFileDialogAvailable(false).
-    void
-    showFileDialogEx(const FileDialogDesc &d, std::function<void(FileDialogResult)> cb) override {
+    void showFileDialogEx(const FileDialogDesc &d, prim::Fn<void(FileDialogResult)> cb) override {
         lastDialog     = d; // parent kept for tests: compare it, never dereference it
         _hasLastDialog = true;
         if (!_dialogAvailable) {
@@ -648,7 +646,7 @@ private:
     std::vector<DataItem>                   _clipboard[2]; // by Selection
     bool                                    _online = true;
     std::optional<std::vector<std::string>> _dialogAnswer;
-    std::function<void(FileDialogResult)>   _dialogPending;
+    prim::Fn<void(FileDialogResult)>        _dialogPending;
     bool                                    _dialogAvailable = true, _hasLastDialog = false;
     std::optional<DragDesc>                 _drag;
     HeadlessWindow                         *_dragSource = nullptr, *_dropTarget = nullptr;

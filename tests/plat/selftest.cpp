@@ -27,6 +27,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "prim/fn.h"
 extern char **environ;
 #endif
 
@@ -52,7 +53,7 @@ bool                    g_skipPaint       = false; // Frames present nothing, as
 double                  g_seenScale       = 0;
 int                     g_staleScaleFrame = 0;
 
-bool pumpUntil(const std::function<bool()> &pred, int ms) {
+bool pumpUntil(const prim::Fn<bool()> &pred, int ms) {
     const auto end = Clock::now() + std::chrono::milliseconds(ms);
     while (!pred() && Clock::now() < end)
         g_app->pump(10);
@@ -62,7 +63,7 @@ void pumpFor(int ms) {
     pumpUntil([] { return false; }, ms);
 }
 
-const Event *find(EventType t, const std::function<bool(const Event &)> &extra = nullptr) {
+const Event *find(EventType t, const prim::Fn<bool(const Event &)> &extra = nullptr) {
     for (auto &e : g_events)
         if (e.type == t && (!extra || extra(e)))
             return &e;
@@ -421,7 +422,7 @@ Image solidImage(int w, int h, uint32_t argb) {
 // after the locals the timers capture, so it runs first.
 struct TimerGuard {
     std::vector<TimerId> ids;
-    TimerId              add(int ms, std::function<void()> fn) {
+    TimerId              add(int ms, prim::Fn<void()> fn) {
         ids.push_back(g_app->addTimer(ms, false, std::move(fn)));
         return ids.back();
     }
@@ -559,13 +560,13 @@ void caseDragAndDropBetweenWindows() {
     pumpFor(100);
     g_events.clear();
 
-    const std::string                  uri     = "file:///tmp/plat%20drop/a.txt";
-    bool                               started = false, startedOk = false;
-    Window                            *tgt = target.get();
-    TimerGuard                         timers;
+    const std::string             uri     = "file:///tmp/plat%20drop/a.txt";
+    bool                          started = false, startedOk = false;
+    Window                       *tgt = target.get();
+    TimerGuard                    timers;
     // Everything after the press runs from timers, because Win32's DoDragDrop
     // (and macOS's drag session) own the loop until the drop.
-    std::function<void(const Event &)> onDown = [&](const Event &e) {
+    prim::Fn<void(const Event &)> onDown = [&](const Event &e) {
         if (started || e.type != EventType::PointerDown || e.window != g_win.get())
             return;
         started = true;

@@ -14,7 +14,7 @@
 #include "screens/shell/settings.h"
 #include "ui/ui.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,10 +25,7 @@ class TeammatePage : public ui::View {
 public:
     // saveSettings persists `settings` after a folder pick.
     TeammatePage(
-        screens::Context     &ctx,
-        Avatars              &avatars,
-        Settings             &settings,
-        std::function<void()> saveSettings
+        screens::Context &ctx, Avatars &avatars, Settings &settings, prim::Fn<void()> saveSettings
     );
     ~TeammatePage() override;
 
@@ -44,9 +41,9 @@ public:
     // composer under the page says it, locked, like a read-only chat's.
     const std::string &blocker() const { return _blocker; }
 
-    std::function<void(model::ConvRef)>      onOpenSession;
-    std::function<void(const std::string &)> onEdit;
-    std::function<void()>                    onFolderChanged; // folder() or blocker()
+    prim::Fn<void(model::ConvRef)>      onOpenSession;
+    prim::Fn<void(const std::string &)> onEdit;
+    prim::Fn<void()>                    onFolderChanged; // folder() or blocker()
 
     // The folder menu (recent folders, "Browse…") and a pick in it (tests).
     void                      showFolderMenu();
@@ -60,17 +57,17 @@ public:
 
 private:
     // fresh: from the top (a teammate opened); else the list keeps its scroll.
-    void                                     rebuild(bool fresh = false);
-    void                                     rebuildSoon();
-    void                                     setFolder(const std::string &dir);
-    void                                     chooseFolder();
+    void                                rebuild(bool fresh = false);
+    void                                rebuildSoon();
+    void                                setFolder(const std::string &dir);
+    void                                chooseFolder();
     // Whether a path is a folder sessions can start in (another machine's: any absolute one).
-    std::function<bool(const std::string &)> folderCheck() const;
+    prim::Fn<bool(const std::string &)> folderCheck() const;
 
     screens::Context         &_ctx;
     Avatars                  &_avatars;
     Settings                 &_settings;
-    std::function<void()>     _saveSettings;
+    prim::Fn<void()>          _saveSettings;
     model::Backend::AgentRole _mate;
     std::string               _folder, _blocker;
     Avatar                   *_avatar      = nullptr;

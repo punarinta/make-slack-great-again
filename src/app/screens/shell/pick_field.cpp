@@ -5,12 +5,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include "prim/fn.h"
 
 using namespace ui;
 
 namespace shell {
 
-PickerList::PickerList(std::vector<std::string> labels, std::function<void(size_t)> onPick)
+PickerList::PickerList(std::vector<std::string> labels, prim::Fn<void(size_t)> onPick)
     : _labels(std::move(labels)), _onPick(std::move(onPick)) {
     setModal(false);
     setCard(false);
@@ -87,7 +88,7 @@ void PickerList::step(int d) {
     update();
 }
 
-bool PickerList::handleKey(const Event &e, const std::function<void()> &close) {
+bool PickerList::handleKey(const Event &e, const prim::Fn<void()> &close) {
     if (e.key == plat::Key::Down || e.key == plat::Key::Up) {
         step(e.key == plat::Key::Down ? 1 : -1);
         return true;

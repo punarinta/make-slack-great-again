@@ -2,6 +2,7 @@
 
 #include "base/i18n.h"
 #include "base/str.h"
+#include "prim/fn.h"
 
 namespace shell::shortcuts {
 
@@ -15,6 +16,32 @@ constexpr Keys kNone{};
 const Def kDefs[] = {
     {Id::OpenSettings, Scope::Window, true, N_("Open settings"), {{K::Comma, Ctrl}, kNone}},
     {Id::QuickSwitch, Scope::Window, true, N_("Jump to a conversation"), {{K::K, Ctrl}, kNone}},
+    // The sidebar's rows, as Slack: Alt+Up/Down, Alt+Shift+Up/Down for the
+    // unread ones (Shell::moveInSidebar, ahead of the composer).
+    {Id::PrevConversation,
+     Scope::Documented,
+     true,
+     N_("Previous channel or DM"),
+     {{K::Up, Alt}, kNone}},
+    {Id::NextConversation,
+     Scope::Documented,
+     true,
+     N_("Next channel or DM"),
+     {{K::Down, Alt}, kNone}},
+    {Id::PrevUnread,
+     Scope::Documented,
+     true,
+     N_("Previous unread channel or DM"),
+     {{K::Up, Alt | Shift}, kNone}},
+    {Id::NextUnread,
+     Scope::Documented,
+     true,
+     N_("Next unread channel or DM"),
+     {{K::Down, Alt | Shift}, kNone}},
+    {Id::OpenThreads, Scope::Window, true, N_("Threads"), {{K::T, Ctrl | Shift}, kNone}},
+    // Slack's Cmd+. (Ctrl+. elsewhere): the right-hand panel closes wherever
+    // the focus is, unlike Escape, which only closes it from inside.
+    {Id::CloseRightPanel, Scope::Window, true, N_("Close right panel"), {{K::Period, Ctrl}, kNone}},
     // Cmd/Ctrl+1..9: switch to the Nth workspace on the rail, like Slack.
     {Id::SwitchWorkspace1,
      Scope::Window,
@@ -301,7 +328,7 @@ void setCtrlEnterSends(bool on) {
     g_ctrlEnterSends = on;
 }
 
-void install(ui::Window &w, Id id, std::function<void()> fn) {
+void install(ui::Window &w, Id id, prim::Fn<void()> fn) {
     Keys         b[2];
     const size_t n = bindings(id, b);
     for (size_t i = 0; i < n; ++i) {

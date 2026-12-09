@@ -44,6 +44,8 @@ Grab a [prebuilt build](https://msga.app/#download) and you can connect Slack st
 
 Both are covered step by step in the **[Slack setup guide](https://github.com/punarinta/make-slack-great-again/blob/master/docs/SETUP_SLACK.md)**. Most people want session sign-in, because it needs no setup at all.
 
+Slack message and thread permalinks open in their signed-in workspace. Use **Settings → System → Open slack:// links in msga** on Linux or Windows to register msga as a handler. The macOS app bundle and Flatpak advertise the handler to the desktop.
+
 ## Coming from slk?
 
 [slk](https://github.com/gammons/slk) is a great Slack client if you live in a terminal. If you want the same speed in a desktop window, msga is the closest thing:
@@ -146,6 +148,14 @@ On Linux you can also cross-build for FreeBSD and OpenBSD (amd64), for example t
 ### Step 4. Release builds (optional)
 
 `scripts/release.sh` (Linux, macOS) and `scripts\release.ps1` (Windows) make a stripped release-flags build for the machine you're on, always from a clean configure with no tests. They write to `build-release/` and print the per-module size report. `release.ps1` links the exe fully static, like the shipped one.
+
+On a Mac, `scripts/release-mac.sh` (add `--multi` for Multibackend) builds `msga.app` and its DMG into `dist/`. By default the app is signed ad hoc, and macOS Keychain ties "Always Allow" to that one build, so each new build asks for your keychain password again, once per signed-in workspace. To stop that, sign with a certificate you have (`security find-identity -v -p codesigning` lists them; a free Apple Development certificate from Xcode is enough):
+
+```bash
+MSGA_SIGN_IDENTITY="Apple Development: Jane Doe (AB12CD34EF)" scripts/release-mac.sh --multi
+```
+
+The Keychain then knows every build as the same app. Click "Always Allow" once more after the first signed build, and later builds start without asking.
 
 For the source layout and the size rules, see [src/README.md](https://github.com/punarinta/make-slack-great-again/blob/master/src/README.md).
 

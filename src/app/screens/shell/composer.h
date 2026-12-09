@@ -36,6 +36,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#include "prim/fn.h"
 
 namespace shell {
 
@@ -88,7 +89,7 @@ public:
     };
     // The Store of a workspace key, for a draft touched while it is not the
     // open one. The shell's: nullptr for a workspace that is gone.
-    void                     setStoreOf(std::function<model::Store *(const std::string &scope)> fn);
+    void                     setStoreOf(prim::Fn<model::Store *(const std::string &scope)> fn);
     // The open workspace's key.
     void                     setScope(std::string scope) { _scope = std::move(scope); }
     const std::string       &scope() const { return _scope; }
@@ -112,8 +113,8 @@ public:
 private:
     model::Store *storeOf(const std::string &scope) const;
 
-    std::function<model::Store *(const std::string &scope)> _storeOf;
-    std::string                                             _scope;
+    prim::Fn<model::Store *(const std::string &scope)> _storeOf;
+    std::string                                        _scope;
 };
 
 class Composer : public ui::View {
@@ -181,20 +182,20 @@ public:
     // While a start waits for its form: the buttons hold (no second start).
     void setWorkflowBusy(bool busy);
     // A ▶ pressed: the workflow's trigger.
-    std::function<void(const std::string &trigger)> onStartWorkflow;
+    prim::Fn<void(const std::string &trigger)> onStartWorkflow;
     // The bar's and the strip's buttons (tests).
-    ui::View                                       *workflowBar() const { return _wfBar; }
-    ui::View                                       *workflowStrip() const { return _wfStrip; }
+    ui::View                                  *workflowBar() const { return _wfBar; }
+    ui::View                                  *workflowStrip() const { return _wfStrip; }
 
     // ── Agent sessions ──────────────────────────────────────────────────────
     // The prompt history source (newest first): ↑ / ↓ from an empty
     // editor step through it, Ctrl+R searches it. Unset: no history.
-    std::function<std::vector<std::string>()> historySource;
-    HistorySearch                            *historySearch() const { return _historySearch; }
+    prim::Fn<std::vector<std::string>()> historySource;
+    HistorySearch                       *historySearch() const { return _historySearch; }
     // "/name args" for a known command msga runs itself (Command::local,
     // Capabilities::slashCommands): asked instead of sending; others go out
     // as messages (Claude Code's commandsAreMessages).
-    std::function<void(const std::string &name, const std::string &args)> onCommand;
+    prim::Fn<void(const std::string &name, const std::string &args)> onCommand;
     // What the history search dims above the box (the message
     // area; default the composer's parent).
     void setPopupArea(ui::View *v) { _popupArea = v; }
@@ -237,14 +238,14 @@ public:
     void      giveBack(std::string_view mrkdwn, const std::vector<std::string> &files);
 
     // Avatars for the @ list (the shell's).
-    void                                     setAvatars(Avatars *a) { _avatars = a; }
+    void                                setAvatars(Avatars *a) { _avatars = a; }
     // GIF picker hooks (the GIPHY key lives in Settings).
-    std::function<std::string()>             gifKey;
-    std::function<void(const std::string &)> setGifKey;
+    prim::Fn<std::string()>             gifKey;
+    prim::Fn<void(const std::string &)> setGifKey;
     // The attach chooser's start folder, and where the last pick came from
     // (the shell keeps it in Settings).
-    std::function<std::string()>             attachDir;
-    std::function<void(const std::string &)> setAttachDir;
+    prim::Fn<std::string()>             attachDir;
+    prim::Fn<void(const std::string &)> setAttachDir;
 
     // ── Voice input ─────────────────────────────────────────────────────────
     // Dictation (llm::VoiceInput): the mic beside Send — shown while a
@@ -278,16 +279,16 @@ public:
     // found nothing yet) is looked up again.
     void commandsChanged();
 
-    std::function<void()> onSent;
+    prim::Fn<void()> onSent;
     // The thread panel's "Also send to channel" tick, read at send.
-    std::function<bool()> broadcastWanted;
+    prim::Fn<bool()> broadcastWanted;
     // Edit mode entered or left, attachments went from none to some or back.
-    std::function<void()> onCompositionChanged;
+    prim::Fn<void()> onCompositionChanged;
     // Set: Enter / Send call it instead of sending (the
     // forward dialog's composer).
-    std::function<bool()> onSendRequest;
+    prim::Fn<bool()> onSendRequest;
     // The messages above: PageUp/PageDown typed here scroll them.
-    ui::ScrollArea       *pageTarget = nullptr;
+    ui::ScrollArea  *pageTarget = nullptr;
 
 private:
     void rebuildChips();

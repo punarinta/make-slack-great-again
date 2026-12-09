@@ -20,7 +20,7 @@
 #include "ui/scroll.h"
 #include "ui/widgets.h"
 
-#include <functional>
+#include "prim/fn.h"
 #include <string>
 #include <vector>
 
@@ -30,7 +30,7 @@ class TextEdit;
 
 class FileBrowser : public Popup {
 public:
-    using Done = std::function<void(std::vector<std::string> paths)>; // empty = cancelled
+    using Done = prim::Fn<void(std::vector<std::string> paths)>; // empty = cancelled
 
     FileBrowser(const plat::FileDialogDesc &d, Done done);
     ~FileBrowser() override; // answers "cancelled" if nothing was chosen

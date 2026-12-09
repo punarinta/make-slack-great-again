@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <utility>
+#include "prim/fn.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -53,7 +54,7 @@ bool permanentSaveError(const std::string &e) {
     return false;
 }
 
-using EditAt = std::function<void(uint32_t at)>;
+using EditAt = prim::Fn<void(uint32_t at)>;
 
 // A part of the reading view that edits the body at `at` when clicked
 // (a list marker, a table's frame, the space between rows).

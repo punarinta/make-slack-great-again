@@ -14,6 +14,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -21,7 +22,7 @@ class EmojiGrid;
 
 class EmojiPicker : public ui::Popup {
 public:
-    using Pick = std::function<void(const std::string &shortcode)>;
+    using Pick = prim::Fn<void(const std::string &shortcode)>;
     EmojiPicker(Context &ctx, Pick onPick);
     // Shows it above `anchor` (window coordinates), focused on the search.
     static EmojiPicker *show(ui::Window &w, ui::RectF anchor, Context &ctx, Pick onPick);
@@ -35,6 +36,7 @@ public:
     std::vector<std::string> sections() const;
     // The category tabs (one per section with an icon; hidden while searching).
     size_t                   tabCount() const { return _tabs.size(); }
+    gfx::Icon                tabIcon(size_t i) const;
     int                      activeTab() const;
     void                     setSkinTone(int tone); // 0 default, 2-6
     int                      skinTone() const;
@@ -42,7 +44,7 @@ public:
     // saved, and is told whenever a pick or a tone changes either.
     using Usage = std::map<std::string, int, std::less<>>;
     using StateObserver =
-        std::function<void(const std::vector<std::string> &recent, int tone, const Usage &usage)>;
+        prim::Fn<void(const std::vector<std::string> &recent, int tone, const Usage &usage)>;
     static void      restoreState(std::vector<std::string> recent, int tone, Usage usage = {});
     static void      setStateObserver(StateObserver fn);
     // An emoji by shortcode in `parent`, `size` px: a workspace emoji's

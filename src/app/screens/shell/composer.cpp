@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "prim/fn.h"
 
 using namespace ui;
 namespace mention = screens::mention;
@@ -211,7 +212,7 @@ std::string toMrkdwn(std::string_view text, const std::vector<TextEdit::Run> &ru
 
 // ── Drafts ──────────────────────────────────────────────────────────────────
 
-void DraftStash::setStoreOf(std::function<model::Store *(const std::string &)> fn) {
+void DraftStash::setStoreOf(prim::Fn<model::Store *(const std::string &)> fn) {
     _storeOf = std::move(fn);
 }
 
@@ -320,7 +321,7 @@ void DraftStash::appendText(const std::string &scope, Key k, std::string_view ad
 
 class UndoPill final : public Popup {
 public:
-    explicit UndoPill(std::function<void()> undo) : _undo(std::move(undo)) {
+    explicit UndoPill(prim::Fn<void()> undo) : _undo(std::move(undo)) {
         setModal(false);
         setCard(false);
         setPaintOutset(8);
@@ -390,7 +391,7 @@ private:
         _w = 12 + _a->width() + 8 + _dot->width() + 8 + _u->width() + _k->width() + 12;
         _h = 7 + std::max(_a->height(), _u->height()) + 7;
     }
-    std::function<void()>         _undo;
+    prim::Fn<void()>              _undo;
     std::unique_ptr<text::Layout> _a, _dot, _u, _k;
     float                         _w = 0, _h = 0, _scale = 0;
 };

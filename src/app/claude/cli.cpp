@@ -10,6 +10,7 @@
 #include "plat/plat.h"
 
 #include <memory>
+#include "prim/fn.h"
 
 namespace claude {
 
@@ -125,7 +126,7 @@ std::string notLoggedInMessage() {
     );
 }
 
-void checkSetup(plat::App &app, std::function<void(Credentials creds, std::string error)> done) {
+void checkSetup(plat::App &app, prim::Fn<void(Credentials creds, std::string error)> done) {
     const std::string claude = findClaudeExecutable();
     if (claude.empty()) {
         app.post([done = std::move(done)] { done({}, notInstalledMessage()); });

@@ -16,6 +16,10 @@
 #            Apple Silicon only: there is no Multibackend build for Intel Macs.
 #
 # Env: NPROC=<jobs> (default: all cores)
+#      MSGA_SIGN_IDENTITY=<codesign identity> (default: ad hoc) signs with a
+#      certificate, e.g. "Apple Development: Jane Doe (AB12CD34EF)" (see
+#      `security find-identity -v -p codesigning`). The Keychain then knows
+#      every build as the same app, and "Always Allow" lasts across rebuilds.
 # Requires: macOS with the Xcode command line tools, cmake and ninja.
 #
 # Build trees (kept between runs, incremental): build-release-mac/,
@@ -106,15 +110,26 @@ cp -R "$APP" "${OUT_DIR}/msga.app"
 APP="${OUT_DIR}/msga.app"
 strip "${APP}/Contents/MacOS/msga"
 
-# Ad hoc signatures (stripping broke the build's). The entitlements
+# Signed again (stripping broke the build's signature). The entitlements
 # (microphone access for voice input) belong to the app's own executable only,
 # so the bundle is signed a second time with them; --deep would stamp them on
-# everything. The designated requirement is the bundle id alone: an ad hoc one
-# is the build's cdhash, and the Keychain admits only the build that created an
-# item, so every update would ask once per credential again (base/secret_mac.mm).
-codesign --force --deep --sign - "$APP"
-codesign --force --sign - --entitlements "${PROJECT_ROOT}/src/app/resources/msga.entitlements" \
-    -r='designated => identifier "com.nisdos.msga"' "$APP"
+# everything.
+#
+# The Keychain lets an item's reader in without asking by its signature
+# (base/secret_mac.mm). An ad hoc one says nothing stable: the designated
+# requirement below is the bundle id alone, but the Keychain still ties an
+# "Always Allow" to the build's cdhash, so every new build asks again, once
+# per credential. A certificate (MSGA_SIGN_IDENTITY) names its team, the same
+# for every build, and its default designated requirement holds.
+ENTITLEMENTS="${PROJECT_ROOT}/src/app/resources/msga.entitlements"
+if [[ -n "${MSGA_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --deep --sign "$MSGA_SIGN_IDENTITY" "$APP"
+    codesign --force --sign "$MSGA_SIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$APP"
+else
+    codesign --force --deep --sign - "$APP"
+    codesign --force --sign - --entitlements "$ENTITLEMENTS" \
+        -r='designated => identifier "com.nisdos.msga"' "$APP"
+fi
 codesign --verify --strict "$APP"
 
 ARTIFACT="${STEM}.dmg"
