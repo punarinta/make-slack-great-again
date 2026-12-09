@@ -84,6 +84,9 @@ struct Settings {
     bool                     unreadsOnlyAppliesToCustomSections = false;
     bool                     unreadsOnlyAppliesToStarred        = false;
     bool                     animateEmoji = true, animateMedia = true;
+    // A GIF too long to keep decoded plays a frame at a time from its file
+    // (more CPU); off, it shows its first frame.
+    bool                     playLargeGifs  = true;
     // The message toolbar's one-click reactions: 0 off, 1 the most used (the
     // emoji picker's Frequently used), 2 quickReactionNames.
     int                      quickReactions = 0;

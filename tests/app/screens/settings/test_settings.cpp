@@ -256,6 +256,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_FALSE(def.unreadsOnlyAppliesToStarred);
     CHECK(def.names == 0); // as set in Slack
     CHECK(def.cacheLimitMb == 250);
+    CHECK(def.playLargeGifs);
     CHECK_STR(def.language, "system");
     CHECK(def.ai.size() == 2);
 
@@ -278,6 +279,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.unreadsOnlyAppliesToCustomSections = true;
     s.unreadsOnlyAppliesToStarred        = true;
     s.animateMedia                       = false;
+    s.playLargeGifs                      = false;
     s.notifyLevel                        = 1;
     s.notifySound                        = false;
     s.notifyPopups                       = false;
@@ -325,6 +327,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK(r.unreadsOnlyAppliesToCustomSections && r.unreadsOnlyAppliesToStarred);
     CHECK_FALSE(r.linkPreviews);
     CHECK_FALSE(r.animateMedia);
+    CHECK_FALSE(r.playLargeGifs);
     CHECK(r.relevantDays == 45);
     CHECK(r.names == 2);
     CHECK(r.notifyLevel == 1);

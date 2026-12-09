@@ -154,9 +154,12 @@ public:
 
     // The animation `held` came from played from its file, when it is a GIF
     // whose frames passed one animation's share (the cache keeps its first
-    // frame only); null for any other. `waiter` repaints when its first
-    // frame is in.
+    // frame only); null for any other, and while large GIFs don't play.
+    // `waiter` repaints when its first frame is in.
     std::unique_ptr<FrameStream> openStream(const Handle &held, ui::View *waiter);
+    // Settings → Play large GIFs: off, such a GIF shows its first frame.
+    void                         setPlayLarge(bool on) { _playLarge = on; }
+    bool                         playLarge() const { return _playLarge; }
 
     struct Impl; // worker state, shared with posted results
 
@@ -210,6 +213,7 @@ private:
     uint64_t                                  _nextId       = 1;
     bool                                      _animate      = true;
     bool                                      _animateEmoji = true;
+    bool                                      _playLarge    = true;
 };
 
 // A view showing one cached image at its own size (avatars, favicons,

@@ -510,6 +510,17 @@ TEST("image: a GIF too long to keep plays from its file, a frame at a time") {
     // Frames come one after another (the clock's steps, each decoded ahead).
     CHECK(until([&] { return img->stream() && img->stream()->shown() >= 4; }, 5000));
     CHECK(e.images.bytes() == one); // none of them held by the cache
+    // Play large GIFs off: the first frame, still, as before.
+    e.images.setPlayLarge(false);
+    auto *off = e.win->root().add<CachedImage>(
+        e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    off->setAnimated(true);
+    off->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    CHECK(off->stream() == nullptr);
     // A cache with room for it all keeps the frames: no stream.
     Env   roomy(false);
     auto *whole = roomy.win->root().add<CachedImage>(

@@ -531,7 +531,7 @@ int FrameStream::shown() const {
 
 std::unique_ptr<FrameStream> ImageCache::openStream(const Handle &held, ui::View *waiter) {
     const std::shared_ptr<Entry> e = held._e.lock();
-    if (!e || e->streamFrom.empty())
+    if (!_playLarge || !e || e->streamFrom.empty())
         return nullptr;
     auto s    = std::make_shared<FrameStream::State>();
     s->impl   = _impl;
