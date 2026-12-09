@@ -143,7 +143,8 @@ private:
         int                maxW,
         int                maxH,
         float              gapAbove = 6,
-        bool               file     = false
+        bool               file     = false,
+        bool               animated = false // as well as a .gif / .webp path
     );
 
     MessageList                  &_list;
