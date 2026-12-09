@@ -492,6 +492,38 @@ TEST("image: animations decode at the asked size, frame by frame") {
         CHECK(a.frame.width() == 80 && a.frame.height() == 60);
 }
 
+TEST("image: a GIF too long to keep plays from its file, a frame at a time") {
+    Env e(false);
+    // Room for two 80×60 frames at most: the confetti GIF has more.
+    e.images.setBudget(size_t(80) * 60 * 4 * 2 * 2);
+    auto *img = e.win->root().add<CachedImage>(
+        e.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    img->setAnimated(true);
+    img->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    pump();
+    // The cache kept the first frame only; the view streams the rest.
+    REQUIRE(img->stream() != nullptr);
+    const size_t one = e.images.bytes();
+    // Frames come one after another (the clock's steps, each decoded ahead).
+    CHECK(until([&] { return img->stream() && img->stream()->shown() >= 4; }, 5000));
+    CHECK(e.images.bytes() == one); // none of them held by the cache
+    // A cache with room for it all keeps the frames: no stream.
+    Env   roomy(false);
+    auto *whole = roomy.win->root().add<CachedImage>(
+        roomy.images, asset("gifs/party-confetti.gif"), ImageCache::Shape::Square
+    );
+    whole->setAnimated(true);
+    whole->style().size(80, 60).alignSelf(ui::Align::Start);
+    pump();
+    REQUIRE(until([&] { return roomy.images.pending() == 0; }));
+    pump();
+    CHECK(whole->stream() == nullptr);
+    CHECK(roomy.images.bytes() > one);
+}
+
 TEST("image: animation off paints a still and holds one frame, not all of them") {
     Env e(false);
     e.images.setAnimate(false);

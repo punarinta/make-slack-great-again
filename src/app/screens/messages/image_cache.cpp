@@ -55,6 +55,7 @@ struct ImageCache::Entry {
     Shape                   shape  = Shape::Square;
     Bitmap                  still;
     Frames                  frames;
+    std::string             streamFrom; // a GIF cut to its first frame: its file
     std::vector<ui::View *> waiters;
     size_t                  bytes = 0;
     uint64_t                id    = 0;
@@ -83,6 +84,7 @@ struct ImageCache::Impl {
         std::vector<gfx::AnimFrame> frames;
         int                         naturalW = 0, naturalH = 0;
         bool                        ok = false, sized = false;
+        bool                        cut = false; // a GIF cut to its first frame
     };
     // One thread decodes, in order (urgent ones first); it ends when idle.
     base::WorkerPool worker{{.maxWorkers = 1, .maxParked = 1}};
@@ -111,6 +113,7 @@ struct ImageCache::Impl {
             o.width     = r.width;
             o.height    = r.height;
             o.maxPixels = maxPixels;
+            o.cut       = &out.cut; // past it: played from the file (FrameStream)
             ok          = gfx::decodeAnimation(data, &frames, o) && !frames.empty();
         } else {
             gfx::AnimFrame f;
@@ -143,14 +146,18 @@ struct ImageCache::Impl {
             if (r.width > 0 && r.height > 0 && !small &&
                 (r.width != f.frame.width() || r.height != f.frame.height()))
                 f.frame = gfx::coverResize(f.frame.view(), r.width, r.height);
-            if (r.shape == Shape::Circle)
-                gfx::maskRoundedRect(f.frame, 1e9f);
-            else if (r.shape == Shape::Rounded)
-                gfx::maskRoundedRect(
-                    f.frame, r.width > 0 ? r.radius * f.frame.width() / r.width : r.radius
-                );
+            maskShape(f.frame, r);
         }
         out.ok = true;
+    }
+
+    // The request's corners on a picture made for it (the radius scaled
+    // along when it came smaller than asked).
+    static void maskShape(gfx::Bitmap &b, const Request &r) {
+        if (r.shape == Shape::Circle)
+            gfx::maskRoundedRect(b, 1e9f);
+        else if (r.shape == Shape::Rounded)
+            gfx::maskRoundedRect(b, r.width > 0 ? r.radius * b.width() / r.width : r.radius);
     }
 
     // Worker thread.
@@ -172,7 +179,10 @@ struct ImageCache::Impl {
                     true
                 );
             }
-            owner->deliver(id, std::move(res->frames), res->ok);
+            // A GIF cut short: its file (the local copy) is what streams.
+            owner->deliver(
+                id, std::move(res->frames), res->ok, false, res->cut ? path : std::string()
+            );
         });
     }
 };
@@ -358,7 +368,9 @@ void ImageCache::forget(ui::View *waiter) {
     }
 }
 
-void ImageCache::deliver(uint64_t id, std::vector<gfx::AnimFrame> frames, bool ok, bool transient) {
+void ImageCache::deliver(
+    uint64_t id, std::vector<gfx::AnimFrame> frames, bool ok, bool transient, std::string streamFrom
+) {
     --_impl->inflight;
     if (const auto once = _once.find(id); once != _once.end()) {
         auto done = std::move(once->second);
@@ -377,7 +389,8 @@ void ImageCache::deliver(uint64_t id, std::vector<gfx::AnimFrame> frames, bool o
         for (const gfx::AnimFrame &f : frames)
             e->bytes += size_t(f.frame.width()) * size_t(f.frame.height()) * 4;
         if (e->animated) {
-            e->frames = std::make_shared<const std::vector<gfx::AnimFrame>>(std::move(frames));
+            e->frames     = std::make_shared<const std::vector<gfx::AnimFrame>>(std::move(frames));
+            e->streamFrom = std::move(streamFrom);
         } else {
             e->still = std::make_shared<const gfx::Bitmap>(std::move(frames.front().frame));
         }
@@ -432,6 +445,100 @@ void ImageCache::evict() {
 void ImageCache::setBudget(size_t b) {
     _budget = b;
     evict();
+}
+
+// ── FrameStream ─────────────────────────────────────────────────────────────
+
+struct FrameStream::State {
+    std::shared_ptr<ImageCache::Impl> impl;
+    ImageCache::Request               req; // the GIF's file; the size and shape asked
+    // The cache's worker thread only (its jobs run one at a time).
+    std::unique_ptr<gfx::AnimStream>  decoder;
+    // The UI thread only.
+    gfx::AnimFrame                    cur, next;
+    bool      haveCur = false, haveNext = false, asking = false, failed = false;
+    bool      alive  = true; // the FrameStream still there
+    int       shown  = 0;
+    ui::View *waiter = nullptr;
+
+    // The next frame decoded on the worker, unless one is on its way or
+    // waiting to be shown.
+    static void ask(const std::shared_ptr<State> &s) {
+        if (s->asking || s->haveNext || s->failed || !s->alive)
+            return;
+        s->asking = true;
+        s->impl->worker.post(
+            [s] {
+                auto f  = std::make_shared<gfx::AnimFrame>();
+                bool ok = false;
+                if (!s->decoder)
+                    s->decoder = gfx::AnimStream::open(s->req.path, s->req.width, s->req.height);
+                if (s->decoder && s->decoder->next(f.get())) {
+                    ImageCache::Impl::maskShape(f->frame, s->req);
+                    ok = true;
+                }
+                s->impl->app->post([s, f, ok] {
+                    s->asking = false;
+                    if (!s->alive)
+                        return;
+                    if (!ok) { // the file gone or broken: the last frame stays
+                        s->failed = true;
+                        return;
+                    }
+                    if (s->haveCur) {
+                        s->next     = std::move(*f);
+                        s->haveNext = true;
+                        return;
+                    }
+                    s->cur     = std::move(*f);
+                    s->haveCur = true;
+                    ++s->shown;
+                    if (s->waiter)
+                        s->waiter->update();
+                    ask(s);
+                });
+            },
+            false
+        );
+    }
+};
+
+FrameStream::FrameStream(std::shared_ptr<State> s) : _s(std::move(s)) {}
+
+FrameStream::~FrameStream() {
+    _s->alive = false; // a frame still decoding is dropped when it lands
+}
+
+const gfx::AnimFrame *FrameStream::current() const {
+    return _s->haveCur ? &_s->cur : nullptr;
+}
+
+bool FrameStream::advance() {
+    if (!_s->haveNext) {
+        State::ask(_s);
+        return false;
+    }
+    _s->cur      = std::move(_s->next);
+    _s->haveNext = false;
+    ++_s->shown;
+    State::ask(_s);
+    return true;
+}
+
+int FrameStream::shown() const {
+    return _s->shown;
+}
+
+std::unique_ptr<FrameStream> ImageCache::openStream(const Handle &held, ui::View *waiter) {
+    const std::shared_ptr<Entry> e = held._e.lock();
+    if (!e || e->streamFrom.empty())
+        return nullptr;
+    auto s    = std::make_shared<FrameStream::State>();
+    s->impl   = _impl;
+    s->req    = {e->streamFrom, e->width, e->height, e->shape, e->radius};
+    s->waiter = waiter;
+    FrameStream::State::ask(s);
+    return std::unique_ptr<FrameStream>(new FrameStream(std::move(s)));
 }
 
 size_t ImageCache::cachedBytes() const {
@@ -551,6 +658,8 @@ void CachedImage::setAnimated(bool on, bool emoji) {
 
 void CachedImage::drop() {
     _frames.reset();
+    _stream.reset();
+    _streamAsked = false;
     _still.reset();
     _held.reset();
     _heldW = _heldH = 0;
@@ -606,19 +715,32 @@ bool CachedImage::animating() const {
 // cache then, which counts them against its budget again, and the clock
 // stops; the next paint asks for them anew.
 void CachedImage::scheduleFrame() {
-    if (_timer || !_frames || _frames->size() < 2 || !window() || !animating())
+    if (_timer || !_frames || (_frames->size() < 2 && !_stream) || !window() || !animating())
         return;
-    const int delay = std::max(20, (*_frames)[size_t(_frame) % _frames->size()].delayMs);
-    _timer          = ui::app()->addTimer(delay, false, [this] {
+    // A streamed GIF: its frame's own delay (the first one's until it is in).
+    const gfx::AnimFrame *cur   = _stream ? _stream->current() : nullptr;
+    const int             delay = std::max(
+        20,
+        _stream ? (cur ? cur->delayMs : 100) : (*_frames)[size_t(_frame) % _frames->size()].delayMs
+    );
+    _timer = ui::app()->addTimer(delay, false, [this] {
         _timer = 0;
         if (_painted) {
             _painted        = false;
             _unpaintedSteps = 0;
-            _frame          = int(size_t(_frame + 1) % _frames->size());
-            update();
+            if (_stream) {
+                // Not decoded yet: this frame stays a step longer.
+                if (_stream->advance())
+                    update();
+            } else {
+                _frame = int(size_t(_frame + 1) % _frames->size());
+                update();
+            }
         } else if (++_unpaintedSteps >= 3) {
             _unpaintedSteps = 0;
             _frames.reset();
+            _stream.reset(); // its decoder and frames go too; a paint opens it again
+            _streamAsked = false;
             _heldW = _heldH = 0;
             _askW = _askH = 0;
             return;
@@ -649,9 +771,11 @@ void CachedImage::paint(gfx::Painter &p) {
         _askW = q.width;
         _askH = q.height;
         if (anim) {
-            if (auto f = _cache.frames(q, this, &_held))
+            if (auto f = _cache.frames(q, this, &_held)) {
                 _frames = std::move(f), _heldW = q.width, _heldH = q.height;
-            else
+                _stream.reset(); // made for the size before: asked again below
+                _streamAsked = false;
+            } else
                 _waiter = true;
         } else if (auto b = _cache.get(q, this, &_held)) {
             _still = std::move(b), _heldW = q.width, _heldH = q.height;
@@ -660,7 +784,14 @@ void CachedImage::paint(gfx::Painter &p) {
         }
     }
     if (anim && _frames) {
-        bmp      = &(*_frames)[size_t(_frame) % _frames->size()].frame;
+        // One frame: a still, or a GIF the cache cut short, which then plays
+        // from its file (its first frame shown until the stream's is in).
+        if (_frames->size() == 1 && !_streamAsked) {
+            _streamAsked = true;
+            _stream      = _cache.openStream(_held, this);
+        }
+        const gfx::AnimFrame *streamed = _stream ? _stream->current() : nullptr;
+        bmp = streamed ? &streamed->frame : &(*_frames)[size_t(_frame) % _frames->size()].frame;
         _painted = true;
         scheduleFrame();
     } else if (!anim) {

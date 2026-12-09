@@ -29,3 +29,6 @@ rule of our own frame loop (`msga_gif_frames` in `stb_image.c`):
   disposal method 3: the canvas as it was before the previous frame was
   drawn. stb's own loop passes the frame two back, which brings back a frame
   that was itself to be undone when two method-3 frames follow each other.
+  `msga_gif_open` / `msga_gif_next` / `msga_gif_close` are the same loop one
+  frame per call over stb's I/O callbacks, so a GIF too long to hold decoded
+  is played from its file.
