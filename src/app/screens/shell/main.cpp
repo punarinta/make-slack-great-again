@@ -390,8 +390,11 @@ int main(int argc, char **argv) {
             args.push_back(notificationClickArg(clicked->id, clicked->action));
     }
 #endif
-    if (!pa.claimSingleInstance(instance, args))
+    if (!pa.claimSingleInstance(instance, args)) {
+        // The running msga does the work: say so, or a --log file stays empty.
+        LOG_WARN("app", "msga is already running: handed over to it (quit it to log this run)");
         return 0;
+    }
     // A crash now prints a stack trace (stderr + crash.log, the file earlier
     // versions wrote too) instead of a bare "Segmentation fault", then still core-dumps.
     crash::install(identity::crashLogPath(pa));
