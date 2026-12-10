@@ -2668,7 +2668,41 @@ void Shell::buildScheduledPage(View *stack) {
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
 }
 
+bool Shell::openServiceLink(const std::string &url) {
+    // A link into a workspace whose backend knows its own links (a
+    // Mattermost server's, by its host and team): resolved there, then
+    // opened in that workspace.
+    for (const auto &r : _running) {
+        if (r->key.starts_with("slack:") || !r->live || !r->backend)
+            continue;
+        const std::string  key   = r->key;
+        std::weak_ptr<int> alive = _agentAlive;
+        const bool         mine  = r->backend->resolveLink(
+            url, [this, alive, key](model::Backend::LinkTarget t, const std::string &err) {
+                if (alive.expired())
+                    return;
+                Running *run = findRunning(key);
+                if (!run || !err.empty() || t.conv == kNoConv) {
+                    showError(tr("That message or channel isn't available here."));
+                    return;
+                }
+                if (!showWorkspaceOf(run->store))
+                    return;
+                if (t.ts)
+                    _ctx.openMessage(t.conv, t.ts, t.thread);
+                else
+                    open(t.conv);
+            }
+        );
+        if (mine)
+            return true;
+    }
+    return false;
+}
+
 bool Shell::openSlackLink(const std::string &url) {
+    if (openServiceLink(url))
+        return true;
     using Kind                      = SlackDeepLink::Kind;
     const SlackDeepLink link        = parseSlackDeepLink(url);
     const bool          native      = isSlackUrl(url);

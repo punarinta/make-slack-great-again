@@ -13,6 +13,7 @@
 #include "base/mime.h"
 #include "base/str.h"
 #include "base/time.h"
+#include "net/net.h"
 #include "plat/plat.h"
 
 #include <algorithm>
@@ -2847,6 +2848,142 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
             });
         }
     );
+}
+
+std::string Backend::messageLink(model::ConvRef conv, model::Ts ts, model::Ts thread) const {
+    // A reply's own post: Mattermost opens it in its thread.
+    const std::string &id = _impl->postId(ts);
+    if (id.empty() || _impl->teamName.empty())
+        return model::Backend::messageLink(conv, ts, thread);
+    return str::concat({_impl->creds().server, "/", _impl->teamName, "/pl/", id});
+}
+
+namespace {
+
+// A Mattermost id: 26 lower-case letters and digits.
+bool postIdLike(std::string_view s) {
+    return s.size() == 26 && std::all_of(s.begin(), s.end(), [](char c) {
+               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+           });
+}
+
+} // namespace
+
+bool Backend::resolveLink(const std::string &url, LinkDone done) {
+    Impl &d = *_impl;
+    if (d.teamName.empty())
+        return false;
+    // This server (scheme, host and port) and this team's path.
+    net::Url link, server;
+    if (!link.parse(url) || !server.parse(d.creds().server) || link.host != server.host ||
+        link.port != server.port || (link.port == 0 && link.scheme != server.scheme))
+        return false;
+    std::string_view       target = link.target;
+    const size_t           q      = target.find('?');
+    const std::string_view query =
+        q == std::string_view::npos ? std::string_view() : target.substr(q + 1);
+    std::string_view path = target.substr(0, q);
+    net::Url         base;
+    base.parse(d.creds().server); // a server under a path prefix: its own path first
+    std::string_view prefix = base.target;
+    if (prefix.ends_with('/'))
+        prefix.remove_suffix(1);
+    if (!path.starts_with(prefix))
+        return false;
+    path.remove_prefix(prefix.size());
+    const std::string team = str::concat({"/", d.teamName, "/"});
+    if (!path.starts_with(team))
+        return false;
+    path.remove_prefix(team.size());
+    if (path.ends_with('/'))
+        path.remove_suffix(1);
+    // Answered on a later loop turn, never inside this call.
+    const auto answer = [this, done](LinkTarget t, std::string error) {
+        _impl->app.post([done, t, error, a = std::weak_ptr<bool>(_impl->alive)] {
+            if (!a.expired() && done)
+                done(t, error);
+        });
+    };
+    // …/archives/<channel id>/p<16 digits>[?thread_ts=…]: msga's own older
+    // links (Slack's shape, a post's time as its ts).
+    if (path.starts_with("archives/")) {
+        path.remove_prefix(9);
+        const size_t           slash = path.find('/');
+        const std::string_view chan  = path.substr(0, slash);
+        const std::string_view p =
+            slash == std::string_view::npos ? std::string_view() : path.substr(slash + 1);
+        if (!postIdLike(chan))
+            return false;
+        LinkTarget t;
+        t.conv = _store.findConversation(chan);
+        if (p.size() == 17 && p.front() == 'p' &&
+            std::all_of(p.begin() + 1, p.end(), [](char c) { return c >= '0' && c <= '9'; }))
+            t.ts = model::Ts(std::stoll(std::string(p.substr(1))));
+        const std::string thread = net::queryValue(query, "thread_ts");
+        t.thread                 = thread.empty() ? 0 : model::parseTs(thread);
+        answer(t, t.conv == kNoConv ? "channel_not_found" : "");
+        return true;
+    }
+    // …/channels/<name>: the channel by its URL name.
+    if (path.starts_with("channels/")) {
+        const std::string name(path.substr(9));
+        if (name.empty() || name.find('/') != std::string::npos)
+            return false;
+        d.api(
+            "GET",
+            str::concat({"/teams/", _store.workspaceId, "/channels/name/", name}),
+            {},
+            [this, done](json::Document &doc, const std::string &err) {
+                LinkTarget t;
+                if (err.empty())
+                    t.conv = _store.findConversation(doc.root()["id"].str());
+                if (done)
+                    done(t, t.conv == kNoConv ? (err.empty() ? "channel_not_found" : err) : "");
+            }
+        );
+        return true;
+    }
+    // …/pl/<post id>: the post, and its thread's root when it is a reply.
+    if (!path.starts_with("pl/") || !postIdLike(path.substr(3)))
+        return false;
+    const std::string id(path.substr(3));
+    d.api("GET", "/posts/" + id, {}, [this, id, done](json::Document &doc, const std::string &err) {
+        const json::Value p = doc.root();
+        LinkTarget        t;
+        if (err.empty())
+            t.conv = _store.findConversation(p["channel_id"].str());
+        if (t.conv == kNoConv) {
+            if (done)
+                done({}, err.empty() ? "channel_not_found" : err);
+            return;
+        }
+        t.ts                   = _impl->tsFor(id, p["create_at"].integer());
+        const std::string root = std::string(p["root_id"].str());
+        if (root.empty()) {
+            if (done)
+                done(t, {});
+            return;
+        }
+        if (const Ts known = _impl->knownTs(root)) {
+            t.thread = known;
+            if (done)
+                done(t, {});
+            return;
+        }
+        // A root not seen yet: its time names it.
+        _impl->api(
+            "GET",
+            "/posts/" + root,
+            {},
+            [this, root, t, done](json::Document &r, const std::string &e) mutable {
+                if (e.empty())
+                    t.thread = _impl->tsFor(root, r.root()["create_at"].integer());
+                if (done)
+                    done(t, t.thread ? std::string() : e);
+            }
+        );
+    });
+    return true;
 }
 
 void Backend::loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) {

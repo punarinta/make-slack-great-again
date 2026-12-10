@@ -299,6 +299,9 @@ public:
     bool waiting() const { return _waiting; }
     // App-level plat events: tray, notification clicks, second instances.
     bool openSlackLink(const std::string &url);
+    // A link one of the workspaces resolves itself (Mattermost): true when
+    // one took it (opened once resolved, or an error shown).
+    bool openServiceLink(const std::string &url);
     void handleAppEvent(const plat::Event &e);
 
     Sidebar                    &sidebar() { return *_sidebar; }

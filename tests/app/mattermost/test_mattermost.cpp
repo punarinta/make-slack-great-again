@@ -909,4 +909,109 @@ TEST("mattermost: an ephemeral post from a bot shows as the bot; an empty one do
     CHECK_STR(msgs.back().text, "You are now *away*");
 }
 
+TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's own") {
+    // Mattermost ids are 26 letters and digits.
+    const std::string chan(26, 'c'), post = std::string(25, 'p') + "1",
+                                     reply = std::string(25, 'p') + "2",
+                                     root  = std::string(25, 'r') + "1";
+    scriptBoot(
+        str::concat(
+            {R"([{"id":")",
+             chan,
+             R"(","type":"O","team_id":"T1","name":"general","display_name":"General","delete_at":0}])"}
+        )
+    );
+    answer(
+        "/api/v4/posts/" + post,
+        str::concat(
+            {R"({"id":")",
+             post,
+             R"(","channel_id":")",
+             chan,
+             R"(","create_at":1700000000000,"root_id":""})"}
+        )
+    );
+    answer(
+        "/api/v4/posts/" + reply,
+        str::concat(
+            {R"({"id":")",
+             reply,
+             R"(","channel_id":")",
+             chan,
+             R"(","create_at":1700000005000,"root_id":")",
+             root,
+             R"("})"}
+        )
+    );
+    answer(
+        "/api/v4/posts/" + root,
+        str::concat(
+            {R"({"id":")",
+             root,
+             R"(","channel_id":")",
+             chan,
+             R"(","create_at":1699999990000,"root_id":""})"}
+        )
+    );
+    answer("/api/v4/teams/T1/channels/name/general", str::concat({R"({"id":")", chan, R"("})"}));
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c = e.store.findConversation(chan);
+    REQUIRE(c != model::kNoConv);
+    const std::string base = fakellm::server() + "/team/";
+    struct Got {
+        bool                       called = false;
+        model::Backend::LinkTarget t;
+        std::string                err;
+    };
+    auto resolve = [&](const std::string &url, Got &g) {
+        const bool mine =
+            e.be->resolveLink(url, [&g](model::Backend::LinkTarget t, const std::string &err) {
+                g.called = true;
+                g.t      = t;
+                g.err    = err;
+            });
+        if (mine)
+            CHECK(pumpUntil([&] { return g.called; }));
+        return mine;
+    };
+    // A post: its channel and time.
+    Got a;
+    REQUIRE(resolve(base + "pl/" + post, a));
+    CHECK(a.err.empty());
+    CHECK(a.t.conv == c);
+    CHECK(a.t.ts == model::Ts(1700000000000) * 1000);
+    CHECK(a.t.thread == 0);
+    // A reply: its thread's root too, fetched when not seen yet.
+    Got b;
+    REQUIRE(resolve(base + "pl/" + reply, b));
+    CHECK(b.t.ts == model::Ts(1700000005000) * 1000);
+    CHECK(b.t.thread == model::Ts(1699999990000) * 1000);
+    // A channel by its URL name.
+    Got ch;
+    REQUIRE(resolve(base + "channels/general", ch));
+    CHECK(ch.err.empty());
+    CHECK(ch.t.conv == c);
+    CHECK(ch.t.ts == 0);
+    // msga's older, Slack-shaped links to the same server.
+    Got old;
+    REQUIRE(resolve(base + "archives/" + chan + "/p1700000000000000", old));
+    CHECK(old.t.conv == c);
+    CHECK(old.t.ts == model::Ts(1700000000000000));
+    // A post that isn't there: taken, with an error.
+    Got gone;
+    REQUIRE(resolve(base + "pl/" + std::string(26, 'z'), gone));
+    CHECK(!gone.err.empty());
+    // Another team, another server, or a page that isn't a message or channel:
+    // not this workspace's to open.
+    Got none;
+    CHECK_FALSE(resolve(fakellm::server() + "/otherteam/pl/" + post, none));
+    CHECK_FALSE(resolve("https://chat.example.com/team/pl/" + post, none));
+    CHECK_FALSE(resolve(base + "emoji", none));
+    CHECK_FALSE(none.called);
+    // Copy link: Mattermost's own permalink for a post it knows.
+    CHECK_STR(e.be->messageLink(c, a.t.ts, 0), base + "pl/" + post);
+    CHECK_STR(e.be->messageLink(c, b.t.ts, b.t.thread), base + "pl/" + reply);
+}
+
 #endif

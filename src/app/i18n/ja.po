@@ -3685,6 +3685,10 @@ msgid "Your %1 session has expired. Click to sign in again."
 msgstr "%1 のセッションの期限が切れました。クリックして再度サインインしてください。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "That message or channel isn't available here."
+msgstr "そのメッセージまたはチャンネルはここでは利用できません。"
+
+#: src/app/screens/shell/shell.cpp
 msgid "This Slack link needs an available workspace or conversation."
 msgstr "このSlackリンクを開くには、アクセスできるワークスペースまたは会話が必要です。"
 
