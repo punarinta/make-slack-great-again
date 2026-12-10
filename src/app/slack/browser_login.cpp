@@ -301,6 +301,7 @@ void BrowserLogin::start(prim::Fn<void(std::string)> progress, Done done) {
         _app.post([this] { finish({}, {}, "launch_failed"); });
         return;
     }
+    LOG_INFO("signin", "started %s (pid %lld)", b.exe.c_str(), (long long)_proc->pid());
     _startMs = double(base::monotonicMs());
     setProgress(i18n::arg(i18n::tr("Opening %1\xE2\x80\xA6"), b.name));
     _probeTimer = _app.addTimer(kProbeIntervalMs, true, [this] { probe(); });
@@ -358,6 +359,7 @@ void BrowserLogin::openCdp(const std::string &wsUrl) {
     _ws         = std::make_unique<net::WebSocket>(_app);
     _ws->onText = [this](std::string text) { onMessage(std::move(text)); };
     _ws->onOpen = [this] {
+        LOG_INFO("signin", "%s DevTools connected", _browserName.c_str());
         setProgress(
             i18n::tr(
                 "Sign in to Slack in the browser window \xE2\x80\x94 msga picks "
@@ -634,6 +636,11 @@ void BrowserLogin::finish(std::string cookie, std::vector<TeamSession> teams, st
     if (_done)
         return;
     _done = true;
+    // Never the cookie: only how it ended.
+    if (error.empty())
+        LOG_INFO("signin", "signed in, %zu workspace(s) found", teams.size());
+    else
+        LOG_WARN("signin", "%s sign-in ended: %s", _browserName.c_str(), error.c_str());
     shutdown();
     Done d = std::move(_onDone);
     if (d)
