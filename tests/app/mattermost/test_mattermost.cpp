@@ -1014,4 +1014,42 @@ TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's o
     CHECK_STR(e.be->messageLink(c, b.t.ts, b.t.thread), base + "pl/" + reply);
 }
 
+TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shared-message card") {
+    scriptBoot();
+    // Mattermost's permalink embed: the linked post, quoted by the server.
+    answer(
+        "/api/v4/channels/c1/posts",
+        R"({"order":["p1"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"U3",
+            "message":"see https://chat.example.com/team/pl/q1","create_at":1700000100000,
+            "metadata":{"embeds":[{"type":"permalink","url":"","data":{"post_id":"q1",
+              "team_name":"team","channel_id":"c2","channel_display_name":"Random",
+              "channel_type":"O","post":{"id":"q1","channel_id":"c2","user_id":"U2",
+              "message":"the **quoted** one","create_at":1700000000000}}}]}}}})"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    // The users first: the card names its author.
+    REQUIRE(pumpUntil([&] {
+        const model::UserRef a = e.user("U2");
+        return a != model::kNoUser && !e.store.user(a).placeholder;
+    }));
+    const model::ConvRef c1   = e.store.findConversation("c1");
+    bool                 hist = false;
+    e.be->loadHistory(c1, 0, [&](bool, const std::string &) { hist = true; });
+    REQUIRE(pumpUntil([&] { return hist; }));
+    const auto &msgs = e.store.conversation(c1).messages;
+    REQUIRE(msgs.size() == 1);
+    REQUIRE(msgs[0].attachments().size() == 1);
+    const model::Attachment &a     = msgs[0].attachments()[0];
+    const model::User       &alice = e.store.user(e.user("U2"));
+    CHECK(a.msgUnfurl);
+    CHECK(a.linkPreview);
+    CHECK_STR(a.author, alice.displayName.empty() ? alice.name : alice.displayName);
+    CHECK_STR(a.authorIcon, alice.avatar);
+    CHECK_STR(a.channel, "c2"); // "Posted in ~Random"
+    CHECK(a.ts == model::Ts(1700000000000) * 1000);
+    CHECK(a.text.find("quoted") != std::string::npos);
+    CHECK_STR(a.link, fakellm::server() + "/team/pl/q1");
+}
+
 #endif
