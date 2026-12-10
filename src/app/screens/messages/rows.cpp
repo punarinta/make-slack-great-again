@@ -1881,7 +1881,7 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         );
         posted->onLink = [this, channel = a.channel, ts = a.ts, thread, permalink](uint32_t) {
             Context &ctx = _list.ctx();
-            if (!permalink.empty() && ctx.openSlackLink) {
+            if (!permalink.empty() && ctx.openLink) {
                 openLink(ctx, permalink, window(), {});
                 return;
             }

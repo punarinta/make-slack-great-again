@@ -364,7 +364,7 @@ contextFor(const screens::Context &base, model::Store &store, model::Backend &ba
         new screens::Context{base.app, store, backend, base.images, {}, {}, {}, {}, {}}
     );
     c->openUrl        = base.openUrl;
-    c->openSlackLink  = base.openSlackLink;
+    c->openLink       = base.openLink;
     c->profileHover   = base.profileHover;
     c->window         = base.window;
     c->linkPreviews   = base.linkPreviews;

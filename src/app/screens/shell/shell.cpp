@@ -902,7 +902,7 @@ Shell::Shell(
     ctx.quickReactions   = [this] { return quickReactions(); };
     ctx.openProfile      = [this](model::UserRef u) { showProfile(u); };
     ctx.openUrl          = [this](const std::string &url) { _ctx.app.platform().openUrl(url); };
-    ctx.openSlackLink    = [this](const std::string &url) { return openSlackLink(url); };
+    ctx.openLink         = [this](const std::string &url) { return openLink(url); };
     // A channel we never joined is joined first.
     ctx.openMessage      = [this](ConvRef c, Ts ts, Ts thread) {
         const model::Conversation *cv =
@@ -2700,9 +2700,11 @@ bool Shell::openServiceLink(const std::string &url) {
     return false;
 }
 
+bool Shell::openLink(const std::string &url) {
+    return openServiceLink(url) || openSlackLink(url);
+}
+
 bool Shell::openSlackLink(const std::string &url) {
-    if (openServiceLink(url))
-        return true;
     using Kind                      = SlackDeepLink::Kind;
     const SlackDeepLink link        = parseSlackDeepLink(url);
     const bool          native      = isSlackUrl(url);

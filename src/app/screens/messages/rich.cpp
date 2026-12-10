@@ -454,7 +454,7 @@ void activateTarget(
         const model::ConvRef     c      = ctx.store().findConversation(ref.conv);
         const model::Ts          thread = model::parseTs(ref.threadTs);
         if (!ref.host.empty()) {
-            if (ctx.openSlackLink) {
+            if (ctx.openLink) {
                 openLink(ctx, mrkdwn::messagePermalink(ref), w, at);
                 break;
             }
@@ -838,7 +838,7 @@ void copyAddress(Context &ctx, const std::string &url, ui::Window *w, ui::PointF
 
 void openLink(Context &ctx, const std::string &url, ui::Window *w, ui::PointF at) {
     if (url.size() <= 7 || !str::iequals(std::string_view(url).substr(0, 7), "mailto:")) {
-        if (ctx.openSlackLink && ctx.openSlackLink(url))
+        if (ctx.openLink && ctx.openLink(url))
             return;
         if (ctx.openUrl)
             ctx.openUrl(url);

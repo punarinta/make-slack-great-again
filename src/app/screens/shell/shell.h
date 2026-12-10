@@ -297,11 +297,16 @@ public:
     // column hidden and the message area's loading ring (with its hints)
     // until the conversations arrive. On while signed in with none yet.
     bool waiting() const { return _waiting; }
-    // App-level plat events: tray, notification clicks, second instances.
+    // A link opened inside msga when a workspace can (link clicks, the URL
+    // handler, the tray): one a workspace resolves itself (openServiceLink),
+    // else a Slack one (openSlackLink). False leaves it to the browser.
+    bool openLink(const std::string &url);
+    // A Slack deep link or permalink.
     bool openSlackLink(const std::string &url);
     // A link one of the workspaces resolves itself (Mattermost): true when
     // one took it (opened once resolved, or an error shown).
     bool openServiceLink(const std::string &url);
+    // App-level plat events: tray, notification clicks, second instances.
     void handleAppEvent(const plat::Event &e);
 
     Sidebar                    &sidebar() { return *_sidebar; }

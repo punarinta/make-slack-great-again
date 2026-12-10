@@ -609,7 +609,7 @@ int main(int argc, char **argv) {
 
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
-        if (sh.openSlackLink(url)) {
+        if (sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
             sh.restore(token);
             return true;
