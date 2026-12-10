@@ -95,6 +95,7 @@ bool shell::Settings::*const kAppearanceBools[] = {
     &shell::Settings::directAndExternalFirst,
     &shell::Settings::animateEmoji,
     &shell::Settings::animateMedia,
+    &shell::Settings::playLargeGifs,
 };
 // (The font size is not among them: it applies at once, like the menu bar's
 // View → Font size.)
@@ -754,9 +755,17 @@ void SettingsDialog::buildAppearance() {
     {
         auto *g = group(_content);
         check(g, tr("Animate emoji"), &d.animateEmoji, true);
-        check(g, tr("Animate GIFs and images in messages"), &d.animateMedia, true);
+        auto *media = check(g, tr("Animate GIFs and images in messages"), &d.animateMedia, true);
+        auto *large = check(g, tr("Play large GIFs"), &d.playLargeGifs, true);
+        large->setEnabled(d.animateMedia);
+        andThen(media, [large](bool on) { large->setEnabled(on); });
         caption(
             g, tr("Turning an effect off shows a still image instead and saves memory and CPU.")
+        );
+        caption(
+            g,
+            tr("Large GIFs play by drawing each frame as it comes, which uses a little more\n"
+               "CPU while they're on screen. Off, they show as a still image.")
         );
     }
 

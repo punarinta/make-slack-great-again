@@ -4,6 +4,7 @@
 #include "gfx/internal.h"
 
 #include "base/exif.h"
+#include "base/file.h"
 #include "base/mime.h"
 
 #include "stb/stb_config.h"
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 
 namespace gfx {
 
@@ -283,7 +285,119 @@ bool decodeAnimation(std::string_view bytes, std::vector<AnimFrame> *out, const 
         return static_cast<FrameSink *>(ctx)->keep(rgba, fw, fh, dm) ? 1 : 0;
     };
     msga_gif_frames(d, int(bytes.size()), each, &sink);
+    if (o.cut)
+        *o.cut = sink.over;
     return sink.finish();
+}
+
+// ── AnimStream ──────────────────────────────────────────────────────────────
+
+struct AnimStream::Impl {
+    // The file through a 64 KB window (stb's callbacks read and skip forward).
+    std::string path;
+    std::string buf;
+    int64_t     bufAt = 0; // the file offset of buf[0]
+    size_t      pos   = 0; // the read position in buf
+    bool        end   = false;
+
+    msga_gif_stream *gif = nullptr;
+    int              w = 0, h = 0; // as asked (0,0: the canvas)
+    Bitmap           scratch;      // a frame premultiplied before its resize
+
+    ~Impl() { msga_gif_close(gif); }
+
+    bool fill() {
+        bufAt += int64_t(buf.size());
+        pos = 0;
+        buf.clear();
+        if (!end && (!file::readRange(path, bufAt, size_t(1) << 16, &buf) || buf.empty()))
+            end = true;
+        return !buf.empty();
+    }
+    static int read(void *user, char *data, int size) {
+        auto *s = static_cast<Impl *>(user);
+        int   n = 0;
+        while (n < size && (s->pos < s->buf.size() || s->fill())) {
+            const size_t k = std::min(size_t(size - n), s->buf.size() - s->pos);
+            std::memcpy(data + n, s->buf.data() + s->pos, k);
+            s->pos += k;
+            n += int(k);
+        }
+        return n;
+    }
+    static void skip(void *user, int n) {
+        auto *s = static_cast<Impl *>(user);
+        if (n <= 0)
+            return;
+        // Past the window: the next fill starts there.
+        const int64_t to = s->bufAt + int64_t(s->pos) + n;
+        if (to <= s->bufAt + int64_t(s->buf.size())) {
+            s->pos = size_t(to - s->bufAt);
+        } else {
+            s->bufAt = to;
+            s->buf.clear();
+            s->pos = 0;
+        }
+    }
+    static int eof(void *user) {
+        auto *s = static_cast<Impl *>(user);
+        return s->pos >= s->buf.size() && !s->fill();
+    }
+    // From the file's start again (opening, and after the last frame).
+    bool rewind() {
+        msga_gif_close(gif);
+        buf.clear();
+        bufAt = 0;
+        pos   = 0;
+        end   = false;
+        gif   = msga_gif_open(&Impl::read, &Impl::skip, &Impl::eof, this);
+        return gif != nullptr;
+    }
+};
+
+std::unique_ptr<AnimStream> AnimStream::open(std::string path, int width, int height) {
+    auto impl  = std::make_unique<Impl>();
+    impl->path = std::move(path);
+    impl->w    = width;
+    impl->h    = height;
+    if (!impl->rewind())
+        return nullptr;
+    return std::unique_ptr<AnimStream>(new AnimStream(std::move(impl)));
+}
+
+AnimStream::AnimStream(std::unique_ptr<Impl> impl) : _impl(std::move(impl)) {}
+AnimStream::~AnimStream() = default;
+
+bool AnimStream::next(AnimFrame *out) {
+    Impl                &s  = *_impl;
+    int                  cw = 0, ch = 0, delay = 0;
+    const unsigned char *rgba = msga_gif_next(s.gif, &cw, &ch, &delay);
+    if (!rgba) { // the end: round again (a GIF with none at all fails)
+        if (!s.rewind() || !(rgba = msga_gif_next(s.gif, &cw, &ch, &delay)))
+            return false;
+    }
+    if (tooBig(cw, ch))
+        return false;
+    // As FrameSink keeps them: cover-resized to the ask shrunk to fit the
+    // canvas (never enlarged: the painter scales up), the delay floored.
+    int tw = cw, th = ch;
+    if (s.w > 0 && s.h > 0) {
+        const double k = std::min({1.0, double(cw) / s.w, double(ch) / s.h});
+        tw             = std::max(1, int(s.w * k + 0.5));
+        th             = std::max(1, int(s.h * k + 0.5));
+    }
+    const size_t px = size_t(cw) * size_t(ch);
+    if (tw != cw || th != ch) {
+        if (s.scratch.width() != cw || s.scratch.height() != ch)
+            s.scratch = Bitmap(cw, ch);
+        premultiplyRgba(rgba, s.scratch.pixels(), px);
+        out->frame = coverResize(s.scratch.view(), tw, th);
+    } else {
+        out->frame = Bitmap(cw, ch);
+        premultiplyRgba(rgba, out->frame.pixels(), px);
+    }
+    out->delayMs = delay <= 10 ? 100 : delay;
+    return true;
 }
 
 } // namespace gfx

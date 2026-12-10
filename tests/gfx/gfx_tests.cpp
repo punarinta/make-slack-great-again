@@ -1213,6 +1213,52 @@ bool near(uint32_t got, uint32_t want, int tol) {
     return true;
 }
 
+// A GIF played from its file a frame at a time: the frames decodeAnimation
+// keeps, the same pixels and delays, then the first again.
+void testAnimStream() {
+    const std::string path = std::string(MSGA_TEST_ASSETS) + "/gifs/party-confetti.gif";
+    std::string       bytes;
+    CHECK(readFile(path, &bytes));
+    AnimOptions o;
+    o.width  = 80;
+    o.height = 60;
+    std::vector<AnimFrame> want;
+    CHECK(decodeAnimation(bytes, &want, o) && want.size() > 2);
+    std::unique_ptr<AnimStream> s = AnimStream::open(path, 80, 60);
+    CHECK(s != nullptr);
+    if (!s || want.size() < 3)
+        return;
+    const auto same = [](const AnimFrame &a, const AnimFrame &b) {
+        return a.frame.width() == b.frame.width() && a.frame.height() == b.frame.height() &&
+               a.delayMs == b.delayMs &&
+               std::memcmp(
+                   a.frame.pixels(),
+                   b.frame.pixels(),
+                   size_t(a.frame.width()) * size_t(a.frame.height()) * 4
+               ) == 0;
+    };
+    // Twice round: the last frame is followed by the first.
+    bool match = true;
+    for (size_t i = 0; i < 2 * want.size(); ++i) {
+        AnimFrame f;
+        match &= s->next(&f) && same(f, want[i % want.size()]);
+    }
+    CHECK(match);
+    // Over the budget the cache sets: cut to the first frame, and said so.
+    bool        cut = false;
+    AnimOptions c   = o;
+    c.maxPixels     = int64_t(80) * 60 * 2;
+    c.cut           = &cut;
+    std::vector<AnimFrame> one;
+    CHECK(decodeAnimation(bytes, &one, c) && one.size() == 1 && cut);
+    // Within it: whole, not cut.
+    c.maxPixels = AnimOptions{}.maxPixels;
+    CHECK(decodeAnimation(bytes, &one, c) && one.size() == want.size() && !cut);
+    // Not a GIF, or no file: nothing to stream.
+    CHECK(AnimStream::open(std::string(MSGA_TEST_ASSETS) + "/avatars/alex.png", 80, 60) == nullptr);
+    CHECK(AnimStream::open("/no/such/file.gif", 80, 60) == nullptr);
+}
+
 // GIPHY can serve a picked GIF as animated WebP, not GIF
 // a real one caught decodeAnimation returning just a static frame
 // fixture: a hand-made 4x4 red-then-blue animation
@@ -1999,6 +2045,7 @@ const Group kGroups[] = {
     {"animwebpgif", testAnimWebpMatchesGif},
     {"animwebpbudget", testAnimWebpBudget},
     {"animbudget", testAnimBudget},
+    {"animstream", testAnimStream},
     {"giflzwlimit", testGifLzwDictionaryLimit},
     {"snapped", testSnapped},
     {"icons", testIcons},

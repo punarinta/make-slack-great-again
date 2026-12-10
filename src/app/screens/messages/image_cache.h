@@ -44,6 +44,32 @@ namespace screens {
 
 class RemoteImages;
 
+// A GIF too long to keep decoded (past one animation's share of the cache's
+// budget, so the cache holds its first frame only): a view plays it from the
+// file, each frame decoded on the cache's worker while the one before shows.
+// It holds the frame shown and the next, never the rest. UI thread only.
+class FrameStream {
+public:
+    ~FrameStream();
+    FrameStream(const FrameStream &)            = delete;
+    FrameStream &operator=(const FrameStream &) = delete;
+
+    // The frame to paint; null until the first is decoded.
+    const gfx::AnimFrame *current() const;
+    // On to the next frame if it is decoded (true); else this one stays, the
+    // next on its way. Each step asks for the one after.
+    bool                  advance();
+    int                   shown() const;  // frames shown so far (tests)
+    bool                  failed() const; // the file gone or broken: it stopped
+
+    struct State;
+
+private:
+    friend class ImageCache;
+    explicit FrameStream(std::shared_ptr<State> s);
+    std::shared_ptr<State> _s;
+};
+
 class ImageCache {
     struct Entry;
 
@@ -127,6 +153,19 @@ public:
     // How many naturalSize answers came from the disk, not the memo (tests).
     size_t sizeProbes() const { return _sizeProbes; }
 
+    // The animation `held` came from played from its file, when it is a GIF
+    // whose frames passed one animation's share (the cache keeps its first
+    // frame only); null for any other, and while large GIFs don't play.
+    // `waiter` repaints when its first frame is in.
+    std::unique_ptr<FrameStream> openStream(const Handle &held, ui::View *waiter);
+    // Settings → Play large GIFs (off by default): off, such a GIF shows its
+    // first frame.
+    void                         setPlayLarge(bool on) { _playLarge = on; }
+    bool                         playLarge() const { return _playLarge; }
+    // Whether `held` is such a GIF (cut to its first frame, playable from
+    // its file), whatever the setting.
+    bool                         streamable(const Handle &held) const;
+
     struct Impl; // worker state, shared with posted results
 
 private:
@@ -147,7 +186,13 @@ private:
     Entry *lookup(const Ref &r, bool animated, ui::View *waiter);
     void   load(Entry &e);
     void   decode(uint64_t id, Request r, bool animated, bool urgent = false);
-    void deliver(uint64_t id, std::vector<gfx::AnimFrame> frames, bool ok, bool transient = false);
+    void   deliver(
+        uint64_t                    id,
+        std::vector<gfx::AnimFrame> frames,
+        bool                        ok,
+        bool                        transient  = false,
+        std::string                 streamFrom = {}
+    );
     void evict();
     void lruUnlink(Entry &e);
     void lruPushFront(Entry &e);
@@ -173,6 +218,7 @@ private:
     uint64_t                                  _nextId       = 1;
     bool                                      _animate      = true;
     bool                                      _animateEmoji = true;
+    bool                                      _playLarge    = false;
 };
 
 // A view showing one cached image at its own size (avatars, favicons,
@@ -198,6 +244,10 @@ public:
     // picture is there (Font::Body in `color`).
     void               setLoadingText(std::string text, ui::C color);
     const std::string &path() const { return _path; }
+    // A GIF too long to keep, playing from its file (tests).
+    const FrameStream *stream() const { return _stream.get(); }
+    // Why a GIF shows still, painted over its foot ("" while it plays).
+    const std::string &stillNote() const { return _stillNote; }
 
     void paint(gfx::Painter &p) override;
     void windowChanged() override;
@@ -238,6 +288,13 @@ private:
     bool               _waiter         = false; // asked for one not ready yet (forget on exit)
     bool               _painted        = false; // a frame painted since the clock's last step
     uint8_t            _unpaintedSteps = 0;     // steps in a row without one
+
+    // A GIF the cache cut to its first frame: played from its file instead.
+    std::unique_ptr<FrameStream>  _stream;
+    bool                          _streamAsked = false; // openStream tried for _held
+    // A large GIF shown still: why, and its laid-out label.
+    std::string                   _stillNote;
+    std::unique_ptr<text::Layout> _stillNoteLayout;
 };
 
 } // namespace screens

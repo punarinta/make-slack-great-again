@@ -4503,6 +4503,7 @@ void Shell::applySettings() {
     constexpr size_t kImageBudget = size_t(48) << 20;
     _ctx.images.setBudget(std::min(kImageBudget, size_t(_settings.cacheLimitMb) << 20));
     _ctx.images.setAnimate(_settings.animateMedia);
+    _ctx.images.setPlayLarge(_settings.playLargeGifs);
     _ctx.images.setAnimateEmoji(_settings.animateEmoji);
     static_cast<screens::MessageList *>(_messages)->setThreadsInline(_settings.threadsInline);
 #endif
@@ -4514,12 +4515,13 @@ void Shell::applySettings() {
     // Rows bake the time format and link previews in: rebuild what is shown.
     if (_builtPreviews != _settings.linkPreviews || _built24h != _settings.use24h ||
         _builtAnimate != _settings.animateMedia || _builtEmoji != _settings.animateEmoji ||
-        _builtLanguage != _settings.language) {
+        _builtLarge != _settings.playLargeGifs || _builtLanguage != _settings.language) {
         _builtPreviews = _settings.linkPreviews;
         _built24h      = _settings.use24h;
         _builtLanguage = _settings.language;
         _builtAnimate  = _settings.animateMedia;
         _builtEmoji    = _settings.animateEmoji;
+        _builtLarge    = _settings.playLargeGifs; // a large GIF starts or stops
         rebuildMessageViews();
     }
     // Settings → Appearance (relevant days, Agents & apps, External
