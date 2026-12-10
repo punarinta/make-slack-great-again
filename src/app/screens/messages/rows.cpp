@@ -1872,8 +1872,10 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         // Kind::Link targets already get that for free (RichLabel::hoverLink).
         // The permalink rides the target too, so a right click offers it
         // ("Open link" / "Copy link address") like any other link.
-        const std::string permalink = mrkdwn::messagePermalink(ref);
-        auto             *posted    = lines->add<RichLabel>(ctx, this);
+        // Another service's link (a Mattermost …/pl/<post id>) is its own.
+        const std::string permalink =
+            ref.valid() ? mrkdwn::messagePermalink(ref) : std::string(a.link);
+        auto *posted = lines->add<RichLabel>(ctx, this);
         posted->setContent(
             styled(arg(tr("Posted in %1"), place), Font::Small, C::TextMuted, 1),
             {{mrkdwn::Kind::Link, permalink}},

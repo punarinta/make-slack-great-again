@@ -570,6 +570,35 @@ struct Backend::Impl {
                     m.extras().attachments.push_back(std::move(at));
                 continue;
             }
+            if (e["type"].str() == "permalink") {
+                // A link to another post of this team: the server quotes it
+                // (data.post), drawn as Slack's shared-message card.
+                const json::Value      d   = e["data"];
+                const json::Value      q   = d["post"];
+                const std::string_view qid = d["post_id"].str();
+                if (!q.exists() || qid.empty())
+                    continue;
+                model::Attachment at;
+                at.linkPreview = true;
+                at.msgUnfurl   = true;
+                at.channel     = own(d["channel_id"]);
+                const std::string team =
+                    d["team_name"].str().empty() ? teamName : own(d["team_name"]);
+                at.link                    = str::concat({creds().server, "/", team, "/pl/", qid});
+                at.ts                      = tsFor(std::string(qid), q["create_at"].integer());
+                const std::string_view who = q["user_id"].str();
+                if (const model::UserRef u = store.findUser(who); u != kNoUser) {
+                    const model::User &x = store.user(u);
+                    at.author            = x.displayName.empty() ? x.name : x.displayName;
+                    at.authorIcon        = x.avatar;
+                    at.app               = x.bot;
+                }
+                if (at.authorIcon.empty() && !who.empty())
+                    at.authorIcon = str::concat({creds().server, "/api/v4/users/", who, "/image"});
+                at.text = toMrkdwn(q["message"].str(), names);
+                m.extras().attachments.push_back(std::move(at));
+                continue;
+            }
             if (e["type"].str() != "opengraph")
                 continue;
             const json::Value d = e["data"];
