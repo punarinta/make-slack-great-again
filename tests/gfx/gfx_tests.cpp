@@ -1213,10 +1213,6 @@ bool near(uint32_t got, uint32_t want, int tol) {
     return true;
 }
 
-// GIPHY can serve a picked GIF as animated WebP, not GIF
-// a real one caught decodeAnimation returning just a static frame
-// fixture: a hand-made 4x4 red-then-blue animation
-// (`img2webp -loop 1 -d 100 red.png -d 150 blue.png`)
 // A GIF played from its file a frame at a time: the frames decodeAnimation
 // keeps, the same pixels and delays, then the first again.
 void testAnimStream() {
@@ -1263,6 +1259,10 @@ void testAnimStream() {
     CHECK(AnimStream::open("/no/such/file.gif", 80, 60) == nullptr);
 }
 
+// GIPHY can serve a picked GIF as animated WebP, not GIF
+// a real one caught decodeAnimation returning just a static frame
+// fixture: a hand-made 4x4 red-then-blue animation
+// (`img2webp -loop 1 -d 100 red.png -d 150 blue.png`)
 void testAnimWebp() {
     const std::string dir = MSGA_TEST_ASSETS;
     std::string       bytes;

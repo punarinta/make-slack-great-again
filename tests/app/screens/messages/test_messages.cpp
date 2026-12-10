@@ -2850,6 +2850,28 @@ struct FakeNet {
 
 } // namespace
 
+TEST("image: a streamed GIF whose file goes stops on its last frame and says so") {
+    const std::string dir  = tempDir("gifgone");
+    const std::string path = file::join(dir, "big.gif");
+    REQUIRE(file::copy(asset("gifs/party-confetti.gif"), path));
+    {
+        Env e(false);
+        e.images.setBudget(size_t(80) * 60 * 4 * 2 * 2); // too small for it all
+        e.images.setPlayLarge(true);
+        auto *img = e.win->root().add<CachedImage>(e.images, path, ImageCache::Shape::Square);
+        img->setAnimated(true);
+        img->style().size(80, 60).alignSelf(ui::Align::Start);
+        pump();
+        REQUIRE(until([&] { return img->stream() && img->stream()->shown() >= 2; }, 5000));
+        file::remove(path);
+        // Round again from the start, there's no file: it stops, and the label
+        // is painted without anything else asking for a paint.
+        CHECK(until([&] { return img->stream() && img->stream()->failed(); }, 10000));
+        CHECK(until([&] { return img->stillNote() == "Couldn't play this GIF"; }));
+    }
+    wipe(dir);
+}
+
 TEST("image: URLs download once through RemoteImages, auth per URL, and stay on disk") {
     const std::string         dir = tempDir("img");
     const ImageCache::Request r{

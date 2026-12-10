@@ -479,6 +479,8 @@ struct FrameStream::State {
                 if (s->decoder && s->decoder->next(f.get())) {
                     ImageCache::Impl::maskShape(f->frame, s->req);
                     ok = true;
+                } else {
+                    s->decoder.reset(); // it stops: its canvases go now
                 }
                 s->impl->app->post([s, f, ok] {
                     s->asking = false;
@@ -486,6 +488,8 @@ struct FrameStream::State {
                         return;
                     if (!ok) { // the file gone or broken: the last frame stays
                         s->failed = true;
+                        if (s->waiter)
+                            s->waiter->update(); // to say so
                         return;
                     }
                     if (s->haveCur) {
@@ -728,7 +732,8 @@ bool CachedImage::animating() const {
 // cache then, which counts them against its budget again, and the clock
 // stops; the next paint asks for them anew.
 void CachedImage::scheduleFrame() {
-    if (_timer || !_frames || (_frames->size() < 2 && !_stream) || !window() || !animating())
+    if (_timer || !_frames || (_frames->size() < 2 && (!_stream || _stream->failed())) ||
+        !window() || !animating())
         return;
     // A streamed GIF: its frame's own delay (the first one's until it is in).
     const gfx::AnimFrame *cur   = _stream ? _stream->current() : nullptr;
@@ -742,9 +747,12 @@ void CachedImage::scheduleFrame() {
             _painted        = false;
             _unpaintedSteps = 0;
             if (_stream) {
-                // Not decoded yet: this frame stays a step longer.
+                // Not decoded yet: this frame stays a step longer, still
+                // shown (not taken for a view scrolled away).
                 if (_stream->advance())
                     update();
+                else
+                    _painted = true;
             } else {
                 _frame = int(size_t(_frame + 1) % _frames->size());
                 update();
