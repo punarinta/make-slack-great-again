@@ -1408,6 +1408,7 @@ Shell::~Shell() {
     for (plat::TimerId id : _resolveTimers)
         _ctx.app.cancelTimer(id);
     _ctx.app.cancelTimer(_attentionTimer);
+    _ctx.app.cancelTimer(_trayWaitTimer);
     for (const auto &r : _running)
         r->store->unobserve(r->observer);
     _ctx.app.cancelTimer(_visitedTimer);
@@ -3482,6 +3483,36 @@ void Shell::minimize() {
         _win.native().minimize();
 }
 
+void Shell::startHidden(bool maximized, int waitMs) {
+    _hidden          = true;
+    _hiddenMaximized = maximized;
+    updateReading();
+    syncWindowVisible();
+    if (_tray && _tray->isVisible())
+        return;
+    // No icon yet: a tray host still starting (it registers us by itself
+    // once there) gets a moment; without one the window shows, so msga is
+    // never running out of reach.
+    if (!_tray) {
+        restore();
+        return;
+    }
+    waitForTray(waitMs);
+}
+
+void Shell::waitForTray(int leftMs) {
+    constexpr int kPollMs = 250;
+    _trayWaitTimer        = _ctx.app.addTimer(kPollMs, false, [this, leftMs] {
+        _trayWaitTimer = 0;
+        if (!_hidden || (_tray && _tray->isVisible()))
+            return; // shown meanwhile, or the icon is there
+        if (leftMs > kPollMs)
+            waitForTray(leftMs - kPollMs);
+        else
+            restore();
+    });
+}
+
 bool Shell::hideWindow() {
     if (!_tray || !_tray->isVisible())
         return false;
@@ -3668,8 +3699,11 @@ void Shell::handleAppEvent(const plat::Event &e) {
             saveNotifiedSoon();
         break;
     case T::InstanceActivated:
-        restore(e.activationToken);
-        break; // a second launch: show this one
+        // A second launch: show this one, unless it asked to start hidden
+        // too (autostart run twice).
+        if (std::find(e.strings.begin(), e.strings.end(), kStartMinimizedFlag) == e.strings.end())
+            restore(e.activationToken);
+        break;
     default:
         break;
     }

@@ -2411,6 +2411,22 @@ msgstr ""
 "トレイアイコンをクリックすると元に戻ります。"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Start in tray"
+msgstr "トレイで起動"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "When on, MSGA starts with its window hidden in the tray, as with the --start-minimized option."
+msgstr "オンにすると、--start-minimized オプションと同じく、MSGAはウィンドウをトレイに隠した状態で起動します。"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Start in the menu bar"
+msgstr "メニューバーで起動"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "When on, MSGA starts without its window, as with the --start-minimized option. Click its menu bar icon to show it."
+msgstr "オンにすると、--start-minimized オプションと同じく、MSGAはウィンドウを開かずに起動します。メニューバーのアイコンをクリックすると表示されます。"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Presence"
 msgstr "プレゼンス"
 

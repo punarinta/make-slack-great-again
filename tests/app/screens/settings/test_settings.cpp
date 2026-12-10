@@ -243,6 +243,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     file::remove(path);
     const shell::Settings def = shell::Settings::load(path);
     CHECK(def.useTray);
+    CHECK_FALSE(def.startInTray); // opens its window unless asked not to
     CHECK(def.notifications);
     CHECK(def.notifyPopups); // pop-ups on unless turned off
     CHECK_FALSE(def.notifyOnceUntilRead);
@@ -287,6 +288,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.notifyKeepInPlace                  = true;
     s.cacheLimitMb                       = 600;
     s.minimizeToTray                     = true;
+    s.startInTray                        = true;
     s.useTray                            = false;
     s.presence                           = 2;
     s.slackSession                       = false;
@@ -338,6 +340,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK(r.cacheLimitMb == 600);
     CHECK(r.minimizeToTray);
     CHECK_FALSE(r.useTray);
+    CHECK(r.startInTray);
     CHECK(r.presence == 2);
     CHECK_FALSE(r.slackSession);
     CHECK_STR(r.slackClientId, "123.456");
@@ -1290,7 +1293,30 @@ TEST("settings: System and Storage controls persist at once") {
     CHECK(h.settings.useTray);
     CHECK(minimize->enabled());
     CHECK(minimize->checked());
+    const char *startLabel = "Start in tray";
 #else
+    const char *startLabel = "Start in the menu bar";
+#endif
+    // Start in tray: greyed out and shown off without the tray, the choice kept.
+    auto *start = static_cast<ui::CheckBox *>(d.find(startLabel));
+    REQUIRE(start != nullptr);
+    h.click(start);
+    CHECK(h.settings.startInTray);
+#ifndef __APPLE__
+    h.click(d.find("Use tray"));
+#else
+    h.click(d.find("Keep msga in the menu bar"));
+#endif
+    CHECK_FALSE(start->enabled());
+    CHECK_FALSE(start->checked());
+    CHECK(h.settings.startInTray);
+#ifndef __APPLE__
+    h.click(d.find("Use tray"));
+#else
+    h.click(d.find("Keep msga in the menu bar"));
+#endif
+    CHECK(start->checked());
+#ifdef __APPLE__
     CHECK(d.find("Use tray") == nullptr); // the menu bar's wording instead
     h.click(d.find("Keep msga in the menu bar"));
     CHECK_FALSE(h.settings.useTray);

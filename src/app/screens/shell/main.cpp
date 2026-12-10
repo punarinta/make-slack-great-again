@@ -3,6 +3,7 @@
 //
 //   msga                  the saved workspace, or the logged-out page
 //   msga msga://…         also hands an OAuth callback URL to the sign-in
+//   --start-minimized     start hidden in the tray (as Settings → Start in tray)
 //   --demo <dir>          the fake workspace in <dir>/fixture.json (only in
 //                         builds configured with -DMSGA_DEMO=ON)
 //   --demo-tour <file>    with --demo: msga's scripted walkthrough (demo/tour.json)
@@ -275,6 +276,7 @@ int main(int argc, char **argv) {
     [[maybe_unused]] int         soakRounds  = 0;
     [[maybe_unused]] bool        browseAll   = false;
     std::string                  logPath;
+    bool                         startMinimized = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a    = argv[i];
         auto              next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -300,6 +302,8 @@ int main(int argc, char **argv) {
             base::setLogLevel(base::LogLevel::Debug);
         else if (a == "--exit-after")
             exitAfter = std::atoi(next().c_str());
+        else if (a == shell::Shell::kStartMinimizedFlag)
+            startMinimized = true;
         else if (a == "--browse-all")
             browseAll = true;
         else if (a == "--soak")
@@ -534,8 +538,13 @@ int main(int argc, char **argv) {
     desc.decorations = plat::Decorations::Custom;
     if (settings.hasPosition)
         desc.position = plat::Point{double(settings.x), double(settings.y)};
+    // Hidden in the tray from the start: not for a launch that brings
+    // something to show (a link, an OAuth callback, a notification's click).
+    const bool startHidden = (startMinimized || settings.startInTray) && settings.useTray &&
+                             !demoMode && urls.empty() && !clicked;
+    desc.visible           = !startHidden;
     ui::Window win(desc);
-    if (settings.maximized)
+    if (settings.maximized && !startHidden)
         win.native().setMaximized(true);
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
@@ -543,10 +552,14 @@ int main(int argc, char **argv) {
     sh.settingsInWindow = true; // a window of its own, as Mac apps have
 #endif
     // A restart (an applied update, new Slack app keys) runs with the same
-    // arguments, minus a one-off deep link, OAuth callback, or notification click.
+    // arguments, minus a one-off deep link, OAuth callback, notification click,
+    // or --start-minimized (a restart follows a choice made in the window).
     for (const std::string &a : args)
-        if (!linkArg(a) && !str::startsWith(a, kNotificationClickArg))
+        if (!linkArg(a) && !str::startsWith(a, kNotificationClickArg) &&
+            a != shell::Shell::kStartMinimizedFlag)
             sh.restartArgs.push_back(a);
+    if (startHidden)
+        sh.startHidden(settings.maximized);
 #ifdef MSGA_SELF_UPDATE
     // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
     // updates msga: its /app is read-only anyway.

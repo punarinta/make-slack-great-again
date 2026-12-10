@@ -140,6 +140,8 @@ struct Settings {
     bool        autoUpdates     = true;
     int64_t     lastUpdateCheck = 0; // unix seconds, 0 = never
     bool        minimizeToTray  = false;
+    // Start hidden in the tray (also the --start-minimized option).
+    bool        startInTray     = false;
     int         presence        = 0;    // 0 while running, 1 while using, 2 official apps
     bool        slackSession    = true; // false = app keys (OAuth + Socket Mode)
     std::string slackClientId, slackClientSecret, slackAppToken, giphyKey;

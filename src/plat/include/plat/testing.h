@@ -38,6 +38,9 @@ public:
         bool isTemplate = false;             // macOS (Tray::setTemplate); headless records it
     };
     virtual bool trayProbe(Tray &t, TrayProbe *out) { return false; }
+    // A tray host coming or going (Tray::isVisible), as at login when the
+    // panel starts after us. Headless only.
+    virtual bool traySetHostShown(Tray &t, bool shown) { return false; }
 
     // Click a shown notification (action "" = body) as the user would; false
     // when there is no such action or the OS rendered no buttons.

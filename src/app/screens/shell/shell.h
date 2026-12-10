@@ -346,6 +346,15 @@ public:
     // UI thread (a burst of changes is one write; a warning when it fails).
     // saveState writes what is still waiting at once.
     void                        saveSettingsSoon();
+
+    // Starts hidden in the tray (Settings → Start in tray, --start-minimized),
+    // the window created unshown; `maximized` applies when it is first shown.
+    // A tray host that appears late (a login session's panel) is waited for
+    // up to waitMs; with none by then the window shows.
+    static constexpr std::string_view kStartMinimizedFlag = "--start-minimized";
+    static constexpr int              kTrayWaitMs         = 15000;
+    void                              startHidden(bool maximized, int waitMs = kTrayWaitMs);
+
     // Shows and raises the window, un-hiding and un-minimising it (tray
     // clicks, notification clicks, second instances).
     void             restore(const std::string &activationToken = {}, bool inPlace = false);
@@ -488,7 +497,8 @@ private:
     void          refreshRail(); // the tiles' names, icons and active state
     // Settings::showRail, the rail forced on while the sidebar is hidden.
     void          updateRailVisible();
-    bool          hideWindow(); // to the tray, while a tray host shows our icon
+    bool          hideWindow();            // to the tray, while a tray host shows our icon
+    void          waitForTray(int leftMs); // startHidden's: shows the window if none comes
     // The open chat is on screen and the window focused
     // (not hidden, minimized or in the background); updateReading tells the
     // message list.
@@ -645,6 +655,7 @@ private:
     AppBadge                    _lastBadge{-1}; // none set yet
     int                         _lastTray = -1;
     bool                        _hidden = false, _hiddenMaximized = false;
+    plat::TimerId               _trayWaitTimer = 0; // startHidden's wait for a tray host
     std::unique_ptr<plat::Tray> _tray;
     // convId, not a ConvRef: a ConvRef is a transient Store index, dead
     // after a restart reloads the Store. Resolved back on click.

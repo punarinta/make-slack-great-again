@@ -58,6 +58,7 @@ const struct {
     {"voiceCleanup", &Settings::voiceCleanup},
     {"autoUpdates", &Settings::autoUpdates},
     {"minimizeToTray", &Settings::minimizeToTray},
+    {"startInTray", &Settings::startInTray},
     {"slackSession", &Settings::slackSession},
     {"trayMonochrome", &Settings::trayMonochrome},
 };

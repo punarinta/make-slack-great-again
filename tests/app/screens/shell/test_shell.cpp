@@ -604,6 +604,53 @@ TEST("window: Use tray off takes the icon away; close and minimize no longer hid
     pump();
 }
 
+TEST("window: start in tray stays hidden while the icon shows; without one it shows") {
+    Harness          h;
+    plat::TestHooks *hooks = app().platform().testHooks();
+    REQUIRE(h.sh->tray() != nullptr);
+    auto waitMs = [](int ms) {
+        const double end = app().nowMs() + ms;
+        while (app().nowMs() < end)
+            app().pump(10);
+    };
+    // The icon is there: hidden from the start, and it stays so.
+    h.win->native().hide();
+    h.sh->startHidden(false, 200);
+    pump();
+    CHECK_FALSE(h.backend.windowVisible);
+    CHECK_FALSE(h.sh->windowVisible());
+    waitMs(400);
+    CHECK_FALSE(h.sh->windowVisible());
+    h.sh->restore(); // the tray icon's click
+    pump();
+    CHECK(h.sh->windowVisible());
+
+    // The tray host comes up late (a login session's panel): still hidden
+    // once it is there.
+    REQUIRE(hooks->traySetHostShown(*h.sh->tray(), false));
+    h.win->native().hide();
+    h.sh->startHidden(false, 1000);
+    waitMs(300);
+    CHECK_FALSE(h.sh->windowVisible());
+    hooks->traySetHostShown(*h.sh->tray(), true);
+    waitMs(1200);
+    CHECK_FALSE(h.sh->windowVisible());
+    h.sh->restore();
+    pump();
+
+    // No tray host at all: the window shows once the wait is over, never
+    // left running out of reach.
+    hooks->traySetHostShown(*h.sh->tray(), false);
+    h.win->native().hide();
+    h.sh->startHidden(false, 300);
+    pump();
+    CHECK_FALSE(h.sh->windowVisible());
+    waitMs(600);
+    CHECK(h.sh->windowVisible());
+    CHECK(h.backend.windowVisible);
+    hooks->traySetHostShown(*h.sh->tray(), true);
+}
+
 TEST("sidebar: a presence flip restyles rows in place; a roster-shape change rebuilds") {
     Harness         h;
     auto           &sb   = h.sh->sidebar();
