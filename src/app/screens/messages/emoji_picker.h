@@ -24,6 +24,7 @@ class EmojiPicker : public ui::Popup {
 public:
     using Pick = prim::Fn<void(const std::string &shortcode)>;
     EmojiPicker(Context &ctx, Pick onPick);
+    ~EmojiPicker() override;
     // Shows it above `anchor` (window coordinates), focused on the search.
     static EmojiPicker *show(ui::Window &w, ui::RectF anchor, Context &ctx, Pick onPick);
 
@@ -77,6 +78,10 @@ private:
     std::vector<ui::Clickable *> _tabs;
     std::vector<int>             _tabSection;
     ui::Clickable               *_addEmoji; // "Add emoji" (see addEmojiButton)
+    // The workspace's custom emoji as last shown: a change while open (one
+    // just added) shows the search again.
+    uint64_t                     _shownRev = 0;
+    uint32_t                     _observer = 0;
     // The workspace emoji names folded, by Store::customEmojiImages index,
     // for the search (rebuilt only when the workspace's set changes).
     std::vector<std::string>     _customFolded;

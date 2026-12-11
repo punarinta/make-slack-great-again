@@ -5437,6 +5437,15 @@ TEST("add emoji: the picker offers it where the workspace can take one") {
         EmojiPicker       p(ctx, [](const std::string &) {});
         REQUIRE(p.addEmojiButton() != nullptr);
         CHECK(p.addEmojiButton()->enabled());
+        // An emoji that arrives while the picker is searched for it (Slack's
+        // list read again after an upload) shows, selected, as it lands.
+        p.search("late_one");
+        CHECK(p.cellCount() == 0);
+        st.setCustomEmoji("late_one", asset("avatars/mira.png"));
+        st.usersChanged(); // what a list reload says
+        REQUIRE(p.cellCount() == 1);
+        CHECK_STR(p.cellName(0), "late_one");
+        CHECK(p.selected() == 0);
     }
 }
 

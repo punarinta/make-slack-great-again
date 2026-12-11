@@ -1062,8 +1062,9 @@ TEST("slack write: emoji.add uploads a custom emoji, then the list is read again
     e.be->addEmoji("party_cat", pic, add.cb());
     REQUIRE(pumpUntil([&] { return add.called; }));
     CHECK(add.ok);
-    // The list read again has it.
-    REQUIRE(pumpUntil([&] { return !e.store.emojiFor("party_cat").image.empty(); }));
+    // Done only once the list read again has it (the picker that comes back
+    // looks for it straight away).
+    CHECK_FALSE(e.store.emojiFor("party_cat").image.empty());
     Log         log;
     json::Value sent = log.get("emoji.add");
     CHECK_STR(sent["form"]["name"].str(), "party_cat");

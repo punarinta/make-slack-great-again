@@ -339,7 +339,8 @@ public:
     struct Flows; // slack_workflows.cpp
 
 private:
-    void          reloadEmoji(); // emoji.list again (slack_backend.cpp: Read lives there)
+    // emoji.list again, `then` once it is in (slack_backend.cpp: Read lives there).
+    void          reloadEmoji(prim::Fn<void()> then = nullptr);
     static Flows *newFlows(SlackBackend &b); // slack_workflows.cpp
     static void   deleteFlows(Flows *f);
     // A frame of the presence link's for the workflows (RtmPresence::onWorkflow).
