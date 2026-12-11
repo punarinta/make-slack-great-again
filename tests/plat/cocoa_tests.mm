@@ -597,9 +597,10 @@ void caseTextInputReplacementRange() {
 
 } // namespace
 
-// After a sheet (a file panel) the keys go back to the window's view: AppKit
-// may leave the window itself first responder, and then no key reached the
-// app until a click.
+// After a sheet (a file panel) the keys go back to the window's view. (That
+// the window also takes back the key-window status an out-of-process panel
+// can leave with nobody needs an active app, which a test binary can't be:
+// checked by hand.)
 void caseKeysComeBackAfterASheet() {
     @autoreleasepool {
         std::string          err;
@@ -633,6 +634,7 @@ void caseKeysComeBackAfterASheet() {
         CHECK(w.firstResponder != cw.view);
         [d windowDidEndSheet:[NSNotification notificationWithName:NSWindowDidEndSheetNotification
                                                            object:w]];
+        pumpRunLoop(0.2); // it acts once AppKit is done with the sheet
         CHECK(w.firstResponder == cw.view);
         [w makeFirstResponder:nil];
         [d windowDidBecomeKey:[NSNotification notificationWithName:NSWindowDidBecomeKeyNotification
