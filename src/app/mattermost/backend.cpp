@@ -32,11 +32,13 @@ using model::UserRef;
 
 namespace {
 
-// A server URL without its scheme ("https://chat.example.com/mm" →
-// "chat.example.com/mm"): a message link chip's host (it only needs one).
+// A server URL's host ("https://chat.example.com/mm" → "chat.example.com"):
+// a message link chip's host (it only needs one, and no '/': the chip's
+// token is '/'-joined).
 std::string serverHost(std::string_view server) {
-    const size_t at = server.find("://");
-    return std::string(at == std::string_view::npos ? server : server.substr(at + 3));
+    if (const size_t at = server.find("://"); at != std::string_view::npos)
+        server.remove_prefix(at + 3);
+    return std::string(server.substr(0, server.find('/')));
 }
 
 // The link to post `id` in mrkdwn `text` (<url>, <url|label> or a bare URL)
@@ -46,8 +48,12 @@ void chipPostLink(std::string &text, std::string_view id, const std::string &chi
     const size_t      at     = text.find(needle);
     if (at == std::string::npos)
         return;
-    const size_t start = text.rfind("http", at);
-    if (start == std::string::npos)
+    // The URL's own start: back to the space or '<' before it.
+    size_t start = at;
+    while (start > 0 && !std::isspace(static_cast<unsigned char>(text[start - 1])) &&
+           text[start - 1] != '<')
+        --start;
+    if (text.compare(start, 4, "http") != 0)
         return;
     size_t end = at + needle.size();
     while (end < text.size() && !std::isspace(static_cast<unsigned char>(text[end])) &&

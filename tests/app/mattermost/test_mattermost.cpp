@@ -1020,18 +1020,18 @@ TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shar
     // Mattermost's permalink embed: the linked post, quoted by the server.
     answer(
         "/api/v4/channels/c1/posts",
-        R"({"order":["p1","p2"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"U3",
+        R"json({"order":["p1","p2"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"U3",
             "message":"see https://chat.example.com/team/pl/q1","create_at":1700000100000,
             "metadata":{"embeds":[{"type":"permalink","url":"","data":{"post_id":"q1",
               "team_name":"team","channel_id":"c2","channel_display_name":"Random",
               "channel_type":"O","post":{"id":"q1","channel_id":"c2","user_id":"U2",
               "message":"the **quoted** one","create_at":1700000000000}}}]}},
             "p2":{"id":"p2","channel_id":"c1","user_id":"U3",
-            "message":"and https://chat.example.com/other/pl/q2","create_at":1700000200000,
+            "message":"and [that one](https://httpgw.example.com/other/pl/q2)","create_at":1700000200000,
             "metadata":{"embeds":[{"type":"permalink","url":"","data":{"post_id":"q2",
               "team_name":"other","channel_id":"x9","channel_display_name":"Off-topic",
               "channel_type":"O","post":{"id":"q2","channel_id":"x9","user_id":"U2",
-              "message":"from another team","create_at":1700000050000}}}]}}}})"
+              "message":"from another team","create_at":1700000050000}}}]}}}})json"
     );
     MmEnv e;
     REQUIRE(e.connect());
@@ -1081,8 +1081,11 @@ TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shar
     CHECK(e.store.findConversation("x9") == model::kNoConv);
     CHECK_STR(other.place, "#Off-topic");
     CHECK_STR(other.link, fakellm::server() + "/other/pl/q2");
+    // A labelled link keeps its label, also on a host with "http" in it.
+    const mrkdwn::Rich otherRich = mrkdwn::parse(msgs[1].text);
+    CHECK_STR(otherRich.text, "and that one");
     int named = 0;
-    for (const mrkdwn::Entity &en : mrkdwn::parse(msgs[1].text).entities)
+    for (const mrkdwn::Entity &en : otherRich.entities)
         if (en.kind == mrkdwn::Kind::MessageLink) {
             ++named;
             CHECK_STR(mrkdwn::refFromToken(en.data).place, "#Off-topic");
