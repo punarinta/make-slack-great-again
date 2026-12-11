@@ -3022,10 +3022,12 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
         answer(t, t.conv == kNoConv ? "channel_not_found" : "");
         return true;
     }
-    // …/channels/<name>: the channel by its URL name.
+    // …/channels/<name>: the channel by its URL name (a-z, 0-9, '-', '_').
     if (path.starts_with("channels/")) {
         const std::string name(path.substr(9));
-        if (name.empty() || name.find('/') != std::string::npos)
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            }))
             return false;
         d.api(
             "GET",

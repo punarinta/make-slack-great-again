@@ -1009,6 +1009,7 @@ TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's o
     CHECK_FALSE(resolve(fakellm::server() + "/otherteam/pl/" + post, none));
     CHECK_FALSE(resolve("https://chat.example.com/team/pl/" + post, none));
     CHECK_FALSE(resolve(base + "emoji", none));
+    CHECK_FALSE(resolve(base + "channels/..", none)); // not a channel name
     CHECK_FALSE(none.called);
     // Copy link: Mattermost's own permalink for a post it knows.
     CHECK_STR(e.be->messageLink(c, a.t.ts, 0), base + "pl/" + post);
