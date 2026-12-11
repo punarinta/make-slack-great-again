@@ -1014,6 +1014,61 @@ TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's o
     // Copy link: Mattermost's own permalink for a post it knows.
     CHECK_STR(e.be->messageLink(c, a.t.ts, 0), base + "pl/" + post);
     CHECK_STR(e.be->messageLink(c, b.t.ts, b.t.thread), base + "pl/" + reply);
+
+    // A public channel of the team I'm not in: added as not joined (opening
+    // the message joins it first), by a post's link and by the channel's.
+    const std::string lounge(26, 'l'), inLounge = std::string(25, 'q') + "1";
+    answer(
+        "/api/v4/posts/" + inLounge,
+        str::concat(
+            {R"({"id":")",
+             inLounge,
+             R"(","channel_id":")",
+             lounge,
+             R"(","create_at":1700000300000,"root_id":""})"}
+        )
+    );
+    const std::string loungeJson = str::concat(
+        {R"({"id":")",
+         lounge,
+         R"(","type":"O","team_id":"T1","name":"lounge","display_name":"Lounge","delete_at":0})"}
+    );
+    answer("/api/v4/channels/" + lounge, loungeJson);
+    Got un;
+    REQUIRE(resolve(base + "pl/" + inLounge, un));
+    CHECK(un.err.empty());
+    REQUIRE(un.t.conv != model::kNoConv);
+    CHECK_STR(e.store.conversation(un.t.conv).id, lounge);
+    CHECK_FALSE(e.store.conversation(un.t.conv).member);
+    CHECK(un.t.ts == model::Ts(1700000300000) * 1000);
+    answer("/api/v4/teams/T1/channels/name/lounge", loungeJson);
+    Got byName;
+    REQUIRE(resolve(base + "channels/lounge", byName));
+    CHECK(byName.t.conv == un.t.conv);
+    // A private one I'm not in is not opened (the server doesn't let me
+    // read it; one it lists as private is refused here too).
+    const std::string secret(26, 's'), inSecret = std::string(25, 'q') + "2";
+    answer(
+        "/api/v4/posts/" + inSecret,
+        str::concat(
+            {R"({"id":")",
+             inSecret,
+             R"(","channel_id":")",
+             secret,
+             R"(","create_at":1700000400000,"root_id":""})"}
+        )
+    );
+    answer(
+        "/api/v4/channels/" + secret,
+        str::concat(
+            {R"({"id":")", secret, R"(","type":"P","team_id":"T1","name":"s","delete_at":0})"}
+        )
+    );
+    Got priv;
+    REQUIRE(resolve(base + "pl/" + inSecret, priv));
+    CHECK(!priv.err.empty());
+    CHECK(priv.t.conv == model::kNoConv);
+    CHECK(e.store.findConversation(secret) == model::kNoConv);
 }
 
 TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shared-message card") {

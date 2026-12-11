@@ -4542,6 +4542,16 @@ TEST(
     REQUIRE(w.switched.size() == 1);
     CHECK_STR(w.switched[0], kService);
     CHECK(w.sh->current() == there.conv);
+    // A public channel I'm not in: joined, then opened.
+    model::Backend::LinkTarget unjoined;
+    unjoined.conv = w.b.findConversation("C0GENERAL");
+    w.b.updateConversation(unjoined.conv, [](Conversation &c) { c.member = false; });
+    REQUIRE(w.sh->openLink(link));
+    std::exchange(pending, {})(unjoined, {});
+    for (int i = 0; i < 200 && w.sh->current() != unjoined.conv; ++i)
+        app().pump(5);
+    CHECK(w.b.conversation(unjoined.conv).member);
+    CHECK(w.sh->current() == unjoined.conv);
     // An answer to an older link than the newest is dropped, and so is one
     // that comes after the user went elsewhere.
     w.show(kKeyA);

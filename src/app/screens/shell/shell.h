@@ -163,6 +163,9 @@ public:
 
     // Navigation (also wired into the Context).
     void           open(model::ConvRef conv);
+    // A channel opened, joined first when I'm not in it (an error shown
+    // when that fails).
+    void           openJoining(model::ConvRef conv);
     void           openThread(model::ConvRef conv, model::Ts root);
     void           closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):

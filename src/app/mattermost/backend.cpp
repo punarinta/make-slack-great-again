@@ -791,6 +791,77 @@ struct Backend::Impl {
         return ref;
     }
 
+    // A public channel of this team I'm not in (a link led there): in the
+    // Store as not joined, as the channel browser lists it, so opening a
+    // message there joins it first. kNoConv for any other channel.
+    ConvRef addUnjoined(json::Value ch) {
+        if (const ConvRef known = store.findConversation(ch["id"].str()); known != kNoConv)
+            return known;
+        model::Conversation c;
+        if (ch["type"].str() != "O" || !channelOf(ch, json::Value(), &c))
+            return kNoConv;
+        c.member          = false;
+        const ConvRef ref = store.addConversation(std::move(c));
+        channelAdded(ref, ch);
+        return ref;
+    }
+
+    // ── Links into this team (Backend::resolveLink) ─────────────────────────
+    using LinkTarget = model::Backend::LinkTarget;
+    using LinkDone   = model::Backend::LinkDone;
+
+    // Channel `id`: the Store's, else fetched and added when I may read it.
+    void linkChannel(const std::string &id, prim::Fn<void(ConvRef, const std::string &)> done) {
+        if (const ConvRef c = store.findConversation(id); c != kNoConv)
+            return done(c, {});
+        api("GET",
+            "/channels/" + id,
+            {},
+            [this, done](json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return done(kNoConv, err);
+                const ConvRef c = addUnjoined(doc.root());
+                done(c, c == kNoConv ? "channel_not_found" : "");
+            });
+    }
+    // Post `p` of channel `c`: its time, and its thread's root's when a reply.
+    void linkPostIn(ConvRef c, json::Value p, LinkDone done) {
+        LinkTarget t;
+        t.conv                 = c;
+        t.ts                   = tsFor(own(p["id"]), p["create_at"].integer());
+        const std::string root = own(p["root_id"]);
+        if (root.empty())
+            return done(t, {});
+        if ((t.thread = knownTs(root)))
+            return done(t, {});
+        api("GET",
+            "/posts/" + root,
+            {},
+            [this, root, t, done](json::Document &r, const std::string &e) {
+                if (!e.empty())
+                    return done({}, e);
+                LinkTarget at = t;
+                at.thread     = tsFor(root, r.root()["create_at"].integer());
+                done(at, {});
+            });
+    }
+    // Post `id`: where it is.
+    void linkPost(const std::string &id, LinkDone done) {
+        api("GET", "/posts/" + id, {}, [this, done](json::Document &doc, const std::string &err) {
+            if (!err.empty())
+                return done({}, err);
+            auto post = std::make_shared<json::Document>(std::move(doc));
+            linkChannel(
+                own(post->root()["channel_id"]),
+                [this, post, done](ConvRef c, const std::string &e) {
+                    if (c == kNoConv)
+                        return done({}, e);
+                    linkPostIn(c, post->root(), done);
+                }
+            );
+        });
+    }
+
     // The channel list joined with the memberships, into the Store at once:
     // one Roster emit, not one per channel (each one a sidebar rebuild).
     // `membersOnly`: skip channels without a membership.
@@ -2995,8 +3066,9 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
     path.remove_prefix(team.size());
     if (path.ends_with('/'))
         path.remove_suffix(1);
-    // Answered on a later loop turn, never inside this call.
-    const auto answer = [this, done](LinkTarget t, std::string error) {
+    // Answered on a later loop turn, never inside this call, and not once
+    // this backend is gone.
+    LinkDone answer = [this, done](LinkTarget t, const std::string &error) {
         _impl->app.post([done, t, error, a = std::weak_ptr<bool>(_impl->alive)] {
             if (!a.expired() && done)
                 done(t, error);
@@ -3033,12 +3105,11 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
             "GET",
             str::concat({"/teams/", _store.workspaceId, "/channels/name/", name}),
             {},
-            [this, done](json::Document &doc, const std::string &err) {
+            [this, answer](json::Document &doc, const std::string &err) {
                 LinkTarget t;
                 if (err.empty())
-                    t.conv = _store.findConversation(doc.root()["id"].str());
-                if (done)
-                    done(t, t.conv == kNoConv ? (err.empty() ? "channel_not_found" : err) : "");
+                    t.conv = _impl->addUnjoined(doc.root());
+                answer(t, t.conv == kNoConv ? (err.empty() ? "channel_not_found" : err) : "");
             }
         );
         return true;
@@ -3046,43 +3117,7 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
     // …/pl/<post id>: the post, and its thread's root when it is a reply.
     if (!path.starts_with("pl/") || !postIdLike(path.substr(3)))
         return false;
-    const std::string id(path.substr(3));
-    d.api("GET", "/posts/" + id, {}, [this, id, done](json::Document &doc, const std::string &err) {
-        const json::Value p = doc.root();
-        LinkTarget        t;
-        if (err.empty())
-            t.conv = _store.findConversation(p["channel_id"].str());
-        if (t.conv == kNoConv) {
-            if (done)
-                done({}, err.empty() ? "channel_not_found" : err);
-            return;
-        }
-        t.ts                   = _impl->tsFor(id, p["create_at"].integer());
-        const std::string root = std::string(p["root_id"].str());
-        if (root.empty()) {
-            if (done)
-                done(t, {});
-            return;
-        }
-        if (const Ts known = _impl->knownTs(root)) {
-            t.thread = known;
-            if (done)
-                done(t, {});
-            return;
-        }
-        // A root not seen yet: its time names it.
-        _impl->api(
-            "GET",
-            "/posts/" + root,
-            {},
-            [this, root, t, done](json::Document &r, const std::string &e) mutable {
-                if (e.empty())
-                    t.thread = _impl->tsFor(root, r.root()["create_at"].integer());
-                if (done)
-                    done(t, t.thread ? std::string() : e);
-            }
-        );
-    });
+    d.linkPost(std::string(path.substr(3)), answer);
     return true;
 }
 

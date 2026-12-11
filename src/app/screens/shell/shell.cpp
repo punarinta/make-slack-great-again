@@ -2699,9 +2699,9 @@ bool Shell::openServiceLink(const std::string &url) {
                 if (!showWorkspaceOf(run->store))
                     return;
                 if (t.ts)
-                    _ctx.openMessage(t.conv, t.ts, t.thread);
+                    _ctx.openMessage(t.conv, t.ts, t.thread); // joins first if need be
                 else
-                    open(t.conv);
+                    openJoining(t.conv);
             }
         );
         if (mine)
@@ -4326,6 +4326,24 @@ void Shell::renameConversation(ConvRef c) {
     showRenameDialog(_ctx, _win, c);
 }
 
+void Shell::openJoining(ConvRef c) {
+    // Already a member: just open it (even if the sidebar hides it).
+    if (c >= _ctx.store().conversationCount() || _ctx.store().conversation(c).member ||
+        _ctx.store().conversation(c).isDirect()) {
+        open(c);
+        return;
+    }
+    std::weak_ptr<int> alive = _agentAlive;
+    _ctx.backend().joinChannel(c, [this, alive](ConvRef joined, const std::string &err) {
+        if (alive.expired())
+            return;
+        if (joined == kNoConv)
+            showError(err);
+        else
+            open(joined);
+    });
+}
+
 void Shell::openBrowseDialog(int tab) {
     std::weak_ptr<int> alive = _agentAlive;
     showFindChannel(
@@ -4333,21 +4351,7 @@ void Shell::openBrowseDialog(int tab) {
         _win,
         _avatars,
         tab,
-        [this, alive](ConvRef c) {
-            // Already a member: just open it (even if the sidebar hides it).
-            if (_ctx.store().conversation(c).member) {
-                open(c);
-                return;
-            }
-            _ctx.backend().joinChannel(c, [this, alive](ConvRef joined, const std::string &err) {
-                if (alive.expired())
-                    return;
-                if (joined == kNoConv)
-                    showError(err);
-                else
-                    open(joined);
-            });
-        },
+        [this](ConvRef c) { openJoining(c); },
         [this](model::UserRef u) {
             // The DM, created by conversations.open if never messaged.
             _ctx.backend().openDm(u, opener());
