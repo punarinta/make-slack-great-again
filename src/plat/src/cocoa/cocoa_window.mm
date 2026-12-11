@@ -1030,11 +1030,23 @@ bool isCaretNavKey(Key k) {
         _owner->emit({.type = EventType::CloseRequested});
     return NO;
 }
+// The keys go to the window's one view, whatever AppKit made first responder
+// meanwhile: after a sheet (the file panels) it may hand that to the window
+// itself, and no key, Tab included, reached the app until a click.
+static void takeKeys(NSWindow *w, NSView *view) {
+    if (view && w.firstResponder != view)
+        [w makeFirstResponder:view];
+}
 - (void)windowDidBecomeKey:(NSNotification *)n {
     if (!_owner)
         return;
+    takeKeys(_owner->window, _owner->view);
     _owner->emit({.type = EventType::FocusIn});
     _owner->emit({.type = EventType::StateChanged});
+}
+- (void)windowDidEndSheet:(NSNotification *)n {
+    if (_owner)
+        takeKeys(_owner->window, _owner->view);
 }
 - (void)windowDidResignKey:(NSNotification *)n {
     if (!_owner)

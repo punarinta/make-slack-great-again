@@ -597,6 +597,50 @@ void caseTextInputReplacementRange() {
 
 } // namespace
 
+// After a sheet (a file panel) the keys go back to the window's view: AppKit
+// may leave the window itself first responder, and then no key reached the
+// app until a click.
+void caseKeysComeBackAfterASheet() {
+    @autoreleasepool {
+        std::string          err;
+        std::unique_ptr<App> app = createCocoaApp(&err);
+        if (!app) {
+            skip("no window-server session: " + err);
+            return;
+        }
+        std::unique_ptr<Window> win = app->createWindow(
+            {.title = "plat sheet keys", .size = {480, 320}, .decorations = Decorations::Custom}
+        );
+        auto                &cw = static_cast<cocoa::CocoaWindow &>(*win);
+        NSWindow            *w  = cw.window;
+        id<NSWindowDelegate> d  = (id<NSWindowDelegate>)cw.delegate;
+        win->show();
+        pumpRunLoop(0.2);
+        CHECK(w.firstResponder == cw.view);
+        // A sheet comes and goes.
+        NSWindow *sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100)
+                                                      styleMask:NSWindowStyleMaskTitled
+                                                        backing:NSBackingStoreBuffered
+                                                          defer:NO];
+        [w beginSheet:sheet completionHandler:nil];
+        pumpRunLoop(0.3);
+        [w endSheet:sheet];
+        pumpRunLoop(0.3);
+        CHECK(w.firstResponder == cw.view);
+        // However AppKit leaves it: the window itself first responder, then
+        // the sheet ends or the window becomes key: the view again.
+        [w makeFirstResponder:nil];
+        CHECK(w.firstResponder != cw.view);
+        [d windowDidEndSheet:[NSNotification notificationWithName:NSWindowDidEndSheetNotification
+                                                           object:w]];
+        CHECK(w.firstResponder == cw.view);
+        [w makeFirstResponder:nil];
+        [d windowDidBecomeKey:[NSNotification notificationWithName:NSWindowDidBecomeKeyNotification
+                                                            object:w]];
+        CHECK(w.firstResponder == cw.view);
+    }
+}
+
 int main() {
     runCase("a TIFF-only picture is offered and read as PNG", caseTiffOnlyPictureReadsAsPng);
     runCase("partial presents keep every frame", casePartialPresentsKeepEveryFrame);
@@ -613,5 +657,6 @@ int main() {
         caseWindowMenuHasOneFullScreenEntry
     );
     runCase("NSTextInputClient replacementRange and deleteBackward", caseTextInputReplacementRange);
+    runCase("the keys come back to the view after a sheet", caseKeysComeBackAfterASheet);
     return summary();
 }
