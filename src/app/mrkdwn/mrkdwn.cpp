@@ -969,7 +969,9 @@ MessageRef parseServiceMessageLink(std::string_view url) {
     if (!startsWith(url, kServiceLinkPrefix))
         return {};
     MessageRef ref = refFromToken(str::percentDecode(url.substr(kServiceLinkPrefix.size())));
-    return ref.valid() && !ref.host.empty() ? ref : MessageRef{};
+    // It opens its url: a web link only, like the service's own.
+    const bool web = startsWith(ref.url, "https://") || startsWith(ref.url, "http://");
+    return ref.valid() && !ref.host.empty() && web ? ref : MessageRef{};
 }
 
 // ── Layout view ─────────────────────────────────────────────────────────────

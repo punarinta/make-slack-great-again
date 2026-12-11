@@ -1963,6 +1963,10 @@ TEST("actions: a message link is a chip; a click jumps there or opens the browse
     named.url = "https://chat.example.com/team/pl/abc";
     CHECK_STR(mrkdwn::refFromToken(mrkdwn::refToToken(named)).place, "#off-topic");
     CHECK_STR(mrkdwn::refFromToken(mrkdwn::refToToken(named)).url, named.url);
+    // A backend's chip opens its url: a web link only.
+    CHECK(mrkdwn::parseServiceMessageLink(mrkdwn::serviceMessageLink(named)).valid());
+    named.url = "file:///etc/passwd";
+    CHECK_FALSE(mrkdwn::parseServiceMessageLink(mrkdwn::serviceMessageLink(named)).valid());
     e.store.setLinkedAuthor("C1", "2.000002", joRef);
     CHECK_STR(messageLinkLabel(e.store, ref("C1", "2.000002")), "Jo in #design");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "2.000002")), "message");
