@@ -19,6 +19,10 @@ std::string emojiNameProblem(const model::Store &st, std::string_view name);
 // A file's name as an emoji name: the base name without its extension, lower
 // case, spaces made "-", other characters dropped, at most 64 long.
 std::string emojiNameFromFile(std::string_view path);
+// A refusal from addEmoji in words: Slack's error codes and Mattermost's
+// error ids by what they mean (too big, name taken, no permission…), else
+// the raw error.
+std::string emojiUploadError(std::string_view err);
 
 // Where the emoji picker came from, to bring it back once the emoji is
 // added: its anchor and what a pick does (react to the message, insert into

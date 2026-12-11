@@ -24,20 +24,6 @@ bool nameChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
 }
 
-// The service's refusal in words, where it is one people meet.
-std::string uploadError(const std::string &err) {
-    if (err == "file_unreadable")
-        return tr("That file can't be read.");
-    if (err == "error_name_taken" || err == "error_name_taken_i18n")
-        return tr("That name is already taken.");
-    if (err == "error_too_big" || err == "too_large" || err == "file_too_large")
-        return tr("That picture is too big for an emoji.");
-    if (err == "not_allowed" || err == "no_permission" || err == "restricted_action" ||
-        err == "error_no_permission")
-        return tr("You don't have permission to add emoji in this workspace.");
-    return i18n::arg(tr("Could not add the emoji: %1"), err);
-}
-
 class AddEmojiDialog final : public ui::Dialog {
 public:
     AddEmojiDialog(Context &ctx, std::string path, PickerReturn back)
@@ -118,7 +104,7 @@ private:
                     EmojiPicker::show(*w, back.anchor, ctx, std::move(back.onPick))->search(added);
                 return;
             }
-            status(uploadError(err), true);
+            status(emojiUploadError(err), true);
             _upload->setEnabled(true);
         });
     }
@@ -162,6 +148,29 @@ std::string emojiNameFromFile(std::string_view path) {
             out += ch;
     }
     return out;
+}
+
+std::string emojiUploadError(std::string_view err) {
+    // Slack's codes ("error_name_taken") and Mattermost's ids
+    // ("api.emoji.create.too_large.app_error") by what they mean.
+    const auto has = [err](std::string_view part) {
+        return err.find(part) != std::string_view::npos;
+    };
+    if (err == "file_unreadable")
+        return tr("That file can't be read.");
+    if (has("too_large") || has("too_big"))
+        return tr("That picture is too big for an emoji. Try a smaller one.");
+    if (has("name_taken") || has("duplicate") || has("exists"))
+        return tr("That name is already taken.");
+    if (has("emoji.disabled"))
+        return tr("Custom emoji are turned off on this server.");
+    if (has("permission") || has("not_allowed") || has("restricted"))
+        return tr("You don't have permission to add emoji in this workspace.");
+    if (has("image"))
+        return tr("That picture can't be used as an emoji. Try a PNG, JPEG or GIF.");
+    if (has("name"))
+        return tr("Use lowercase letters, numbers, \"-\" and \"_\" only.");
+    return i18n::arg(tr("Could not add the emoji: %1"), std::string(err));
 }
 
 ui::Popup *showAddEmojiDialog(Context &ctx, ui::Window &w, std::string path, PickerReturn back) {

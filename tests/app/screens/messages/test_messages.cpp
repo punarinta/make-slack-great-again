@@ -5404,6 +5404,21 @@ TEST("add emoji: names both services take, not one already in use") {
     CHECK_STR(emojiNameFromFile("C:/pics/blob_dance.png"), "blob_dance");
     CHECK_STR(emojiNameFromFile("/tmp/.hidden"), "hidden");
     CHECK(emojiNameFromFile("/tmp/" + std::string(80, 'x') + ".png").size() == 64);
+    // A refusal in words, whichever service's shape it comes in.
+    const std::string big = emojiUploadError("api.emoji.create.too_large.app_error");
+    CHECK(big.find("too big") != std::string::npos);
+    CHECK_STR(emojiUploadError("resized_but_still_too_large"), big); // Slack
+    const std::string taken = emojiUploadError("error_name_taken");
+    CHECK_STR(taken, "That name is already taken.");
+    CHECK_STR(emojiUploadError("api.emoji.create.duplicate.app_error"), taken);
+    CHECK(
+        emojiUploadError("api.context.permissions.app_error").find("permission") !=
+        std::string::npos
+    );
+    CHECK(emojiUploadError("api.emoji.disabled.app_error").find("turned off") != std::string::npos);
+    CHECK(emojiUploadError("model.emoji.name.app_error").find("lowercase") != std::string::npos);
+    // Not one it knows: the raw error, so it can still be looked up.
+    CHECK(emojiUploadError("something_new").find("something_new") != std::string::npos);
 }
 
 TEST("add emoji: the picker offers it where the workspace can take one") {
