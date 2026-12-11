@@ -10,6 +10,7 @@ add_library(msga_screens_messages STATIC
     message_list_model.cpp
     thread_panel.cpp
     thread_export.cpp
+    add_emoji.cpp
     emoji_picker.cpp
     message_dialogs.cpp
     summary.cpp

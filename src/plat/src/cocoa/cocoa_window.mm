@@ -1030,11 +1030,34 @@ bool isCaretNavKey(Key k) {
         _owner->emit({.type = EventType::CloseRequested});
     return NO;
 }
+// The keys go to the window's one view, whatever AppKit made first responder
+// meanwhile.
+static void takeKeys(NSWindow *w, NSView *view) {
+    if (view && w.firstResponder != view)
+        [w makeFirstResponder:view];
+}
 - (void)windowDidBecomeKey:(NSNotification *)n {
     if (!_owner)
         return;
+    takeKeys(_owner->window, _owner->view);
     _owner->emit({.type = EventType::FocusIn});
     _owner->emit({.type = EventType::StateChanged});
+}
+// A sheet (the file panels: an out-of-process NSOpenPanel) can end with no
+// key window at all, the app still active and this window still in front:
+// every key then went nowhere, Tab included, until a click. Once AppKit is
+// done with the sheet, the window takes the keys back if no window has them
+// (in an inactive app that only names the window key for its return).
+- (void)windowDidEndSheet:(NSNotification *)n {
+    if (!_owner)
+        return;
+    NSWindow *w    = _owner->window;
+    NSView   *view = _owner->view;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!NSApp.keyWindow && w.isVisible && !w.attachedSheet)
+          [w makeKeyWindow];
+      takeKeys(w, view);
+    });
 }
 - (void)windowDidResignKey:(NSNotification *)n {
     if (!_owner)

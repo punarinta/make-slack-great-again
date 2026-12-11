@@ -210,7 +210,9 @@ struct Backend::Impl {
     // my "Threaded Discussions" preference ("on", "off", "" = unset). What
     // the sidebar was last told (crtSync).
     std::string                              crtMode, crtPref;
-    bool                                     crtShown = true;
+    // The server lets people add custom emoji (EnableCustomEmoji).
+    bool                                     customEmoji = false;
+    bool                                     crtShown    = true;
 
     ConvRef     active       = kNoConv;
     Ts          activeThread = 0;
@@ -1018,6 +1020,7 @@ struct Backend::Impl {
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         crtMode                = own(boot.config.root()["CollapsedThreads"]);
+        customEmoji            = boot.config.root()["EnableCustomEmoji"].str() == "true";
         // The team's picture, when it has one: its update time in the URL, so
         // a new picture is a new download (Accounts caches it by URL). A
         // removed one (0) drops the cached copy shown before connecting.
@@ -3158,6 +3161,76 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
         return false;
     d.linkPost(std::string(path.substr(3)), answer);
     return true;
+}
+
+model::Backend::EmojiUpload Backend::emojiUpload() const {
+    EmojiUpload u;
+    u.shown = true;
+    if (!_impl->customEmoji)
+        u.blocked = i18n::tr("Custom emoji are turned off on this server.");
+    return u;
+}
+
+void Backend::addEmoji(std::string name, std::string path, Done done) {
+    // POST /emoji: the picture as "image", {name, creator_id} as "emoji".
+    // The body is built off the UI thread; the answer is the new emoji,
+    // added to the Store at once (emoji_added follows, for everyone else).
+    struct Form {
+        std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
+        bool        ok       = false;
+    };
+    auto         form = std::make_shared<Form>();
+    json::Writer w;
+    w.beginObject();
+    w.key("name").value(name);
+    w.key("creator_id").value(_impl->creds().userId);
+    w.endObject();
+    model::runInBackground(
+        _impl->app,
+        [form, path = std::move(path), meta = w.str()] {
+            std::string data;
+            if (!file::readAll(path, &data))
+                return;
+            const std::string_view file = file::baseName(path);
+            net::Multipart         mp(form->boundary);
+            mp.field("emoji", meta);
+            mp.file("image", file, mime::fromNameOr(file), data);
+            form->type = mp.contentType();
+            form->body = mp.body();
+            form->ok   = true;
+        },
+        [this, a = std::weak_ptr<bool>(_impl->alive), form, done = std::move(done)] {
+            if (a.expired())
+                return;
+            if (!form->ok) {
+                if (done)
+                    done(false, "file_unreadable");
+                return;
+            }
+            Impl        &d = *_impl;
+            net::Request req;
+            req.method = "POST";
+            req.url    = d.creds().server + "/api/v4/emoji";
+            req.headers.push_back({"Authorization", "Bearer " + d.creds().token});
+            req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
+            req.headers.push_back({"Content-Type", form->type});
+            req.body      = std::move(form->body);
+            req.timeoutMs = kUploadTimeoutMs;
+            d.transferClient().send(std::move(req), [this, a, done](net::Response r) {
+                if (a.expired())
+                    return;
+                json::Document doc;
+                doc.parse(std::string(r.body), nullptr);
+                const std::string err = errorOf(r, doc);
+                if (err.empty())
+                    _impl->addEmoji(doc.root());
+                else
+                    LOG_INFO("mattermost", "POST /emoji: %s", err.c_str());
+                if (done)
+                    done(err.empty(), err);
+            });
+        }
+    );
 }
 
 void Backend::loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) {

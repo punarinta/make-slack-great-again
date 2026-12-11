@@ -139,6 +139,10 @@ public:
     void setWindowVisible(bool visible) override { windowVisible = visible; }
     bool windowVisible = true;
 
+    // Custom emoji: the picture itself as the image (the demo, tests).
+    EmojiUpload emojiUpload() const override { return {true, {}}; }
+    void        addEmoji(std::string name, std::string path, Done done) override;
+
     // ── Demo extras ─────────────────────────────────────────────────────────
     const Fixture   &fixture() const { return _fx; }
     // The stand-in AI endpoint: the reply whose `match` occurs in the

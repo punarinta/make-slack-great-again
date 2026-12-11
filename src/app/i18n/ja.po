@@ -64,7 +64,7 @@ msgstr "表示"
 msgid "Hide"
 msgstr "非表示"
 
-#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/add_emoji.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -706,6 +706,10 @@ msgstr "ネットワークエラー"
 msgid "Couldn't open the conversation: %1"
 msgstr "会話を開けませんでした: %1"
 
+#: src/app/mattermost/backend.cpp src/app/screens/messages/add_emoji.cpp
+msgid "Custom emoji are turned off on this server."
+msgstr "このサーバーではカスタム絵文字が無効になっています。"
+
 #: src/app/media/audio_errors.cpp
 msgid "Audio playback failed"
 msgstr "音声の再生に失敗しました"
@@ -854,6 +858,70 @@ msgstr "外部"
 msgid "VIP"
 msgstr "VIP"
 
+#: src/app/screens/messages/add_emoji.cpp src/app/screens/messages/emoji_picker.cpp
+msgid "Add emoji"
+msgstr "絵文字を追加"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "How it will look in messages and reactions."
+msgstr "メッセージやリアクションでの表示です。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid ":name:"
+msgstr ":名前:"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Upload"
+msgstr "アップロード"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Uploading…"
+msgstr "アップロード中…"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Give it a name."
+msgstr "名前を付けてください。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That name is too long (64 characters at most)."
+msgstr "名前が長すぎます（最大64文字）。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Use lowercase letters, numbers, \"-\" and \"_\" only."
+msgstr "小文字の英字、数字、「-」と「_」だけを使ってください。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That name is already taken."
+msgstr "その名前はすでに使われています。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That file can't be read."
+msgstr "そのファイルを読み込めません。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That picture is too big for an emoji. Try a smaller one."
+msgstr "その画像は絵文字には大きすぎます。小さい画像を試してください。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "You don't have permission to add emoji in this workspace."
+msgstr "このワークスペースで絵文字を追加する権限がありません。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That picture can't be used as an emoji. Try a PNG, JPEG or GIF."
+msgstr "その画像は絵文字に使えません。PNG、JPEG、GIFを試してください。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Could not add the emoji: %1"
+msgstr "絵文字を追加できませんでした: %1"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Choose a picture for the emoji"
+msgstr "絵文字にする画像を選択"
+
+#: src/app/screens/messages/add_emoji.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Images"
+msgstr "画像"
+
 #: src/app/screens/messages/audio_card.cpp
 msgid "%1 · transcribed by %2"
 msgstr "%1 · %2による文字起こし"
@@ -901,6 +969,10 @@ msgstr "ファイルを読み込めませんでした"
 #: src/app/screens/messages/emoji_picker.cpp
 msgid "Search all emoji"
 msgstr "すべての絵文字を検索"
+
+#: src/app/screens/messages/emoji_picker.cpp
+msgid "Add a custom emoji"
+msgstr "カスタム絵文字を追加"
 
 #: src/app/screens/messages/emoji_picker.cpp
 msgid "Skin tone"
@@ -3833,10 +3905,6 @@ msgstr "画像を選択…"
 msgid "That file could not be read as an image."
 msgstr "そのファイルは画像として読み込めませんでした。"
 
-#: src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
-msgid "Images"
-msgstr "画像"
-
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "The icon could not be saved."
 msgstr "アイコンを保存できませんでした。"
@@ -4793,6 +4861,10 @@ msgid "Could not update avatar: %1"
 msgstr "アバターを更新できませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
+msgid "Slack doesn't let apps add emoji. Sign in to this workspace with your browser to add one here."
+msgstr "Slackではアプリから絵文字を追加できません。ここで追加するには、このワークスペースにブラウザーでサインインしてください。"
+
+#: src/app/slack/slack_actions.cpp
 msgid "Appends ¯\\_(ツ)_/¯ to your message"
 msgstr "メッセージの末尾に ¯\\_(ツ)_/¯ を追加します"
 
@@ -4900,6 +4972,12 @@ msgstr "ダウンロードに失敗しました: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "ダウンロードした更新ファイルが破損しています（チェックサム不一致）。"
+
+#~ msgid "That picture is too big for an emoji."
+#~ msgstr "その画像は絵文字には大きすぎます。"
+
+#~ msgid "name"
+#~ msgstr "名前"
 
 #~ msgid "When a message is sent, \":)\" becomes 🙂 — the message box keeps what you typed."
 #~ msgstr "送信するときに「:)」は「🙂」になります（入力欄は入力したまま）。"
