@@ -221,9 +221,7 @@ public:
         }
         // With no original over it, the picture is the file itself: a GIF
         // plays by its type too (Mattermost's /api/v4/files/{id} has no .gif).
-        _thumb->setAnimated(
-            isGifPath(shown) || (!_full && f.isImage() && (gif || f.mime == "image/webp"))
-        );
+        _thumb->setAnimated(isGifPath(shown) || (!_full && f.isAnimatable()));
         setFocusable(true);
     }
     void layout() override {

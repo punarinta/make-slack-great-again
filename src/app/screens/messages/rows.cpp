@@ -164,12 +164,6 @@ bool isInlinePreview(const model::File &f) {
     return f.hasPreview() && !(f.isCanvas() && !f.id.empty());
 }
 
-// An uploaded GIF plays by its type too: a backend's file URL (Mattermost's
-// /api/v4/files/{id}) has no extension for isGifPath to go by.
-bool animatedFile(const model::File &f) {
-    return f.isImage() && (f.mime == "image/gif" || f.mime == "image/webp");
-}
-
 // The multi-image gallery (2+ previews): equal
 // cover-cropped tiles 180 px high in rows of up to three (two for four
 // pictures), 8 px apart, at most 520 wide; each row fills the width (a short
@@ -1677,7 +1671,7 @@ void MessageRow::buildGallery(ui::View *col, const std::vector<const model::File
             f->height,
             Gallery::kTileH,
             Gallery::kTileH,
-            isGifPath(src) || animatedFile(*f),
+            isGifPath(src) || f->isAnimatable(),
             ts,
             true
         );
@@ -1713,7 +1707,7 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
             kImgMaxH,
             0,
             true,
-            animatedFile(f)
+            f.isAnimatable()
         ));
         const Ts          msg  = _ts;
         const std::string path = f.path;
