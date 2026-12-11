@@ -59,9 +59,9 @@ void openFileContent(
     if (slack) {
         // Slack Connect and older cached messages may carry only the file ID.
         // Resolve it once in the originating workspace, as for a desktop link.
-        if (!fromSlackLink && f.source().empty() && !f.id.empty() && ctx.openSlackLink &&
+        if (!fromSlackLink && f.source().empty() && !f.id.empty() && ctx.openLink &&
             !ctx.store().workspaceId.empty() &&
-            ctx.openSlackLink(
+            ctx.openLink(
                 str::concat(
                     {"slack://file?team=",
                      net::percentEncode(ctx.store().workspaceId),

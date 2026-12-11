@@ -163,6 +163,9 @@ public:
 
     // Navigation (also wired into the Context).
     void           open(model::ConvRef conv);
+    // A channel opened, joined first when I'm not in it (an error shown
+    // when that fails).
+    void           openJoining(model::ConvRef conv);
     void           openThread(model::ConvRef conv, model::Ts root);
     void           closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):
@@ -297,8 +300,16 @@ public:
     // column hidden and the message area's loading ring (with its hints)
     // until the conversations arrive. On while signed in with none yet.
     bool waiting() const { return _waiting; }
-    // App-level plat events: tray, notification clicks, second instances.
+    // A link opened inside msga when a workspace can (link clicks, the URL
+    // handler, the tray): one a workspace resolves itself (openServiceLink),
+    // else a Slack one (openSlackLink). False leaves it to the browser.
+    bool openLink(const std::string &url);
+    // A Slack deep link or permalink.
     bool openSlackLink(const std::string &url);
+    // A link one of the workspaces resolves itself (Mattermost): true when
+    // one took it (opened once resolved, or an error shown).
+    bool openServiceLink(const std::string &url);
+    // App-level plat events: tray, notification clicks, second instances.
     void handleAppEvent(const plat::Event &e);
 
     Sidebar                    &sidebar() { return *_sidebar; }
@@ -383,6 +394,7 @@ private:
     std::string _pendingSlackLink;
     void        cancelMessageJump();
     uint64_t    _messageJump = 0;
+    uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
 #endif

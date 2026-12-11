@@ -45,8 +45,11 @@ std::string placeLabel(const Store &st, std::string_view convId) {
 // A message link's label: "Author in #channel", the author, the place, or
 // "message". The author is known only from a rich_text message_mention.
 std::string messageLinkLabel(const Store &st, const mrkdwn::MessageRef &ref) {
-    const std::string place = placeLabel(st, ref.conv);
-    model::UserRef    a =
+    // A channel this workspace doesn't have: as its service named it.
+    std::string place = placeLabel(st, ref.conv);
+    if (place.empty())
+        place = ref.place;
+    model::UserRef a =
         ref.author.empty() ? st.linkedAuthor(ref.conv, ref.ts) : st.findUser(ref.author);
     const std::string who =
         a != model::kNoUser && !st.user(a).placeholder ? std::string(st.user(a).label()) : "";
@@ -454,7 +457,7 @@ void activateTarget(
         const model::ConvRef     c      = ctx.store().findConversation(ref.conv);
         const model::Ts          thread = model::parseTs(ref.threadTs);
         if (!ref.host.empty()) {
-            if (ctx.openSlackLink) {
+            if (ctx.openLink) {
                 openLink(ctx, mrkdwn::messagePermalink(ref), w, at);
                 break;
             }
@@ -838,7 +841,7 @@ void copyAddress(Context &ctx, const std::string &url, ui::Window *w, ui::PointF
 
 void openLink(Context &ctx, const std::string &url, ui::Window *w, ui::PointF at) {
     if (url.size() <= 7 || !str::iequals(std::string_view(url).substr(0, 7), "mailto:")) {
-        if (ctx.openSlackLink && ctx.openSlackLink(url))
+        if (ctx.openLink && ctx.openLink(url))
             return;
         if (ctx.openUrl)
             ctx.openUrl(url);

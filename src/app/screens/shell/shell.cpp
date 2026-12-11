@@ -902,7 +902,7 @@ Shell::Shell(
     ctx.quickReactions   = [this] { return quickReactions(); };
     ctx.openProfile      = [this](model::UserRef u) { showProfile(u); };
     ctx.openUrl          = [this](const std::string &url) { _ctx.app.platform().openUrl(url); };
-    ctx.openSlackLink    = [this](const std::string &url) { return openSlackLink(url); };
+    ctx.openLink         = [this](const std::string &url) { return openLink(url); };
     // A channel we never joined is joined first.
     ctx.openMessage      = [this](ConvRef c, Ts ts, Ts thread) {
         const model::Conversation *cv =
@@ -2668,6 +2668,52 @@ void Shell::buildScheduledPage(View *stack) {
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
 }
 
+bool Shell::openServiceLink(const std::string &url) {
+    // A link into a workspace whose backend knows its own links (a
+    // Mattermost server's, by its host and team): resolved there, then
+    // opened in that workspace. Dropped once another link was opened or the
+    // user went elsewhere meanwhile.
+    const uint64_t    request = ++_serviceLink;
+    const ConvRef     from    = _current;
+    const std::string fromKey = _activeKey;
+    for (const auto &r : _running) {
+        if (r->key.starts_with("slack:") || !r->live || !r->backend)
+            continue;
+        const std::string  key   = r->key;
+        std::weak_ptr<int> alive = _agentAlive;
+        const bool         mine  = r->backend->resolveLink(
+            url,
+            [this, alive, key, request, from, fromKey](
+                model::Backend::LinkTarget t, const std::string &err
+            ) {
+                if (alive.expired() || request != _serviceLink || _current != from ||
+                    _activeKey != fromKey)
+                    return;
+                Running *run = findRunning(key);
+                if (!run || err == "cancelled") // the workspace went away
+                    return;
+                if (!err.empty() || t.conv == kNoConv) {
+                    showError(tr("That message or channel isn't available here."));
+                    return;
+                }
+                if (!showWorkspaceOf(run->store))
+                    return;
+                if (t.ts)
+                    _ctx.openMessage(t.conv, t.ts, t.thread); // joins first if need be
+                else
+                    openJoining(t.conv);
+            }
+        );
+        if (mine)
+            return true;
+    }
+    return false;
+}
+
+bool Shell::openLink(const std::string &url) {
+    return openServiceLink(url) || openSlackLink(url);
+}
+
 bool Shell::openSlackLink(const std::string &url) {
     using Kind                      = SlackDeepLink::Kind;
     const SlackDeepLink link        = parseSlackDeepLink(url);
@@ -4280,6 +4326,24 @@ void Shell::renameConversation(ConvRef c) {
     showRenameDialog(_ctx, _win, c);
 }
 
+void Shell::openJoining(ConvRef c) {
+    // Already a member: just open it (even if the sidebar hides it).
+    if (c >= _ctx.store().conversationCount() || _ctx.store().conversation(c).member ||
+        _ctx.store().conversation(c).isDirect()) {
+        open(c);
+        return;
+    }
+    std::weak_ptr<int> alive = _agentAlive;
+    _ctx.backend().joinChannel(c, [this, alive](ConvRef joined, const std::string &err) {
+        if (alive.expired())
+            return;
+        if (joined == kNoConv)
+            showError(err);
+        else
+            open(joined);
+    });
+}
+
 void Shell::openBrowseDialog(int tab) {
     std::weak_ptr<int> alive = _agentAlive;
     showFindChannel(
@@ -4287,21 +4351,7 @@ void Shell::openBrowseDialog(int tab) {
         _win,
         _avatars,
         tab,
-        [this, alive](ConvRef c) {
-            // Already a member: just open it (even if the sidebar hides it).
-            if (_ctx.store().conversation(c).member) {
-                open(c);
-                return;
-            }
-            _ctx.backend().joinChannel(c, [this, alive](ConvRef joined, const std::string &err) {
-                if (alive.expired())
-                    return;
-                if (joined == kNoConv)
-                    showError(err);
-                else
-                    open(joined);
-            });
-        },
+        [this](ConvRef c) { openJoining(c); },
         [this](model::UserRef u) {
             // The DM, created by conversations.open if never messaged.
             _ctx.backend().openDm(u, opener());

@@ -693,6 +693,28 @@ public:
             done(m != nullptr, m ? m->clone() : Message());
     }
 
+    // ── Links ───────────────────────────────────────────────────────────────
+    // A message's link as this service's own apps open it (Copy link,
+    // sharing). Default: the Store's, Slack's shape.
+    virtual std::string messageLink(ConvRef conv, Ts ts, Ts thread) const {
+        return _store.permalink(conv, ts, thread);
+    }
+    // Where a link into this workspace leads: a channel (ts 0), or a message
+    // and its thread's root (0: not a reply). False, `done` never called,
+    // when the URL isn't one of this workspace's; else `done` once, with an
+    // error when it can't be found. Default: none are (Slack's links go
+    // through the shell's own parser).
+    struct LinkTarget {
+        ConvRef conv = kNoConv;
+        Ts      ts = 0, thread = 0;
+    };
+    using LinkDone = prim::Fn<void(LinkTarget, const std::string &error)>;
+    virtual bool resolveLink(const std::string &url, LinkDone done) {
+        (void)url;
+        (void)done;
+        return false;
+    }
+
     // ── Agent thread links ──────────────────────────────────────────────────
     // A thread of this workspace answered by an agent session of another
     // (the links module): posting into it as the user, reading it, watching

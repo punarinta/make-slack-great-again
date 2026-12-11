@@ -1862,7 +1862,11 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         top->add<ui::Label>(base::formatTime(model::tsSecs(a.ts)), Font::Small, C::TextFaint)
             ->style()
             .margins(8, 0, 0, 0);
-    if (const std::string place = placeLabel(ctx.store, a.channel); !place.empty()) {
+    // A channel this workspace doesn't have: as the service named it.
+    std::string place = placeLabel(ctx.store, a.channel);
+    if (place.empty())
+        place = a.place;
+    if (!place.empty()) {
         // A thread reply opens in its thread (Slack's from_url has its thread_ts).
         const mrkdwn::MessageRef ref    = mrkdwn::parseMessageLink(a.link);
         const Ts                 thread = ref.conv == a.channel ? model::parseTs(ref.threadTs) : 0;
@@ -1872,8 +1876,10 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         // Kind::Link targets already get that for free (RichLabel::hoverLink).
         // The permalink rides the target too, so a right click offers it
         // ("Open link" / "Copy link address") like any other link.
-        const std::string permalink = mrkdwn::messagePermalink(ref);
-        auto             *posted    = lines->add<RichLabel>(ctx, this);
+        // Another service's link (a Mattermost …/pl/<post id>) is its own.
+        const std::string permalink =
+            ref.valid() ? mrkdwn::messagePermalink(ref) : std::string(a.link);
+        auto *posted = lines->add<RichLabel>(ctx, this);
         posted->setContent(
             styled(arg(tr("Posted in %1"), place), Font::Small, C::TextMuted, 1),
             {{mrkdwn::Kind::Link, permalink}},
@@ -1881,7 +1887,7 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         );
         posted->onLink = [this, channel = a.channel, ts = a.ts, thread, permalink](uint32_t) {
             Context &ctx = _list.ctx();
-            if (!permalink.empty() && ctx.openSlackLink) {
+            if (!permalink.empty() && ctx.openLink) {
                 openLink(ctx, permalink, window(), {});
                 return;
             }

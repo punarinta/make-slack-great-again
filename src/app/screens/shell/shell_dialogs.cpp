@@ -364,7 +364,7 @@ contextFor(const screens::Context &base, model::Store &store, model::Backend &ba
         new screens::Context{base.app, store, backend, base.images, {}, {}, {}, {}, {}}
     );
     c->openUrl        = base.openUrl;
-    c->openSlackLink  = base.openSlackLink;
+    c->openLink       = base.openLink;
     c->profileHover   = base.profileHover;
     c->window         = base.window;
     c->linkPreviews   = base.linkPreviews;
@@ -564,7 +564,7 @@ private:
         // "Copy link to file" (the file's page, else its original).
         std::string url;
         if (_onlyFile.empty()) {
-            url = st.permalink(_conv, _ts, m->isReply() ? m->threadTs : 0);
+            url = _src->backend().messageLink(_conv, _ts, m->isReply() ? m->threadTs : 0);
         } else {
             url = screens::fileUrl(_onlyFile);
             for (const model::File &f : m->files())
