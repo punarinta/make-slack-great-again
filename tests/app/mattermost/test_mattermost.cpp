@@ -4,6 +4,7 @@
 #include "app/mattermost/api.h"
 #include "app/mattermost/backend.h"
 #include "app/mattermost/convert.h"
+#include "app/mrkdwn/mrkdwn.h"
 #include "app/model/store.h"
 #include "base/file.h"
 #include "base/json.h"
@@ -945,6 +946,23 @@ TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shar
     CHECK(a.ts == model::Ts(1700000000000) * 1000);
     CHECK(a.text.find("quoted") != std::string::npos);
     CHECK_STR(a.link, fakellm::server() + "/team/pl/q1");
+    // The link in the text: one message-link chip, as a Slack permalink's,
+    // naming the quoted post and opening it by Mattermost's own link.
+    const mrkdwn::Rich rich  = mrkdwn::parse(msgs[0].text);
+    int                chips = 0;
+    for (const mrkdwn::Entity &en : rich.entities) {
+        if (en.kind != mrkdwn::Kind::MessageLink)
+            continue;
+        ++chips;
+        const mrkdwn::MessageRef ref = mrkdwn::refFromToken(en.data);
+        CHECK(!ref.host.empty()); // a chip, not a plain link
+        CHECK_STR(ref.conv, "c2");
+        CHECK(model::parseTs(ref.ts) == a.ts);
+        CHECK_STR(ref.url, a.link);
+        CHECK_STR(mrkdwn::messagePermalink(ref), a.link);
+    }
+    CHECK(chips == 1);
+    CHECK(rich.text.find("https://chat.example.com/team/pl/q1") != std::string::npos);
 }
 
 #endif
