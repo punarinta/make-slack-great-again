@@ -1,0 +1,168 @@
+#include "app/screens/messages/add_emoji.h"
+
+#include "app/mrkdwn/emoji.h"
+#include "app/screens/common/file_dialogs.h"
+#include "app/screens/messages/image_cache.h"
+#include "base/file.h"
+#include "base/i18n.h"
+#include "base/str.h"
+
+#include <memory>
+#include <utility>
+
+namespace screens {
+
+using i18n::tr;
+using ui::C;
+
+namespace {
+
+constexpr size_t kMaxName = 64;
+
+bool nameChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+}
+
+// The service's refusal in words, where it is one people meet.
+std::string uploadError(const std::string &err) {
+    if (err == "file_unreadable")
+        return tr("That file can't be read.");
+    if (err == "error_name_taken" || err == "error_name_taken_i18n")
+        return tr("That name is already taken.");
+    if (err == "error_too_big" || err == "too_large" || err == "file_too_large")
+        return tr("That picture is too big for an emoji.");
+    if (err == "not_allowed" || err == "no_permission" || err == "restricted_action" ||
+        err == "error_no_permission")
+        return tr("You don't have permission to add emoji in this workspace.");
+    return i18n::arg(tr("Could not add the emoji: %1"), err);
+}
+
+class AddEmojiDialog final : public ui::Dialog {
+public:
+    AddEmojiDialog(Context &ctx, std::string path)
+        : ui::Dialog(tr("Add emoji"), 380, Scroll::Disabled), _ctx(ctx), _path(std::move(path)) {
+        ui::View *c = content();
+        c->style().spacing(8);
+        // The picture at the size reactions show it, and larger.
+        auto *row = c->add<ui::View>();
+        row->style().row().spacing(16).items(ui::Align::Center);
+        for (float size : {48.f, 22.f}) {
+            auto *img = row->add<CachedImage>(ctx.images, _path);
+            img->setAnimated(true);
+            img->setPlaceholder(C::None);
+            img->style().size(size, size).noShrink();
+        }
+        auto *hint = row->add<ui::Label>(
+            tr("How it will look in messages and reactions."), ui::Font::Small, C::FormTextMuted
+        );
+        hint->style().flex(1);
+        _name = c->add<ui::TextField>(tr("name"), ui::TextField::Size::Normal);
+        _name->setPrefix(":");
+        _name->setText(emojiNameFromFile(_path));
+        _name->edit().onChange = [this] { check(); };
+        _status                = c->add<ui::Label>("", ui::Font::Small, C::FormTextMuted);
+        _status->setVisible(false);
+        _upload = makeButton(tr("Upload"), ui::Button::Kind::Primary);
+        addButtonRow(_upload, makeButton(tr("Cancel"), ui::Button::Kind::Secondary));
+        _upload->onClick = [this] { upload(); };
+        check();
+    }
+
+    ui::TextField *nameField() const { return _name; }
+
+private:
+    void status(std::string text, bool error) {
+        _status->setText(std::move(text));
+        _status->setColor(error ? C::FormError : C::FormTextMuted);
+        _status->setVisible(!_status->text().empty());
+        invalidateLayout();
+    }
+    // The name as it stands: Upload only while it can be one.
+    void check() {
+        const std::string problem = emojiNameProblem(_ctx.store(), _name->text());
+        _upload->setEnabled(problem.empty() && !_busy);
+        status(_name->text().empty() ? std::string() : problem, true);
+    }
+    void upload() {
+        const std::string name = _name->text();
+        if (_busy || !emojiNameProblem(_ctx.store(), name).empty())
+            return;
+        _busy = true;
+        _upload->setEnabled(false);
+        status(tr("Uploading\xE2\x80\xA6"), false);
+        std::weak_ptr<char> alive = _alive;
+        _ctx.backend().addEmoji(name, _path, [this, alive](bool ok, const std::string &err) {
+            if (alive.expired())
+                return;
+            _busy = false;
+            if (ok) {
+                close();
+                return;
+            }
+            status(uploadError(err), true);
+            _upload->setEnabled(true);
+        });
+    }
+
+    Context              &_ctx;
+    std::string           _path;
+    ui::TextField        *_name   = nullptr;
+    ui::Label            *_status = nullptr;
+    ui::Button           *_upload = nullptr;
+    bool                  _busy   = false;
+    std::shared_ptr<char> _alive  = std::make_shared<char>();
+};
+
+} // namespace
+
+std::string emojiNameProblem(const model::Store &st, std::string_view name) {
+    if (name.empty())
+        return tr("Give it a name.");
+    if (name.size() > kMaxName)
+        return tr("That name is too long (64 characters at most).");
+    for (char ch : name)
+        if (!nameChar(ch))
+            return tr("Use lowercase letters, numbers, \"-\" and \"_\" only.");
+    if (st.customEmoji().count(std::string(name)) || !emoji::toUnicode(name).empty())
+        return tr("That name is already taken.");
+    return {};
+}
+
+std::string emojiNameFromFile(std::string_view path) {
+    std::string_view base = file::baseName(path);
+    if (const size_t dot = base.rfind('.'); dot != std::string_view::npos && dot > 0)
+        base = base.substr(0, dot);
+    std::string out;
+    for (char ch : base) {
+        if (ch >= 'A' && ch <= 'Z')
+            ch = char(ch - 'A' + 'a');
+        else if (ch == ' ')
+            ch = '-';
+        if (nameChar(ch) && out.size() < kMaxName)
+            out += ch;
+    }
+    return out;
+}
+
+ui::Popup *showAddEmojiDialog(Context &ctx, ui::Window &w, std::string path) {
+    auto *raw = static_cast<AddEmojiDialog *>(
+        w.showPopup(std::make_unique<AddEmojiDialog>(ctx, std::move(path)))
+    );
+    raw->nameField()->edit().focus();
+    raw->nameField()->edit().selectAll();
+    return raw;
+}
+
+void showAddEmoji(Context &ctx, ui::Window &w) {
+    plat::FileDialogDesc d;
+    d.mode          = plat::FileDialogDesc::Mode::Open;
+    d.title         = tr("Choose a picture for the emoji");
+    d.filters       = {{tr("Images"), {"*.png", "*.jpg", "*.jpeg", "*.gif"}}};
+    ui::Window *win = &w;
+    fileDialog(ctx, std::move(d), [&ctx, win](std::vector<std::string> paths) {
+        if (!paths.empty())
+            showAddEmojiDialog(ctx, *win, std::move(paths[0]));
+    });
+}
+
+} // namespace screens

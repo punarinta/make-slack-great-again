@@ -57,6 +57,8 @@ public:
     // Off: a pick is not added to "Frequently used" (a setting's choice
     // rather than a use).
     void               setRemembersPicks(bool on) { _remember = on; }
+    // "Add emoji" (null where the workspace can't take custom emoji; tests).
+    ui::Clickable     *addEmojiButton() const { return _addEmoji; }
     bool               onEvent(ui::Event &e) override;
 
 private:
@@ -71,6 +73,7 @@ private:
     EmojiGrid                   *_grid   = nullptr;
     std::vector<ui::Clickable *> _tabs;
     std::vector<int>             _tabSection;
+    ui::Clickable               *_addEmoji; // "Add emoji" (see addEmojiButton)
     // The workspace emoji names folded, by Store::customEmojiImages index,
     // for the search (rebuilt only when the workspace's set changes).
     std::vector<std::string>     _customFolded;

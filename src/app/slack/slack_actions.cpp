@@ -1177,6 +1177,31 @@ struct SlackBackend::Write {
         });
     }
 
+    // emoji.add with a multipart body built off the UI thread (mode=data:
+    // the picture itself). Slack sends no event for it on the connections
+    // msga keeps, so the list is read again on success.
+    void emojiAdd(std::string body, std::string contentType, Done done) {
+        net::Request req;
+        req.method    = "POST";
+        req.url       = apiBase(b._auth).append("emoji.add");
+        req.timeoutMs = kUploadTimeoutMs;
+        req.body      = std::move(body);
+        req.headers.push_back({"Content-Type", std::move(contentType)});
+        addAuthHeaders(req.headers, b._auth);
+        raw(std::move(req), [this, done = std::move(done)](net::Response r) {
+            json::Document    doc;
+            const std::string err = parseApiResponse(std::move(r), &doc);
+            if (err == "cancelled")
+                return;
+            if (err.empty())
+                b.reloadEmoji();
+            else
+                LOG_WARN("slack", "emoji.add: %s", err.c_str());
+            if (done)
+                done(err.empty(), err);
+        });
+    }
+
     // users.profile.set with a JSON profile; `apply` patches my User on success.
     void setProfile(const json::Writer &profile, prim::Fn<void(model::User &)> apply, Done done) {
         b.api(
@@ -2174,6 +2199,56 @@ void SlackBackend::setPhoto(std::string path, Done done) {
                 return;
             }
             _write->photo(
+                std::move(*body),
+                net::Multipart(std::string(kBoundary)).contentType(),
+                std::move(done)
+            );
+        }
+    );
+}
+
+// ── Custom emoji ────────────────────────────────────────────────────────────
+
+model::Backend::EmojiUpload SlackBackend::emojiUpload() const {
+    EmojiUpload u;
+    u.shown = true;
+    if (!_creds.sessionAuth())
+        u.blocked = i18n::tr(
+            "Slack doesn't let apps add emoji. Sign in to this workspace with "
+            "your browser to add one here."
+        );
+    return u;
+}
+
+void SlackBackend::addEmoji(std::string name, std::string path, Done done) {
+    // The file is read and the body built on a worker, as setPhoto's.
+    static constexpr std::string_view kBoundary = "msga-emoji-3b9e71d4c0a6";
+    auto                              body      = std::make_shared<std::string>();
+    auto                              ok        = std::make_shared<bool>(false);
+    model::runInBackground(
+        _app,
+        [path = std::move(path), name = std::move(name), body, ok] {
+            std::string data;
+            if (!file::readAll(path, &data))
+                return;
+            const std::string_view file = file::baseName(path);
+            net::Multipart         form{std::string(kBoundary)};
+            form.reserve(data.size() + 512);
+            form.field("mode", "data");
+            form.field("name", name);
+            form.file("image", file, mime::fromNameOr(file), data);
+            *body = form.body();
+            *ok   = true;
+        },
+        [this, alive = _alive, body, ok, done = std::move(done)]() mutable {
+            if (!*alive)
+                return;
+            if (!*ok) {
+                if (done)
+                    done(false, "file_unreadable");
+                return;
+            }
+            _write->emojiAdd(
                 std::move(*body),
                 net::Multipart(std::string(kBoundary)).contentType(),
                 std::move(done)

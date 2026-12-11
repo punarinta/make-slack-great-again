@@ -1,6 +1,7 @@
 #include "app/screens/messages/emoji_picker.h"
 
 #include "app/mrkdwn/emoji.h"
+#include "app/screens/messages/add_emoji.h"
 #include "app/screens/common/icon_button.h"
 #include "app/screens/common/service_mark.h"
 #include "app/screens/messages/image_cache.h"
@@ -338,7 +339,8 @@ gfx::Icon EmojiPicker::tabIcon(size_t i) const {
     return static_cast<const CatTab *>(_tabs[i])->icon();
 }
 
-EmojiPicker::EmojiPicker(Context &ctx, Pick onPick) : _ctx(ctx), _onPick(std::move(onPick)) {
+EmojiPicker::EmojiPicker(Context &ctx, Pick onPick)
+    : _ctx(ctx), _onPick(std::move(onPick)), _addEmoji(nullptr) {
     setCard(false);
     setBackground(C::FormBg, 8);
     setBorder(C::FormDividerStrong);
@@ -363,6 +365,26 @@ EmojiPicker::EmojiPicker(Context &ctx, Pick onPick) : _ctx(ctx), _onPick(std::mo
     // button while choosing.
     auto *bottom      = add<View>();
     bottom->style().row().padding(2, 0).spacing(2).items(Align::Center).noShrink();
+    // Left: "Add emoji", where the workspace can take one (greyed out with
+    // the reason when it can't: Slack signed in by OAuth, a server with
+    // custom emoji turned off). The picker gives way to the file chooser.
+    if (const Backend::EmojiUpload up = ctx.backend().emojiUpload(); up.shown) {
+        auto *add = bottom->add<Clickable>();
+        add->setLook({C::None, C::FormHighlight, C::FormHighlight, C::FormHighlightStrong, 4});
+        add->style().row().padding(6, 3).spacing(4).items(Align::Center);
+        add->add<IconView>(Icon::Plus, 14, C::FormTextMuted)->setHitTransparent(true);
+        add->add<Label>(tr("Add emoji"), Font::Caption, C::FormTextMuted)->setHitTransparent(true);
+        add->setTooltip(up.blocked.empty() ? std::string(tr("Add a custom emoji")) : up.blocked);
+        add->setEnabled(up.blocked.empty());
+        add->onClick = [this] {
+            ui::Window *w = window();
+            Context    &c = _ctx;
+            close();
+            if (w)
+                showAddEmoji(c, *w);
+        };
+        _addEmoji = add;
+    }
     bottom->add<View>()->style().flex(1);
     _toneRow = bottom->add<View>();
     _toneRow->style().row().spacing(2);
