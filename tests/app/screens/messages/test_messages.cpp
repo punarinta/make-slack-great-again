@@ -2247,11 +2247,13 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     e.list->showConversation(addConv(e.store, std::move(ms)));
     pump(8);
     const Ts ts     = t0 * 1000000;
-    // The viewer's children: the bar, then its picture layers.
+    // The viewer's children: the bar, its picture layers, then Previous /
+    // Next (this message has two pictures).
     auto     images = [](ui::View *v) {
         std::vector<CachedImage *> out;
         for (size_t i = 1; i < v->childCount(); ++i)
-            out.push_back(static_cast<CachedImage *>(v->child(i)));
+            if (v->child(i)->tooltip() != "Previous" && v->child(i)->tooltip() != "Next")
+                out.push_back(static_cast<CachedImage *>(v->child(i)));
         return out;
     };
     e.list->openFileViewer(ts, gif.path);
@@ -2332,6 +2334,85 @@ TEST("actions: an uploaded GIF plays inline by its type, its URL with no .gif") 
         REQUIRE(still > 0);
         CHECK(held("image/gif", files) > still);
     }
+}
+
+TEST("actions: the viewer goes through a message's pictures, looping, by button and arrow key") {
+    Env           e(false);
+    const int64_t t0 = sameDayStart(3600);
+    // Two pictures and a file with no preview between them (skipped).
+    model::File   a;
+    a.id     = "FA";
+    a.name   = "alex.png";
+    a.mime   = "image/png";
+    a.path   = asset("avatars/alex.png");
+    a.width  = 256;
+    a.height = 256;
+    model::File zip;
+    zip.id             = "FZ";
+    zip.name           = "notes.zip";
+    zip.mime           = "application/zip";
+    zip.path           = "/files/FZ";
+    model::File b      = a;
+    b.id               = "FB";
+    b.name             = "mira.png";
+    b.path             = asset("avatars/mira.png");
+    model::File c      = a;
+    c.id               = "FC";
+    c.name             = "deploybot.png";
+    c.path             = asset("avatars/deploybot.png");
+    model::Message m   = msg(0, t0, "pics");
+    m.extras().files   = {a, zip, b};
+    model::Message one = msg(0, t0 + 60, "one pic");
+    one.extras().files = {c};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    ms.push_back(std::move(one));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts ts        = t0 * 1000000;
+    auto     shownPath = [&]() -> std::string {
+        ui::Popup *v = e.win->topPopup();
+        return v && v->childCount() > 1 ? static_cast<CachedImage *>(v->child(1))->path() : "";
+    };
+    auto click = [&](const char *tip) {
+        ui::View *btn = findByTooltip(e.win->topPopup(), tip);
+        REQUIRE(btn != nullptr);
+        static_cast<ui::Clickable *>(btn)->activate();
+        pump(2);
+    };
+    auto key = [&](plat::Key k) {
+        auto *h = app().platform().testHooks();
+        h->injectKey(e.win->native(), k, true);
+        h->injectKey(e.win->native(), k, false);
+        pump(2);
+    };
+    e.list->openFileViewer(ts, a.path);
+    pump(2);
+    REQUIRE(e.win->topPopup() != nullptr);
+    CHECK_STR(shownPath(), a.path);
+    click("Next");
+    CHECK_STR(shownPath(), b.path); // the zip has no picture to show
+    click("Next");
+    CHECK_STR(shownPath(), a.path); // looped round
+    click("Previous");
+    CHECK_STR(shownPath(), b.path); // and back the other way
+    key(plat::Key::Left);
+    CHECK_STR(shownPath(), a.path);
+    key(plat::Key::Right);
+    CHECK_STR(shownPath(), b.path);
+    // One viewer at a time: each step replaced the last.
+    e.win->topPopup()->close();
+    pump(2);
+    CHECK(e.win->topPopup() == nullptr);
+    // A message with one picture has nothing to go through.
+    e.list->openFileViewer(ts + 60 * 1000000, c.path);
+    pump(2);
+    REQUIRE(e.win->topPopup() != nullptr);
+    CHECK(findByTooltip(e.win->topPopup(), "Next") == nullptr);
+    key(plat::Key::Right);
+    CHECK_STR(shownPath(), c.path);
+    e.win->topPopup()->close();
+    pump(2);
 }
 
 TEST("actions: a remote CSV's Preview downloads it to a temporary file, removed once read") {
