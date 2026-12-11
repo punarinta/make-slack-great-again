@@ -2228,8 +2228,20 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     still.id          = "FSTILL";
     still.path        = asset("avatars/mira.png");
     still.original    = asset("gifs/bouncing-ball.gif");
-    model::Message m  = msg(0, t0, "look");
-    m.extras().files  = {gif, still};
+    // Mattermost's GIF: one URL, the file itself, with no .gif to go by.
+    model::File bare  = gif;
+    bare.id           = "FBARE";
+    bare.path         = "/api/v4/files/FBARE";
+    bare.original.clear();
+    // Mattermost's WebP: a still preview over the file, neither with an
+    // extension; the file is typed a WebP and plays.
+    model::File webp = gif;
+    webp.id          = "FWEBP";
+    webp.mime        = "image/webp";
+    webp.path        = "/api/v4/files/FWEBP/preview";
+    webp.original    = "/api/v4/files/FWEBP";
+    model::Message m = msg(0, t0, "look");
+    m.extras().files = {gif, still, bare, webp};
     std::vector<model::Message> ms;
     ms.push_back(std::move(m));
     e.list->showConversation(addConv(e.store, std::move(ms)));
@@ -2263,6 +2275,63 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     CHECK(shown[1]->animated());
     viewer->close();
     pump(2);
+    e.list->openFileViewer(ts, bare.path);
+    pump(2);
+    viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    shown = images(viewer);
+    REQUIRE(shown.size() == 1);
+    CHECK_STR(shown[0]->path(), bare.path);
+    CHECK(shown[0]->animated());
+    viewer->close();
+    pump(2);
+    e.list->openFileViewer(ts, webp.path);
+    pump(2);
+    viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    shown = images(viewer);
+    REQUIRE(shown.size() == 2);
+    CHECK_FALSE(shown[0]->animated());
+    CHECK_STR(shown[1]->path(), webp.original);
+    CHECK(shown[1]->animated());
+    viewer->close();
+    pump(2);
+}
+
+TEST("actions: an uploaded GIF plays inline by its type, its URL with no .gif") {
+    // Mattermost's shape: the file at /api/v4/files/{id}, no extension. The
+    // same bytes typed a GIF play (every frame held), typed a PNG don't.
+    const std::string dir = base::test::makeTempDir("msga-upload-gif");
+    std::string       bytes;
+    REQUIRE(file::readAll(asset("gifs/bouncing-ball.gif"), &bytes));
+    const std::string upload = dir + "/FGIF";
+    REQUIRE(file::writeAtomic(upload, bytes));
+    const auto held = [&](const char *mime, int files) {
+        Env           e(false);
+        const int64_t t0 = sameDayStart(3600);
+        model::File   f;
+        f.id             = "FGIF";
+        f.name           = "C2567F6B-73145.gif";
+        f.mime           = mime;
+        f.path           = upload;
+        f.width          = 240;
+        f.height         = 160;
+        model::Message m = msg(0, t0, "look");
+        for (int i = 0; i < files; ++i) // two or more: the gallery's tiles
+            m.extras().files.push_back(f);
+        std::vector<model::Message> ms;
+        ms.push_back(std::move(m));
+        e.list->showConversation(addConv(e.store, std::move(ms)));
+        pump(8);
+        CHECK(until([&] { return e.images.pending() == 0; }));
+        pump(2);
+        return e.images.bytes();
+    };
+    for (int files : {1, 2}) {
+        const size_t still = held("image/png", files);
+        REQUIRE(still > 0);
+        CHECK(held("image/gif", files) > still);
+    }
 }
 
 TEST("actions: a remote CSV's Preview downloads it to a temporary file, removed once read") {

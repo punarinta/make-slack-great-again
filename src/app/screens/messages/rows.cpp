@@ -1642,7 +1642,8 @@ ui::View *MessageRow::addThumb(
     int                maxW,
     int                maxH,
     float              gapAbove,
-    bool               file
+    bool               file,
+    bool               animated
 ) {
     Context          &ctx = _list.ctx();
     // Issue #170: a GIF from Slack's picker is GIPHY's .webp.
@@ -1653,7 +1654,7 @@ ui::View *MessageRow::addThumb(
     const float s = std::min({1.f, float(maxW) / tw, float(maxH) / th});
     tw            = std::floor(tw * s);
     th            = std::floor(th * s);
-    auto *img     = col->add<Thumb>(_list, src, w, h, tw, th, isGifPath(src), _ts, file);
+    auto *img = col->add<Thumb>(_list, src, w, h, tw, th, isGifPath(src) || animated, _ts, file);
     img->style().alignSelf(Align::Start).margins(0, gapAbove, 0, 2);
     return img;
 }
@@ -1670,7 +1671,7 @@ void MessageRow::buildGallery(ui::View *col, const std::vector<const model::File
             f->height,
             Gallery::kTileH,
             Gallery::kTileH,
-            isGifPath(src),
+            isGifPath(src) || f->isAnimatable(),
             ts,
             true
         );
@@ -1698,7 +1699,15 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
         name->style().height(14).margins(0, 6, 0, 0);
         name->setLineHeight(1.0f);
         auto             *img  = static_cast<Thumb *>(addThumb(
-            col, f.isImage() ? f.path : f.thumb, f.width, f.height, kImgMaxW, kImgMaxH, 0, true
+            col,
+            f.isImage() ? f.path : f.thumb,
+            f.width,
+            f.height,
+            kImgMaxW,
+            kImgMaxH,
+            0,
+            true,
+            f.isAnimatable()
         ));
         const Ts          msg  = _ts;
         const std::string path = f.path;

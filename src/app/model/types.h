@@ -121,6 +121,9 @@ struct File {
     int64_t     durationMs = 0;        // audio / video
 
     bool isImage() const { return mime.compare(0, 6, "image/") == 0 && width > 0; }
+    // A GIF or WebP by its type: a backend's file URL (Mattermost's
+    // /api/v4/files/{id}) may have no extension to go by.
+    bool isAnimatable() const { return isImage() && (mime == "image/gif" || mime == "image/webp"); }
     bool isAudio() const { return mime.compare(0, 6, "audio/") == 0 || subtype == "slack_audio"; }
     bool isPdf() const { return mime == "application/pdf"; }
     // A picture to show inline (an image, a PDF's page).

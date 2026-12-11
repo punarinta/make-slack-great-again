@@ -209,7 +209,6 @@ public:
         _thumb = add<CachedImage>(ctx.images, shown, ImageCache::Shape::Square);
         _thumb->setPlaceholder(C::None);
         _thumb->setLoadingText(tr("Loading image\xE2\x80\xA6"), C::OnDarkDim);
-        _thumb->setAnimated(isGifPath(shown));
         // A GIF shown as a GIF already is the full picture (Slack gives a GIF
         // no thumbnail: url_private is the upload): another copy over it
         // would only download it again.
@@ -218,8 +217,11 @@ public:
             _full = add<CachedImage>(ctx.images, f.source(), ImageCache::Shape::Square);
             _full->setPlaceholder(C::None);
             // Issue #201: over a still preview, the original plays.
-            _full->setAnimated(gif || isGifPath(f.source()));
+            _full->setAnimated(f.isAnimatable() || isGifPath(f.source()));
         }
+        // With no original over it, the picture is the file itself: a GIF
+        // plays by its type too (Mattermost's /api/v4/files/{id} has no .gif).
+        _thumb->setAnimated(isGifPath(shown) || (!_full && f.isAnimatable()));
         setFocusable(true);
     }
     void layout() override {
