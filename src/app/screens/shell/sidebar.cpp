@@ -686,8 +686,10 @@ public:
         }
         return draft;
     }
-    // The bell-off a muted conversation shows on the right, where its badge
-    // would be (a muted one has none): made the first time it is muted.
+    // The bell-off a muted conversation shows at the row's right end, the
+    // spot of the count badge (a DM's or mention's red count, a session's
+    // waiting answers, an "All new messages" channel's blue dot), which a
+    // muted one never gets: made the first time it is muted.
     IconView *makeMuted() {
         if (!muted) {
             muted = new IconView(gfx::Icon::BellOff, 12, C::SidebarTextMuted);
