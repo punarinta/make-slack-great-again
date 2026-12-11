@@ -414,6 +414,20 @@ EmojiPicker::EmojiPicker(Context &ctx, Pick onPick)
     };
     _skinBtn = skin;
     filter({});
+    // Custom emoji that change while it's open (one just added, a reload)
+    // show at once: the search, as typed, again.
+    _shownRev = ctx.store().customEmojiRevision();
+    _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &) {
+        const uint64_t rev = _ctx.store().customEmojiRevision();
+        if (rev == _shownRev)
+            return;
+        _shownRev = rev;
+        filter(str::trim(_search->text()));
+    });
+}
+
+EmojiPicker::~EmojiPicker() {
+    _ctx.store.unobserve(_observer);
 }
 
 View *EmojiPicker::addGlyph(View *parent, Context &ctx, const std::string &name, float size) {

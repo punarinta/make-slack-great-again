@@ -1193,12 +1193,18 @@ struct SlackBackend::Write {
             const std::string err = parseApiResponse(std::move(r), &doc);
             if (err == "cancelled")
                 return;
-            if (err.empty())
-                b.reloadEmoji();
-            else
+            if (!err.empty()) {
                 LOG_WARN("slack", "emoji.add: %s", err.c_str());
-            if (done)
-                done(err.empty(), err);
+                if (done)
+                    done(false, err);
+                return;
+            }
+            // Done once the new list is in, so the picker that comes back
+            // finds the emoji.
+            b.reloadEmoji([done] {
+                if (done)
+                    done(true, {});
+            });
         });
     }
 
