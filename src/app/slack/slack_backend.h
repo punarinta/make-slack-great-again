@@ -142,6 +142,11 @@ public:
     void loadMyProfile(prim::Fn<void(MyProfile)> done) override;
     void updateProfile(std::string name, std::string email, std::string phone, Done done) override;
     void setPhoto(std::string path, Done done) override;
+    // emoji.add: Slack's own clients' call, which takes a browser session's
+    // token (an app's OAuth token is refused), so the picker greys it out
+    // for an OAuth sign-in.
+    EmojiUpload emojiUpload() const override;
+    void        addEmoji(std::string name, std::string path, Done done) override;
     void
     sendBroadcast(model::ConvRef conv, std::string text, model::Ts threadTs, Done done) override;
     void scheduleMessage(
@@ -334,6 +339,7 @@ public:
     struct Flows; // slack_workflows.cpp
 
 private:
+    void          reloadEmoji(); // emoji.list again (slack_backend.cpp: Read lives there)
     static Flows *newFlows(SlackBackend &b); // slack_workflows.cpp
     static void   deleteFlows(Flows *f);
     // A frame of the presence link's for the workflows (RtmPresence::onWorkflow).

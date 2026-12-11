@@ -1595,6 +1595,10 @@ void SlackBackend::sweepInfo(
     );
 }
 
+void SlackBackend::reloadEmoji() {
+    _read->loadEmoji();
+}
+
 void SlackBackend::Read::loadEmoji() {
     call("emoji.list", {}, [this](const json::Document &doc, const std::string &err) {
         if (!err.empty()) {

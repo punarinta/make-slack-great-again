@@ -1039,6 +1039,52 @@ TEST("slack write: status, profile and photo") {
     );
 }
 
+TEST("slack write: emoji.add uploads a custom emoji, then the list is read again") {
+    if (!haveServer())
+        return;
+    Env e;
+    // A browser session can add one; an OAuth sign-in sees it greyed out.
+    CHECK(e.be->emojiUpload().shown);
+    CHECK(e.be->emojiUpload().blocked.empty());
+    {
+        slack::Credentials oauth;
+        oauth.token  = "xoxp-test";
+        oauth.teamId = "T1";
+        model::Store        st;
+        slack::SlackBackend app2(st, app(), e.client, oauth);
+        CHECK(app2.emojiUpload().shown);
+        CHECK_FALSE(app2.emojiUpload().blocked.empty());
+    }
+    const std::string pic = file::join(base::env("HOME"), "party.gif");
+    REQUIRE(file::writeAtomic(pic, "GIF89a not really"));
+    script("emoji.list", R"([{"ok":true,"emoji":{"party_cat":"https://emoji/party_cat.gif"}}])");
+    Result add;
+    e.be->addEmoji("party_cat", pic, add.cb());
+    REQUIRE(pumpUntil([&] { return add.called; }));
+    CHECK(add.ok);
+    // The list read again has it.
+    REQUIRE(pumpUntil([&] { return !e.store.emojiFor("party_cat").image.empty(); }));
+    Log         log;
+    json::Value sent = log.get("emoji.add");
+    CHECK_STR(sent["form"]["name"].str(), "party_cat");
+    CHECK_STR(sent["form"]["mode"].str(), "data");
+    CHECK_STR(sent["form"]["field"].str(), "image");
+    CHECK_STR(sent["form"]["filename"].str(), "party.gif");
+    CHECK_STR(sent["auth"].str(), "Bearer xoxc-test");
+    // Slack's refusal comes back as its own error.
+    script("emoji.add", R"([{"ok":false,"error":"error_name_taken"}])");
+    Result taken;
+    e.be->addEmoji("party_cat", pic, taken.cb());
+    REQUIRE(pumpUntil([&] { return taken.called; }));
+    CHECK_FALSE(taken.ok);
+    CHECK_STR(taken.err, "error_name_taken");
+    // A file that isn't there: no request at all.
+    Result missing;
+    e.be->addEmoji("ghost", "/no/such/file.png", missing.cb());
+    REQUIRE(pumpUntil([&] { return missing.called; }));
+    CHECK_STR(missing.err, "file_unreadable");
+}
+
 TEST("slack write: presence — away or auto, then the re-polled snapshot answers") {
     if (!haveServer())
         return;
