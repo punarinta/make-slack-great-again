@@ -42,32 +42,42 @@ std::string serverHost(std::string_view server) {
 }
 
 // The link to post `id` in mrkdwn `text` (<url>, <url|label> or a bare URL)
-// made `chip`'s, its label kept; the first one only, as the server quoted it.
+// made `chip`'s, its label kept; the first one outside code, as the server
+// quoted it.
 void chipPostLink(std::string &text, std::string_view id, const std::string &chip) {
     const std::string needle = str::concat({"/pl/", id});
-    const size_t      at     = text.find(needle);
-    if (at == std::string::npos)
+    const auto        word   = [](char c) { return std::isalnum(static_cast<unsigned char>(c)); };
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1)) {
+        size_t end = at + needle.size();
+        // Another, longer id; or inside `code` or a ``` block (an odd count
+        // of backticks before it).
+        if ((end < text.size() && word(text[end])) ||
+            std::count(text.begin(), text.begin() + std::ptrdiff_t(at), '`') % 2)
+            continue;
+        // The URL's own start: back to the space or '<' before it.
+        size_t start = at;
+        while (start > 0 && !std::isspace(static_cast<unsigned char>(text[start - 1])) &&
+               text[start - 1] != '<')
+            --start;
+        if (text.compare(start, 7, "http://") != 0 && text.compare(start, 8, "https://") != 0)
+            continue;
+        if (start > 0 && text[start - 1] == '<') {
+            // <url> or <url|label>: the whole construct (a query string too).
+            end = text.find_first_of("|>", end);
+            if (end == std::string::npos)
+                continue;
+            const size_t close = text.find('>', end);
+            if (close == std::string::npos)
+                continue;
+            const std::string label = text[end] == '|' ? text.substr(end + 1, close - end - 1)
+                                                       : text.substr(start, end - start);
+            text.replace(start - 1, close + 2 - start, str::concat({"<", chip, "|", label, ">"}));
+        } else {
+            // A bare URL ends at the id: what follows ("." or ")") is text.
+            const std::string url = text.substr(start, end - start);
+            text.replace(start, end - start, str::concat({"<", chip, "|", url, ">"}));
+        }
         return;
-    // The URL's own start: back to the space or '<' before it.
-    size_t start = at;
-    while (start > 0 && !std::isspace(static_cast<unsigned char>(text[start - 1])) &&
-           text[start - 1] != '<')
-        --start;
-    if (text.compare(start, 4, "http") != 0)
-        return;
-    size_t end = at + needle.size();
-    while (end < text.size() && !std::isspace(static_cast<unsigned char>(text[end])) &&
-           text[end] != '|' && text[end] != '>')
-        ++end;
-    const std::string url = text.substr(start, end - start);
-    if (start > 0 && text[start - 1] == '<') {
-        const size_t close = text.find('>', end);
-        if (close == std::string::npos)
-            return;
-        const std::string label = text[end] == '|' ? text.substr(end + 1, close - end - 1) : url;
-        text.replace(start - 1, close + 1 - (start - 1), str::concat({"<", chip, "|", label, ">"}));
-    } else {
-        text.replace(start, end - start, str::concat({"<", chip, "|", url, ">"}));
     }
 }
 

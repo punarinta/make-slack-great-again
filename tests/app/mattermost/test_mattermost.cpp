@@ -1021,7 +1021,7 @@ TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shar
     answer(
         "/api/v4/channels/c1/posts",
         R"json({"order":["p1","p2"],"posts":{"p1":{"id":"p1","channel_id":"c1","user_id":"U3",
-            "message":"see https://chat.example.com/team/pl/q1","create_at":1700000100000,
+            "message":"see `https://chat.example.com/team/pl/q1` or https://chat.example.com/team/pl/q1.","create_at":1700000100000,
             "metadata":{"embeds":[{"type":"permalink","url":"","data":{"post_id":"q1",
               "team_name":"team","channel_id":"c2","channel_display_name":"Random",
               "channel_type":"O","post":{"id":"q1","channel_id":"c2","user_id":"U2",
@@ -1074,6 +1074,12 @@ TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shar
     }
     CHECK(chips == 1);
     CHECK(rich.text.find("https://chat.example.com/team/pl/q1") != std::string::npos);
+    // The one in `code` stays as it is; the chip ends at the post's id.
+    CHECK(msgs[0].text.starts_with("see `https://chat.example.com/team/pl/q1` or <msga://"));
+    CHECK(rich.text.ends_with("/team/pl/q1."));
+    for (const mrkdwn::Entity &en : rich.entities)
+        if (en.kind == mrkdwn::Kind::MessageLink)
+            CHECK_STR(rich.text.substr(en.start, en.length), "https://chat.example.com/team/pl/q1");
     // A post of another team on the same server: its channel isn't this
     // team's, so the card and the chip name it as the server did.
     REQUIRE(msgs[1].attachments().size() == 1);
