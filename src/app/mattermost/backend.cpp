@@ -861,6 +861,34 @@ struct Backend::Impl {
             );
         });
     }
+    // The post of channel `chan` msga's older links named by its time `ts`
+    // (Store ts: create_at in µs, a same-millisecond one a µs later): the
+    // channel's posts read back from the newest, a page at a time, to it.
+    void linkPostAt(const std::string &chan, Ts ts, const std::string &before, LinkDone done) {
+        std::string path = str::concat({"/channels/", chan, "/posts?per_page=200"});
+        if (!before.empty())
+            path += "&before=" + before;
+        api("GET", path, {}, [this, chan, ts, done](json::Document &doc, const std::string &err) {
+            if (!err.empty())
+                return done({}, err);
+            const int64_t     ms    = ts / 1000;
+            const json::Value posts = doc.root()["posts"];
+            std::string       hit, oldest;
+            int64_t           oldestAt = 0;
+            for (json::Value id : doc.root()["order"]) { // newest first
+                const int64_t at = posts[id.str()]["create_at"].integer();
+                if (at == ms && (tsFor(own(id), at) == ts || hit.empty()))
+                    hit = own(id);
+                oldest   = own(id);
+                oldestAt = at;
+            }
+            if (!hit.empty())
+                return linkPost(hit, done); // its thread's root too
+            if (oldest.empty() || oldestAt < ms)
+                return done({}, "message_not_found");
+            linkPostAt(chan, ts, oldest, done);
+        });
+    }
 
     // The channel list joined with the memberships, into the Store at once:
     // one Roster emit, not one per channel (each one a sidebar rebuild).
@@ -3047,14 +3075,10 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
     if (!link.parse(url) || !server.parse(d.creds().server) || link.host != server.host ||
         link.port != server.port || (link.port == 0 && link.scheme != server.scheme))
         return false;
-    std::string_view       target = link.target;
-    const size_t           q      = target.find('?');
-    const std::string_view query =
-        q == std::string_view::npos ? std::string_view() : target.substr(q + 1);
-    std::string_view path = target.substr(0, q);
-    net::Url         base;
-    base.parse(d.creds().server); // a server under a path prefix: its own path first
-    std::string_view prefix = base.target;
+    std::string_view path   = link.target;
+    path                    = path.substr(0, path.find_first_of("?#"));
+    // A server under a path prefix: its own path first.
+    std::string_view prefix = server.target;
     if (prefix.ends_with('/'))
         prefix.remove_suffix(1);
     if (!path.starts_with(prefix))
@@ -3084,14 +3108,29 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
             slash == std::string_view::npos ? std::string_view() : path.substr(slash + 1);
         if (!postIdLike(chan))
             return false;
-        LinkTarget t;
-        t.conv = _store.findConversation(chan);
+        Ts ts = 0;
         if (p.size() == 17 && p.front() == 'p' &&
             std::all_of(p.begin() + 1, p.end(), [](char c) { return c >= '0' && c <= '9'; }))
-            t.ts = model::Ts(std::stoll(std::string(p.substr(1))));
-        const std::string thread = net::queryValue(query, "thread_ts");
-        t.thread                 = thread.empty() ? 0 : model::parseTs(thread);
-        answer(t, t.conv == kNoConv ? "channel_not_found" : "");
+            ts = model::Ts(std::stoll(std::string(p.substr(1))));
+        d.linkChannel(std::string(chan), [this, ts, answer](ConvRef c, const std::string &err) {
+            if (c == kNoConv)
+                return answer({}, err);
+            if (!ts) {
+                LinkTarget t;
+                t.conv = c;
+                return answer(t, {});
+            }
+            if (const model::Message *m = _store.findMessage(c, ts)) { // loaded: no request
+                LinkTarget t;
+                t.conv   = c;
+                t.ts     = ts;
+                t.thread = m->isReply() ? m->threadTs : 0;
+                return answer(t, {});
+            }
+            if (const std::string &id = _impl->postId(ts); !id.empty())
+                return _impl->linkPost(id, answer); // its thread's root too
+            _impl->linkPostAt(_store.conversation(c).id, ts, {}, answer);
+        });
         return true;
     }
     // …/channels/<name>: the channel by its URL name (a-z, 0-9, '-', '_').

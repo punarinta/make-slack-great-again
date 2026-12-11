@@ -994,7 +994,18 @@ TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's o
     CHECK(ch.err.empty());
     CHECK(ch.t.conv == c);
     CHECK(ch.t.ts == 0);
-    // msga's older, Slack-shaped links to the same server.
+    // msga's older, Slack-shaped links to the same server: a post whose id
+    // msga knows (resolved above), fetched for its thread.
+    answer(
+        "/api/v4/posts/" + post,
+        str::concat(
+            {R"({"id":")",
+             post,
+             R"(","channel_id":")",
+             chan,
+             R"(","create_at":1700000000000,"root_id":""})"}
+        )
+    );
     Got old;
     REQUIRE(resolve(base + "archives/" + chan + "/p1700000000000000", old));
     CHECK(old.t.conv == c);
@@ -1069,6 +1080,72 @@ TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's o
     CHECK(!priv.err.empty());
     CHECK(priv.t.conv == model::kNoConv);
     CHECK(e.store.findConversation(secret) == model::kNoConv);
+
+    // An older msga link to a post never loaded: the channel's posts read
+    // back from the newest, a page at a time, to the one of its time; a
+    // reply opens in its thread.
+    const std::string oldReply = std::string(25, 'o') + "1", oldRoot = std::string(25, 'o') + "2";
+    answer(
+        "/api/v4/channels/" + chan + "/posts",
+        str::concat(
+            {R"({"order":["n1"],"posts":{"n1":{"id":"n1","channel_id":")",
+             chan,
+             R"(","create_at":1690000900000}}})"}
+        )
+    );
+    answer(
+        "/api/v4/channels/" + chan + "/posts",
+        str::concat(
+            {R"({"order":[")",
+             oldReply,
+             R"(","n2"],"posts":{")",
+             oldReply,
+             R"(":{"id":")",
+             oldReply,
+             R"(","channel_id":")",
+             chan,
+             R"(","create_at":1690000000000},"n2":{"id":"n2","channel_id":")",
+             chan,
+             R"(","create_at":1680000000000}}})"}
+        )
+    );
+    answer(
+        "/api/v4/posts/" + oldReply,
+        str::concat(
+            {R"({"id":")",
+             oldReply,
+             R"(","channel_id":")",
+             chan,
+             R"(","create_at":1690000000000,"root_id":")",
+             oldRoot,
+             R"("})"}
+        )
+    );
+    answer(
+        "/api/v4/posts/" + oldRoot,
+        str::concat(
+            {R"({"id":")", oldRoot, R"(","channel_id":")", chan, R"(","create_at":1689999000000})"}
+        )
+    );
+    Got older;
+    REQUIRE(resolve(base + "archives/" + chan + "/p1690000000000000", older));
+    CHECK(older.err.empty());
+    CHECK(older.t.conv == c);
+    CHECK(older.t.ts == model::Ts(1690000000000000));
+    CHECK(older.t.thread == model::Ts(1689999000000000));
+    CHECK_STR(e.be->messageLink(c, older.t.ts, older.t.thread), base + "pl/" + oldReply);
+    // One the channel doesn't have (read back past its time): not found.
+    answer(
+        "/api/v4/channels/" + chan + "/posts",
+        str::concat(
+            {R"({"order":["n3"],"posts":{"n3":{"id":"n3","channel_id":")",
+             chan,
+             R"(","create_at":1600000000000}}})"}
+        )
+    );
+    Got missing;
+    REQUIRE(resolve(base + "archives/" + chan + "/p1650000000000000", missing));
+    CHECK(!missing.err.empty());
 }
 
 TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shared-message card") {
