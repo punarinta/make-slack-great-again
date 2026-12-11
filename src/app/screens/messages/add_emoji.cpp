@@ -56,9 +56,10 @@ public:
             tr("How it will look in messages and reactions."), ui::Font::Small, C::FormTextMuted
         );
         hint->style().flex(1);
-        _name = c->add<ui::TextField>(tr("name"), ui::TextField::Size::Normal);
-        _name->setPrefix(":");
-        _name->setText(emojiNameFromFile(_path));
+        // ":name:", as Slack shows it: the colons hug the name (they are
+        // text, ignored when the name is read; see name()).
+        _name = c->add<ui::TextField>(tr(":name:"), ui::TextField::Size::Normal);
+        _name->setText(":" + emojiNameFromFile(_path) + ":");
         _name->edit().onChange = [this] { check(); };
         _status                = c->add<ui::Label>("", ui::Font::Small, C::FormTextMuted);
         _status->setVisible(false);
@@ -69,6 +70,15 @@ public:
     }
 
     ui::TextField *nameField() const { return _name; }
+    // The field's text without the colons around it (or spaces).
+    std::string    name() const {
+        std::string_view t = str::trim(_name->text());
+        while (!t.empty() && t.front() == ':')
+            t.remove_prefix(1);
+        while (!t.empty() && t.back() == ':')
+            t.remove_suffix(1);
+        return std::string(t);
+    }
 
 private:
     void status(std::string text, bool error) {
@@ -79,12 +89,12 @@ private:
     }
     // The name as it stands: Upload only while it can be one.
     void check() {
-        const std::string problem = emojiNameProblem(_ctx.store(), _name->text());
+        const std::string problem = emojiNameProblem(_ctx.store(), name());
         _upload->setEnabled(problem.empty() && !_busy);
-        status(_name->text().empty() ? std::string() : problem, true);
+        status(name().empty() ? std::string() : problem, true);
     }
     void upload() {
-        const std::string name = _name->text();
+        const std::string name = this->name();
         if (_busy || !emojiNameProblem(_ctx.store(), name).empty())
             return;
         _busy = true;
@@ -148,8 +158,11 @@ ui::Popup *showAddEmojiDialog(Context &ctx, ui::Window &w, std::string path) {
     auto *raw = static_cast<AddEmojiDialog *>(
         w.showPopup(std::make_unique<AddEmojiDialog>(ctx, std::move(path)))
     );
-    raw->nameField()->edit().focus();
-    raw->nameField()->edit().selectAll();
+    // The name between its colons selected, to type over.
+    ui::TextEdit &edit = raw->nameField()->edit();
+    edit.focus();
+    const uint32_t n = uint32_t(raw->name().size());
+    edit.setSelection(1, 1 + n);
     return raw;
 }
 

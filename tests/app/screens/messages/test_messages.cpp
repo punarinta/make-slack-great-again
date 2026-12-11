@@ -5449,6 +5449,17 @@ TEST("add emoji: the dialog names the picture from its file and uploads it") {
     auto *upload = static_cast<ui::Clickable *>(findNamed(d, "Upload"));
     REQUIRE(upload != nullptr);
     CHECK(upload->enabled()); // "bouncing-ball", free
+    // Shown as Slack does, ":name:", the colons only around it.
+    const auto findEdit = [](auto &&self, ui::View *v) -> ui::TextEdit * {
+        // The innermost: the TextField around the edit has the role too.
+        for (size_t i = 0; i < v->childCount(); ++i)
+            if (ui::TextEdit *t = self(self, v->child(i)))
+                return t;
+        return v->role() == ui::Role::TextInput ? static_cast<ui::TextEdit *>(v) : nullptr;
+    };
+    ui::TextEdit *field = findEdit(findEdit, d);
+    REQUIRE(field != nullptr);
+    CHECK_STR(field->text(), ":bouncing-ball:");
     upload->activate();
     REQUIRE(until([&] { return !e.store.emojiFor("bouncing-ball").image.empty(); }));
     CHECK_STR(e.store.emojiFor("bouncing-ball").image, gif);
@@ -5461,6 +5472,15 @@ TEST("add emoji: the dialog names the picture from its file and uploads it") {
     REQUIRE(up2 != nullptr);
     CHECK_FALSE(up2->enabled());
     CHECK(findNamed(again, "That name is already taken.") != nullptr);
-    again->close();
+    // Another name typed with its colons: they're not part of it.
+    ui::TextEdit *field2 = findEdit(findEdit, again);
+    REQUIRE(field2 != nullptr);
+    field2->setText(":ball_two:");
+    if (field2->onChange)
+        field2->onChange();
+    CHECK(up2->enabled());
+    up2->activate();
+    REQUIRE(until([&] { return !e.store.emojiFor("ball_two").image.empty(); }));
+    CHECK(e.store.emojiFor(":ball_two:").image.empty());
     pump(2);
 }
