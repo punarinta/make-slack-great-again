@@ -217,7 +217,7 @@ public:
             _full = add<CachedImage>(ctx.images, f.source(), ImageCache::Shape::Square);
             _full->setPlaceholder(C::None);
             // Issue #201: over a still preview, the original plays.
-            _full->setAnimated(gif || isGifPath(f.source()));
+            _full->setAnimated(f.isAnimatable() || isGifPath(f.source()));
         }
         // With no original over it, the picture is the file itself: a GIF
         // plays by its type too (Mattermost's /api/v4/files/{id} has no .gif).

@@ -2144,8 +2144,15 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     bare.id           = "FBARE";
     bare.path         = "/api/v4/files/FBARE";
     bare.original.clear();
+    // Mattermost's WebP: a still preview over the file, neither with an
+    // extension; the file is typed a WebP and plays.
+    model::File webp = gif;
+    webp.id          = "FWEBP";
+    webp.mime        = "image/webp";
+    webp.path        = "/api/v4/files/FWEBP/preview";
+    webp.original    = "/api/v4/files/FWEBP";
     model::Message m = msg(0, t0, "look");
-    m.extras().files = {gif, still, bare};
+    m.extras().files = {gif, still, bare, webp};
     std::vector<model::Message> ms;
     ms.push_back(std::move(m));
     e.list->showConversation(addConv(e.store, std::move(ms)));
@@ -2187,6 +2194,17 @@ TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #20
     REQUIRE(shown.size() == 1);
     CHECK_STR(shown[0]->path(), bare.path);
     CHECK(shown[0]->animated());
+    viewer->close();
+    pump(2);
+    e.list->openFileViewer(ts, webp.path);
+    pump(2);
+    viewer = e.win->topPopup();
+    REQUIRE(viewer != nullptr);
+    shown = images(viewer);
+    REQUIRE(shown.size() == 2);
+    CHECK_FALSE(shown[0]->animated());
+    CHECK_STR(shown[1]->path(), webp.original);
+    CHECK(shown[1]->animated());
     viewer->close();
     pump(2);
 }
