@@ -630,7 +630,15 @@ struct Backend::Impl {
                 }
                 if (at.authorIcon.empty() && !who.empty())
                     at.authorIcon = str::concat({creds().server, "/api/v4/users/", who, "/image"});
-                at.text = toMrkdwn(q["message"].str(), names);
+                at.text                      = toMrkdwn(q["message"].str(), names);
+                // Where it lives, as the server names it: what "Posted in"
+                // and the chip say for a channel of another team (this
+                // team's Store doesn't have it). A DM or group by its name.
+                const std::string_view shown = d["channel_display_name"].str();
+                const std::string_view type  = d["channel_type"].str();
+                if (!shown.empty())
+                    at.place =
+                        type == "D" || type == "G" ? std::string(shown) : str::concat({"#", shown});
                 // The link itself: a chip ("#channel") like a Slack
                 // permalink's, which opens the post by its own link.
                 mrkdwn::MessageRef ref;
@@ -639,7 +647,8 @@ struct Backend::Impl {
                 ref.ts   = model::formatTs(at.ts);
                 if (const Ts root = knownTs(q["root_id"].str()))
                     ref.threadTs = model::formatTs(root);
-                ref.url = at.link;
+                ref.url   = at.link;
+                ref.place = at.place;
                 chipPostLink(m.text, qid, mrkdwn::serviceMessageLink(ref));
                 m.extras().attachments.push_back(std::move(at));
                 continue;

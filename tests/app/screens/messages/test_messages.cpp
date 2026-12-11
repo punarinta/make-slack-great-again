@@ -1951,6 +1951,18 @@ TEST("actions: a message link is a chip; a click jumps there or opens the browse
     CHECK_STR(messageLinkLabel(e.store, ref("D1", "1.000001")), "Mira");
     CHECK_STR(messageLinkLabel(e.store, ref("G1", "1.000001")), "group message");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "1.000001")), "message");
+    // A channel this workspace doesn't have, named by its service (a
+    // Mattermost post of another team): that name, not "message"; one it
+    // has keeps its own.
+    mrkdwn::MessageRef named = ref("C9", "1.000001");
+    named.place              = "#off-topic";
+    CHECK_STR(messageLinkLabel(e.store, named), "#off-topic");
+    named.conv = "C1";
+    CHECK_STR(messageLinkLabel(e.store, named), "#design");
+    // The place rides the chip's token.
+    named.url = "https://chat.example.com/team/pl/abc";
+    CHECK_STR(mrkdwn::refFromToken(mrkdwn::refToToken(named)).place, "#off-topic");
+    CHECK_STR(mrkdwn::refFromToken(mrkdwn::refToToken(named)).url, named.url);
     e.store.setLinkedAuthor("C1", "2.000002", joRef);
     CHECK_STR(messageLinkLabel(e.store, ref("C1", "2.000002")), "Jo in #design");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "2.000002")), "message");

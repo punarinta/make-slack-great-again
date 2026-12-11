@@ -45,8 +45,11 @@ std::string placeLabel(const Store &st, std::string_view convId) {
 // A message link's label: "Author in #channel", the author, the place, or
 // "message". The author is known only from a rich_text message_mention.
 std::string messageLinkLabel(const Store &st, const mrkdwn::MessageRef &ref) {
-    const std::string place = placeLabel(st, ref.conv);
-    model::UserRef    a =
+    // A channel this workspace doesn't have: as its service named it.
+    std::string place = placeLabel(st, ref.conv);
+    if (place.empty())
+        place = ref.place;
+    model::UserRef a =
         ref.author.empty() ? st.linkedAuthor(ref.conv, ref.ts) : st.findUser(ref.author);
     const std::string who =
         a != model::kNoUser && !st.user(a).placeholder ? std::string(st.user(a).label()) : "";

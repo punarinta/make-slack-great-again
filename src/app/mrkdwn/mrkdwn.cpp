@@ -911,8 +911,10 @@ MessageRef parseThreadLink(std::string_view url) {
 std::string refToToken(const MessageRef &ref) {
     std::string t =
         str::concat({ref.host, "/", ref.conv, "/", ref.ts, "/", ref.threadTs, "/", ref.author});
-    if (!ref.url.empty())
+    if (!ref.url.empty() || !ref.place.empty())
         t += "/" + str::percentEncode(ref.url);
+    if (!ref.place.empty())
+        t += "/" + str::percentEncode(ref.place);
     return t;
 }
 
@@ -930,19 +932,19 @@ std::string messagePermalink(const MessageRef &ref) {
 }
 
 MessageRef refFromToken(std::string_view token) {
-    std::string_view p[6];
+    std::string_view p[7];
     int              k = 0;
     size_t           s = 0;
-    while (k < 6) {
+    while (k < 7) {
         const size_t slash = token.find('/', s);
         p[k++]             = token.substr(s, slash == std::string_view::npos ? slash : slash - s);
         if (slash == std::string_view::npos)
             break;
         s = slash + 1;
-        if (k == 6)
-            return {}; // more than six fields
+        if (k == 7)
+            return {}; // more than seven fields
     }
-    if (k != 5 && k != 6)
+    if (k < 5)
         return {};
     return MessageRef{
         std::string(p[0]),
@@ -950,7 +952,8 @@ MessageRef refFromToken(std::string_view token) {
         std::string(p[2]),
         std::string(p[3]),
         std::string(p[4]),
-        k == 6 ? str::percentDecode(p[5]) : std::string()
+        k >= 6 ? str::percentDecode(p[5]) : std::string(),
+        k == 7 ? str::percentDecode(p[6]) : std::string()
     };
 }
 

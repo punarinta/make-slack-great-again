@@ -95,11 +95,16 @@ struct MessageRef {
     // Another service's own link to the message (Mattermost's
     // <server>/<team>/pl/<post id>): its permalink, as it is.
     std::string url;
+    // Where the message lives, as its service named it ("#town-square"),
+    // for a chip whose channel the workspace showing it doesn't have (a
+    // Mattermost post of another team on the same server).
+    std::string place;
     bool        valid() const { return !conv.empty() && !ts.empty(); }
 };
 // https://<team>.slack.com/archives/<conv>/p<16 digits>[?thread_ts=…]
 MessageRef  parseMessageLink(std::string_view url);
-// '/'-joined, 5 fields, and the url percent-encoded as a sixth when set.
+// '/'-joined, 5 fields; the url and then the place percent-encoded as a
+// sixth and seventh when set.
 std::string refToToken(const MessageRef &ref);
 MessageRef  refFromToken(std::string_view token);
 // The permalink a ref came from (a link of a workspace we can't open goes to

@@ -1862,7 +1862,11 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         top->add<ui::Label>(base::formatTime(model::tsSecs(a.ts)), Font::Small, C::TextFaint)
             ->style()
             .margins(8, 0, 0, 0);
-    if (const std::string place = placeLabel(ctx.store, a.channel); !place.empty()) {
+    // A channel this workspace doesn't have: as the service named it.
+    std::string place = placeLabel(ctx.store, a.channel);
+    if (place.empty())
+        place = a.place;
+    if (!place.empty()) {
         // A thread reply opens in its thread (Slack's from_url has its thread_ts).
         const mrkdwn::MessageRef ref    = mrkdwn::parseMessageLink(a.link);
         const Ts                 thread = ref.conv == a.channel ? model::parseTs(ref.threadTs) : 0;

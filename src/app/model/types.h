@@ -179,6 +179,12 @@ struct Attachment {
     std::vector<Block>           blocks;              // structural blocks (see Block)
     std::vector<File>            files;               // the quoted message's files
     bool                         operator==(const Attachment &) const;
+
+    // Where the quoted message lives as its service named it ("#town-square"),
+    // for a channel this workspace doesn't have (Mattermost: another team's on
+    // the server). Not in the disk cache: only Mattermost sets it, whose
+    // messages aren't kept there.
+    std::string place;
 };
 
 // A button under a message (Claude Code's permission question: its options);
