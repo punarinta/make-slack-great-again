@@ -341,6 +341,14 @@ void appendAngleConstruct(Builder &b, std::string_view inner, bool requireScheme
     }
     const std::string url   = decodeEntities(parts[0]);
     const std::string label = parts.size() > 1 ? decodeEntities(parts[1]) : url;
+    // Another service's message link a backend named (Mattermost's): the
+    // same chip as a Slack permalink's.
+    if (const MessageRef ref = parseServiceMessageLink(url); ref.valid()) {
+        const uint32_t start = uint32_t(b.text.size());
+        b.text += label;
+        b.addSpan(Kind::MessageLink, start, refToToken(ref));
+        return;
+    }
     // msga's own link to a thread: a chip of its label.
     if (const MessageRef ref = parseThreadLink(url); ref.valid()) {
         const uint32_t start = uint32_t(b.text.size());
@@ -901,12 +909,18 @@ MessageRef parseThreadLink(std::string_view url) {
 }
 
 std::string refToToken(const MessageRef &ref) {
-    return str::concat({ref.host, "/", ref.conv, "/", ref.ts, "/", ref.threadTs, "/", ref.author});
+    std::string t =
+        str::concat({ref.host, "/", ref.conv, "/", ref.ts, "/", ref.threadTs, "/", ref.author});
+    if (!ref.url.empty())
+        t += "/" + str::percentEncode(ref.url);
+    return t;
 }
 
 std::string messagePermalink(const MessageRef &ref) {
     if (ref.host.empty() || !ref.valid())
         return {};
+    if (!ref.url.empty())
+        return ref.url;
     std::string ts = ref.ts;
     std::erase(ts, '.');
     std::string url = str::concat({"https://", ref.host, "/archives/", ref.conv, "/p", ts});
@@ -916,27 +930,43 @@ std::string messagePermalink(const MessageRef &ref) {
 }
 
 MessageRef refFromToken(std::string_view token) {
-    std::string_view p[5];
+    std::string_view p[6];
     int              k = 0;
     size_t           s = 0;
-    while (k < 5) {
+    while (k < 6) {
         const size_t slash = token.find('/', s);
         p[k++]             = token.substr(s, slash == std::string_view::npos ? slash : slash - s);
         if (slash == std::string_view::npos)
             break;
         s = slash + 1;
-        if (k == 5)
-            return {}; // more than five fields
+        if (k == 6)
+            return {}; // more than six fields
     }
-    if (k != 5)
+    if (k != 5 && k != 6)
         return {};
     return MessageRef{
         std::string(p[0]),
         std::string(p[1]),
         std::string(p[2]),
         std::string(p[3]),
-        std::string(p[4])
+        std::string(p[4]),
+        k == 6 ? str::percentDecode(p[5]) : std::string()
     };
+}
+
+namespace {
+constexpr std::string_view kServiceLinkPrefix = "msga://message/";
+}
+
+std::string serviceMessageLink(const MessageRef &ref) {
+    return str::concat({kServiceLinkPrefix, str::percentEncode(refToToken(ref))});
+}
+
+MessageRef parseServiceMessageLink(std::string_view url) {
+    if (!startsWith(url, kServiceLinkPrefix))
+        return {};
+    MessageRef ref = refFromToken(str::percentDecode(url.substr(kServiceLinkPrefix.size())));
+    return ref.valid() && !ref.host.empty() ? ref : MessageRef{};
 }
 
 // ── Layout view ─────────────────────────────────────────────────────────────

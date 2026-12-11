@@ -92,15 +92,25 @@ constexpr int kMaxParseDepth = 32;
 // ── Message permalinks ──────────────────────────────────────────────────────
 struct MessageRef {
     std::string host, conv, ts, threadTs, author;
+    // Another service's own link to the message (Mattermost's
+    // <server>/<team>/pl/<post id>): its permalink, as it is.
+    std::string url;
     bool        valid() const { return !conv.empty() && !ts.empty(); }
 };
 // https://<team>.slack.com/archives/<conv>/p<16 digits>[?thread_ts=…]
 MessageRef  parseMessageLink(std::string_view url);
-std::string refToToken(const MessageRef &ref); // '/'-joined, 5 fields
+// '/'-joined, 5 fields, and the url percent-encoded as a sixth when set.
+std::string refToToken(const MessageRef &ref);
 MessageRef  refFromToken(std::string_view token);
 // The permalink a ref came from (a link of a workspace we can't open goes to
-// the browser). "" without a host.
+// the browser): its url when set, else Slack's shape. "" without a host.
 std::string messagePermalink(const MessageRef &ref);
+// A backend's chip for another service's message link (Mattermost's, which
+// the server named the channel and post of): "<msga://message/…|label>"
+// parses to a MessageLink of `ref`, a chip like a Slack permalink's. Its
+// host must be set (a chip has one), its url the link it opens.
+std::string serviceMessageLink(const MessageRef &ref);
+MessageRef  parseServiceMessageLink(std::string_view url);
 // msga's own link to a thread, for a backend's words of its own
 // ("<msga://thread/<conv>/<root ts>|its thread>"): it parses to a MessageLink
 // that keeps its label and opens the thread in place. No host: there is no
