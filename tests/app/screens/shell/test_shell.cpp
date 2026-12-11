@@ -4361,6 +4361,11 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
+    // A service's own links (Mattermost's): taken when this says so.
+    bool resolveLink(const std::string &url, LinkDone done) override {
+        return onResolveLink && onResolveLink(url, std::move(done));
+    }
+    prim::Fn<bool(const std::string &, LinkDone)>          onResolveLink;
     std::vector<SearchHit>                                 searchHits;
     prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
     prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
@@ -4504,6 +4509,72 @@ uint64_t lastNotification(plat::TestHooks::NotificationProbe *out) {
 }
 
 } // namespace
+
+TEST(
+    "workspaces: a link a workspace resolves itself opens there; a late or cancelled answer doesn't"
+) {
+    TwoWorkspaces     w;
+    const std::string kService = "mattermost:T0SECOND"; // not Slack: asked for its own links
+    w.sh->detachWorkspace(kKeyB);
+    w.sh->attachWorkspace(kService, w.b, w.fb);
+    w.sh->setWorkspaceLive(kService, true);
+    w.sh->onSwitchWorkspace = [&w](const std::string &key) {
+        w.switched.push_back(key);
+        w.show(key == kKeyA ? kKeyA : kKeyB);
+    };
+    model::Backend::LinkDone pending;
+    w.fb.onResolveLink = [&pending](const std::string &url, model::Backend::LinkDone done) {
+        if (!url.starts_with("https://chat.example.com/team/"))
+            return false;
+        pending = std::move(done);
+        return true;
+    };
+    const std::string          link = "https://chat.example.com/team/channels/design";
+    const ConvRef              here = w.a.findConversation("C0DESIGN");
+    model::Backend::LinkTarget there;
+    there.conv = w.b.findConversation("C0DESIGN");
+    // Its link: opened in that workspace once the answer comes.
+    REQUIRE(w.sh->openLink(link));
+    pump();
+    CHECK(w.switched.empty());
+    std::exchange(pending, {})(there, {});
+    pump();
+    REQUIRE(w.switched.size() == 1);
+    CHECK_STR(w.switched[0], kService);
+    CHECK(w.sh->current() == there.conv);
+    // An answer to an older link than the newest is dropped, and so is one
+    // that comes after the user went elsewhere.
+    w.show(kKeyA);
+    w.sh->open(here);
+    pump();
+    w.switched.clear();
+    REQUIRE(w.sh->openLink(link));
+    auto late = std::exchange(pending, {});
+    REQUIRE(w.sh->openLink(link));
+    auto newer = std::exchange(pending, {});
+    late(there, {});
+    pump();
+    CHECK(w.switched.empty());
+    w.sh->open(w.a.findConversation("C0GENERAL"));
+    pump();
+    newer(there, {});
+    pump();
+    CHECK(w.switched.empty());
+    CHECK(w.sh->current() == w.a.findConversation("C0GENERAL"));
+    // Cancelled (the workspace closing): nothing shown; not found: said so.
+    REQUIRE(w.sh->openLink(link));
+    std::exchange(pending, {})({}, "cancelled");
+    pump();
+    CHECK_FALSE(w.sh->errorBanner()->visible());
+    REQUIRE(w.sh->openLink(link));
+    std::exchange(pending, {})({}, "channel_not_found");
+    pump();
+    CHECK(w.sh->errorBanner()->visible());
+    CHECK_STR(w.sh->errorBanner()->text(), "That message or channel isn't available here.");
+    // Not its link: left to Slack's parser and the browser.
+    CHECK_FALSE(w.sh->openLink("https://example.org/page"));
+    w.sh->detachWorkspace(kService);
+}
 
 TEST("workspaces: a background workspace notifies, its name first; the click goes there") {
     TwoWorkspaces  w;

@@ -391,6 +391,7 @@ private:
     std::string _pendingSlackLink;
     void        cancelMessageJump();
     uint64_t    _messageJump = 0;
+    uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
 #endif

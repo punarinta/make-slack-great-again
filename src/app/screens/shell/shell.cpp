@@ -2671,18 +2671,28 @@ void Shell::buildScheduledPage(View *stack) {
 bool Shell::openServiceLink(const std::string &url) {
     // A link into a workspace whose backend knows its own links (a
     // Mattermost server's, by its host and team): resolved there, then
-    // opened in that workspace.
+    // opened in that workspace. Dropped once another link was opened or the
+    // user went elsewhere meanwhile.
+    const uint64_t    request = ++_serviceLink;
+    const ConvRef     from    = _current;
+    const std::string fromKey = _activeKey;
     for (const auto &r : _running) {
         if (r->key.starts_with("slack:") || !r->live || !r->backend)
             continue;
         const std::string  key   = r->key;
         std::weak_ptr<int> alive = _agentAlive;
         const bool         mine  = r->backend->resolveLink(
-            url, [this, alive, key](model::Backend::LinkTarget t, const std::string &err) {
-                if (alive.expired())
+            url,
+            [this, alive, key, request, from, fromKey](
+                model::Backend::LinkTarget t, const std::string &err
+            ) {
+                if (alive.expired() || request != _serviceLink || _current != from ||
+                    _activeKey != fromKey)
                     return;
                 Running *run = findRunning(key);
-                if (!run || !err.empty() || t.conv == kNoConv) {
+                if (!run || err == "cancelled") // the workspace went away
+                    return;
+                if (!err.empty() || t.conv == kNoConv) {
                     showError(tr("That message or channel isn't available here."));
                     return;
                 }
