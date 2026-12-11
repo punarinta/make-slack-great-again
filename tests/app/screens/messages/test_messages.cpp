@@ -5483,4 +5483,26 @@ TEST("add emoji: the dialog names the picture from its file and uploads it") {
     REQUIRE(until([&] { return !e.store.emojiFor("ball_two").image.empty(); }));
     CHECK(e.store.emojiFor(":ball_two:").image.empty());
     pump(2);
+    // Opened from a picker (a message's reactions, say): once added, the
+    // picker is back, the new emoji selected, and picking it reacts.
+    std::string  picked;
+    PickerReturn back{{200, 300, 30, 30}, [&](const std::string &n) { picked = n; }};
+    ui::Popup   *third = showAddEmojiDialog(e.ctx, *e.win, gif, back);
+    pump(2);
+    ui::TextEdit *field3 = findEdit(findEdit, third);
+    REQUIRE(field3 != nullptr);
+    field3->setText(":ball_three:");
+    if (field3->onChange)
+        field3->onChange();
+    static_cast<ui::Clickable *>(findNamed(third, "Upload"))->activate();
+    REQUIRE(until([&] { return !e.store.emojiFor("ball_three").image.empty(); }));
+    pump(4);
+    auto *picker = static_cast<EmojiPicker *>(e.win->topPopup());
+    REQUIRE(picker != nullptr);
+    REQUIRE(picker != third);
+    REQUIRE(picker->selected() >= 0);
+    CHECK_STR(picker->cellName(size_t(picker->selected())), "ball_three");
+    picker->pick(picker->cellName(size_t(picker->selected())));
+    pump(2);
+    CHECK_STR(picked, "ball_three");
 }

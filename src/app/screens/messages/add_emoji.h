@@ -8,6 +8,7 @@
 
 #include <string>
 #include <string_view>
+#include "prim/fn.h"
 
 namespace screens {
 
@@ -19,9 +20,19 @@ std::string emojiNameProblem(const model::Store &st, std::string_view name);
 // case, spaces made "-", other characters dropped, at most 64 long.
 std::string emojiNameFromFile(std::string_view path);
 
-// The file chooser, then the naming dialog over `w`.
-void       showAddEmoji(Context &ctx, ui::Window &w);
+// Where the emoji picker came from, to bring it back once the emoji is
+// added: its anchor and what a pick does (react to the message, insert into
+// the composer). No onPick: it isn't brought back.
+struct PickerReturn {
+    ui::RectF                                    anchor;
+    prim::Fn<void(const std::string &shortcode)> onPick;
+};
+
+// The file chooser, then the naming dialog over `w`; once added, the picker
+// opens again as `back` says with the new emoji selected, to be picked.
+void showAddEmoji(Context &ctx, ui::Window &w, PickerReturn back = {});
 // The naming dialog alone, for the picture at `path` (tests).
-ui::Popup *showAddEmojiDialog(Context &ctx, ui::Window &w, std::string path);
+ui::Popup *
+showAddEmojiDialog(Context &ctx, ui::Window &w, std::string path, PickerReturn back = {});
 
 } // namespace screens

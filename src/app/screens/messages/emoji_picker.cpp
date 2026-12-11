@@ -377,11 +377,12 @@ EmojiPicker::EmojiPicker(Context &ctx, Pick onPick)
         add->setTooltip(up.blocked.empty() ? std::string(tr("Add a custom emoji")) : up.blocked);
         add->setEnabled(up.blocked.empty());
         add->onClick = [this] {
-            ui::Window *w = window();
-            Context    &c = _ctx;
+            ui::Window  *w = window();
+            Context     &c = _ctx;
+            PickerReturn back{anchor(), _onPick}; // back here once it's added
             close();
             if (w)
-                showAddEmoji(c, *w);
+                showAddEmoji(c, *w, std::move(back));
         };
         _addEmoji = add;
     }
@@ -444,6 +445,11 @@ EmojiPicker *EmojiPicker::show(Window &w, RectF anchor, Context &ctx, Pick onPic
     auto *raw = static_cast<EmojiPicker *>(w.showPopup(std::move(p)));
     raw->_search->focus();
     return raw;
+}
+
+void EmojiPicker::search(std::string_view query) {
+    _search->setText(query);
+    filter(query);
 }
 
 int EmojiPicker::selected() const {
