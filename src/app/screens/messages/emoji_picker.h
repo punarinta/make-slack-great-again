@@ -28,6 +28,9 @@ public:
     static EmojiPicker *show(ui::Window &w, ui::RectF anchor, Context &ctx, Pick onPick);
 
     void                     filter(std::string_view query);
+    // `query` typed into the search: its results shown, the top hit selected
+    // (a pick away: Enter or a click).
+    void                     search(std::string_view query);
     void                     pick(const std::string &name);
     int                      selected() const; // index into the shown cells, -1 = none
     size_t                   cellCount() const;
