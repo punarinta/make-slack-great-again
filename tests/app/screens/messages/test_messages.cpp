@@ -5484,6 +5484,22 @@ TEST("add emoji: the dialog names the picture from its file and uploads it") {
     ui::TextEdit *field = findEdit(findEdit, d);
     REQUIRE(field != nullptr);
     CHECK_STR(field->text(), ":bouncing-ball:");
+    // The colons stay: one deleted comes back, one typed inside goes, and
+    // text typed before the first moves in.
+    const auto edited = [&](const char *t) {
+        field->setText(t);
+        if (field->onChange)
+            field->onChange();
+        return field->text();
+    };
+    CHECK_STR(edited(":sdss"), ":sdss:");
+    CHECK(field->caret() == 5); // after the name, not past the colon
+    CHECK_STR(edited("sdss:"), ":sdss:");
+    CHECK_STR(edited(":sd:ss:"), ":sdss:");
+    CHECK_STR(edited("x:sdss:"), ":xsdss:");
+    CHECK_STR(edited(""), "::");
+    CHECK_FALSE(upload->enabled()); // no name yet
+    CHECK_STR(edited(":bouncing-ball:"), ":bouncing-ball:");
     upload->activate();
     REQUIRE(until([&] { return !e.store.emojiFor("bouncing-ball").image.empty(); }));
     CHECK_STR(e.store.emojiFor("bouncing-ball").image, gif);

@@ -48,8 +48,11 @@ public:
         // text, ignored when the name is read; see name()).
         _name = c->add<ui::TextField>(tr(":name:"), ui::TextField::Size::Normal);
         _name->setText(":" + emojiNameFromFile(_path) + ":");
-        _name->edit().onChange = [this] { check(); };
-        _status                = c->add<ui::Label>("", ui::Font::Small, C::FormTextMuted);
+        _name->edit().onChange = [this] {
+            keepColons();
+            check();
+        };
+        _status = c->add<ui::Label>("", ui::Font::Small, C::FormTextMuted);
         _status->setVisible(false);
         _upload = makeButton(tr("Upload"), ui::Button::Kind::Primary);
         addButtonRow(_upload, makeButton(tr("Cancel"), ui::Button::Kind::Secondary));
@@ -59,7 +62,29 @@ public:
 
     ui::TextField *nameField() const { return _name; }
     // The field's text without the colons around it (or spaces).
-    std::string    name() const {
+    // The field stays ":name:": a colon deleted comes back, one typed is
+    // dropped, and text typed outside them moves in, the caret kept where
+    // it was in the name. Only rewritten when its shape broke (typing inside
+    // the colons keeps the undo history).
+    void           keepColons() {
+        ui::TextEdit      &edit = _name->edit();
+        const std::string &t    = edit.text();
+        std::string        inner;
+        uint32_t           caret = 0;
+        for (size_t i = 0; i < t.size(); ++i) {
+            if (t[i] == ':')
+                continue;
+            if (i < edit.caret())
+                ++caret;
+            inner += t[i];
+        }
+        const std::string want = ":" + inner + ":";
+        if (t == want)
+            return;
+        edit.setText(want);
+        edit.setSelection(1 + caret, 1 + caret);
+    }
+    std::string name() const {
         std::string_view t = str::trim(_name->text());
         while (!t.empty() && t.front() == ':')
             t.remove_prefix(1);
