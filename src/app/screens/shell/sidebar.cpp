@@ -686,6 +686,19 @@ public:
         }
         return draft;
     }
+    // The bell-off a muted conversation shows on the right, where its badge
+    // would be (a muted one has none): made the first time it is muted.
+    IconView *makeMuted() {
+        if (!muted) {
+            muted = new IconView(gfx::Icon::BellOff, 12, C::SidebarTextMuted);
+            muted->style().margins(6, 0, 0, 0).noShrink();
+            int at = 0;
+            while (child(size_t(at)) != spacer)
+                ++at;
+            adopt(std::unique_ptr<View>(muted), at + 1);
+        }
+        return muted;
+    }
     CountBadge *makeBadge() {
         if (!badge) { // before the huddle pill, when there is one
             badge = new CountBadge();
@@ -753,6 +766,12 @@ public:
         refreshPresence();
         if (count > 0 || dot || badge)
             makeBadge()->set(count, count == 0 && dot);
+        // Muted (by the conversation's own level or the service's mute): a
+        // bell-off, so the list says why it stays quiet.
+        if (quiet || muted) {
+            makeMuted()->setVisible(quiet);
+            muted->setTint(sel ? C::SidebarSelectedText : C::SidebarTextMuted);
+        }
         // A live huddle: who is in it and how many (no count before anyone joined).
         const bool live = caps.huddles && cv.huddleActive;
         if (live || huddle)
@@ -778,6 +797,7 @@ public:
     IconView      *glyph   = nullptr;
     Label         *you     = nullptr;
     Label         *draft   = nullptr; // "Draft" (makeDraft)
+    IconView      *muted   = nullptr; // the bell-off (makeMuted)
     View          *spacer  = nullptr; // between the name and the badge
     CountBadge    *badge   = nullptr;
     HuddlePill    *huddle  = nullptr;
@@ -2116,6 +2136,7 @@ Sidebar::RowState Sidebar::rowState(ConvRef conv) const {
     s.huddle   = r->huddleCount;
     s.section  = r->section->title;
     s.draft    = r->draft && r->draft->visible();
+    s.muted    = r->muted && r->muted->visible();
     return s;
 }
 
