@@ -1058,8 +1058,11 @@ void messageSummary(json::Writer &out, std::string_view key, json::Value msg) {
         .key("text")
         .value(exact ? *exact : text)
         .key("text_exact")
-        .value(bool(exact))
-        .endObject();
+        .value(bool(exact));
+    // Slack renders the blocks, not the text fallback: show what it stores.
+    if (msg["blocks"].isArray())
+        out.key("blocks").value(msg["blocks"]);
+    out.endObject();
 }
 
 // Edit one message the signed-in user posted. The target is read first so the
