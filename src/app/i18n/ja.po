@@ -1627,6 +1627,18 @@ msgstr "ダーク"
 msgid "Color theme"
 msgstr "カラーテーマ"
 
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Font"
+msgstr "フォント"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "App font"
+msgstr "アプリのフォント"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Default (%1)"
+msgstr "デフォルト（%1）"
+
 #: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
 msgid "Font size"
 msgstr "文字サイズ"

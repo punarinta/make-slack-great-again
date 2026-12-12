@@ -4532,8 +4532,11 @@ void Shell::setFontSize(int size) {
 }
 
 void Shell::applySettings() {
-    // The text size: every window restyles; what bakes sizes in rebuilds.
+    // The text size and font: every window restyles; what bakes sizes in
+    // rebuilds.
     _ctx.app.setUserTextScale(_settings.fontScale());
+    if (text::setUiFamily(_settings.uiFont))
+        _ctx.app.restyle();
     rebuildMenuBar();
     // The send key: the composers read the table on every key; the tooltips
     // and the shortcuts panel show it.

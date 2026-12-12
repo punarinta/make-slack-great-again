@@ -500,6 +500,26 @@ void SettingsDialog::buildAppearance() {
     }
     buildCustomEditor();
 
+    heading(_content, tr("Font"));
+    {
+        // The installed families; the first entry is the default (empty).
+        auto *r = row(group(_content));
+        body(r, tr("App font"));
+        auto names = text::uiFamilies();
+        int  sel   = 0;
+        for (size_t i = 0; i < names.size(); ++i)
+            if (str::iequals(names[i], d.uiFont))
+                sel = int(i) + 1;
+        names.insert(names.begin(), i18n::arg(tr("Default (%1)"), text::defaultUiFamily()));
+        auto *font = r->add<Dropdown>(std::move(names), sel);
+        font->style().width(240);
+        // Applied at once (no Save), like the font size.
+        font->onChange = [this, font](int i) {
+            _draft.uiFont = _s.uiFont = i > 0 ? font->options()[size_t(i)] : std::string();
+            changed();
+        };
+    }
+
     heading(_content, tr("Font size"));
     {
         auto *sizes = radios(

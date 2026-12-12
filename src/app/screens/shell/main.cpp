@@ -444,6 +444,7 @@ int main(int argc, char **argv) {
                            : settings.theme
     );
     app->setUserTextScale(settings.fontScale());
+    text::setUiFamily(settings.uiFont);
     settings.applyPalettes();
 
     // The demo workspace, or the signed-in one (Accounts points the screens'

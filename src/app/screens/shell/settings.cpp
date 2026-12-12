@@ -93,6 +93,7 @@ const struct {
     const char            *secret = nullptr;
 } kStrings[] = {
     {"language", &Settings::language},
+    {"uiFont", &Settings::uiFont},
     {"trayIconPath", &Settings::trayIconPath},
     {"soundId", &Settings::soundId},
     {"aiDefault", &Settings::aiDefault},
