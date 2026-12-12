@@ -675,14 +675,19 @@ public:
     PointF                 pressAt;
     bool                   pressing = false;
 
+    // The spacer's place among the row's children: the "Draft" label goes
+    // before it, the bell-off after it.
+    int spacerAt() const {
+        int at = 0;
+        while (child(size_t(at)) != spacer)
+            ++at;
+        return at;
+    }
     Label *makeDraft() {
         if (!draft) {
             draft = new Label(tr("Draft"), Font::Small, C::SidebarTextMuted);
             draft->style().margins(6, 0, 0, 0).noShrink();
-            int at = 0;
-            while (child(size_t(at)) != spacer)
-                ++at;
-            adopt(std::unique_ptr<View>(draft), at);
+            adopt(std::unique_ptr<View>(draft), spacerAt());
         }
         return draft;
     }
@@ -694,10 +699,7 @@ public:
         if (!muted) {
             muted = new IconView(gfx::Icon::BellOff, 12, C::SidebarTextMuted);
             muted->style().margins(6, 0, 0, 0).noShrink();
-            int at = 0;
-            while (child(size_t(at)) != spacer)
-                ++at;
-            adopt(std::unique_ptr<View>(muted), at + 1);
+            adopt(std::unique_ptr<View>(muted), spacerAt() + 1);
         }
         return muted;
     }
