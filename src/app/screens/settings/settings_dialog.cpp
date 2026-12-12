@@ -196,7 +196,7 @@ public:
         const float railW = 12, navW = 30;
         p.fillRect({m.x, m.y, railW, m.h}, pc.rail);
         p.fillRect({m.x + railW, m.y, navW, m.h}, pc.sidebar);
-        p.fillRect({m.x + railW + navW, m.y, m.w - railW - navW, m.h}, colorIn(C::Surface, _dark));
+        p.fillRect({m.x + railW + navW, m.y, m.w - railW - navW, m.h}, pc.surface);
         p.fillRoundRect({m.x + 2.5f, m.y + 6, 7, 7}, 2.5f, pc.bubble);
         const float nx = m.x + railW + 3, nw = navW - 6;
         p.fillRoundRect({nx, m.y + 7, nw, 6}, 2.5f, pc.pill);
@@ -206,9 +206,9 @@ public:
         p.fillCircle({nx + 2, m.y + 43}, 2, pc.online);
         p.fillCircle({nx + nw - 2.5f, m.y + 35}, 2.5f, pc.badge);
         const float mx = m.x + railW + navW + 5, mw = m.x + m.w - mx - 4;
-        p.fillRoundRect({mx, m.y + 8, mw * 0.55f, 4.5f}, 2, colorIn(C::Text, _dark));
-        p.fillRoundRect({mx, m.y + 17, mw, 3.5f}, 1.75f, colorIn(C::TextMuted, _dark));
-        p.fillRoundRect({mx, m.y + 24, mw * 0.8f, 3.5f}, 1.75f, colorIn(C::TextMuted, _dark));
+        p.fillRoundRect({mx, m.y + 8, mw * 0.55f, 4.5f}, 2, pc.ink);
+        p.fillRoundRect({mx, m.y + 17, mw, 3.5f}, 1.75f, pc.inkMuted);
+        p.fillRoundRect({mx, m.y + 24, mw * 0.8f, 3.5f}, 1.75f, pc.inkMuted);
         p.fillRoundRect({mx, m.y + 35, mw * 0.5f, 8}, 2.5f, pc.accent);
         p.restore();
         const bool sel = checked();
@@ -1000,6 +1000,25 @@ bool parseSlackTheme(std::string_view text, CustomPalette *out) {
     return true;
 }
 
+void SettingsDialog::syncThemeControls() {
+    _draft.custom       = _s.custom;
+    _draft.paletteLight = _s.paletteLight;
+    _draft.paletteDark  = _s.paletteDark;
+    if (!_p)
+        return;
+    for (Clickable *c : _p->cards) {
+        const auto *card = static_cast<ThemeCard *>(c);
+        c->setChecked(int(card->palette()) == (card->dark() ? _s.paletteDark : _s.paletteLight));
+    }
+    if (_p->inverted)
+        _p->inverted->setChecked(_s.custom.sidebarInverted);
+    if (_p->gradient)
+        _p->gradient->setChecked(_s.custom.gradient);
+    if (_p->contrast)
+        _p->contrast->setVisible(lowContrast(_ctx.app.dark()));
+    refreshCustomSection();
+}
+
 void SettingsDialog::buildCustomEditor() {
     auto *sec         = group(_content, 16);
     _p->customSection = sec;
@@ -1007,16 +1026,10 @@ void SettingsDialog::buildCustomEditor() {
     auto *box = group(sec);
 
     auto edited = [this] {
-        // A whole theme may have come in: the controls follow it.
-        if (_p->inverted)
-            _p->inverted->setChecked(_s.custom.sidebarInverted);
-        if (_p->gradient)
-            _p->gradient->setChecked(_s.custom.gradient);
-        _draft.custom = _s.custom;
         _s.applyPalettes();
         _ctx.app.restyle();
+        syncThemeControls(); // a whole theme may have come in
         _p->customStatus->setVisible(false);
-        _p->contrast->setVisible(lowContrast(_ctx.app.dark()));
         changed();
     };
     auto status = [this](std::string_view text, bool error) {

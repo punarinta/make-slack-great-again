@@ -1167,6 +1167,24 @@ Shell::Shell(
     fitToScreen();
 }
 
+bool Shell::importTheme(std::string_view text) {
+    // Settings → Import's field holds one theme; this is no bigger.
+    constexpr size_t  kMaxThemeText = 16 * 1024;
+    ui::CustomPalette t;
+    if (text.size() > kMaxThemeText || !settings::parseSlackTheme(text, &t)) {
+        LOG_WARN("shell", "--import-theme: not a theme (theme JSON or Slack's colour list)");
+        return false;
+    }
+    _settings.custom                                                   = t;
+    (_ctx.app.dark() ? _settings.paletteDark : _settings.paletteLight) = int(ui::Palette::Custom);
+    _settings.applyPalettes();
+    _ctx.app.restyle();
+    if (_settingsDlg)
+        _settingsDlg->syncThemeControls();
+    saveSettingsSoon();
+    return true;
+}
+
 // Coalesced: an emoji pick, a toggle or a dialog's changes are one write a
 // moment later, made on a worker (Settings::saveInBackground).
 void Shell::saveSettingsSoon() {
@@ -3744,12 +3762,17 @@ void Shell::handleAppEvent(const plat::Event &e) {
         if (_notified.erase(e.id))
             saveNotifiedSoon();
         break;
-    case T::InstanceActivated:
+    case T::InstanceActivated: {
         // A second launch: show this one, unless it asked to start hidden
-        // too (autostart run twice).
-        if (std::find(e.strings.begin(), e.strings.end(), kStartMinimizedFlag) == e.strings.end())
+        // too (autostart run twice) or only brings a theme (a script's).
+        const auto &a     = e.strings;
+        const auto  theme = std::find(a.begin(), a.end(), kImportThemeFlag);
+        if (theme != a.end() && theme + 1 != a.end())
+            importTheme(theme[1]);
+        if (theme == a.end() && std::find(a.begin(), a.end(), kStartMinimizedFlag) == a.end())
             restore(e.activationToken);
         break;
+    }
     default:
         break;
     }

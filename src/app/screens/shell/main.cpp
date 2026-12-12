@@ -4,6 +4,10 @@
 //   msga                  the saved workspace, or the logged-out page
 //   msga msga://…         also hands an OAuth callback URL to the sign-in
 //   --start-minimized     start hidden in the tray (as Settings → Start in tray)
+//   --import-theme '<theme>'
+//                         apply a custom theme (JSON or Slack's colour list, as
+//                         Settings → Import takes it); a running msga takes it
+//                         without showing its window
 //   --demo <dir>          the fake workspace in <dir>/fixture.json (only in
 //                         builds configured with -DMSGA_DEMO=ON)
 //   --demo-tour <file>    with --demo: msga's scripted walkthrough (demo/tour.json)
@@ -277,6 +281,7 @@ int main(int argc, char **argv) {
     [[maybe_unused]] bool        browseAll   = false;
     std::string                  logPath;
     bool                         startMinimized = false;
+    std::string                  importTheme;
     for (int i = 1; i < argc; ++i) {
         const std::string a    = argv[i];
         auto              next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -304,6 +309,8 @@ int main(int argc, char **argv) {
             exitAfter = std::atoi(next().c_str());
         else if (a == shell::Shell::kStartMinimizedFlag)
             startMinimized = true;
+        else if (a == shell::Shell::kImportThemeFlag)
+            importTheme = next();
         else if (a == "--browse-all")
             browseAll = true;
         else if (a == "--soak")
@@ -553,11 +560,20 @@ int main(int argc, char **argv) {
 #endif
     // A restart (an applied update, new Slack app keys) runs with the same
     // arguments, minus a one-off deep link, OAuth callback, notification click,
-    // or --start-minimized (a restart follows a choice made in the window).
-    for (const std::string &a : args)
-        if (!linkArg(a) && !str::startsWith(a, kNotificationClickArg) &&
-            a != shell::Shell::kStartMinimizedFlag)
+    // --start-minimized (a restart follows a choice made in the window) or
+    // --import-theme and its theme (saved by then).
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string &a = args[i];
+        if (a == shell::Shell::kImportThemeFlag)
+            ++i;
+        else if (
+            !linkArg(a) && !str::startsWith(a, kNotificationClickArg) &&
+            a != shell::Shell::kStartMinimizedFlag
+        )
             sh.restartArgs.push_back(a);
+    }
+    if (!importTheme.empty())
+        sh.importTheme(importTheme);
     if (startHidden)
         sh.startHidden(settings.maximized);
 #ifdef MSGA_SELF_UPDATE

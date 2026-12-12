@@ -340,7 +340,11 @@ constexpr Color kDarkInk = 0xff1d1c1d, kWhite = 0xffffffff;
 Palette       g_palette[2] = {Palette::Purple, Palette::Charcoal};
 CustomPalette g_custom;
 PaletteColors g_cache[2];
-bool          g_cached[2] = {false, false};
+bool          g_cached[2]  = {false, false};
+// Per mode, with g_cache: the message area's dark-or-light, and its tokens a
+// custom theme's content pins derive (0 = the table's).
+bool          g_inkDark[2] = {false, true};
+Color         g_content[2][size_t(C::Count)];
 
 float chan(Color c, int shift) {
     return float((c >> shift) & 0xff) / 255.f;
@@ -424,11 +428,88 @@ Spec customSpec(const CustomPalette &t, bool dark) {
     return s;
 }
 
+bool isCustom(Palette p) {
+    return p == Palette::Custom || size_t(p) >= std::size(kSpecs);
+}
+
+// The message area under a palette: its background and text, whether it is
+// dark (which table the tokens not derived from the two come from: links,
+// mentions, banners, the hover washes), and whether a custom theme pins it.
+struct Content {
+    Color bg, ink;
+    bool  dark, pinned;
+};
+Content content(bool custom, bool dark) {
+    const CustomPalette &t = g_custom;
+    if (!custom || (!t.contentBg && !t.contentText))
+        return {
+            (dark ? kDark : kLight)[size_t(C::Surface)],
+            (dark ? kDark : kLight)[size_t(C::Text)],
+            dark,
+            false
+        };
+    const Color bg = t.contentBg ? t.contentBg : (dark ? kDark : kLight)[size_t(C::Surface)];
+    const bool  d  = t.contentBg ? lightness(bg) < 0.5f : dark;
+    return {bg, t.contentText ? t.contentText : (d ? kDark : kLight)[size_t(C::Text)], d, true};
+}
+
+// The message area's tokens under a custom theme's content pins, each mixed
+// from the background (0) toward the text (1).
+constexpr struct {
+    C     c;
+    float a;
+} kContentMix[] = {
+    {C::WindowBg, 0},
+    {C::Surface, 0},
+    {C::PopupBg, 0},
+    {C::MenuBg, 0},
+    {C::InputBg, 0},
+    {C::FormBg, 0},
+    {C::FieldWell, 0},
+    {C::FileChipBg, 0.03f},
+    {C::SurfaceHover, 0.04f},
+    {C::ChipBg, 0.04f},
+    {C::FormSunken, 0.04f},
+    {C::CodeBg, 0.06f},
+    {C::FormHighlight, 0.06f},
+    {C::DividerSubtle, 0.07f},
+    {C::FormHighlightStrong, 0.10f},
+    {C::Border, 0.14f},
+    {C::FormDivider, 0.14f},
+    {C::PopupBorder, 0.14f},
+    {C::ChipBorder, 0.14f},
+    {C::FileChipBorder, 0.14f},
+    {C::TableBorder, 0.14f},
+    {C::InputBorder, 0.2f},
+    {C::FieldBorder, 0.2f},
+    {C::BorderStrong, 0.28f},
+    {C::FormDividerStrong, 0.28f},
+    {C::DropArrow, 0.28f},
+    {C::InputBorderFocus, 0.45f},
+    {C::FieldBorderFocus, 0.45f},
+    {C::TextFaint, 0.5f},
+    {C::Placeholder, 0.5f},
+    {C::FormTextFaint, 0.5f},
+    {C::ComposerIcon, 0.5f},
+    {C::FormIcon, 0.5f},
+    {C::TextMuted, 0.7f},
+    {C::FormTextMuted, 0.7f},
+    {C::FileNameDim, 0.7f},
+    {C::FormIconStrong, 0.8f},
+    {C::Text, 1},
+    {C::FormText, 1},
+    {C::MenuText, 1},
+    {C::Caret, 1},
+    {C::OverlayText, 1},
+    {C::ComposerIconActive, 1},
+};
+
 } // namespace
 
 PaletteColors paletteColors(Palette p, bool dark) {
-    const bool    custom = p == Palette::Custom || size_t(p) >= std::size(kSpecs);
+    const bool    custom = isCustom(p);
     const Spec    s      = custom ? customSpec(g_custom, dark) : kSpecs[size_t(p)];
+    const Content k      = content(custom, dark);
     const bool    light  = lightness(s.rail) > 0.5f; // a pale rail takes dark ink
     PaletteColors c;
     c.rail    = s.rail;
@@ -440,7 +521,8 @@ PaletteColors paletteColors(Palette p, bool dark) {
     c.text    = light ? kDarkInk : kWhite;
     c.textDim = s.dim ? s.dim : light ? mix(s.rail, kDarkInk, 0.65f) : mix(s.rail, kWhite, 0.78f);
     c.scrollThumb = light ? 0x64000000 : 0x64ffffff; // ink at alpha 100
-    if (!dark) {
+    // The accent is drawn on the message area: lifted when that is dark.
+    if (!k.dark) {
         c.accent        = s.accent;
         c.accentHover   = s.accentHover;
         c.accentPressed = s.pressed;
@@ -465,6 +547,10 @@ PaletteColors paletteColors(Palette p, bool dark) {
     }
     c.titleBar        = custom && g_custom.titleBarBg ? g_custom.titleBarBg : c.rail;
     c.titleBarControl = custom && g_custom.titleBarText ? g_custom.titleBarText : c.textDim;
+    c.surface         = k.bg;
+    c.ink             = k.ink;
+    c.inkMuted =
+        k.pinned ? mix(k.bg, k.ink, 0.7f) : (k.dark ? kDark : kLight)[size_t(C::TextMuted)];
     return c;
 }
 
@@ -527,24 +613,50 @@ constexpr PaletteSlots paletteSlots() {
 }
 constexpr PaletteSlots kPaletteSlots = paletteSlots();
 
+namespace {
+
+// Fills g_cache, g_inkDark and g_content for a mode once per palette change.
+void ensureCache(bool dark) {
+    if (g_cached[dark])
+        return;
+    g_cache[dark]   = paletteColors(g_palette[dark], dark);
+    const Content k = content(isCustom(g_palette[dark]), dark);
+    g_inkDark[dark] = k.dark;
+    Color *o        = g_content[dark];
+    std::fill(o, o + size_t(C::Count), Color(0));
+    if (k.pinned) {
+        for (const auto &m : kContentMix)
+            o[size_t(m.c)] = mix(k.bg, k.ink, m.a);
+        o[size_t(C::OverlayBg)] = (k.bg & 0x00ffffffu) | 0xd2000000u;
+    }
+    g_cached[dark] = true;
+}
+
+} // namespace
+
 Color colorIn(C c, bool dark) {
-    if (c == C::Progress && !dark)
+    ensureCache(dark);
+    if (c == C::Progress && !g_inkDark[dark])
         c = C::Accent;
     const size_t i = size_t(c) < size_t(C::Count) ? size_t(c) : 0;
     if (const uint8_t at = kPaletteSlots.at[i]) {
-        if (!g_cached[dark]) {
-            g_cache[dark]  = paletteColors(g_palette[dark], dark);
-            g_cached[dark] = true;
-        }
         Color v;
         std::memcpy(&v, reinterpret_cast<const char *>(&g_cache[dark]) + (at - 1), sizeof v);
         return v;
     }
-    return (dark ? kDark : kLight)[i];
+    if (const Color v = g_content[dark][i])
+        return v;
+    return (g_inkDark[dark] ? kDark : kLight)[i];
 }
 
 Color color(C c) {
     return colorIn(c, app() && app()->dark());
+}
+
+bool darkContent() {
+    const bool dark = app() && app()->dark();
+    ensureCache(dark);
+    return g_inkDark[dark];
 }
 
 Color systemHighlight() {
@@ -581,7 +693,7 @@ Color themed(C c) {
 }
 
 Color byTheme(uint32_t dark, uint32_t light) {
-    return Color(app() && app()->dark() ? dark : light);
+    return Color(darkContent() ? dark : light);
 }
 
 Color resolve(Color c) {
