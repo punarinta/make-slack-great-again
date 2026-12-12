@@ -575,6 +575,13 @@ bool sameBlockValue(json::Value sent, json::Value read, int depth = 0) {
             if (value.key() == "emoji" && read["type"].str() == "plain_text" && value.isBool() &&
                 value.boolean())
                 continue;
+            // chat.update stores lists with their default indent and border
+            // and flags links it cannot vouch for; neither changes the content.
+            if ((value.key() == "indent" || value.key() == "border") &&
+                read["type"].str() == "rich_text_list" && value.isInt() && !value.integer())
+                continue;
+            if (value.key() == "unsafe" && read["type"].str() == "link" && value.isBool())
+                continue;
             return false;
         }
         return true;
@@ -982,7 +989,11 @@ void writePermalink(
         out.key("permalink").value(permalink);
 }
 
-bool messageMatches(json::Value msg, const Literal &text, json::Writer &out) {
+// chat.update keeps a structured message's blocks but stores its text
+// fallback with every line break turned into a space (`flattened`).
+bool messageMatches(
+    json::Value msg, const Literal &text, json::Writer &out, bool flattened = false
+) {
     if (!text.structured) {
         const bool exact = plainText(msg["blocks"]) == text.text;
         out.key("text_matches").value(exact);
@@ -991,7 +1002,11 @@ bool messageMatches(json::Value msg, const Literal &text, json::Writer &out) {
     json::Document expected;
     const bool     blocksMatch =
         expected.parse(text.blocks) && sameBlockValue(expected.root(), msg["blocks"]);
-    const bool fallbackMatches = text.fallback.empty() || msg["text"].str() == text.fallback;
+    std::string fallback = text.fallback;
+    if (flattened)
+        std::ranges::replace(fallback, '\n', ' ');
+    const bool fallbackMatches = text.fallback.empty() || msg["text"].str() == text.fallback ||
+                                 msg["text"].str() == fallback;
     out.key("blocks_match").value(blocksMatch).key("text_matches").value(fallbackMatches);
     return blocksMatch && fallbackMatches;
 }
@@ -1108,7 +1123,7 @@ Result edit(
     if (!getMessage(api, opts, opts.ts, opts.thread, after, updated) || !updated.exists())
         return finish(out, Unverified, "edit_read_back_failed");
     messageSummary(out, "message", updated);
-    const bool exact = messageMatches(updated, text, out);
+    const bool exact = messageMatches(updated, text, out, true);
     if (updated["user"].str() != sender || !exact)
         return finish(out, Unverified, "edit_read_back_differs");
     writePermalink(api, opts.channel, opts.ts, out);

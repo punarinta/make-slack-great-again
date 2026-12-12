@@ -325,6 +325,30 @@ TEST("agent_cli: edit previews the current text and changes only the caller's ow
         R"({"ok":true,"messages":[{"user":"U01","ts":"1700000000.012345","thread_ts":"1700000000.000001","text":"old"}]})";
     CHECK(s.run(edit + R"(,"apply":true)") == 32);
     CHECK_STR(s.output.root()["reason"].str(), "edit_read_back_differs");
+    // A structured edit: Slack keeps the blocks (adding list indents and link
+    // flags) but stores the fallback text with line breaks as spaces.
+    const auto composed =
+        R"([{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"hi"}]},{"type":"rich_text_list","style":"bullet","elements":[{"type":"rich_text_section","elements":[{"type":"link","text":"a","url":"https://e.x/"}]}]}]}])";
+    const auto stored =
+        R"([{"type":"rich_text","block_id":"b1","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"hi"}]},{"type":"rich_text_list","style":"bullet","indent":0,"elements":[{"type":"rich_text_section","elements":[{"type":"link","text":"a","url":"https://e.x/","unsafe":true}]}]}]}])";
+    s.steps[4] = {
+        "chat.update",
+        R"({"ok":true,"channel":"C01","ts":"1700000000.012345"})",
+        {{"text", "hi\n\n• <https://e.x/|a>"}, {"blocks", composed}, {"parse", "none"}}
+    };
+    s.steps[5].answer =
+        R"({"ok":true,"messages":[{"user":"U01","ts":"1700000000.012345","thread_ts":"1700000000.000001","text":"hi  • <https://e.x/|a>","blocks":)" +
+        std::string(stored) + "}]}";
+    s.steps.push_back({"chat.getPermalink", R"({"ok":false})", {}, "not_found"});
+    const auto markdown =
+        std::string(R"("action":"edit","channel":"C01","thread":"1700000000.000001","ts":")") +
+        stamp +
+        R"x(","content_type":"text/markdown","text":"hi\n\n- [a](https://e.x/)","apply":true)x";
+    CHECK(s.run(markdown) == 0);
+    CHECK(s.output.root()["blocks_match"].boolean());
+    CHECK(s.output.root()["text_matches"].boolean());
+    CHECK(s.output.root()["message"]["blocks"].isArray());
+    s.steps.pop_back();
     s.steps.resize(5);
     s.steps[4] = {
         "chat.update", R"({"ok":false,"error":"cant_update_message"})", {}, "cant_update_message"
