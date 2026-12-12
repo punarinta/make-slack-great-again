@@ -97,7 +97,23 @@ TEST("agent CLI grants: mutations require an exact workspace, operation and targ
     CHECK(allowed(R"({"action":"groups members","workspace":"T01","group":"S01","apply":true})"));
     CHECK(allowed(R"({"action":"saved clear-completed","workspace":"T01","apply":true})"));
     CHECK(!allowed(R"({"action":"something else","workspace":"T01","apply":true})"));
+    // Editing has its own grant: a send grant for the channel does not cover it.
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C01","apply":true})"));
+    REQUIRE(file::writeAtomic(path, R"({"v":1,"workspaces":{"T01":{"edit":["C01"]}}})", 0600));
+    CHECK(allowed(R"({"action":"edit","workspace":"T01","channel":"C01","apply":true})"));
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C02","apply":true})"));
+    CHECK(!allowed(R"({"action":"edit","workspace":"T02","channel":"C01","apply":true})"));
+    CHECK(!allowed(send));
+    REQUIRE(
+        file::writeAtomic(
+            path,
+            R"({"v":1,"workspaces":{"T01":{"enabled_actions":["read"],"edit":["C01"]}}})",
+            0600
+        )
+    );
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C01"})"));
     REQUIRE(file::remove(path));
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C01","apply":true})"));
     CHECK(!allowed(send));
 }
 

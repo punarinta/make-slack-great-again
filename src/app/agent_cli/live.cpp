@@ -133,7 +133,7 @@ Wait onAccount(const SessionRef &session, int timeoutMs, const ExchangeRef &stat
 
 void startExchange(const SessionRef &session, int left, const ExchangeRef &state) {
     const auto &method = state->subject;
-    if (detail::hasWord("chat.postMessage drafts.create drafts.update drafts.delete", method) ||
+    if (detail::hasWord("chat.postMessage chat.update drafts.create drafts.update drafts.delete", method) ||
         isCatalogWriteMethod(method))
         session->dispatchedChange = true;
     session->backend->apiOnce(

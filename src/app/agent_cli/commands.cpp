@@ -195,13 +195,16 @@ bool timestamp(std::string_view text) {
 }
 
 struct Options {
-    std::string_view verb, workspace, channel, peer, thread, draft, version;
+    std::string_view verb, workspace, channel, peer, thread, draft, version, ts;
     explicit Options(const DmChannels &directory) : dmChannels(directory) {}
     const DmChannels &dmChannels;
     std::string_view  sender;
     bool              apply = false, allowBroadcast = false;
     bool              groupDm = false; // resolved by conversations.info
-    bool textChange() const { return verb == "send" || verb == "create" || verb == "update"; }
+    bool              textChange() const {
+        return verb == "send" || verb == "edit" || verb == "create" || verb == "update";
+    }
+    bool message() const { return verb == "send" || verb == "edit"; }
     bool versioned() const { return verb == "update" || verb == "delete"; }
 };
 
@@ -963,6 +966,36 @@ Result mutationError(json::Writer &out, const std::string &error, const json::Do
     return finish(out, Unknown, "no_definitive_change_result");
 }
 
+void writePermalink(
+    const Api &api, std::string_view channel, std::string_view ts, json::Writer &out
+) {
+    std::string query;
+    addParam(query, "conversation", channel);
+    addParam(query, "message_ts", ts);
+    json::Document link;
+    if (!api.call("chat.getPermalink", std::move(query), link).empty())
+        return;
+    net::Url   address;
+    const auto permalink = link.root()["permalink"].str();
+    if (address.parse(permalink) && address.scheme == "https" && address.port == 443 &&
+        slackHost(address.host))
+        out.key("permalink").value(permalink);
+}
+
+bool messageMatches(json::Value msg, const Literal &text, json::Writer &out) {
+    if (!text.structured) {
+        const bool exact = plainText(msg["blocks"]) == text.text;
+        out.key("text_matches").value(exact);
+        return exact;
+    }
+    json::Document expected;
+    const bool     blocksMatch =
+        expected.parse(text.blocks) && sameBlockValue(expected.root(), msg["blocks"]);
+    const bool fallbackMatches = text.fallback.empty() || msg["text"].str() == text.fallback;
+    out.key("blocks_match").value(blocksMatch).key("text_matches").value(fallbackMatches);
+    return blocksMatch && fallbackMatches;
+}
+
 Result send(
     Api &api, const Options &opts, const Literal &text, std::string_view sender, json::Writer &out
 ) {
@@ -998,33 +1031,84 @@ Result send(
     json::Value    msg;
     if (!getMessage(api, opts, ts, opts.thread, history, msg) || !msg.exists())
         return finish(out, Unverified, "post_read_back_failed");
-    bool exact;
-    if (text.structured) {
-        json::Document expected;
-        const bool     blocksMatch =
-            expected.parse(text.blocks) && sameBlockValue(expected.root(), msg["blocks"]);
-        const bool fallbackMatches = text.fallback.empty() || msg["text"].str() == text.fallback;
-        out.key("blocks_match").value(blocksMatch).key("text_matches").value(fallbackMatches);
-        exact = blocksMatch && fallbackMatches;
-    } else {
-        exact = plainText(msg["blocks"]) == text.text;
-        out.key("text_matches").value(exact);
-    }
+    const bool exact         = messageMatches(msg, text, out);
     const auto thread        = msg["thread_ts"].str();
     const bool correctThread = thread == opts.thread || (opts.thread.empty() && thread == ts);
     if (msg["user"].str() != sender || !correctThread || !exact)
         return finish(out, Unverified, "post_read_back_differs");
-    std::string query;
-    addParam(query, "conversation", opts.channel);
-    addParam(query, "message_ts", ts);
-    json::Document link;
-    if (api.call("chat.getPermalink", std::move(query), link).empty()) {
-        net::Url   address;
-        const auto permalink = link.root()["permalink"].str();
-        if (address.parse(permalink) && address.scheme == "https" && address.port == 443 &&
-            slackHost(address.host))
-            out.key("permalink").value(permalink);
-    }
+    writePermalink(api, opts.channel, ts, out);
+    return finish(out, Ok);
+}
+
+void messageSummary(json::Writer &out, std::string_view key, json::Value msg) {
+    auto text = json::owned(msg["text"]);
+    if (text.empty())
+        text = slack::mapjson::blocksToMrkdwn(msg["blocks"]);
+    const auto exact = plainText(msg["blocks"]);
+    out.key(key)
+        .beginObject()
+        .key("ts")
+        .value(msg["ts"].str())
+        .key("thread_ts")
+        .value(msg["thread_ts"].str())
+        .key("user_id")
+        .value(msg["user"].str())
+        .key("edited")
+        .value(msg["edited"].isObject())
+        .key("text")
+        .value(exact ? *exact : text)
+        .key("text_exact")
+        .value(bool(exact))
+        .endObject();
+}
+
+// Edit one message the signed-in user posted. The target is read first so the
+// preview shows the text being replaced; the change uses chat.update with
+// parse=none like the desktop composer's edit, then reads the message back.
+Result edit(
+    Api &api, const Options &opts, const Literal &text, std::string_view sender, json::Writer &out
+) {
+    json::Document history;
+    json::Value    msg;
+    if (!getMessage(api, opts, opts.ts, opts.thread, history, msg))
+        return finish(out, NotDone, "message_lookup_failed");
+    const auto thread = msg["thread_ts"].str();
+    // A thread reply is only reachable with its --thread; a root or plain
+    // message must not be addressed as a reply of some other thread.
+    if (!msg.exists() || (opts.thread.empty() && !thread.empty() && thread != opts.ts) ||
+        (!opts.thread.empty() && thread != opts.thread))
+        return finish(out, NotFound, "message_not_found");
+    messageSummary(out, "current", msg);
+    if (msg["user"].str() != sender)
+        return finish(out, NotDone, "not_own_message");
+    if (!opts.apply)
+        return finish(out, Ok, {}, true);
+    std::string form;
+    addParam(form, "channel", opts.channel);
+    addParam(form, "ts", opts.ts);
+    if (!text.fallback.empty())
+        addParam(form, "text", text.fallback);
+    addParam(form, "blocks", text.blocks);
+    // chat.update parses as "client" unless told otherwise (see SlackBackend::editBlocks).
+    addParam(form, "parse", "none");
+    json::Document reply;
+    api.budget(30000);
+    const std::string error = api.call("chat.update", std::move(form), reply);
+    if (!error.empty())
+        return mutationError(out, error, reply);
+    if (reply.root()["ts"].str() != opts.ts || reply.root()["channel"].str() != opts.channel)
+        return finish(out, Unknown, "unexpected_update_response");
+    out.key("ts").value(opts.ts);
+    api.budget(20000);
+    json::Document after;
+    json::Value    updated;
+    if (!getMessage(api, opts, opts.ts, opts.thread, after, updated) || !updated.exists())
+        return finish(out, Unverified, "edit_read_back_failed");
+    messageSummary(out, "message", updated);
+    const bool exact = messageMatches(updated, text, out);
+    if (updated["user"].str() != sender || !exact)
+        return finish(out, Unverified, "edit_read_back_differs");
+    writePermalink(api, opts.channel, opts.ts, out);
     return finish(out, Ok);
 }
 
@@ -1273,19 +1357,20 @@ bool validFields(json::Value request, const Options &opts) {
             ((k == "id" || k == "draft_id") && (opts.verb == "show" || opts.versioned())) ||
             (k == "expect_updated" && opts.versioned()) ||
             (k == "expect_user" && (opts.textChange() || opts.versioned())) ||
-            (k == "text" && opts.textChange()) || (k == "content_type" && opts.verb == "send") ||
+            (k == "text" && opts.textChange()) || (k == "content_type" && opts.message()) ||
+            (k == "ts" && opts.verb == "edit") ||
             (opts.verb == "read" &&
              (k == "target_ts" || k == "oldest" || k == "latest" || k == "cursor"))) {
             if (!f.isString())
                 return false;
         } else if (
             (k == "send" && opts.verb == "send") ||
-            (k == "apply" && (opts.verb == "create" || opts.versioned())) ||
+            (k == "apply" && (opts.verb == "create" || opts.verb == "edit" || opts.versioned())) ||
             (k == "allow_broadcast" && opts.textChange())
         ) {
             if (!f.isBool())
                 return false;
-        } else if (k == "blocks" && opts.verb == "send") {
+        } else if (k == "blocks" && opts.message()) {
             if (!f.isArray())
                 return false;
         } else if (k != "limit" || opts.verb != "read" || !f.isInt()) {
@@ -1319,6 +1404,7 @@ Result execute(
     opts.peer           = request["expect_user"].str();
     opts.draft          = request["draft_id"].str(request["id"].str());
     opts.version        = request["expect_updated"].str();
+    opts.ts             = request["ts"].str();
     opts.apply          = request[action == "send" ? "send" : "apply"].boolean();
     opts.allowBroadcast = request["allow_broadcast"].boolean();
 
@@ -1332,7 +1418,8 @@ Result execute(
     if (!validId(opts.workspace, "TE"))
         return finish(out, Usage, "invalid_arguments");
     if (!catalog &&
-        ((!drafts && !reading && action != "send") || !validFields(request, opts) ||
+        ((!drafts && !reading && !opts.message()) || !validFields(request, opts) ||
+         (action == "edit" && !timestamp(opts.ts)) ||
          (!opts.peer.empty() && !validId(opts.peer, "UW")) ||
          (!opts.thread.empty() && !timestamp(opts.thread)) ||
          (opts.channel.empty() ? !(opts.verb == "show" || opts.verb == "list" || action == "status")
@@ -1344,8 +1431,8 @@ Result execute(
         return finish(out, NotSignedIn, "workspace_sign_in_mismatch");
     Literal text;
     if (opts.textChange()) {
-        const auto err = opts.verb == "send" ? sendContent(opts, request, text)
-                                             : literal(opts, request["text"].str(), text);
+        const auto err = opts.message() ? sendContent(opts, request, text)
+                                        : literal(opts, request["text"].str(), text);
         if (!err.empty())
             return finish(out, Usage, err);
         out.key("text")
@@ -1423,6 +1510,8 @@ Result execute(
         if (!why.empty())
             return finish(out, NotDone, why);
     }
+    if (action == "edit")
+        return edit(api, opts, text, sender, out);
     return action == "send" ? send(api, opts, text, sender, out) : draft(api, opts, text, out);
 }
 

@@ -64,7 +64,7 @@ The CLI previews changes by default. To permit an applied change, create `agent-
 {"v": 1, "workspaces": {"T0123": {"draft create": ["C0456"]}}}
 ```
 
-Each key is an exact CLI action such as `send`, `draft update`, `reaction add` or `channel mark`. Its values name allowed channel or DM IDs. A user-group edit uses the group ID. A saved-item edit uses the item ID. Creating a user group and clearing completed saved items each require the literal scope `"workspace"`. Removing a grant takes effect for the next requested change. The per-call `--apply` or `--send` is still required. File content stays on the local computer unless the caller explicitly downloads it from a remote desktop.
+Each key is an exact CLI action such as `send`, `edit`, `draft update`, `reaction add` or `channel mark`. Its values name allowed channel or DM IDs. A user-group edit uses the group ID. A saved-item edit uses the item ID. Creating a user group and clearing completed saved items each require the literal scope `"workspace"`. Removing a grant takes effect for the next requested change. The per-call `--apply` or `--send` is still required. File content stays on the local computer unless the caller explicitly downloads it from a remote desktop.
 
 Message reads include attachment metadata. Downloading the bytes requires a separate `files download` grant. Give it a list of file or channel IDs, or set it to `true` to permit all files the signed-in account can read in that workspace. The app checks the exact file and its Slack shares before downloading. A rule of the form `{"deny":["C0456"]}` excludes files shared in that channel. Use `false` to turn downloads off.
 
@@ -99,6 +99,7 @@ Use the file ID from the row whose `ts` equals `target_ts`. Each message lists i
 | `draft list [--to CHANNEL]` / `draft show --id ID` | Metadata for real Slack drafts, or the contents of one named draft. |
 | `draft create` / `draft update` / `draft delete` | A live preview. Add `--apply` to make the requested change. Update and delete check the draft ID, original destination and exact version from a fresh list. Slack handles the submitted edit time at millisecond precision. Two edits in the same millisecond on different devices can still race. |
 | `send --to CHANNEL --file PATH` | A preview of the literal text, recipient and mentions. Add `--send` to deliver once. |
+| `edit --to CHANNEL --ts TS --file PATH` | A preview of the signed-in user's own message (`current`) and the replacement text. Add `--apply` to update it once with `chat.update` and read it back. Pass `--thread TS` for a reply. Needs its own `edit` grant for the channel; a `send` grant does not cover it. |
 | `confirm --to CHANNEL --file PATH --after UNIX_SECONDS` | Checks every available page after the cutoff for exactly one matching message by the signed-in user, in the selected conversation or thread. |
 | `open PERMALINK --change-operator-view` | Hands the verified link to MSGA’s existing message navigation. |
 

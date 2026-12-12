@@ -208,7 +208,7 @@ bool inList(const char *list, std::string_view item) {
 std::string_view writeTarget(json::Value r) {
     const auto action = text(r, "action");
     if (inList(
-            "send|draft create|draft update|draft delete|reaction add|reaction remove|"
+            "send|edit|draft create|draft update|draft delete|reaction add|reaction remove|"
             "channel mark|channel join|channel leave",
             action
         ))

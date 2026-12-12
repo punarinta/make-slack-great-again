@@ -65,6 +65,10 @@ constexpr Schema options[] = {
      "channel thread expect_user allow_broadcast send input_file blocks_file content_type",
      false,
      false},
+    {"edit",
+     "channel thread ts expect_user allow_broadcast apply input_file blocks_file content_type",
+     false,
+     false},
     {"reaction add", "channel ts emoji apply", false, false},
     {"reaction remove", "channel ts emoji apply", false, false},
     {"channel join", "channel apply", false, false},
@@ -118,7 +122,8 @@ View optionName(View option) {
 }
 
 View helpName(View field, View action) {
-    if ((field == "channel" && action != "send" && !action.starts_with("draft ")) ||
+    if ((field == "channel" && action != "send" && action != "edit" &&
+         !action.starts_with("draft ")) ||
         (field == "type" && action != "saved list"))
         return field;
     for (const auto &alias : aliases) {
@@ -147,7 +152,7 @@ std::optional<Parsed> parse(const Args &args) {
         return {};
     std::string action = args.front();
     size_t      first  = 1;
-    if (action != "search" && action != "unreads" && action != "send") {
+    if (action != "search" && action != "unreads" && action != "send" && action != "edit") {
         if (args.size() < 2)
             return {};
         action += " " + args[1];
@@ -266,8 +271,10 @@ std::optional<Parsed> parse(const Args &args) {
     }
     if ((action.starts_with("reaction ") &&
          (!written.contains("emoji") || !written.contains("ts"))) ||
+        (action == "edit" && !written.contains("ts")) ||
         ((action.starts_with("reaction ") || action.starts_with("channel ") || action == "send" ||
-          action == "draft create" || action == "draft update" || action == "draft delete") &&
+          action == "edit" || action == "draft create" || action == "draft update" ||
+          action == "draft delete") &&
          !written.contains("channel")) ||
         ((action == "draft show" || action == "draft update" || action == "draft delete") &&
          !written.contains("id")) ||
@@ -438,7 +445,8 @@ std::optional<Reply> runCatalog(Desktop &desktop, const Command &command, Deadli
     if (!parsed)
         return runHistory(desktop, command, until);
     if (command.mutation && (!validId(parsed->workspace, "TE") ||
-                             ((parsed->action == "send" || parsed->action.starts_with("draft ")) &&
+                             ((parsed->action == "send" || parsed->action == "edit" ||
+                               parsed->action.starts_with("draft ")) &&
                               !parsed->workspace.starts_with('T'))))
         return error(2, "exact-team-id-required");
     std::string team;
@@ -484,6 +492,8 @@ std::optional<Reply> runCatalog(Desktop &desktop, const Command &command, Deadli
         }
         if (parsed->action == "send" && body.empty() && !blocks.exists())
             return error(2, "send-needs-text-or-blocks");
+        if (parsed->action == "edit" && body.empty() && !blocks.exists())
+            return error(2, "edit-needs-text-or-blocks");
         if (const auto target = fields["channel"].str(); !target.empty()) {
             if (auto failure = resolveLiveTarget(desktop, team, target, until, channel, peer))
                 return failure->code == 95 ? error(11, "desktop-result-unavailable")

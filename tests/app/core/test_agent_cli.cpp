@@ -263,6 +263,76 @@ TEST("agent_cli: the one send is verified or reported as unknown or unverified")
     CHECK(!s.calls[2].second["client_msg_id"].empty());
 }
 
+TEST("agent_cli: edit previews the current text and changes only the caller's own message") {
+    Scenario   s;
+    const auto own =
+        R"({"ok":true,"messages":[{"user":"U01","ts":"1700000000.012345","text":"old","thread_ts":"1700000000.000001"}]})";
+    const auto root = R"({"ok":true,"messages":[{"ts":"1700000000.000001","user":"U02"}]})";
+    auto       edit =
+        std::string(R"("action":"edit","channel":"C01","thread":"1700000000.000001","ts":")") +
+        stamp + R"(","text":"hello")";
+    // A send-only flag, a missing or malformed ts are refused before Slack is called.
+    CHECK(s.run(edit + R"(,"send":true)") == 2);
+    CHECK(s.run(R"("action":"edit","channel":"C01","text":"hello")") == 2);
+    CHECK(s.run(R"("action":"edit","channel":"C01","ts":"17","text":"hello")") == 2);
+    s.steps = {
+        {"auth.test", auth},
+        {"conversations.info", channel},
+        {"conversations.history", root},
+        {"conversations.replies",
+         own,
+         {{"ts", "1700000000.000001"}, {"oldest", stamp}, {"latest", stamp}}}
+    };
+    CHECK(s.run(edit) == 0);
+    CHECK_STR(s.output.root()["status"].str(), "dry_run");
+    CHECK_STR(s.output.root()["current"]["text"].str(), "old");
+    CHECK_STR(s.output.root()["text"].str(), "hello");
+    // Someone else's message is never edited.
+    s.steps[3].answer =
+        R"({"ok":true,"messages":[{"user":"U02","ts":"1700000000.012345","text":"old","thread_ts":"1700000000.000001"}]})";
+    CHECK(s.run(edit + R"(,"apply":true)") == 30);
+    CHECK_STR(s.output.root()["reason"].str(), "not_own_message");
+    // A reply addressed without its thread, or in another thread, is not found.
+    s.steps[3].answer = R"({"ok":true,"messages":[]})";
+    CHECK(s.run(edit + R"(,"apply":true)") == 13);
+    CHECK_STR(s.output.root()["reason"].str(), "message_not_found");
+    s.steps[3].answer = own;
+    s.steps.push_back(
+        {"chat.update",
+         R"({"ok":true,"channel":"C01","ts":"1700000000.012345"})",
+         {{"ts", stamp},
+          {"channel", "C01"},
+          {"parse", "none"},
+          {"text", "hello"},
+          {"blocks", plainBlocks}}}
+    );
+    s.steps.push_back(
+        {"conversations.replies",
+         R"({"ok":true,"messages":[{"user":"U01","ts":"1700000000.012345","thread_ts":"1700000000.000001","edited":{"ts":"1"},"blocks":)" +
+             plainBlocks + "}]}"}
+    );
+    s.steps.push_back(
+        {"chat.getPermalink",
+         R"({"ok":true,"permalink":"https://example.slack.com/archives/C01/p1700000000012345"})"}
+    );
+    CHECK(s.run(edit + R"(,"apply":true)") == 0);
+    CHECK_STR(s.output.root()["status"].str(), "done");
+    CHECK(s.output.root()["text_matches"].boolean());
+    CHECK(s.output.root()["message"]["edited"].boolean());
+    CHECK_STR(s.output.root()["message"]["text"].str(), "hello");
+    s.steps.pop_back();
+    s.steps[5].answer =
+        R"({"ok":true,"messages":[{"user":"U01","ts":"1700000000.012345","thread_ts":"1700000000.000001","text":"old"}]})";
+    CHECK(s.run(edit + R"(,"apply":true)") == 32);
+    CHECK_STR(s.output.root()["reason"].str(), "edit_read_back_differs");
+    s.steps.resize(5);
+    s.steps[4] = {
+        "chat.update", R"({"ok":false,"error":"cant_update_message"})", {}, "cant_update_message"
+    };
+    CHECK(s.run(edit + R"(,"apply":true)") == 30);
+    CHECK_STR(s.output.root()["reason"].str(), "slack_refused_change");
+}
+
 TEST("agent_cli: DM recipient, user mention and broadcast are checked at preview time") {
     Scenario s;
     CHECK(s.run(R"("action":"send","channel":"C01","text":"hey @here")") == 2);

@@ -569,6 +569,32 @@ class Skill(unittest.TestCase):
             )
             self.assertEqual(len(calls), 2)
 
+    @unittest.skipUnless(NATIVE, "edit is a native desktop command")
+    def test_edit_previews_then_applies_one_request(self):
+        def serve(args):
+            if args["action"] == "edit" and not args.get("apply"):
+                return {"code": 0, "result": {"status": "dry_run", "workspace": TEAM}}
+            return response()
+
+        with desktop(self.root, serve) as (executable, calls):
+            opts = {"MSGA_EXECUTABLE": executable}
+            args = ["edit", "--workspace", TEAM, "--to", ROOM, "--ts", REPLY]
+            args += ["--thread", PARENT, "--file", "-"]
+            self.cli(*args, body="fixed\n", **opts)
+            self.assertEqual(calls[-1]["action"], "edit")
+            self.assertEqual(calls[-1]["ts"], REPLY)
+            self.assertEqual(calls[-1]["thread"], PARENT)
+            self.assertEqual(calls[-1]["text"], "fixed\n")
+            self.assertNotIn("apply", calls[-1])
+            prior = len(calls)
+            self.cli(*args, "--send", body="fixed", code=2, **opts)
+            self.cli("edit", "--workspace", TEAM, "--to", ROOM, "--file", "-",
+                     body="fixed", code=2, **opts)
+            self.cli(*args, body="", code=2, **opts)
+            self.assertEqual(len(calls), prior)
+            self.cli(*args, "--apply", body="fixed", **opts)
+            self.assertTrue(calls[-1]["apply"])
+
     def test_drafts_and_send_use_one_request_and_preserve_input(self):
         def serve(args):
             if args.get("send"):
