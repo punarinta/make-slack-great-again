@@ -1784,6 +1784,31 @@ TEST("attention: the rail, tray and badge count unread DMs, mentions and chats")
     CHECK_FALSE(shell::workspaceAttention(h.store, NotifyLevel::All, now + 40 * 86400).unread);
 }
 
+TEST("sidebar: a muted conversation shows a bell-off, so its row says why it stays quiet") {
+    Harness       h;
+    const ConvRef rel = h.conv("C0RELEASES"), mira = h.conv("D0MIRA");
+    pump();
+    REQUIRE(h.sh->sidebar().rowState(rel).exists);
+    CHECK_FALSE(h.sh->sidebar().rowState(rel).muted);
+    CHECK_FALSE(h.sh->sidebar().rowState(mira).muted);
+    // A channel set to "Nothing": the bell-off, and no badge beside it.
+    h.backend.setNotifyLevel(rel, NotifyLevel::Nothing);
+    pump();
+    CHECK(h.sh->sidebar().rowState(rel).muted);
+    CHECK(h.sh->sidebar().rowState(rel).badge == 0);
+    // Back to its default: gone.
+    h.backend.setNotifyLevel(rel, NotifyLevel::Default);
+    pump();
+    CHECK_FALSE(h.sh->sidebar().rowState(rel).muted);
+    // A muted DM (the service's own mute) shows it too.
+    h.store.updateConversation(mira, [](model::Conversation &c) { c.muted = true; });
+    pump();
+    CHECK(h.sh->sidebar().rowState(mira).muted);
+    h.store.updateConversation(mira, [](model::Conversation &c) { c.muted = false; });
+    pump();
+    CHECK_FALSE(h.sh->sidebar().rowState(mira).muted);
+}
+
 TEST("attention: the app icon badge, DMs and mentions only or all unread") {
     Harness          h;
     plat::TestHooks *hooks = app().platform().testHooks();
