@@ -1338,7 +1338,7 @@ TEST("emoji picker: custom emoji sit under the workspace's service mark") {
     CHECK(customTab() == gfx::Icon::Sparkles);
 }
 
-TEST("emoji picker: an animated custom emoji plays in the grid and as a glyph") {
+TEST("emoji: in the picker, an animated custom emoji plays in the grid and as a glyph") {
     Env               e(false);
     const std::string gif = asset("gifs/party-confetti.gif");
     e.store.setCustomEmoji("confetti", gif);
