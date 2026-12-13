@@ -118,6 +118,7 @@ const struct {
     {"emojiRecent", &Settings::emojiRecent},
     {"quickReactionNames", &Settings::quickReactionNames},
     {"zenWorkspaces", &Settings::zenWorkspaces},
+    {"windowWorkspaces", &Settings::windowWorkspaces},
 };
 
 const struct {

@@ -32,13 +32,17 @@ public:
         bool                muted  = false;
         bool                active = true;
         const model::Store *store  = nullptr;
+        bool                inMain = true; // multi-window (experimental): in the main window
     };
     // What the accounts controller does (unset: the items show disabled).
     // `key` is the workspace's; "" = the active one.
     struct Hooks {
-        prim::Fn<void(const std::string &key)>             changeWorkspaceIcon;
-        prim::Fn<void(const std::string &key)>             signOut;
-        prim::Fn<void(const std::string &key, bool muted)> muteWorkspace; // saved
+        prim::Fn<void(const std::string &key)>              changeWorkspaceIcon;
+        prim::Fn<void(const std::string &key)>              signOut;
+        prim::Fn<void(const std::string &key, bool muted)>  muteWorkspace; // saved
+        // Multi-window (experimental): the workspace to a window of its own,
+        // or back to the main window.
+        prim::Fn<void(const std::string &key, bool toMain)> moveWorkspace;
     };
 
     enum Id : int {
@@ -61,6 +65,8 @@ public:
         kMuteWorkspace,
         kUnmuteWorkspace,
         kSignOut,
+        kMoveToNewWindow,
+        kMoveToMainWindow,
         // An agent workspace's Sessions "+" / "Add sessions" (no target)
         kFindSession = 60,
         kCreateSession,

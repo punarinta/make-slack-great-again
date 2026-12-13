@@ -87,6 +87,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -624,7 +625,16 @@ int main(int argc, char **argv) {
     };
 #endif
 
-    std::optional<shell::Accounts> accounts;
+    // Multi-window (EXPERIMENTAL POC): the other windows, each with its own
+    // screens' Context and (not primary) Shell; Accounts says which
+    // workspaces they show. Before `accounts`: it lets go of them first.
+    struct ExtraWindow {
+        std::unique_ptr<screens::Context> ctx;
+        std::unique_ptr<ui::Window>       win;
+        std::unique_ptr<shell::Shell>     sh;
+    };
+    std::map<uint32_t, ExtraWindow> extraWindows;
+    std::optional<shell::Accounts>  accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
         if (sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
@@ -650,6 +660,9 @@ int main(int argc, char **argv) {
         if (accounts && e.type == plat::EventType::NetworkChanged)
             accounts->networkChanged(e.online);
         sh.handleAppEvent(e);
+        if (e.type == plat::EventType::MonitorsChanged) // every window stays on a screen
+            for (auto &[id, x] : extraWindows)
+                x.sh->handleAppEvent(e);
         // A second (short-lived) process's notification click, handed over
         // as its argument (see the probe above): after the raise above.
         if (e.type == plat::EventType::InstanceActivated)
@@ -679,27 +692,89 @@ int main(int argc, char **argv) {
             client,
             auth::WorkspaceStore::defaultPath(pa)
         );
-        shell::Accounts &acc           = *accounts;
-        sh.onAddWorkspace              = [&acc](ui::PointF at) { acc.promptAdd(at); };
-        sh.addChoices                  = [&acc] { return acc.addChoices(); };
-        sh.onAddService                = [&acc](int id) { acc.add(id); };
-        sh.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
-        sh.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
-            acc.setMuted(key, on);
+        shell::Accounts &acc  = *accounts;
+        // Every window's shell talks to the one Accounts.
+        const auto       wire = [&](shell::Shell &s) {
+            s.onAddWorkspace              = [&acc](ui::PointF at) { acc.promptAdd(at); };
+            s.addChoices                  = [&acc] { return acc.addChoices(); };
+            s.onAddService                = [&acc](int id) { acc.add(id); };
+            s.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
+            s.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
+                acc.setMuted(key, on);
+            };
+            s.menus().hooks.moveWorkspace = [&acc](const std::string &key, bool toMain) {
+                acc.moveWorkspace(key, toMain);
+            };
+            s.onSwitchWorkspace   = [&acc](const std::string &key) { acc.switchTo(key); };
+            s.onReorderWorkspaces = [&acc](const std::vector<std::string> &keys) {
+                acc.reorder(keys);
+            };
+            s.onImportSlackSession = [&acc] { acc.importSession(); };
+            s.onConvertToSession   = [&acc] { acc.convertToSession(); };
+            s.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
+            s.claudeHost           = [&acc](std::string *dest, std::string *msga) {
+                return acc.claudeHost(dest, msga);
+            };
+            s.setClaudeHost = [&acc](const std::string &dest, const std::string &msga) {
+                acc.setClaudeHost(dest, msga);
+            };
+            // A workspace in another window: its notification clicks and
+            // quick-switcher picks open there.
+            s.windowFor = [&acc, self = &s](const std::string &key) -> shell::Shell       *{
+                shell::Shell *o = acc.shellOf(key);
+                return o == self ? nullptr : o;
+            };
+            // Settings are app-wide: a change in one window, every window.
+            s.onSettingsApplied = [&sh, &extraWindows, self = &s] {
+                if (self != &sh)
+                    sh.applySettings();
+                for (auto &[id, x] : extraWindows)
+                    if (x.sh.get() != self)
+                        x.sh->applySettings();
+            };
         };
-        sh.onSwitchWorkspace   = [&acc](const std::string &key) { acc.switchTo(key); };
-        sh.onReorderWorkspaces = [&acc](const std::vector<std::string> &keys) {
-            acc.reorder(keys);
+        wire(sh);
+        // The main window notifies for all: not about what another shows.
+        sh.readingElsewhere = [&extraWindows](const model::Store &st, model::ConvRef conv) {
+            for (auto &[id, x] : extraWindows)
+                if (x.sh->readingNow(st, conv))
+                    return true;
+            return false;
         };
-        sh.onImportSlackSession = [&acc] { acc.importSession(); };
-        sh.onConvertToSession   = [&acc] { acc.convertToSession(); };
-        sh.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
-        sh.claudeHost           = [&acc](std::string *dest, std::string *msga) {
-            return acc.claudeHost(dest, msga);
+        acc.makeWindow = [&, wire](uint32_t id) -> shell::Accounts::Window {
+            ExtraWindow x;
+            // In place: its slots can't be copied.
+            x.ctx.reset(
+                new screens::Context{*app, store, noWorkspace, imageRef, {}, {}, {}, {}, {}}
+            );
+            x.ctx->remote = &remote;
+            x.ctx->ai     = &ai;
+            x.ctx->audio  = &audio;
+            plat::WindowDesc d;
+            d.title       = "MSGA";
+            d.appId       = appId;
+            d.wmClass     = "MSGA";
+            d.size        = {1000, 700};
+            d.minSize     = shell::Shell::kMinWindowSize;
+            d.decorations = plat::Decorations::Custom;
+            if (settings.hasPosition) // cascaded off the main window
+                d.position = plat::Point{
+                    double(settings.x + 40 * int(id)), double(settings.y + 40 * int(id))
+                };
+            x.win = std::make_unique<ui::Window>(d);
+            x.sh =
+                std::make_unique<shell::Shell>(*x.ctx, *x.win, settings, settingsPath, "", false);
+#ifdef __APPLE__
+            x.sh->settingsInWindow = true;
+#endif
+            wire(*x.sh);
+            x.sh->onQuit            = [&] { app->quit(); };
+            x.win->onCloseRequested = [&acc, id] { acc.closeWindow(id); };
+            const shell::Accounts::Window w{x.sh.get(), x.ctx.get(), x.win.get()};
+            extraWindows[id] = std::move(x);
+            return w;
         };
-        sh.setClaudeHost = [&acc](const std::string &dest, const std::string &msga) {
-            acc.setClaudeHost(dest, msga);
-        };
+        acc.destroyWindow = [&extraWindows](uint32_t id) { extraWindows.erase(id); };
         acc.start();
         for (const std::string &url : urls) {
             if (str::startsWith(url, "msga://"))

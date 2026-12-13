@@ -63,7 +63,8 @@ public:
         ui::Window       &win,
         Settings         &settings,
         std::string       settingsPath,
-        std::string       notifyPath = {}
+        std::string       notifyPath = {},
+        bool              primary    = true
     );
     ~Shell();
 
@@ -90,7 +91,8 @@ public:
         std::string id;  // the record's id (its own icon file is keyed by it)
         std::string name;
         std::string icon; // a local picture ("" = the letter)
-        bool        muted = false;
+        bool        muted     = false;
+        bool        elsewhere = false; // in another window: not on this rail
     };
     void                          setWorkspaces(std::vector<Workspace> list, std::string activeKey);
     const std::vector<Workspace> &workspaces() const { return _workspaces; }
@@ -101,9 +103,34 @@ public:
     // A click on a tile or its tray item, and a drop that reordered the rail.
     prim::Fn<void(const std::string &key)>               onSwitchWorkspace;
     prim::Fn<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
+
+    // ── Multi-window (EXPERIMENTAL POC) ──
+    // The main window's shell does the app-wide work: the tray, the badge,
+    // notifications, the macOS menu bar, the saved window size. Another
+    // window's shows its own workspaces and nothing more.
+    bool                                                        primary() const { return _primary; }
+    // Another window's shell holding `key`'s workspace (null: this one's):
+    // a notification's click or a quick-switcher pick goes on there.
+    prim::Fn<Shell *(const std::string &key)>                   windowFor;
+    // Another window shows `conv` of `st` and is being read: no
+    // notification for it, as for this window's own.
+    prim::Fn<bool(const model::Store &st, model::ConvRef conv)> readingElsewhere;
+    bool             readingNow(const model::Store &st, model::ConvRef conv) const; // this window
+    // Settings applied here: the other windows apply them too.
+    prim::Fn<void()> onSettingsApplied;
+    // `conv` of `key`'s workspace, in this window (switching to it first).
+    void             openIn(const std::string &key, model::ConvRef conv);
+    // A notification's target, opened in this window (`token` raises it).
+    void             openTarget(
+        const std::string &key,
+        const std::string &convId,
+        model::Ts          root,
+        model::Ts          ts,
+        const std::string &token
+    );
     // Settings → System → Slack connection (the accounts controller's).
-    prim::Fn<void()>                                     onImportSlackSession, onConvertToSession;
-    prim::Fn<int()>                                      oauthSlackWorkspaces;
+    prim::Fn<void()> onImportSlackSession, onConvertToSession;
+    prim::Fn<int()>  oauthSlackWorkspaces;
     // Settings → System → Claude Code → "Runs on" (the accounts controller's;
     // see SettingsDialog::Hooks).
     prim::Fn<bool(std::string *destination, std::string *msga)>             claudeHost;
@@ -619,6 +646,7 @@ private:
     std::vector<Workspace> _workspaces;
     std::string            _activeKey;
     bool                   _haveWorkspaces = false; // setWorkspaces was called
+    bool                   _primary        = true;  // the main window's (see primary())
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
     bool                   _signedIn = true;
 

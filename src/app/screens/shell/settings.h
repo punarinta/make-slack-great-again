@@ -97,6 +97,9 @@ struct Settings {
     // cards), per workspace: the keys of the
     // workspaces with it on ("claude-code:local", auth::WorkspaceRecord::key).
     std::vector<std::string> zenWorkspaces;
+    // Multi-window (EXPERIMENTAL POC): "<window> <workspace key>" for each
+    // workspace not in the main window (window 1, 2, …).
+    std::vector<std::string> windowWorkspaces;
     std::string              trayIconPath; // the picture for the custom tray icon
 
     // ── Composer state ──────────────────────────────────────────────────────

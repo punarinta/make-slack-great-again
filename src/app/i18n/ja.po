@@ -3263,6 +3263,14 @@ msgid "Log out"
 msgstr "ログアウト"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Move to new window"
+msgstr "新しいウィンドウに移動"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move to main window"
+msgstr "メインウィンドウに移動"
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Find a session"
 msgstr "セッションを探す"
 

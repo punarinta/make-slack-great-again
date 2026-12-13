@@ -69,3 +69,101 @@ TEST("workspace loading: offline state, per-workspace retries and recovery") {
     accounts.signOut(second);
     accounts.signOut(first);
 }
+
+// Multi-window (EXPERIMENTAL POC): a workspace moved to a window of its own
+// shows there and leaves the main window's rail; closing that window brings
+// it back. Saved in Settings::windowWorkspaces.
+TEST("workspace loading: a workspace moves to a window of its own and back") {
+    if (fakeslack::server().empty())
+        return;
+    REQUIRE(
+        fakeslack::ctl("POST", "/_ctl/set", R"({
+        "auth.test":{"ok":true,"user_id":"UME"},
+        "users.conversations":{"ok":true,"channels":[{"id":"C1","name":"general","is_member":true}]}
+    })")
+            .ok()
+    );
+    std::string err;
+    auto        app = ui::App::create(&err);
+    REQUIRE(app);
+    model::Store                      blank;
+    model::NullBackend                none(blank);
+    screens::ImageCache               images(app->platform());
+    screens::Context                  ctx{*app, blank, none, images, {}, {}, {}, {}, {}};
+    shell::Settings                   settings;
+    ui::Window                        win(plat::WindowDesc{});
+    shell::Shell                      sh(ctx, win, settings, {});
+    // The other window, as main makes it.
+    std::unique_ptr<screens::Context> xctx;
+    std::unique_ptr<ui::Window>       xwin;
+    std::unique_ptr<shell::Shell>     xsh;
+    int                               destroyed = 0;
+    net::Client                       client(app->platform());
+    shell::Accounts                   accounts(ctx, sh, win, settings, {}, none, client, {});
+    accounts.makeWindow = [&](uint32_t) -> shell::Accounts::Window {
+        xctx.reset(new screens::Context{*app, blank, none, images, {}, {}, {}, {}, {}});
+        xwin = std::make_unique<ui::Window>(plat::WindowDesc{});
+        xsh  = std::make_unique<shell::Shell>(*xctx, *xwin, settings, "", "", false);
+        return {xsh.get(), xctx.get(), xwin.get()};
+    };
+    accounts.destroyWindow = [&](uint32_t) {
+        ++destroyed;
+        xsh.reset();
+        xwin.reset();
+        xctx.reset();
+    };
+    std::vector<std::string> ids;
+    const auto               saveWorkspace = [&](const char *prefix) {
+        slack::Credentials c;
+        c.teamId = prefix + std::to_string(base::monotonicMs());
+        c.token  = "xoxc-fixture";
+        c.cookie = "xoxd-fixture";
+        auto rec = slack::toRecord(c);
+        accounts.store().save(rec);
+        ids.push_back(rec.id);
+        return rec.key();
+    };
+    const auto first = saveWorkspace("TMOVE1"), second = saveWorkspace("TMOVE2");
+    accounts.store().setActive(first);
+    accounts.start();
+    CHECK_STR(ctx.store().workspaceId, ids[0]);
+    CHECK(sh.primary());
+
+    // To a new window: it shows there, the main window's rail leaves it out.
+    accounts.moveWorkspace(second, false);
+    REQUIRE(xsh != nullptr);
+    CHECK_FALSE(xsh->primary());
+    CHECK_STR(xctx->store().workspaceId, ids[1]);
+    CHECK_STR(ctx.store().workspaceId, ids[0]); // the main window as it was
+    CHECK(sh.railOrder() == std::vector<std::string>{first});
+    CHECK(xsh->railOrder() == std::vector<std::string>{second});
+    CHECK(accounts.shellOf(second) == xsh.get());
+    CHECK(accounts.shellOf(first) == &sh);
+    CHECK(settings.windowWorkspaces == std::vector<std::string>{"1 " + second});
+
+    // Its window closed: back in the main window, which still shows its own.
+    accounts.closeWindow(1);
+    for (int i = 0; i < 5 && !destroyed; ++i)
+        app->pump(2);
+    CHECK(destroyed == 1);
+    CHECK(settings.windowWorkspaces.empty());
+    CHECK(sh.railOrder().size() == 2);
+    CHECK(accounts.shellOf(second) == &sh);
+    CHECK_STR(ctx.store().workspaceId, ids[0]);
+
+    // The one on screen moved: the main window shows the other.
+    accounts.moveWorkspace(first, false);
+    REQUIRE(xsh != nullptr);
+    CHECK_STR(xctx->store().workspaceId, ids[0]);
+    CHECK_STR(ctx.store().workspaceId, ids[1]);
+    CHECK(sh.railOrder() == std::vector<std::string>{second});
+    // And back by the menu's "Move to main window": the emptied window goes.
+    accounts.moveWorkspace(first, true);
+    for (int i = 0; i < 5 && destroyed < 2; ++i)
+        app->pump(2);
+    CHECK(destroyed == 2);
+    CHECK(sh.railOrder().size() == 2);
+
+    accounts.signOut(second);
+    accounts.signOut(first);
+}

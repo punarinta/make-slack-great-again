@@ -14,8 +14,10 @@
 #include "screens/common/context.h"
 #include "ui/ui.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "prim/fn.h"
 
@@ -93,6 +95,24 @@ public:
     bool claudeHost(std::string *destination, std::string *msga) const;
     void setClaudeHost(const std::string &destination, const std::string &msga);
 
+    // ── Multi-window (EXPERIMENTAL POC) ──
+    // Each workspace lives in one window: the main one unless moved
+    // (Settings::windowWorkspaces). Another window is main's to make and
+    // free: its own Shell (not primary), screens' Context and ui::Window.
+    struct Window {
+        Shell            *shell = nullptr;
+        screens::Context *ctx   = nullptr;
+        ui::Window       *win   = nullptr;
+    };
+    prim::Fn<Window(uint32_t id)> makeWindow;    // null shell: none made
+    prim::Fn<void(uint32_t id)>   destroyWindow; // posted, once it holds nothing
+    // The rail menu's "Move to new window" / "Move to main window".
+    void                          moveWorkspace(const std::string &key, bool toMain);
+    // Another window's close button: its workspaces go back to the main one.
+    void                          closeWindow(uint32_t id);
+    // The shell of the window `key`'s workspace lives in.
+    Shell                        *shellOf(const std::string &key) { return home(key).shell; }
+
     auth::WorkspaceStore &store() { return _store; }
     // Agent thread links: every running workspace is handed to them (the
     // shell's robot, menus and chips read and drive them).
@@ -100,34 +120,55 @@ public:
 
 private:
     struct Running; // a signed-in workspace's backend and Store, open or not
-    void     addSessionWorkspaces(std::vector<slack::Credentials> creds);
+    // A window and the workspace it shows ([0]: the main window).
+    struct View {
+        uint32_t          id     = 0;
+        Shell            *shell  = nullptr;
+        screens::Context *ctx    = nullptr;
+        ui::Window       *win    = nullptr;
+        Running          *active = nullptr; // the one its screens show
+        std::string       activeKey;
+    };
+    std::vector<View>                         _views;
+    std::unordered_map<std::string, uint32_t> _homes; // key → window (absent: main)
+    View                                     &mainView() { return _views.front(); }
+    View                                     *viewById(uint32_t id);
+    View       &home(const std::string &key); // the window `key` lives in
+    View       *showing(const Running *r);    // the window showing it
+    void        saveHomes();
+    void        loadHomes();
+    View       *openWindow(uint32_t id); // a new (empty) window
+    void        dropView(uint32_t id);   // its screens let go; freed later
+    std::string firstIn(const View &v, const std::string &except = {}) const;
+    void        showSignedOut(View &v);
+    void        updateLoadingConnection(View &v);
+    bool        restoreLast(Running &r, View &v);
+    void        addSessionWorkspaces(std::vector<slack::Credentials> creds);
     // The session-import dialog, with its "Use app keys (OAuth)" link or not.
-    void     sessionDialog(bool appKeysLink);
-    void     refreshRail(); // the store's workspaces to the shell
-    void     activate(const std::string &key);
+    void        sessionDialog(bool appKeysLink);
+    void        refreshRail(); // the store's workspaces to the shell
+    void        activate(const std::string &key);
     // The open workspace's last chat opens again, once its
     // Store lists it; false when it doesn't (yet).
-    bool     restoreLast(Running &r);
-    void     showSignedOut();
-    void     imageAuth(); // RemoteImages' per-URL workspace credentials
-    Running *find(const std::string &key) const;
-    Running *bySerial(uint64_t serial) const;
+    void        imageAuth(); // RemoteImages' per-URL workspace credentials
+    Running    *find(const std::string &key) const;
+    Running    *bySerial(uint64_t serial) const;
     // Starts `key` if it isn't running (its cache, then connect); null when
     // its record can't be opened.
-    Running *ensure(const std::string &key);
+    Running    *ensure(const std::string &key);
     // Stops one (the open one leaves the screens first) and forgets it.
-    void     drop(Running *r, bool keepCache);
+    void        drop(Running *r, bool keepCache);
     // Detaches a running workspace and stops its work: timers, requests,
     // its cache (written first with keepCache), its backend.
-    void     shutdown(Running &r, bool keepCache);
+    void        shutdown(Running &r, bool keepCache);
     // A newly signed-in workspace: saved, made active, (re)started, opened.
-    void     adoptRecord(auth::WorkspaceRecord rec);
-    void     restart(const std::string &key); // new credentials: a fresh backend
-    void     startNext();                     // the background ones, one at a time
-    void     connect(uint64_t serial);
-    void     updateLoadingConnection();
-    void     authLost(uint64_t serial, const std::string &error);
-    void     fetchIcon(Running &r);
+    void        adoptRecord(auth::WorkspaceRecord rec);
+    void        restart(const std::string &key); // new credentials: a fresh backend
+    void        startNext();                     // the background ones, one at a time
+    void        connect(uint64_t serial);
+    void        updateLoadingConnection(); // every window
+    void        authLost(uint64_t serial, const std::string &error);
+    void        fetchIcon(Running &r);
     std::shared_ptr<slack::SocketMode> socketMode(); // null: session mode / no xapp
     void                               migrateNext();
     void migrateDone(std::vector<slack::Credentials> converted, const std::string &error);
@@ -153,8 +194,6 @@ private:
     model::Backend                       &_none;  // main's: outlives the shell
     model::Store                         &_blank; // the screens' Store while signed out (main's)
     std::vector<std::unique_ptr<Running>> _running;
-    Running                              *_active = nullptr; // the one the screens show
-    std::string                           _activeKey;
     bool                                  _networkOffline = false;
     std::vector<std::string>              _pending; // not started yet (startNext)
     uint64_t                              _serial = 0, _staggerTimer = 0;

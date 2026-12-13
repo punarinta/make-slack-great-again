@@ -45,6 +45,8 @@ constexpr ui::MenuDef kDefs[] = {
     {Menus::kMuteWorkspace, kNone, N_("Mute"), nullptr, nullptr},
     {Menus::kUnmuteWorkspace, kNone, N_("Unmute"), nullptr, nullptr},
     {Menus::kSignOut, kNone, N_("Log out"), nullptr, nullptr},
+    {Menus::kMoveToNewWindow, kNone, N_("Move to new window"), nullptr, nullptr},
+    {Menus::kMoveToMainWindow, kNone, N_("Move to main window"), nullptr, nullptr},
     {Menus::kFindSession, kNone, N_("Find a session"), nullptr, nullptr},
     {Menus::kCreateSession, kNone, N_("Create a session"), nullptr, nullptr},
     {Menus::kCreateUnsafeSession, kNone, N_("Create an unsafe session"), nullptr, nullptr},
@@ -173,6 +175,8 @@ std::vector<ui::MenuItem> Menus::workspaceItems(const Workspace &w) const {
         add(items, kWorkspaceAdmin, false, bool(_ctx.openUrl));
     add(items, kChangeIcon, false, bool(hooks.changeWorkspaceIcon));
     add(items, (w.active ? st.workspaceMuted : w.muted) ? kUnmuteWorkspace : kMuteWorkspace);
+    if (hooks.moveWorkspace && !w.key.empty())
+        add(items, w.inMain ? kMoveToNewWindow : kMoveToMainWindow);
     const std::string &name = w.active ? st.workspaceName : w.name;
     add(items, kSignOut, false, bool(hooks.signOut)).label =
         name.empty() ? std::string(tr("Log out")) : i18n::arg(tr("Log out from %1"), name);
@@ -382,6 +386,11 @@ void Menus::run(int id, uint32_t target) {
         case kSignOut:
             if (hooks.signOut)
                 hooks.signOut(ws.key);
+            break;
+        case kMoveToNewWindow:
+        case kMoveToMainWindow:
+            if (hooks.moveWorkspace)
+                hooks.moveWorkspace(ws.key, id == kMoveToMainWindow);
             break;
         }
     }

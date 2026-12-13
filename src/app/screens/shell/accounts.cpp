@@ -29,6 +29,7 @@
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include "prim/fn.h"
 
@@ -113,6 +114,8 @@ Accounts::Accounts(
     : _ctx(ctx), _shell(shell), _win(win), _settings(settings),
       _saveSettings(std::move(saveSettings)), _client(client), _store(std::move(storePath)),
       _none(none), _blank(ctx.store()) {
+    _views.push_back({0, &shell, &ctx, &win});
+    loadHomes();
     imageAuth();
     // The links live in the Claude Code workspace's files (links.json) and
     // fetch the askers' files into its cache.
@@ -137,11 +140,13 @@ Accounts::~Accounts() {
     // wakes them, or the open chat rebuilds from refs the blank one lacks.
     if (_ctx.remote)
         _ctx.remote->setAuth({}); // it captured a backend
-    if (_active)
-        _shell.leaveWorkspace(); // drafts stashed, the open chat and thread closed
-    _ctx.backend.setTarget(_none);
-    _ctx.store.setTarget(_blank);
-    _active = nullptr;
+    for (View &v : _views) {
+        if (v.active)
+            v.shell->leaveWorkspace(); // drafts stashed, the open chat and thread closed
+        v.ctx->backend.setTarget(_none);
+        v.ctx->store.setTarget(_blank);
+        v.active = nullptr;
+    }
     _shell.setAgentLinks(nullptr);
     for (const auto &r : _running)
         shutdown(*r, true);  // quitting: what changed in the last second too
@@ -155,16 +160,182 @@ Accounts::~Accounts() {
 }
 
 void Accounts::start() {
-    if (_store.active().empty())
-        showSignedOut();
+    // The other windows first (made empty), then the main one's workspace.
+    std::vector<uint32_t> ids;
+    for (const auto &[key, id] : _homes)
+        if (std::find(ids.begin(), ids.end(), id) == ids.end())
+            ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    for (uint32_t id : ids)
+        if (!openWindow(id)) // can't: back in the main window
+            std::erase_if(_homes, [id](const auto &h) { return h.second == id; });
+    std::string first = _store.active();
+    if (!first.empty() && home(first).id != 0)
+        first = firstIn(mainView());
+    if (first.empty())
+        showSignedOut(mainView());
     else
-        activate(_store.active());
+        activate(first);
+    for (View &v : _views)
+        if (v.id != 0)
+            if (const std::string k = firstIn(v); !k.empty())
+                activate(k);
     // The rest still connect — badges and notifications must not
-    // depend on clicking each one — one at a time after the open one.
+    // depend on clicking each one — one at a time after the open ones.
     for (const auth::WorkspaceRecord &r : _store.all())
-        if (!r.hasKey(_activeKey))
+        if (!find(r.key()))
             _pending.push_back(r.key());
     startNext();
+}
+
+// ── Multi-window (EXPERIMENTAL POC) ─────────────────────────────────────────
+
+Accounts::View *Accounts::viewById(uint32_t id) {
+    for (View &v : _views)
+        if (v.id == id)
+            return &v;
+    return nullptr;
+}
+
+Accounts::View &Accounts::home(const std::string &key) {
+    const auto it = _homes.find(key);
+    View      *v  = it == _homes.end() ? nullptr : viewById(it->second);
+    return v ? *v : mainView();
+}
+
+Accounts::View *Accounts::showing(const Running *r) {
+    for (View &v : _views)
+        if (r && v.active == r)
+            return &v;
+    return nullptr;
+}
+
+std::string Accounts::firstIn(const View &v, const std::string &except) const {
+    for (const auth::WorkspaceRecord &r : _store.all()) {
+        const std::string k  = r.key();
+        const auto        it = _homes.find(k);
+        if (k != except && (it == _homes.end() ? 0u : it->second) == v.id &&
+            knownService(r.service))
+            return k;
+    }
+    return {};
+}
+
+void Accounts::loadHomes() {
+    _homes.clear();
+    for (const std::string &e : _settings.windowWorkspaces) {
+        const size_t sp = e.find(' ');
+        if (sp == std::string::npos || sp == 0)
+            continue;
+        const uint32_t id = uint32_t(std::strtoul(e.c_str(), nullptr, 10));
+        if (id && _store.find(e.substr(sp + 1)))
+            _homes[e.substr(sp + 1)] = id;
+    }
+}
+
+void Accounts::saveHomes() {
+    _settings.windowWorkspaces.clear();
+    for (const auto &[key, id] : _homes)
+        _settings.windowWorkspaces.push_back(std::to_string(id) + " " + key);
+    std::sort(_settings.windowWorkspaces.begin(), _settings.windowWorkspaces.end());
+    if (_saveSettings)
+        _saveSettings();
+}
+
+Accounts::View *Accounts::openWindow(uint32_t id) {
+    if (!makeWindow)
+        return nullptr;
+    const Window w = makeWindow(id);
+    if (!w.shell || !w.ctx || !w.win)
+        return nullptr;
+    _views.push_back({id, w.shell, w.ctx, w.win});
+    // Its workspaces' attention (the rail dots) and unsent messages.
+    for (const auto &r : _running)
+        if (home(r->key).id == id)
+            w.shell->attachWorkspace(r->key, r->store, *r->backend);
+    return &_views.back();
+}
+
+void Accounts::dropView(uint32_t id) {
+    View *v = viewById(id);
+    if (!v || id == 0)
+        return;
+    if (v->active) {
+        v->active->lastOpen = v->shell->current();
+        v->active->backend->setActiveConversation(model::kNoConv, 0);
+    }
+    v->shell->leaveWorkspace();
+    v->ctx->backend.setTarget(_none);
+    v->ctx->store.setTarget(_blank);
+    for (const auto &r : _running)
+        v->shell->detachWorkspace(r->key);
+    std::erase_if(_views, [id](const View &x) { return x.id == id; });
+    // Often from inside its own window's callback: freed once that returns.
+    if (destroyWindow)
+        _ctx.app.platform().post([this, id] { destroyWindow(id); });
+}
+
+void Accounts::moveWorkspace(const std::string &key, bool toMain) {
+    if (!_store.find(key))
+        return;
+    View          &from     = home(key);
+    const uint32_t fromId   = from.id;
+    const bool     wasShown = from.activeKey == key;
+    uint32_t       to       = 0;
+    if (!toMain) {
+        // The lowest free window number.
+        for (to = 1; viewById(to); ++to) {
+        }
+        if (!openWindow(to))
+            return;
+    }
+    if (to == fromId)
+        return;
+    // The old window lets go first (another of its workspaces, or none).
+    if (wasShown) {
+        View &f = *viewById(fromId);
+        if (f.active) {
+            f.active->lastOpen = f.shell->current();
+            f.active->backend->setActiveConversation(model::kNoConv, 0);
+        }
+        f.shell->leaveWorkspace();
+        f.ctx->backend.setTarget(_none);
+        f.ctx->store.setTarget(_blank);
+        f.active = nullptr;
+        f.activeKey.clear();
+    }
+    if (fromId != 0)
+        viewById(fromId)->shell->detachWorkspace(key);
+    if (to == 0)
+        _homes.erase(key);
+    else
+        _homes[key] = to;
+    saveHomes();
+    if (Running *r = find(key); r && to != 0)
+        viewById(to)->shell->attachWorkspace(key, r->store, *r->backend);
+    // What the old window shows now: another of its own, else it closes
+    // (the main one shows the signed-out page).
+    if (wasShown) {
+        View &f = *viewById(fromId);
+        if (const std::string next = firstIn(f); !next.empty())
+            activate(next);
+        else if (fromId != 0)
+            dropView(fromId);
+        else
+            showSignedOut(f);
+    }
+    activate(key);
+    if (View *t = viewById(to))
+        t->shell->restore();
+}
+
+void Accounts::closeWindow(uint32_t id) {
+    if (id == 0 || !viewById(id))
+        return;
+    std::erase_if(_homes, [id](const auto &h) { return h.second == id; });
+    saveHomes();
+    dropView(id);
+    refreshRail();
 }
 
 void Accounts::startNext() {
@@ -362,9 +533,14 @@ void Accounts::adoptRecord(auth::WorkspaceRecord rec) {
 }
 
 void Accounts::updateLoadingConnection() {
-    if (_active)
-        _shell.setWorkspaceConnectionLost(
-            !_active->claude && (_networkOffline || _active->connectionLost)
+    for (View &v : _views)
+        updateLoadingConnection(v);
+}
+
+void Accounts::updateLoadingConnection(View &v) {
+    if (v.active)
+        v.shell->setWorkspaceConnectionLost(
+            !v.active->claude && (_networkOffline || v.active->connectionLost)
         );
 }
 
@@ -430,8 +606,8 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     const uint64_t serial  = r->serial;
     // The error banner shows for the active workspace only.
     auto           onError = [this, serial](const std::string &message) {
-        if (Running *x = bySerial(serial); x && x == _active)
-            _shell.showError(message);
+        if (View *v = showing(bySerial(serial)))
+            v->shell->showError(message);
     };
     if (rec->service == claude::kService) {
         setClaudeDirs(pa);
@@ -445,11 +621,12 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
                                 const std::vector<std::string> &files
                             ) {
             if (Running *x = bySerial(serial))
-                _shell.giveBackUnsent(x->key, x->store, conv, thread, text, files);
+                home(x->key).shell->giveBackUnsent(x->key, x->store, conv, thread, text, files);
         };
         backend->onCommandsChanged = [this, serial] {
             if (Running *x = bySerial(serial))
-                _shell.commandsChanged(x->key);
+                for (View &v : _views)
+                    v.shell->commandsChanged(x->key);
         };
         backend->setZenMode(_settings.zenMode(key));
         backend->setWindowVisible(_shell.windowVisible());
@@ -478,8 +655,8 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         backend->onConnectionLostChanged = [this, serial](bool lost) {
             if (Running *x = bySerial(serial)) {
                 x->connectionLost = lost;
-                if (x == _active)
-                    updateLoadingConnection();
+                if (View *v = showing(x))
+                    updateLoadingConnection(*v);
             }
         };
         // Dead credentials found by any later call: the same as at connect().
@@ -499,8 +676,8 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         );
         // Like the error banner, it shows for the active workspace only.
         backend->onParallelUsage = [this, serial] {
-            if (Running *x = bySerial(serial); x && x == _active)
-                _shell.showParallelUsage();
+            if (View *v = showing(bySerial(serial)))
+                v->shell->showParallelUsage();
         };
         backend->onError       = onError;
         backend->onReminderDue = [this, serial](model::ConvRef conv, model::Ts ts) {
@@ -520,7 +697,9 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     Running *raw = r.get();
     _running.push_back(std::move(r));
     imageAuth(); // a workspace signing in is the usual cure for a failed picture
-    _shell.attachWorkspace(key, raw->store, *raw->backend);
+    _shell.attachWorkspace(key, raw->store, *raw->backend); // the main window counts them all
+    if (View &h = home(key); h.id != 0)                     // and its own window's rail
+        h.shell->attachWorkspace(key, raw->store, *raw->backend);
     if (raw->slack)
         raw->slack->openCache(cache::WorkspaceCache::dirFor(pa, key));
 #ifdef MSGA_MULTIBACKEND
@@ -560,7 +739,8 @@ std::shared_ptr<slack::SocketMode> Accounts::socketMode() {
 }
 
 void Accounts::shutdown(Running &r, bool keepCache) {
-    _shell.detachWorkspace(r.key);
+    for (View &v : _views)
+        v.shell->detachWorkspace(r.key);
     if (r.retryTimer)
         _ctx.app.platform().cancelTimer(r.retryTimer);
     if (r.iconReq)
@@ -582,8 +762,8 @@ void Accounts::shutdown(Running &r, bool keepCache) {
 void Accounts::drop(Running *r, bool keepCache) {
     if (!r)
         return;
-    if (r == _active)
-        showSignedOut(); // the screens let go of it first
+    if (View *v = showing(r))
+        showSignedOut(*v); // the screens let go of it first
     shutdown(*r, keepCache);
     plat::App &pa = _ctx.app.platform();
     for (auto it = _running.begin(); it != _running.end(); ++it)
@@ -599,7 +779,7 @@ void Accounts::restart(const std::string &key) {
     Running *r = find(key);
     if (!r)
         return;
-    const bool open = r == _active;
+    const bool open = showing(r) != nullptr;
     drop(r, true);
     if (open)
         activate(key);
@@ -611,12 +791,13 @@ void Accounts::restart(const std::string &key) {
 // running in the background), `key`'s takes its place — started first if
 // it wasn't — and its last chat opens again.
 void Accounts::activate(const std::string &key) {
+    View    &v = home(key); // the window it lives in
     Running *r = ensure(key);
     if (!r) {
         // A workspace that can't be opened never leaves the window without
         // one: stay in the open one, else the signed-out page.
-        if (!_active)
-            showSignedOut();
+        if (!v.active)
+            showSignedOut(v);
         // One of a service this build lacks (added by msga Multibackend).
         if (const auth::WorkspaceRecord *rec = _store.find(key); rec && !knownService(rec->service))
             showMessage(
@@ -627,33 +808,34 @@ void Accounts::activate(const std::string &key) {
             );
         return;
     }
-    _store.setActive(key);
-    if (r == _active) {
+    if (v.id == 0)
+        _store.setActive(key); // the main window's, at the next start
+    if (r == v.active) {
         refreshRail();
         return;
     }
-    if (_active) {
-        _active->lastOpen = _shell.current();
-        _active->backend->setActiveConversation(model::kNoConv, 0); // no foreground poll
-        _shell.leaveWorkspace(); // drafts stashed, nothing points into its Store
+    if (v.active) {
+        v.active->lastOpen = v.shell->current();
+        v.active->backend->setActiveConversation(model::kNoConv, 0); // no foreground poll
+        v.shell->leaveWorkspace(); // drafts stashed, nothing points into its Store
     }
     // The backend first: the views the Store's slot wakes ask it what it can do.
-    _ctx.backend.setTarget(*r->backend);
+    v.ctx->backend.setTarget(*r->backend);
     // Before the slot wakes the views: their downloads go out with r's
     // credentials, and failures from before it was on screen are retried.
-    _active = r;
+    v.active = r;
     imageAuth();
-    _ctx.store.setTarget(r->store);
-    _activeKey = key;
+    v.ctx->store.setTarget(r->store);
+    v.activeKey = key;
     refreshRail();
-    _shell.setSignedIn(true);
-    _shell.setLive(r->live);
-    updateLoadingConnection();
-    _shell.workspaceChanged();
-    restoreLast(*r);
+    v.shell->setSignedIn(true);
+    v.shell->setLive(r->live);
+    updateLoadingConnection(v);
+    v.shell->workspaceChanged();
+    restoreLast(*r, v);
 }
 
-bool Accounts::restoreLast(Running &r) {
+bool Accounts::restoreLast(Running &r, View &v) {
     model::ConvRef last = r.lastOpen;
     if (last == model::kNoConv) {
         if (r.slack)
@@ -667,7 +849,7 @@ bool Accounts::restoreLast(Running &r) {
     }
     if (last >= r.store.conversationCount() || !r.store.conversation(last).member)
         return false;
-    _shell.open(last);
+    v.shell->open(last);
     return true;
 }
 
@@ -703,15 +885,16 @@ void Accounts::connect(uint64_t serial) {
                 _links->ready(r->store);
             const bool first = !r->live;
             r->live          = true;
-            _shell.setWorkspaceLive(r->key, true);
-            if (r == _active) {
-                _shell.workspaceChanged();
-                _shell.setLive(true);
+            for (View &v : _views)
+                v.shell->setWorkspaceLive(r->key, true);
+            if (View *v = showing(r)) {
+                v->shell->workspaceChanged();
+                v->shell->setLive(true);
                 // A backend that lists its chats only once connected (Claude
                 // Code's first scan runs on a worker) had nothing to restore
                 // when the workspace opened; nothing open yet means do it now.
-                if (first && _shell.current() == model::kNoConv)
-                    restoreLast(*r);
+                if (first && v->shell->current() == model::kNoConv)
+                    restoreLast(*r, *v);
             }
             return;
         }
@@ -721,8 +904,8 @@ void Accounts::connect(uint64_t serial) {
         }
         if (!r->slack && !r->claude) {
             r->connectionLost = slack::isConnectionError(error);
-            if (r == _active)
-                updateLoadingConnection();
+            if (View *v = showing(r))
+                updateLoadingConnection(*v);
         }
         // Offline or Slack unreachable: keep the workspace, try again.
         LOG_INFO("accounts", "%s: connect failed (%s), retrying", r->key.c_str(), error.c_str());
@@ -757,8 +940,8 @@ void Accounts::fetchIcon(Running &r) {
         return;
     if (file::exists(path)) {
         r.store.workspaceIcon = path;
-        if (&r == _active)
-            _shell.workspaceChanged();
+        if (View *v = showing(&r))
+            v->shell->workspaceChanged();
         return;
     }
     net::Request req;
@@ -781,8 +964,8 @@ void Accounts::fetchIcon(Running &r) {
         if (x->store.workspaceIcon == url) {
             x->store.workspaceIcon = path;
             refreshRail(); // its tile, open or not
-            if (x == _active)
-                _shell.workspaceChanged();
+            if (View *v = showing(x))
+                v->shell->workspaceChanged();
         }
     });
 }
@@ -800,7 +983,8 @@ void Accounts::imageAuth() {
         for (const auto &r : _running)
             if (r->slack)
                 signedIn.push_back({r->slack->credentials().teamId, &r->slack->auth()});
-        const slack::SlackBackend *open = _active ? _active->slack : nullptr;
+        const Running             *shown = mainView().active;
+        const slack::SlackBackend *open  = shown ? shown->slack : nullptr;
         if (const slack::Auth *a =
                 slack::downloadAuth(url, signedIn, open ? &open->auth() : nullptr))
             slack::addAuthHeaders(h, *a);
@@ -816,18 +1000,18 @@ void Accounts::imageAuth() {
 
 // The screens show no workspace: the rail stays,
 // nothing selected; the background workspaces keep running.
-void Accounts::showSignedOut() {
-    if (_active) {
-        _active->lastOpen = _shell.current();
-        _active->backend->setActiveConversation(model::kNoConv, 0);
+void Accounts::showSignedOut(View &v) {
+    if (v.active) {
+        v.active->lastOpen = v.shell->current();
+        v.active->backend->setActiveConversation(model::kNoConv, 0);
     }
-    _shell.leaveWorkspace();
-    _ctx.backend.setTarget(_none);
-    _ctx.store.setTarget(_blank);
-    _active = nullptr;
-    _activeKey.clear();
+    v.shell->leaveWorkspace();
+    v.ctx->backend.setTarget(_none);
+    v.ctx->store.setTarget(_blank);
+    v.active = nullptr;
+    v.activeKey.clear();
     refreshRail();
-    _shell.setSignedIn(false);
+    v.shell->setSignedIn(false);
 }
 
 void Accounts::importSession() {
@@ -1001,21 +1185,41 @@ void Accounts::refreshRail() {
         }
         list.push_back(std::move(w));
     }
-    _shell.setWorkspaces(std::move(list), _activeKey);
+    // Every window the whole list, each leaving the others' off its rail
+    // (the main window's tray menu still lists them all).
+    for (View &v : _views) {
+        for (Shell::Workspace &w : list)
+            w.elsewhere = home(w.key).id != v.id;
+        v.shell->setWorkspaces(list, v.activeKey);
+    }
 }
 
 void Accounts::switchTo(const std::string &key) {
-    if (key != _activeKey && _store.find(key))
+    if (!_store.find(key))
+        return;
+    View &v = home(key);
+    if (key != v.activeKey)
         activate(key);
+    if (v.id != 0) // the tray or another window asked: that window comes forward
+        v.shell->restore();
 }
 
 void Accounts::reorder(const std::vector<std::string> &keys) {
-    _store.setOrder(keys);
+    // One window's rail: its workspaces take their new order in the
+    // places they held among all of them.
+    std::vector<std::string> all;
+    for (const auth::WorkspaceRecord &r : _store.all())
+        all.push_back(r.key());
+    size_t next = 0;
+    for (std::string &k : all)
+        if (std::find(keys.begin(), keys.end(), k) != keys.end() && next < keys.size())
+            k = keys[next++];
+    _store.setOrder(all);
     refreshRail();
 }
 
 void Accounts::setMuted(const std::string &key, bool muted) {
-    const std::string k = key.empty() ? _activeKey : key;
+    const std::string k = key.empty() ? mainView().activeKey : key;
     if (!_store.find(k))
         return;
     _store.setMuted(k, muted);
@@ -1027,11 +1231,12 @@ void Accounts::setMuted(const std::string &key, bool muted) {
 // The workspace stops, its record, custom icon,
 // cache and drafts go; the open one hands the screens to the next.
 void Accounts::signOut(const std::string &key) {
-    const std::string            k   = key.empty() ? _activeKey : key;
+    const std::string            k   = key.empty() ? mainView().activeKey : key;
     const auth::WorkspaceRecord *rec = k.empty() ? nullptr : _store.find(k);
     if (!rec)
         return;
-    const bool open = k == _activeKey;
+    const uint32_t homeId = home(k).id;
+    const bool     open   = home(k).activeKey == k;
     removeCustomWorkspaceIcon(_ctx.app.platform(), rec->id);
     drop(find(k), false);
     cache::WorkspaceCache::remove(_ctx.app.platform(), k); // its drafts go with it
@@ -1039,8 +1244,15 @@ void Accounts::signOut(const std::string &key) {
     _shell.forgetSidebarPrefs(k);
     _store.remove(k);
     std::erase(_pending, k);
-    if (open && !_store.active().empty())
-        activate(_store.active());
+    if (_homes.erase(k))
+        saveHomes();
+    // Its window shows another of its own; an emptied other window closes.
+    const std::string next =
+        open ? (homeId == 0 ? _store.active() : firstIn(*viewById(homeId))) : std::string();
+    if (open && !next.empty() && home(next).id == homeId)
+        activate(next);
+    else if (open && homeId != 0)
+        dropView(homeId);
     else
         refreshRail();
 }

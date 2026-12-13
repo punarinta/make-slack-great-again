@@ -882,10 +882,12 @@ Shell::Shell(
     Window           &win,
     Settings         &settings,
     std::string       settingsPath,
-    std::string       notifyPath
+    std::string       notifyPath,
+    bool              primary
 )
     : _ctx(ctx), _win(win), _settings(settings), _settingsPath(std::move(settingsPath)),
       _notifyPath(std::move(notifyPath)), _avatars(ctx.images) {
+    _primary = primary; // before applySettings below: no tray for another window
     loadNotified();
     // Decoded avatars fill the bitmaps the views already hold: repaint.
     _avatars.setRemote(ctx.remote);
@@ -3064,6 +3066,34 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
             _ctx.app.platform().openUrl(to.join);
         return;
     }
+    // A workspace in another window: opened there, that window raised.
+    if (Shell *other = windowFor && !to.key.empty() ? windowFor(to.key) : nullptr) {
+        other->openTarget(to.key, to.convId, to.root, to.ts, token);
+        return;
+    }
+    openTarget(to.key, to.convId, to.root, to.ts, token);
+}
+
+void Shell::openIn(const std::string &key, ConvRef conv) {
+    // The same path as a notification's click: the workspace, then the chat.
+    if (!(key == _activeKey && _signedIn) && onSwitchWorkspace)
+        onSwitchWorkspace(key);
+    const Running *r = findRunning(key);
+    if (r && r->store == &_ctx.store() && _signedIn)
+        open(conv);
+}
+
+bool Shell::readingNow(const model::Store &st, ConvRef conv) const {
+    return &st == &_ctx.store() && _signedIn && reading() && conv == _current;
+}
+
+void Shell::openTarget(
+    const std::string &key, const std::string &convId, Ts root, Ts ts, const std::string &token
+) {
+    struct {
+        const std::string &key, &convId;
+        Ts                 root, ts;
+    } to{key, convId, root, ts};
     // Another workspace's: switch to it first, then the chat if it is the one shown —
     // a reply's thread with it, a reminder's message flashed.
     if (!to.key.empty() && !(to.key == _activeKey && _signedIn) && onSwitchWorkspace)
@@ -3878,7 +3908,7 @@ void Shell::updateAttention() {
     const Attention sum   = sumAttention(unmuted);
     const int       n     = sum.important;
     const AppBadge  badge = appBadge(sum, _settings.badgeLevel == 0);
-    if (badge != _lastBadge)
+    if (badge != _lastBadge && _primary)
         _ctx.app.platform().setBadgeCount(badge.count, badge.dot);
     // The tray picture has three states (dot() reads the same two facts
     // refreshTrayIcon draws), so a new count alone draws nothing new.
@@ -4178,11 +4208,13 @@ void Shell::refreshRail() {
     // Without the accounts controller (the demo, tests) the rail shows the
     // Store's workspace alone while signed in.
     std::vector<std::string> keys;
-    if (_haveWorkspaces)
+    if (_haveWorkspaces) {
         for (const Workspace &w : _workspaces)
-            keys.push_back(w.key);
-    else if (_signedIn)
+            if (!w.elsewhere) // another window's: on its rail
+                keys.push_back(w.key);
+    } else if (_signedIn) {
         keys.push_back(_activeKey);
+    }
     if (!_wsStack->dragging() && keys != _wsStack->keys())
         _wsStack->setKeys(keys);
     plat::App &pa = _ctx.app.platform();
@@ -4386,6 +4418,7 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
             w.name  = x.name;
             w.muted = x.muted;
         }
+    w.inMain = _primary;
     _menus->showWorkspace(w, at);
 }
 
@@ -4475,6 +4508,8 @@ void Shell::openCreateChannel() {
 }
 
 void Shell::rebuildMenuBar() {
+    if (!_primary) // the app's one menu bar: the main window's
+        return;
     using K = plat::MenuItem::Kind;
     std::vector<plat::MenuItem> sizes;
     const char *const           names[] = {N_("Small"), N_("Medium (default)"), N_("Large")};
@@ -4535,6 +4570,8 @@ void Shell::rebuildMenuBar() {
 // The app menu's Add workspace: a submenu of the services to sign in to;
 // without the list (no accounts controller), the rail's menu at the +.
 void Shell::rebuildAppMenu() {
+    if (!_primary)
+        return;
     using K = plat::MenuItem::Kind;
     std::vector<ui::MenuItem> choices;
     if (addChoices)
@@ -4715,7 +4752,7 @@ void Shell::applySettings() {
         r->dirty = true; // the default level decides what counts
     // Settings → System → Use tray: the icon comes and goes at once. Without
     // it the window's close quits and minimizing leaves it on the taskbar.
-    if (_settings.useTray && !_tray) {
+    if (_settings.useTray && !_tray && _primary) {
         _tray = _ctx.app.platform().createTray();
         if (_tray) {
             _tray->setTooltip("MSGA");
@@ -4728,6 +4765,13 @@ void Shell::applySettings() {
     }
     _lastTray = -1; // the tray picture may have changed
     updateAttention();
+    // The settings are the app's: the other windows follow (once, not back).
+    static bool s_following = false;
+    if (onSettingsApplied && !s_following) {
+        s_following = true;
+        onSettingsApplied();
+        s_following = false;
+    }
 }
 
 void Shell::showQuickSwitcher() {
@@ -4748,12 +4792,11 @@ void Shell::showQuickSwitcher() {
     );
     auto *raw       = p.get();
     raw->onChooseIn = [this](const std::string &key, ConvRef conv) {
-        // The same path as a notification's click: the workspace, then the chat.
-        if (onSwitchWorkspace)
-            onSwitchWorkspace(key);
-        const Running *r = findRunning(key);
-        if (r && r->store == &_ctx.store() && _signedIn)
-            open(conv);
+        // Another window's workspace: picked there.
+        if (Shell *other = windowFor ? windowFor(key) : nullptr)
+            other->openIn(key, conv);
+        else
+            openIn(key, conv);
     };
     const SizeF ws = _win.size();
     p->setAnchor({(ws.w - 520) / 2, 90, 520, 0}, Popup::Place::Below);
@@ -4903,7 +4946,14 @@ void Shell::saveState(bool now) {
     storeVisited();
     if (_thread)
         _thread->composer->stashNow();
-    plat::Window &nat   = _win.native();
+    plat::Window &nat = _win.native();
+    if (!_primary) { // another window's size is kept by whoever opened it
+        if (now)
+            saveSettingsNow();
+        else
+            saveSettingsAsync();
+        return;
+    }
     _settings.maximized = nat.isMaximized();
     if (!_settings.maximized && !nat.isFullscreen()) {
         const plat::Size s = nat.size();
