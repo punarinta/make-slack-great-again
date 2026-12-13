@@ -1319,7 +1319,7 @@ struct ServiceBackend : fake::FakeBackend {
     Service service() const override { return svc; }
 };
 
-TEST("emoji picker: custom emoji sit under the workspace's service mark") {
+TEST("emoji: in the picker, custom emoji sit under the workspace's service mark") {
     model::Store   store;
     ServiceBackend backend{store, app().platform()};
     ImageCache     images{app().platform()};
@@ -5388,7 +5388,7 @@ TEST(
     e.ctx.window = e.win.get();
 }
 
-TEST("add emoji: names both services take, not one already in use") {
+TEST("emoji: a new one's name is one both services take, not one already in use") {
     model::Store st;
     st.setCustomEmoji("partyparrot", "https://x/p.gif");
     CHECK(emojiNameProblem(st, "party_cat").empty());
@@ -5423,14 +5423,14 @@ TEST("add emoji: names both services take, not one already in use") {
     CHECK(emojiUploadError("something_new").find("something_new") != std::string::npos);
 }
 
-TEST("add emoji: only a picture of a kind msga shows, its bytes as its name says") {
+TEST("emoji: a new one is a picture of a kind msga shows, its bytes as its name says") {
     CHECK(emojiFileProblem(asset("gifs/bouncing-ball.gif")).empty());
     CHECK(emojiFileProblem(asset("avatars/mira.png")).empty());
     CHECK_FALSE(emojiFileProblem(asset("fixture.json")).empty()); // not a picture
     CHECK_FALSE(emojiFileProblem("/no/such/file.png").empty());
     // A GIF named .png: its bytes say otherwise.
     const std::string dir = base::test::makeTempDir("emoji-file");
-    std::string       gif;
+    std::string gif;
     REQUIRE(file::readAll(asset("gifs/bouncing-ball.gif"), &gif));
     const std::string renamed = file::join(dir, "ball.png");
     REQUIRE(file::writeAtomic(renamed, gif));
@@ -5453,7 +5453,7 @@ TEST("add emoji: only a picture of a kind msga shows, its bytes as its name says
     file::removeTree(dir);
 }
 
-TEST("add emoji: the picker offers it where the workspace can take one") {
+TEST("emoji: the picker offers adding one where the workspace can take one") {
     struct Hidden : fake::FakeBackend {
         using fake::FakeBackend::FakeBackend;
         EmojiUpload emojiUpload() const override { return {}; }
@@ -5496,7 +5496,7 @@ TEST("add emoji: the picker offers it where the workspace can take one") {
     }
 }
 
-TEST("add emoji: the dialog names the picture from its file and uploads it") {
+TEST("emoji: the add dialog names the picture from its file and uploads it") {
     Env               e(false);
     const std::string gif = asset("gifs/bouncing-ball.gif");
     ui::Popup        *d   = showAddEmojiDialog(e.ctx, *e.win, gif);
