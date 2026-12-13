@@ -1338,6 +1338,28 @@ TEST("emoji picker: custom emoji sit under the workspace's service mark") {
     CHECK(customTab() == gfx::Icon::Sparkles);
 }
 
+TEST("emoji picker: an animated custom emoji plays in the grid and as a glyph") {
+    Env               e(false);
+    const std::string gif = asset("gifs/party-confetti.gif");
+    e.store.setCustomEmoji("confetti", gif);
+    auto *picker = EmojiPicker::show(*e.win, {400, 500, 20, 20}, e.ctx, [](const std::string &) {});
+    picker->filter("confetti");
+    REQUIRE(until([&] {
+        pump(1);
+        return e.images.pending() == 0;
+    }));
+    // The grid asked for its frames, not only the still: they are in already.
+    const int                px = int(std::lround(24 * e.win->root().windowScale()));
+    const ImageCache::Frames f  = e.images.frames({gif, px, px});
+    REQUIRE(f != nullptr);
+    CHECK(f->size() > 1);
+    picker->close();
+    pump(2);
+    auto *glyph =
+        static_cast<CachedImage *>(EmojiPicker::addGlyph(&e.win->root(), e.ctx, "confetti", 18));
+    CHECK(glyph->animated());
+}
+
 TEST("thread: an agent's thread of a link has a chip back to the Slack thread") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
