@@ -2399,14 +2399,19 @@ TEST("actions: the viewer goes through a message's pictures, looping, by button 
         ui::Popup *v = e.win->topPopup();
         return v && v->childCount() > 1 ? static_cast<CachedImage *>(v->child(1))->path() : "";
     };
-    auto click = [&](const char *tip) {
+    auto *h     = app().platform().testHooks();
+    // A real click: the button takes the press, the backdrop doesn't close.
+    auto  click = [&](const char *tip) {
         ui::View *btn = findByTooltip(e.win->topPopup(), tip);
         REQUIRE(btn != nullptr);
-        static_cast<ui::Clickable *>(btn)->activate();
+        const ui::RectF br = btn->windowRect();
+        h->injectPointerMove(e.win->native(), {br.x + br.w / 2, br.y + br.h / 2});
+        pump(2);
+        h->injectButton(e.win->native(), plat::Button::Left, true);
+        h->injectButton(e.win->native(), plat::Button::Left, false);
         pump(2);
     };
     auto key = [&](plat::Key k) {
-        auto *h = app().platform().testHooks();
         h->injectKey(e.win->native(), k, true);
         h->injectKey(e.win->native(), k, false);
         pump(2);

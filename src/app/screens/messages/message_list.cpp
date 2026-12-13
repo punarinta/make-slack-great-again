@@ -253,12 +253,9 @@ public:
     void paint(gfx::Painter &p) override { p.fillRect(bounds(), ui::color(C::ViewerBackdrop)); }
     bool onEvent(ui::Event &e) override {
         if (e.type == ui::EventType::PointerDown) {
-            // The backdrop closes it; the picture, the bar and Previous / Next
-            // don't.
-            const bool nav =
-                _prev && (_prev->frame().contains(e.pos) || _next->frame().contains(e.pos));
-            if (e.button == plat::Button::Left && e.pos.y > kBarH && !imageRect().contains(e.pos) &&
-                !nav)
+            // The backdrop closes it; the picture and the bar don't
+            // (Previous / Next take their own press).
+            if (e.button == plat::Button::Left && e.pos.y > kBarH && !imageRect().contains(e.pos))
                 close();
             return true;
         }
