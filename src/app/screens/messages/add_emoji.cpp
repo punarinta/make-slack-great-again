@@ -6,8 +6,10 @@
 #include "app/screens/messages/image_cache.h"
 #include "base/file.h"
 #include "base/i18n.h"
+#include "base/mime.h"
 #include "base/str.h"
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -31,8 +33,11 @@ public:
           _back(std::move(back)) {
         ui::View *c = content();
         c->style().spacing(8);
-        // The picture at the size reactions show it, and larger.
-        auto *row = c->add<ui::View>();
+        // The picture at the size reactions show it, and larger: a file
+        // that can't be one says why instead.
+        _fileProblem = emojiFileProblem(_path);
+        auto *row    = c->add<ui::View>();
+        row->setVisible(_fileProblem.empty());
         row->style().row().spacing(16).items(ui::Align::Center);
         for (float size : {48.f, 22.f}) {
             auto *img = row->add<CachedImage>(ctx.images, _path);
@@ -102,13 +107,18 @@ private:
     }
     // The name as it stands: Upload only while it can be one.
     void check() {
+        if (!_fileProblem.empty()) {
+            _upload->setEnabled(false);
+            status(_fileProblem, true);
+            return;
+        }
         const std::string problem = emojiNameProblem(_ctx.store(), name());
         _upload->setEnabled(problem.empty() && !_busy);
         status(name().empty() ? std::string() : problem, true);
     }
     void upload() {
         const std::string name = this->name();
-        if (_busy || !emojiNameProblem(_ctx.store(), name).empty())
+        if (_busy || !_fileProblem.empty() || !emojiNameProblem(_ctx.store(), name).empty())
             return;
         _busy = true;
         _upload->setEnabled(false);
@@ -136,6 +146,7 @@ private:
 
     Context              &_ctx;
     std::string           _path;
+    std::string           _fileProblem; // why the file can't be an emoji
     PickerReturn          _back;
     ui::TextField        *_name   = nullptr;
     ui::Label            *_status = nullptr;
@@ -156,6 +167,30 @@ std::string emojiNameProblem(const model::Store &st, std::string_view name) {
             return tr("Use lowercase letters, numbers, \"-\" and \"_\" only.");
     if (st.customEmoji().count(std::string(name)) || !emoji::toUnicode(name).empty())
         return tr("That name is already taken.");
+    return {};
+}
+
+std::string emojiFileProblem(std::string_view path) {
+    // The kinds msga shows (WebP only where it decodes them), by the name
+    // and by the bytes alike: a renamed file would upload, then show as
+    // nothing.
+#ifdef MSGA_GFX_WEBP
+    static constexpr std::string_view kTypes[] = {
+        "image/png", "image/jpeg", "image/gif", "image/webp"
+    };
+    const char *kinds = N_("Choose a PNG, JPEG, GIF or WebP picture.");
+#else
+    static constexpr std::string_view kTypes[] = {"image/png", "image/jpeg", "image/gif"};
+    const char                       *kinds    = N_("Choose a PNG, JPEG or GIF picture.");
+#endif
+    const std::string_view named = mime::fromName(file::baseName(path));
+    if (std::find(std::begin(kTypes), std::end(kTypes), named) == std::end(kTypes))
+        return tr(kinds);
+    std::string head;
+    if (!file::readRange(path, 0, 16, &head))
+        return tr("That file can't be read.");
+    if (mime::sniff(head) != named)
+        return tr("That file isn't the picture its name says it is.");
     return {};
 }
 
@@ -212,9 +247,13 @@ ui::Popup *showAddEmojiDialog(Context &ctx, ui::Window &w, std::string path, Pic
 
 void showAddEmoji(Context &ctx, ui::Window &w, PickerReturn back) {
     plat::FileDialogDesc d;
-    d.mode          = plat::FileDialogDesc::Mode::Open;
-    d.title         = tr("Choose a picture for the emoji");
-    d.filters       = {{tr("Images"), {"*.png", "*.jpg", "*.jpeg", "*.gif"}}};
+    d.mode  = plat::FileDialogDesc::Mode::Open;
+    d.title = tr("Choose a picture for the emoji");
+#ifdef MSGA_GFX_WEBP
+    d.filters = {{tr("Images"), {"*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp"}}};
+#else
+    d.filters = {{tr("Images"), {"*.png", "*.jpg", "*.jpeg", "*.gif"}}};
+#endif
     ui::Window *win = &w;
     fileDialog(ctx, std::move(d), [&ctx, win, back](std::vector<std::string> paths) {
         if (!paths.empty())

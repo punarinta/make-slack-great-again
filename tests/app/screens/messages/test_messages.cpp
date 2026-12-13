@@ -5423,6 +5423,36 @@ TEST("add emoji: names both services take, not one already in use") {
     CHECK(emojiUploadError("something_new").find("something_new") != std::string::npos);
 }
 
+TEST("add emoji: only a picture of a kind msga shows, its bytes as its name says") {
+    CHECK(emojiFileProblem(asset("gifs/bouncing-ball.gif")).empty());
+    CHECK(emojiFileProblem(asset("avatars/mira.png")).empty());
+    CHECK_FALSE(emojiFileProblem(asset("fixture.json")).empty()); // not a picture
+    CHECK_FALSE(emojiFileProblem("/no/such/file.png").empty());
+    // A GIF named .png: its bytes say otherwise.
+    const std::string dir = base::test::makeTempDir("emoji-file");
+    std::string       gif;
+    REQUIRE(file::readAll(asset("gifs/bouncing-ball.gif"), &gif));
+    const std::string renamed = file::join(dir, "ball.png");
+    REQUIRE(file::writeAtomic(renamed, gif));
+    CHECK_FALSE(emojiFileProblem(renamed).empty());
+    // WebP: only where this build decodes it.
+#ifdef MSGA_GFX_WEBP
+    CHECK(emojiFileProblem(asset("webp/two-frame-anim.webp")).empty());
+#else
+    CHECK_FALSE(emojiFileProblem(asset("webp/two-frame-anim.webp")).empty());
+#endif
+    // The dialog says why in place of the preview; Upload stays off.
+    Env        e(false);
+    ui::Popup *d = showAddEmojiDialog(e.ctx, *e.win, renamed);
+    pump(2);
+    auto *upload = static_cast<ui::Clickable *>(findNamed(d, "Upload"));
+    REQUIRE(upload != nullptr);
+    CHECK_FALSE(upload->enabled());
+    d->close();
+    pump(2);
+    file::removeTree(dir);
+}
+
 TEST("add emoji: the picker offers it where the workspace can take one") {
     struct Hidden : fake::FakeBackend {
         using fake::FakeBackend::FakeBackend;

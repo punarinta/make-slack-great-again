@@ -895,8 +895,20 @@ msgid "That name is already taken."
 msgstr "その名前はすでに使われています。"
 
 #: src/app/screens/messages/add_emoji.cpp
+msgid "Choose a PNG, JPEG, GIF or WebP picture."
+msgstr ""
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Choose a PNG, JPEG or GIF picture."
+msgstr ""
+
+#: src/app/screens/messages/add_emoji.cpp
 msgid "That file can't be read."
 msgstr "そのファイルを読み込めません。"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That file isn't the picture its name says it is."
+msgstr ""
 
 #: src/app/screens/messages/add_emoji.cpp
 msgid "That picture is too big for an emoji. Try a smaller one."

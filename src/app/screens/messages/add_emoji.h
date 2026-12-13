@@ -12,6 +12,11 @@
 
 namespace screens {
 
+// Why the file at `path` can't be an emoji ("" when it can): a kind msga
+// shows (PNG, JPEG, GIF; WebP where it decodes them), its bytes what its
+// name says.
+std::string emojiFileProblem(std::string_view path);
+
 // Why `name` can't be a new custom emoji, or "" when it can: the names both
 // services accept (1–64 of a–z, 0–9, "-" and "_"), and not one this
 // workspace or the standard set has already.
