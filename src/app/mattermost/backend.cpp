@@ -2233,9 +2233,12 @@ struct Backend::Impl {
         upload(s, markdown, std::move(files));
     }
 
-    void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
-        // Read and build the multipart body off the UI thread (each file is
-        // held once, in the body), then one request.
+    // A multipart POST to /api/v4`path`: `build` adds the parts off the UI
+    // thread (reading files there, each held once, in the body) and says
+    // whether there is anything to send. `then` hears the answer, or
+    // "file_unreadable" when there was nothing.
+    using FormDone = prim::Fn<void(const json::Document &, const std::string &err)>;
+    void postForm(std::string_view path, prim::Fn<bool(net::Multipart &)> build, FormDone then) {
         struct Form {
             std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
             bool        any      = false;
@@ -2243,46 +2246,63 @@ struct Backend::Impl {
         auto form = std::make_shared<Form>();
         model::runInBackground(
             app,
-            [files, form, channel = std::string(convId(s->conv))] {
+            [form, build = std::move(build)] {
                 net::Multipart mp(form->boundary);
+                form->any  = build(mp);
+                form->type = mp.contentType();
+                form->body = mp.body();
+            },
+            [this,
+             a   = std::weak_ptr<bool>(alive),
+             url = str::concat({creds().server, "/api/v4", path}),
+             form,
+             then = std::move(then)] {
+                if (a.expired())
+                    return;
+                if (!form->any)
+                    return then(json::Document{}, "file_unreadable");
+                net::Request req;
+                req.method = "POST";
+                req.url    = url;
+                req.headers.push_back({"Authorization", "Bearer " + creds().token});
+                req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
+                req.headers.push_back({"Content-Type", form->type});
+                req.body      = std::move(form->body);
+                req.timeoutMs = kUploadTimeoutMs;
+                transferClient().send(std::move(req), [a, then](net::Response r) {
+                    if (a.expired())
+                        return;
+                    json::Document doc;
+                    doc.parse(std::string(r.body), nullptr);
+                    then(doc, errorOf(r, doc));
+                });
+            }
+        );
+    }
+
+    void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
+        postForm(
+            "/files",
+            [files, channel = std::string(convId(s->conv))](net::Multipart &mp) {
                 mp.field("channel_id", channel);
+                bool any = false;
                 for (const std::string &f : files) {
                     std::string data;
                     if (!file::readAll(f, &data))
                         continue;
                     const std::string_view name = file::baseName(f);
                     mp.file("files", name, mime::fromNameOr(name), data);
-                    form->any = true;
+                    any = true;
                 }
-                form->type = mp.contentType();
-                form->body = mp.body();
+                return any;
             },
-            [this, a = std::weak_ptr<bool>(alive), s, markdown, form] {
-                if (a.expired())
-                    return;
-                if (!form->any)
-                    return fail(s, "file_unreadable");
-                net::Request req;
-                req.method = "POST";
-                req.url    = creds().server + "/api/v4/files";
-                req.headers.push_back({"Authorization", "Bearer " + creds().token});
-                req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
-                req.headers.push_back({"Content-Type", form->type});
-                req.body      = std::move(form->body);
-                req.timeoutMs = kUploadTimeoutMs;
-                transferClient().send(std::move(req), [this, a, s, markdown](net::Response r) {
-                    if (a.expired())
-                        return;
-                    json::Document doc;
-                    doc.parse(std::string(r.body), nullptr);
-                    const std::string err = errorOf(r, doc);
-                    if (!err.empty())
-                        return fail(s, err);
-                    std::vector<std::string> ids;
-                    for (json::Value f : doc.root()["file_infos"])
-                        ids.push_back(own(f["id"]));
-                    post(s, markdown, std::move(ids));
-                });
+            [this, s, markdown](const json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return fail(s, err);
+                std::vector<std::string> ids;
+                for (json::Value f : doc.root()["file_infos"])
+                    ids.push_back(own(f["id"]));
+                post(s, markdown, std::move(ids));
             }
         );
     }
@@ -3173,62 +3193,31 @@ model::Backend::EmojiUpload Backend::emojiUpload() const {
 
 void Backend::addEmoji(std::string name, std::string path, Done done) {
     // POST /emoji: the picture as "image", {name, creator_id} as "emoji".
-    // The body is built off the UI thread; the answer is the new emoji,
-    // added to the Store at once (emoji_added follows, for everyone else).
-    struct Form {
-        std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
-        bool        ok       = false;
-    };
-    auto         form = std::make_shared<Form>();
+    // The answer is the new emoji, added to the Store at once (emoji_added
+    // follows, for everyone else).
     json::Writer w;
     w.beginObject();
     w.key("name").value(name);
     w.key("creator_id").value(_impl->creds().userId);
     w.endObject();
-    model::runInBackground(
-        _impl->app,
-        [form, path = std::move(path), meta = w.str()] {
+    _impl->postForm(
+        "/emoji",
+        [path = std::move(path), meta = w.str()](net::Multipart &mp) {
             std::string data;
             if (!file::readAll(path, &data))
-                return;
+                return false;
             const std::string_view file = file::baseName(path);
-            net::Multipart         mp(form->boundary);
             mp.field("emoji", meta);
             mp.file("image", file, mime::fromNameOr(file), data);
-            form->type = mp.contentType();
-            form->body = mp.body();
-            form->ok   = true;
+            return true;
         },
-        [this, a = std::weak_ptr<bool>(_impl->alive), form, done = std::move(done)] {
-            if (a.expired())
-                return;
-            if (!form->ok) {
-                if (done)
-                    done(false, "file_unreadable");
-                return;
-            }
-            Impl        &d = *_impl;
-            net::Request req;
-            req.method = "POST";
-            req.url    = d.creds().server + "/api/v4/emoji";
-            req.headers.push_back({"Authorization", "Bearer " + d.creds().token});
-            req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
-            req.headers.push_back({"Content-Type", form->type});
-            req.body      = std::move(form->body);
-            req.timeoutMs = kUploadTimeoutMs;
-            d.transferClient().send(std::move(req), [this, a, done](net::Response r) {
-                if (a.expired())
-                    return;
-                json::Document doc;
-                doc.parse(std::string(r.body), nullptr);
-                const std::string err = errorOf(r, doc);
-                if (err.empty())
-                    _impl->addEmoji(doc.root());
-                else
-                    LOG_INFO("mattermost", "POST /emoji: %s", err.c_str());
-                if (done)
-                    done(err.empty(), err);
-            });
+        [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err.empty())
+                _impl->addEmoji(doc.root());
+            else
+                LOG_INFO("mattermost", "POST /emoji: %s", err.c_str());
+            if (done)
+                done(err.empty(), err);
         }
     );
 }

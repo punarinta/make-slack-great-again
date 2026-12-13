@@ -339,8 +339,7 @@ gfx::Icon EmojiPicker::tabIcon(size_t i) const {
     return static_cast<const CatTab *>(_tabs[i])->icon();
 }
 
-EmojiPicker::EmojiPicker(Context &ctx, Pick onPick)
-    : _ctx(ctx), _onPick(std::move(onPick)), _addEmoji(nullptr) {
+EmojiPicker::EmojiPicker(Context &ctx, Pick onPick) : _ctx(ctx), _onPick(std::move(onPick)) {
     setCard(false);
     setBackground(C::FormBg, 8);
     setBorder(C::FormDividerStrong);

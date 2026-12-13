@@ -77,7 +77,7 @@ private:
     EmojiGrid                   *_grid   = nullptr;
     std::vector<ui::Clickable *> _tabs;
     std::vector<int>             _tabSection;
-    ui::Clickable               *_addEmoji; // "Add emoji" (see addEmojiButton)
+    ui::Clickable               *_addEmoji = nullptr; // "Add emoji" (see addEmojiButton)
     // The workspace's custom emoji as last shown: a change while open (one
     // just added) shows the search again.
     uint64_t                     _shownRev = 0;
