@@ -16,6 +16,7 @@
 
 #include "prim/fn.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace shell {
@@ -28,21 +29,24 @@ public:
     // one the Store holds (its name and mute state are read from there).
     // `store`: its Store while it runs (active or not), else null.
     struct Workspace {
-        std::string         key, name;
-        bool                muted  = false;
-        bool                active = true;
-        const model::Store *store  = nullptr;
-        bool                inMain = true; // multi-window (experimental): in the main window
+        std::string                                   key, name;
+        bool                                          muted  = false;
+        bool                                          active = true;
+        const model::Store                           *store  = nullptr;
+        // Multi-window (experimental): the window it is in (0: the main
+        // one) and the other windows there are, with their labels.
+        uint32_t                                      window = 0;
+        std::vector<std::pair<uint32_t, std::string>> windows;
     };
     // What the accounts controller does (unset: the items show disabled).
     // `key` is the workspace's; "" = the active one.
     struct Hooks {
-        prim::Fn<void(const std::string &key)>              changeWorkspaceIcon;
-        prim::Fn<void(const std::string &key)>              signOut;
-        prim::Fn<void(const std::string &key, bool muted)>  muteWorkspace; // saved
-        // Multi-window (experimental): the workspace to a window of its own,
-        // or back to the main window.
-        prim::Fn<void(const std::string &key, bool toMain)> moveWorkspace;
+        prim::Fn<void(const std::string &key)>             changeWorkspaceIcon;
+        prim::Fn<void(const std::string &key)>             signOut;
+        prim::Fn<void(const std::string &key, bool muted)> muteWorkspace; // saved
+        // Multi-window (experimental): the workspace to another window
+        // (`window`: -1 a new one, 0 the main one, else that one).
+        prim::Fn<void(const std::string &key, int window)> moveWorkspace;
     };
 
     enum Id : int {
@@ -65,10 +69,12 @@ public:
         kMuteWorkspace,
         kUnmuteWorkspace,
         kSignOut,
+        kMoveToWindowMenu, // "Move to window" → …
         kMoveToNewWindow,
         kMoveToMainWindow,
+        kMoveToWindow = 50, // → window n (1…9): kMoveToWindow + n
         // An agent workspace's Sessions "+" / "Add sessions" (no target)
-        kFindSession = 60,
+        kFindSession  = 60,
         kCreateSession,
         kCreateUnsafeSession,
         // A teammate's row in the Team section (target: its role id)

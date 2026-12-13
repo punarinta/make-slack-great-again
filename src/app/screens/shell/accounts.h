@@ -106,12 +106,18 @@ public:
     };
     prim::Fn<Window(uint32_t id)> makeWindow;    // null shell: none made
     prim::Fn<void(uint32_t id)>   destroyWindow; // posted, once it holds nothing
-    // The rail menu's "Move to new window" / "Move to main window".
-    void                          moveWorkspace(const std::string &key, bool toMain);
+    // The rail menu's "Move to window": -1 a new window, 0 the main one,
+    // else that window.
+    void                          moveWorkspace(const std::string &key, int window);
+    // The window `key` is in (0: the main one), and every other window
+    // with its label ("Window 1: Acme, Beta"), for that menu.
+    uint32_t                      windowOf(const std::string &key) { return home(key).id; }
+    std::vector<std::pair<uint32_t, std::string>> windowList();
+    void   retitle(); // every window's title says what it holds
     // Another window's close button: its workspaces go back to the main one.
-    void                          closeWindow(uint32_t id);
+    void   closeWindow(uint32_t id);
     // The shell of the window `key`'s workspace lives in.
-    Shell                        *shellOf(const std::string &key) { return home(key).shell; }
+    Shell *shellOf(const std::string &key) { return home(key).shell; }
 
     auth::WorkspaceStore &store() { return _store; }
     // Agent thread links: every running workspace is handed to them (the
@@ -136,6 +142,7 @@ private:
     View       &home(const std::string &key); // the window `key` lives in
     View       *showing(const Running *r);    // the window showing it
     void        saveHomes();
+    std::string namesIn(const View &v) const; // "Acme, Beta"
     void        loadHomes();
     View       *openWindow(uint32_t id); // a new (empty) window
     void        dropView(uint32_t id);   // its screens let go; freed later

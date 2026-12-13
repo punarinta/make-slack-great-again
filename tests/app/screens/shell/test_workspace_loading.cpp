@@ -123,23 +123,36 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
         ids.push_back(rec.id);
         return rec.key();
     };
-    const auto first = saveWorkspace("TMOVE1"), second = saveWorkspace("TMOVE2");
+    const auto first = saveWorkspace("TMOVE1"), second = saveWorkspace("TMOVE2"),
+               third = saveWorkspace("TMOVE3");
     accounts.store().setActive(first);
     accounts.start();
     CHECK_STR(ctx.store().workspaceId, ids[0]);
     CHECK(sh.primary());
 
     // To a new window: it shows there, the main window's rail leaves it out.
-    accounts.moveWorkspace(second, false);
+    accounts.moveWorkspace(second, -1);
     REQUIRE(xsh != nullptr);
     CHECK_FALSE(xsh->primary());
     CHECK_STR(xctx->store().workspaceId, ids[1]);
     CHECK_STR(ctx.store().workspaceId, ids[0]); // the main window as it was
-    CHECK(sh.railOrder() == std::vector<std::string>{first});
+    CHECK(sh.railOrder() == (std::vector<std::string>{first, third}));
     CHECK(xsh->railOrder() == std::vector<std::string>{second});
     CHECK(accounts.shellOf(second) == xsh.get());
     CHECK(accounts.shellOf(first) == &sh);
     CHECK(settings.windowWorkspaces == std::vector<std::string>{"1 " + second});
+    CHECK(accounts.windowOf(second) == 1);
+
+    // Another one into that window ("Move to window" → Window 1): both on
+    // its rail, the one moved on screen; the menu's label names both.
+    accounts.moveWorkspace(third, 1);
+    CHECK(xsh->railOrder() == (std::vector<std::string>{second, third}));
+    CHECK(sh.railOrder() == std::vector<std::string>{first});
+    CHECK_STR(xctx->store().workspaceId, ids[2]);
+    const auto windows = accounts.windowList();
+    REQUIRE(windows.size() == 1);
+    CHECK(windows[0].first == 1);
+    CHECK(windows[0].second.find(", ") != std::string::npos); // two names
 
     // Its window closed: back in the main window, which still shows its own.
     accounts.closeWindow(1);
@@ -147,23 +160,24 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
         app->pump(2);
     CHECK(destroyed == 1);
     CHECK(settings.windowWorkspaces.empty());
-    CHECK(sh.railOrder().size() == 2);
+    CHECK(sh.railOrder().size() == 3);
     CHECK(accounts.shellOf(second) == &sh);
     CHECK_STR(ctx.store().workspaceId, ids[0]);
 
     // The one on screen moved: the main window shows the other.
-    accounts.moveWorkspace(first, false);
+    accounts.moveWorkspace(first, -1);
     REQUIRE(xsh != nullptr);
     CHECK_STR(xctx->store().workspaceId, ids[0]);
     CHECK_STR(ctx.store().workspaceId, ids[1]);
-    CHECK(sh.railOrder() == std::vector<std::string>{second});
+    CHECK(sh.railOrder() == (std::vector<std::string>{second, third}));
     // And back by the menu's "Move to main window": the emptied window goes.
-    accounts.moveWorkspace(first, true);
+    accounts.moveWorkspace(first, 0);
     for (int i = 0; i < 5 && destroyed < 2; ++i)
         app->pump(2);
     CHECK(destroyed == 2);
-    CHECK(sh.railOrder().size() == 2);
+    CHECK(sh.railOrder().size() == 3);
 
+    accounts.signOut(third);
     accounts.signOut(second);
     accounts.signOut(first);
 }

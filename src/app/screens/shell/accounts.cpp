@@ -275,22 +275,24 @@ void Accounts::dropView(uint32_t id) {
         _ctx.app.platform().post([this, id] { destroyWindow(id); });
 }
 
-void Accounts::moveWorkspace(const std::string &key, bool toMain) {
+void Accounts::moveWorkspace(const std::string &key, int window) {
     if (!_store.find(key))
         return;
     View          &from     = home(key);
     const uint32_t fromId   = from.id;
     const bool     wasShown = from.activeKey == key;
-    uint32_t       to       = 0;
-    if (!toMain) {
+    uint32_t       to       = window > 0 ? uint32_t(window) : 0;
+    if (window > 0 && !viewById(to))
+        return; // closed meanwhile
+    if (to == fromId && window >= 0)
+        return;
+    if (window < 0) {
         // The lowest free window number.
         for (to = 1; viewById(to); ++to) {
         }
         if (!openWindow(to))
             return;
     }
-    if (to == fromId)
-        return;
     // The old window lets go first (another of its workspaces, or none).
     if (wasShown) {
         View &f = *viewById(fromId);
@@ -327,6 +329,40 @@ void Accounts::moveWorkspace(const std::string &key, bool toMain) {
     activate(key);
     if (View *t = viewById(to))
         t->shell->restore();
+}
+
+std::string Accounts::namesIn(const View &v) const {
+    std::string out;
+    for (const auth::WorkspaceRecord &r : _store.all()) {
+        const auto     it = _homes.find(r.key());
+        const uint32_t id = it == _homes.end() ? 0u : it->second;
+        if (id != v.id)
+            continue;
+        if (!out.empty())
+            out += ", ";
+        out += r.displayName.empty() ? r.key() : r.displayName;
+    }
+    return out;
+}
+
+std::vector<std::pair<uint32_t, std::string>> Accounts::windowList() {
+    std::vector<std::pair<uint32_t, std::string>> out;
+    for (const View &v : _views)
+        if (v.id != 0)
+            out.push_back(
+                {v.id, i18n::arg(tr("Window %1"), std::to_string(v.id)) + ": " + namesIn(v)}
+            );
+    return out;
+}
+
+void Accounts::retitle() {
+    // One window: "MSGA" as ever. Several: each names what it holds.
+    for (View &v : _views) {
+        const std::string names = _views.size() > 1 ? namesIn(v) : std::string();
+        v.win->native().setTitle(
+            names.empty() ? std::string("MSGA") : "MSGA \xE2\x80\x94 " + names
+        );
+    }
 }
 
 void Accounts::closeWindow(uint32_t id) {
@@ -1192,6 +1228,7 @@ void Accounts::refreshRail() {
             w.elsewhere = home(w.key).id != v.id;
         v.shell->setWorkspaces(list, v.activeKey);
     }
+    retitle();
 }
 
 void Accounts::switchTo(const std::string &key) {

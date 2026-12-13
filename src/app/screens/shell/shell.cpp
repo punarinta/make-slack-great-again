@@ -4418,7 +4418,10 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
             w.name  = x.name;
             w.muted = x.muted;
         }
-    w.inMain = _primary;
+    if (windowOf)
+        w.window = windowOf(key);
+    if (windowList)
+        w.windows = windowList();
     _menus->showWorkspace(w, at);
 }
 

@@ -115,13 +115,17 @@ public:
     // Another window shows `conv` of `st` and is being read: no
     // notification for it, as for this window's own.
     prim::Fn<bool(const model::Store &st, model::ConvRef conv)> readingElsewhere;
-    bool             readingNow(const model::Store &st, model::ConvRef conv) const; // this window
+    bool readingNow(const model::Store &st, model::ConvRef conv) const; // this window
+    // The window `key`'s workspace is in (0: the main one) and every other
+    // window with its label: the rail menu's "Move to window".
+    prim::Fn<uint32_t(const std::string &key)>                windowOf;
+    prim::Fn<std::vector<std::pair<uint32_t, std::string>>()> windowList;
     // Settings applied here: the other windows apply them too.
-    prim::Fn<void()> onSettingsApplied;
+    prim::Fn<void()>                                          onSettingsApplied;
     // `conv` of `key`'s workspace, in this window (switching to it first).
-    void             openIn(const std::string &key, model::ConvRef conv);
+    void openIn(const std::string &key, model::ConvRef conv);
     // A notification's target, opened in this window (`token` raises it).
-    void             openTarget(
+    void openTarget(
         const std::string &key,
         const std::string &convId,
         model::Ts          root,

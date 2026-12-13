@@ -2764,6 +2764,10 @@ msgid "Report a bug"
 msgstr "バグを報告"
 
 #: src/app/screens/shell/accounts.cpp
+msgid "Window %1"
+msgstr "ウィンドウ %1"
+
+#: src/app/screens/shell/accounts.cpp
 msgid "Login failed"
 msgstr "ログインに失敗しました"
 
@@ -3263,12 +3267,16 @@ msgid "Log out"
 msgstr "ログアウト"
 
 #: src/app/screens/shell/context_menus.cpp
-msgid "Move to new window"
-msgstr "新しいウィンドウに移動"
+msgid "Move to window"
+msgstr "ウィンドウに移動"
 
 #: src/app/screens/shell/context_menus.cpp
-msgid "Move to main window"
-msgstr "メインウィンドウに移動"
+msgid "New window"
+msgstr "新しいウィンドウ"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Main window"
+msgstr "メインウィンドウ"
 
 #: src/app/screens/shell/context_menus.cpp
 msgid "Find a session"
@@ -5030,6 +5038,12 @@ msgstr "ダウンロードした更新ファイルが破損しています（チ
 
 #~ msgid "name"
 #~ msgstr "名前"
+
+#~ msgid "Move to new window"
+#~ msgstr "新しいウィンドウに移動"
+
+#~ msgid "Move to main window"
+#~ msgstr "メインウィンドウに移動"
 
 #~ msgid "When a message is sent, \":)\" becomes 🙂 — the message box keeps what you typed."
 #~ msgstr "送信するときに「:)」は「🙂」になります（入力欄は入力したまま）。"

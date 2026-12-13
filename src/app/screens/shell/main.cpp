@@ -702,9 +702,11 @@ int main(int argc, char **argv) {
             s.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
                 acc.setMuted(key, on);
             };
-            s.menus().hooks.moveWorkspace = [&acc](const std::string &key, bool toMain) {
-                acc.moveWorkspace(key, toMain);
+            s.menus().hooks.moveWorkspace = [&acc](const std::string &key, int window) {
+                acc.moveWorkspace(key, window);
             };
+            s.windowOf            = [&acc](const std::string &key) { return acc.windowOf(key); };
+            s.windowList          = [&acc] { return acc.windowList(); };
             s.onSwitchWorkspace   = [&acc](const std::string &key) { acc.switchTo(key); };
             s.onReorderWorkspaces = [&acc](const std::vector<std::string> &keys) {
                 acc.reorder(keys);
