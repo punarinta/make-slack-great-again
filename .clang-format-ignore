@@ -12,3 +12,7 @@ old-msga/third_party/**
 src/third_party/**
 src/gfx/icons_generated.*
 src/app/i18n/languages_generated.cpp
+
+# The PEOS C library ABI snapshot: personal-os's headers, checked by their SHA-256
+# (scripts/peos-c-abi.sh check).
+src/plat/peos-c-abi/**
