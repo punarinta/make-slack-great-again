@@ -5,6 +5,7 @@
 #include "app/screens/common/icon_button.h"
 #include "app/screens/common/service_mark.h"
 #include "app/screens/messages/image_cache.h"
+#include "app/screens/messages/rich.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/utf8.h"
@@ -210,6 +211,7 @@ public:
         const float top   = scroll ? scroll->scrollOffset() : 0,
                     vh    = scroll ? scroll->height() : height();
         const float scale = windowScale();
+        double      next  = -1;
         std::string tg; // the tone's glyph, once a cell is shaped
         for (const Row &r : _rows) {
             if (r.y + r.h < top || r.y > top + vh)
@@ -255,12 +257,14 @@ public:
                         )
                     );
                 } else if (!c.image.empty()) {
-                    const int px = int(std::lround(24 * scale));
-                    if (auto b = _ctx.images.get(ImageCache::Ref{c.image, px, px}, this))
-                        p.drawBitmap(b->view(), {cr.x + 6, cr.y + 6, 24, 24});
+                    const double left =
+                        paintEmoji(_ctx, p, c.image, {cr.x + 6, cr.y + 6, 24, 24}, this);
+                    if (left >= 0)
+                        next = next < 0 ? left : std::min(next, left);
                 }
             }
         }
+        _anim.schedule(next);
     }
 
 private:
@@ -293,6 +297,7 @@ private:
     }
 
     Context                                   &_ctx;
+    EmojiFrameTimer                            _anim{_ctx, *this};
     std::vector<Cell>                          _cells;
     std::vector<Section>                       _sections;
     std::vector<Row>                           _rows;
@@ -434,6 +439,7 @@ View *EmojiPicker::addGlyph(View *parent, Context &ctx, const std::string &name,
     if (!g.image.empty()) {
         auto *img = parent->add<CachedImage>(ctx.images, g.image);
         img->setPlaceholder(C::None);
+        img->setAnimated(true, true);
         img->style().size(size, size);
         return img;
     }
