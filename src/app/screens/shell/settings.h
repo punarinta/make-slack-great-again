@@ -48,6 +48,7 @@ struct Settings {
     // ── Appearance ──────────────────────────────────────────────────────────
     int                      paletteLight = 0, paletteDark = 1; // ui::Palette per content mode
     ui::CustomPalette        custom;
+    std::string              uiFont; // font family (text::setUiFamily); empty = the default
     int                      fontSize    = 1;   // 0 small, 1 medium, 2 large, 3 custom (fontScale)
     int                      fontPercent = 100; // custom: % of medium
     std::string              language    = "system"; // "system", "en", "ja"

@@ -266,7 +266,8 @@ struct SlackBackend::Read {
     void                          applyRoster(std::vector<model::Conversation> convs);
     void                          fixGroupMembers();
     void                          enrichDmActivity();
-    void                          loadEmoji();
+    // `then` once the list is in (or failed): emoji.add's success waits for it.
+    void                          loadEmoji(prim::Fn<void()> then = nullptr);
     void                          loadUsergroups();
     void                          loadCommands();
     std::vector<Backend::Command> serverCommands;     // commands.list (session tokens)
@@ -1595,10 +1596,16 @@ void SlackBackend::sweepInfo(
     );
 }
 
-void SlackBackend::Read::loadEmoji() {
-    call("emoji.list", {}, [this](const json::Document &doc, const std::string &err) {
+void SlackBackend::reloadEmoji(prim::Fn<void()> then) {
+    _read->loadEmoji(std::move(then));
+}
+
+void SlackBackend::Read::loadEmoji(prim::Fn<void()> then) {
+    call("emoji.list", {}, [this, then](const json::Document &doc, const std::string &err) {
         if (!err.empty()) {
             LOG_WARN("slack", "emoji.list: %s", err.c_str());
+            if (then)
+                then();
             return;
         }
         // name → image URL, or "alias:other" (resolved by the Store). The
@@ -1610,6 +1617,8 @@ void SlackBackend::Read::loadEmoji() {
         s.usersChanged(); // repaint: emoji in names, statuses and messages
         if (cache)
             cache->emojiChanged();
+        if (then)
+            then();
     });
 }
 

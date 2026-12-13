@@ -57,6 +57,8 @@ const struct {
       {"itemText", &ui::CustomPalette::itemText},
       {"titleBarBg", &ui::CustomPalette::titleBarBg},
       {"titleBarText", &ui::CustomPalette::titleBarText},
+      {"contentBg", &ui::CustomPalette::contentBg},
+      {"contentText", &ui::CustomPalette::contentText},
 };
 
 } // namespace

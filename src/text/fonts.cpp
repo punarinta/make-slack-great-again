@@ -26,8 +26,8 @@ namespace text::fonts {
 
 namespace {
 
-// The fixed preference order (no fontconfig): first installed family wins.
-// An app setting can override these later. The OS's own first: Segoe UI
+// The fixed preference order (no fontconfig): first installed family wins
+// (the UI one unless setUiFamily() picked another). The OS's own first: Segoe UI
 // on Windows (the system message font), San Francisco on macOS (the system
 // UI font); and for code the CSS "monospace": Courier New on Windows, Menlo on macOS.
 constexpr const char *kUiFamilies[] = {
@@ -121,6 +121,7 @@ struct State {
     std::vector<FileMap>  maps;
     FT_Library            ft = nullptr;
     int                   ui = -1, mono = -1, emoji = -1;
+    int                   uiDefault = -1; // ui before setUiFamily()
     // fallback()'s answers, open-addressed: (cp + 1) << 16 | family
     // (0xFFFF = none); 0 is an empty slot. At most half full.
     std::vector<uint64_t> fbCache;
@@ -135,9 +136,19 @@ State *g = nullptr;
 
 using str::startsWith;
 
-int findFamily(const char *name) {
+// strcmp ignoring ASCII case: the index keeps names as the fonts spell
+// them, and "DejaVu Sans" and "Dejavu Sans" are one family.
+int icmp(const char *a, const char *b) {
+    for (;; ++a, ++b) {
+        const int d = uint8_t(str::asciiLower(*a)) - uint8_t(str::asciiLower(*b));
+        if (d || !*a)
+            return d;
+    }
+}
+
+int findFamily(std::string_view name) {
     for (size_t i = 0; i < g->fams.size(); ++i)
-        if (!std::strcmp(g->ix.str(g->fams[i].name), name))
+        if (str::iequals(g->ix.str(g->fams[i].name), name))
             return int(i);
     return -1;
 }
@@ -164,8 +175,9 @@ const char *cjkFamily() {
 }
 
 int rankFamily(const Family &f, const char *cjk) {
-    const char    *n    = g->ix.str(f.name);
-    const FaceRec &face = g->ix.faces[f.faces[0]];
+    const std::string low  = str::asciiLower(g->ix.str(f.name));
+    const char       *n    = low.c_str();
+    const FaceRec    &face = g->ix.faces[f.faces[0]];
     if (face.flags & kColor)
         return 90; // emoji fonts are chosen explicitly, not as text fallback
     if (!std::strcmp(n, cjk))
@@ -189,12 +201,12 @@ void buildFamilies() {
     // Index as tie-break keeps the order stable without std::stable_sort's
     // extra merge-sort instantiations.
     std::sort(order.begin(), order.end(), [&](uint16_t a, uint16_t b) {
-        const int c = std::strcmp(name(a), name(b));
+        const int c = icmp(name(a), name(b));
         return c ? c < 0 : a < b;
     });
     g->famOfFace.assign(order.size(), 0);
     for (uint16_t f : order) {
-        if (g->fams.empty() || std::strcmp(g->ix.str(g->fams.back().name), name(f)) != 0)
+        if (g->fams.empty() || icmp(g->ix.str(g->fams.back().name), name(f)) != 0)
             g->fams.push_back({g->ix.faces[f].family, {}, 50});
         g->fams.back().faces.push_back(f);
         g->famOfFace[f] = uint16_t(g->fams.size() - 1);
@@ -458,6 +470,7 @@ bool init(std::string *error) {
         g->ui = g->fallbackOrder[0];
     if (g->mono < 0)
         g->mono = g->ui;
+    g->uiDefault = g->ui;
     // Linear coverage looks thin when blended in sRGB; a mild boost (gamma
     // 1/1.2) brings dark-on-light text close to what users know from
     // FreeType+Cairo without colour-dependent caches.
@@ -701,7 +714,7 @@ bool rasterize(FontKey k, uint32_t glyph, uint32_t ppem64, int phase, Raster *ou
 std::string familyName(FontKey k) {
     if (k == kNoFont)
         return {};
-    return g->ix.str(g->ix.faces[faceOf(k)].family);
+    return str::asciiLower(g->ix.str(g->ix.faces[faceOf(k)].family));
 }
 
 size_t faceCount() {
@@ -709,3 +722,46 @@ size_t faceCount() {
 }
 
 } // namespace text::fonts
+
+namespace text {
+
+// The app's side of the UI family (text.h), over the state above.
+using namespace fonts;
+
+namespace {
+
+// A family the UI font may be: text with Latin letters, not code or emoji,
+// and not one of Apple's hidden ".SF …" faces. "Mono" in the name too:
+// CJK monospace faces (Noto Sans Mono CJK) don't flag themselves as such.
+bool uiCandidate(const Family &f) {
+    const FaceRec &r    = g->ix.faces[f.faces[0]];
+    const char    *name = g->ix.str(f.name);
+    return !(r.flags & (kMono | kColor | kBitmapOnly)) && g->ix.covers(r, 'a') && name[0] != '.' &&
+           !str::icontains(name, "mono");
+}
+
+} // namespace
+
+std::vector<std::string> uiFamilies() {
+    std::vector<std::string> out;
+    for (const Family &f : g->fams) // already sorted by name
+        if (uiCandidate(f))
+            out.emplace_back(g->ix.str(f.name));
+    return out;
+}
+
+std::string defaultUiFamily() {
+    return g->ix.str(g->fams[size_t(g->uiDefault)].name);
+}
+
+bool setUiFamily(std::string_view family) {
+    int f = family.empty() ? -1 : findFamily(family);
+    if (f < 0 || !uiCandidate(g->fams[size_t(f)]))
+        f = g->uiDefault; // not installed (any more): the default
+    if (f == g->ui)
+        return false;
+    g->ui = f;
+    return true;
+}
+
+} // namespace text

@@ -7,6 +7,7 @@
 
 #include <hb.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -170,6 +171,46 @@ void rtl() {
     // Hit testing inside the Hebrew word maps back to it.
     const HitResult h = l->hitTest({(xShin + xMem) / 2, l->baseline(0) - 3});
     CHECK(h.offset >= 4 && h.offset <= 12);
+}
+
+std::string lower(std::string s) {
+    for (char &c : s)
+        c = c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+    return s;
+}
+
+// The UI family setting: any installed family by name in any case; empty or
+// unknown means the default; monospace text keeps its own family.
+void uiFamily() {
+    const std::vector<std::string> fams = text::uiFamilies();
+    const std::string              def  = text::defaultUiFamily();
+    const std::string              mono = fonts::familyName(fonts::primary(Style{.mono = true}));
+    std::printf("  %zu ui families, default %s\n", fams.size(), def.c_str());
+    CHECK(!fams.empty());
+    CHECK(fonts::familyName(fonts::primary(Style{})) == lower(def));
+    for (size_t i = 1; i < fams.size(); ++i) // sorted, one entry per family
+        CHECK(lower(fams[i - 1]) < lower(fams[i]));
+    CHECK(std::find(fams.begin(), fams.end(), def) != fams.end());
+    std::string other;
+    for (const std::string &f : fams)
+        if (lower(f) != lower(def) && lower(f) != mono) {
+            other = f;
+            break;
+        }
+    if (other.empty()) {
+        std::printf("  (one family installed; switching skipped)\n");
+    } else {
+        CHECK(text::setUiFamily(lower(other))); // any case
+        CHECK(fonts::familyName(fonts::primary(Style{})) == lower(other));
+        CHECK(fonts::familyName(fonts::primary(Style{.weight = Weight::Bold})) == lower(other));
+        CHECK(fonts::familyName(fonts::primary(Style{.mono = true})) == mono);
+        CHECK(!text::setUiFamily(other)); // already set
+        CHECK(text::setUiFamily({}));
+    }
+    CHECK(fonts::familyName(fonts::primary(Style{})) == lower(def));
+    CHECK(!text::setUiFamily("No Such Font 259")); // uninstalled: stays the default
+    CHECK(!text::setUiFamily(mono));               // not a UI candidate
+    CHECK(fonts::familyName(fonts::primary(Style{})) == lower(def));
 }
 
 void cjkFallback() {
@@ -1180,6 +1221,7 @@ constexpr Case kCases[] = {
     {"colrv1", colrV1},
     {"rtl", rtl},
     {"cjk_fallback", cjkFallback},
+    {"ui_family", uiFamily},
     {"hit_roundtrip", hitRoundtrip},
     {"inline_box", inlineBox},
     {"style_boundary", styleBoundary},

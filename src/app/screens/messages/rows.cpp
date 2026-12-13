@@ -143,7 +143,7 @@ protected:
             CachedImage::paintPlaceholder(p, r, radius);
             return;
         }
-        const bool  dark = ui::app()->dark();
+        const bool  dark = ui::darkContent();
         const float rr   = _tile ? radius : 0;
         p.fillRoundRect(r, rr, dark ? 0xff262626U : 0xfff5f5f5U);
         p.strokeRoundRect(r, rr, 1, dark ? 0xff3e3e3eU : 0xffccccccU);
@@ -522,7 +522,7 @@ public:
         return ui::Clickable::onEvent(e);
     }
     void paint(gfx::Painter &p) override {
-        const bool      dark = ui::app()->dark();
+        const bool      dark = ui::darkContent();
         const bool      hov  = hovered();
         const ui::RectF b    = bounds();
         using S              = model::Button::Style;
@@ -533,9 +533,7 @@ public:
                 b, 4, dark ? (hov ? 0xff1a9a78U : 0xff148567U) : (hov ? 0xff148567U : 0xff007a5aU)
             );
         } else {
-            p.fillRoundRect(
-                b, 4, dark ? (hov ? 0xff2e2e2eU : 0xff222222U) : (hov ? 0xfff8f8f8U : 0xffffffffU)
-            );
+            p.fillRoundRect(b, 4, ui::color(hov ? C::SurfaceHover : C::Surface));
             p.strokeRoundRect(b, 4, 1, dark ? 0xff5e5e5eU : 0x4d1d1c1dU);
         }
     }

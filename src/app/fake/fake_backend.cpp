@@ -734,6 +734,17 @@ void FakeBackend::setPhoto(std::string path, Done done) {
     });
 }
 
+void FakeBackend::addEmoji(std::string name, std::string path, Done done) {
+    later(
+        kReadLatencyMs,
+        [this, name = std::move(name), path = std::move(path), done = std::move(done)] {
+            _store.setCustomEmoji(name, path);
+            if (done)
+                done(true, {});
+        }
+    );
+}
+
 void FakeBackend::searchGifs(std::string, prim::Fn<void(std::vector<Gif>)> done) {
     std::vector<Gif>            gifs;
     std::vector<file::DirEntry> entries;

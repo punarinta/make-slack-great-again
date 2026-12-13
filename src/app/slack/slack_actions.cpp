@@ -1148,33 +1148,60 @@ struct SlackBackend::Write {
         );
     }
 
-    // users.setPhoto with a multipart body built off the UI thread.
-    void photo(std::string body, std::string contentType, Done done) {
-        net::Request req;
-        req.method    = "POST";
-        req.url       = apiBase(b._auth).append("users.setPhoto");
-        req.timeoutMs = kUploadTimeoutMs;
-        req.body      = std::move(body);
-        req.headers.push_back({"Content-Type", std::move(contentType)});
-        addAuthHeaders(req.headers, b._auth);
-        raw(std::move(req), [this, done = std::move(done)](net::Response r) {
-            json::Document    doc;
-            const std::string err = parseApiResponse(std::move(r), &doc);
-            if (err == "cancelled")
-                return;
-            if (err.empty()) {
-                const json::Value p = doc.root()["profile"];
-                std::string       url(p["image_512"].str(p["image_192"].str()));
-                if (!url.empty() && store().me != model::kNoUser) {
-                    store().user(store().me).avatar = std::move(url);
-                    store().usersChanged(store().me);
-                }
-            } else {
-                LOG_WARN("slack", "users.setPhoto: %s", err.c_str());
+    // A Web API method that takes a picture from disk as multipart "image",
+    // after `fields` (users.setPhoto, emoji.add): the file is read and the
+    // body built on a worker, then the call. `then` hears the answer (not a
+    // cancel), "file_unreadable" when the file can't be read.
+    using Fields = std::vector<std::pair<std::string, std::string>>;
+    void postImage(
+        const char                                                    *method,
+        std::string                                                    path,
+        Fields                                                         fields,
+        prim::Fn<void(const json::Document &, const std::string &err)> then
+    ) {
+        static constexpr std::string_view kBoundary = "msga-image-7d4a19c2e8b3";
+        auto                              body      = std::make_shared<std::string>();
+        auto                              ok        = std::make_shared<bool>(false);
+        model::runInBackground(
+            b._app,
+            [path = std::move(path), fields = std::move(fields), body, ok] {
+                std::string data;
+                if (!file::readAll(path, &data))
+                    return;
+                const std::string_view name = file::baseName(path);
+                net::Multipart         form{std::string(kBoundary)};
+                form.reserve(data.size() + 512);
+                for (const auto &[k, v] : fields)
+                    form.field(k, v);
+                form.file("image", name, mime::fromNameOr(name), data);
+                *body = form.body();
+                *ok   = true;
+            },
+            [this, alive = b._alive, method, body, ok, then = std::move(then)] {
+                if (!*alive)
+                    return;
+                if (!*ok)
+                    return then(json::Document{}, "file_unreadable");
+                net::Request req;
+                req.method    = "POST";
+                req.url       = apiBase(b._auth).append(method);
+                req.timeoutMs = kUploadTimeoutMs;
+                req.body      = std::move(*body);
+                req.headers.push_back(
+                    {"Content-Type", net::Multipart(std::string(kBoundary)).contentType()}
+                );
+                addAuthHeaders(req.headers, b._auth);
+                raw(std::move(req), [method, then](net::Response r) {
+                    json::Document    doc;
+                    const std::string err = parseApiResponse(std::move(r), &doc);
+                    if (err == "cancelled")
+                        return;
+                    if (!err.empty())
+                        LOG_WARN("slack", "%s: %s", method, err.c_str());
+                    then(doc, err);
+                });
             }
-            if (done)
-                done(err.empty(), err);
-        });
+        );
     }
 
     // users.profile.set with a JSON profile; `apply` patches my User on success.
@@ -2148,36 +2175,53 @@ SlackBackend::Done SlackBackend::bannerOnFailure(const char *what, Done done) {
 
 void SlackBackend::setPhoto(std::string path, Done done) {
     done = bannerOnFailure(N_("Could not update avatar: %1"), std::move(done));
-    // users.setPhoto wants multipart/form-data with the image as "image";
-    // the file is read and the body built on a worker.
-    static constexpr std::string_view kBoundary = "msga-photo-7d4a19c2e8b3";
-    auto                              body      = std::make_shared<std::string>();
-    auto                              ok        = std::make_shared<bool>(false);
-    model::runInBackground(
-        _app,
-        [path = std::move(path), body, ok] {
-            std::string data;
-            if (!file::readAll(path, &data))
-                return;
-            net::Multipart form{std::string(kBoundary)};
-            form.reserve(data.size() + 256);
-            form.file("image", file::baseName(path), {}, data);
-            *body = form.body();
-            *ok   = true;
-        },
-        [this, alive = _alive, body, ok, done = std::move(done)]() mutable {
-            if (!*alive)
-                return;
-            if (!*ok) {
-                if (done)
-                    done(false, "cannot_open_file");
-                return;
+    _write->postImage(
+        "users.setPhoto",
+        std::move(path),
+        {},
+        [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err.empty()) {
+                const json::Value p = doc.root()["profile"];
+                std::string       url(p["image_512"].str(p["image_192"].str()));
+                if (!url.empty() && _store.me != model::kNoUser) {
+                    _store.user(_store.me).avatar = std::move(url);
+                    _store.usersChanged(_store.me);
+                }
             }
-            _write->photo(
-                std::move(*body),
-                net::Multipart(std::string(kBoundary)).contentType(),
-                std::move(done)
-            );
+            if (done)
+                done(err.empty(), err);
+        }
+    );
+}
+
+// ── Custom emoji ────────────────────────────────────────────────────────────
+
+model::Backend::EmojiUpload SlackBackend::emojiUpload() const {
+    EmojiUpload u;
+    u.shown = true;
+    if (!_creds.sessionAuth())
+        u.blocked = i18n::tr(
+            "Slack doesn't let apps add emoji. Sign in to this workspace with "
+            "your browser to add one here."
+        );
+    return u;
+}
+
+void SlackBackend::addEmoji(std::string name, std::string path, Done done) {
+    // mode=data: the picture itself. Slack sends no event for it on the
+    // connections msga keeps, so the list is read again, and done waits for
+    // it: the picker that comes back finds the emoji.
+    _write->postImage(
+        "emoji.add",
+        std::move(path),
+        {{"mode", "data"}, {"name", std::move(name)}},
+        [this, done = std::move(done)](const json::Document &, const std::string &err) {
+            if (!err.empty())
+                return done ? done(false, err) : void();
+            reloadEmoji([done] {
+                if (done)
+                    done(true, {});
+            });
         }
     );
 }

@@ -98,6 +98,9 @@ public:
     const shell::Settings &draft() const { return _draft; }
 
     void styleChanged() override; // the OS theme flipped: "currently dark"
+    // The theme cards and the custom theme's controls follow _s's palettes
+    // and custom theme (an import here, or msga --import-theme).
+    void syncThemeControls();
 
 private:
     // Building blocks (settings_dialog.cpp).

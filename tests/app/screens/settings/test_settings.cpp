@@ -15,6 +15,7 @@
 #include "support/test.h"
 #include "base/time.h"
 #include "plat/testing.h"
+#include "screens/common/custom_theme.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/settings/settings_dialog.h"
 #include "app/mrkdwn/markdown.h"
@@ -204,6 +205,43 @@ TEST(
         )
     );
     CHECK(t.primary == 0xff3f0e40u && t.itemSelText == 0xffffffffu);
+}
+
+TEST("settings: a custom theme's content pins colour the message area, the rest mixed from them") {
+    ui::CustomPalette t;
+    REQUIRE(
+        settings::parseSlackTheme(
+            R"({"primary":"#05182e","pins":{"contentBg":"#05182e","contentText":"#f6dcac"}})", &t
+        )
+    );
+    CHECK(t.contentBg == 0xff05182eu && t.contentText == 0xfff6dcacu);
+    // Written back as read (Copy, the settings file).
+    json::Writer w;
+    screens::writeCustomTheme(w, t);
+    ui::CustomPalette back;
+    REQUIRE(settings::parseSlackTheme(w.take(), &back));
+    CHECK(back.contentBg == t.contentBg && back.contentText == t.contentText);
+
+    // Light mode, Custom: a dark message area takes the dark table's links
+    // and washes, its own surfaces and ink.
+    ui::setCustomPalette(t);
+    ui::setPalette(false, ui::Palette::Custom);
+    CHECK(ui::colorIn(ui::C::Surface, false) == 0xff05182eu);
+    CHECK(ui::colorIn(ui::C::WindowBg, false) == 0xff05182eu);
+    CHECK(ui::colorIn(ui::C::Text, false) == 0xfff6dcacu);
+    CHECK(ui::colorIn(ui::C::Link, false) == ui::colorIn(ui::C::Link, true));
+    const ui::Color muted = ui::colorIn(ui::C::TextMuted, false);
+    CHECK(muted != 0xfff6dcacu && muted != 0xff05182eu);
+    CHECK(ui::colorIn(ui::C::Border, false) != ui::colorIn(ui::C::Surface, false));
+    const ui::PaletteColors pc = ui::paletteColors(ui::Palette::Custom, false);
+    CHECK(pc.surface == 0xff05182eu && pc.ink == 0xfff6dcacu && pc.inkMuted == muted);
+    // The presets keep the tables, even beside a pinned Custom.
+    CHECK(ui::paletteColors(ui::Palette::Purple, false).surface == 0xffffffffu);
+    // No content pins: the mode's tables, as before.
+    ui::setCustomPalette({});
+    CHECK(ui::colorIn(ui::C::Surface, false) == 0xffffffffu);
+    CHECK(ui::colorIn(ui::C::Text, false) == 0xff1d1c1du);
+    shell::Settings().applyPalettes();
 }
 
 TEST("settings: a custom font size survives the file, clamped") {
@@ -659,6 +697,37 @@ TEST("settings: color mode and theme cards apply and persist at once") {
         d.find("Not a Slack theme. Paste 8 or 10 colours separated by commas, or theme JSON.") !=
         nullptr
     );
+    file::remove(path);
+}
+
+TEST("settings: --import-theme reaches a running msga without showing it") {
+    const std::string path = testPath();
+    file::remove(path);
+    Harness         h(path);
+    SettingsDialog &d = h.open();
+    h.click(d.find("Light"));
+    h.settings.useTray = true;
+    REQUIRE(h.sh->hideToTray());
+    pump();
+    // A second launch's arguments, as the single-instance channel brings them.
+    plat::Event e{.type = plat::EventType::InstanceActivated};
+    e.strings = {
+        std::string(shell::Shell::kImportThemeFlag),
+        R"({"primary":"#05182e","pins":{"contentBg":"#05182e","contentText":"#f6dcac"}})"
+    };
+    h.sh->handleAppEvent(e);
+    pump();
+    CHECK_FALSE(h.sh->windowVisible());
+    CHECK(h.settings.paletteLight == int(ui::Palette::Custom));
+    CHECK(ui::color(ui::C::Surface) == 0xff05182eu);
+    CHECK(ui::color(ui::C::Rail) == 0xff05182eu);
+    CHECK(ui::darkContent());
+    CHECK(h.sh->settingsDialog()->draft().custom.contentBg == 0xff05182eu);
+    CHECK(d.find("Custom theme") != nullptr); // the open dialog follows
+    CHECK(h.saved().custom.contentText == 0xfff6dcacu);
+    // Not a theme: nothing changes.
+    CHECK_FALSE(h.sh->importTheme("not a theme"));
+    CHECK(h.settings.custom.contentBg == 0xff05182eu);
     file::remove(path);
 }
 

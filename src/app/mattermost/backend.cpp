@@ -210,7 +210,9 @@ struct Backend::Impl {
     // my "Threaded Discussions" preference ("on", "off", "" = unset). What
     // the sidebar was last told (crtSync).
     std::string                              crtMode, crtPref;
-    bool                                     crtShown = true;
+    // The server lets people add custom emoji (EnableCustomEmoji).
+    bool                                     customEmoji = false;
+    bool                                     crtShown    = true;
 
     ConvRef     active       = kNoConv;
     Ts          activeThread = 0;
@@ -1018,6 +1020,7 @@ struct Backend::Impl {
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         crtMode                = own(boot.config.root()["CollapsedThreads"]);
+        customEmoji            = boot.config.root()["EnableCustomEmoji"].str() == "true";
         // The team's picture, when it has one: its update time in the URL, so
         // a new picture is a new download (Accounts caches it by URL). A
         // removed one (0) drops the cached copy shown before connecting.
@@ -2230,9 +2233,12 @@ struct Backend::Impl {
         upload(s, markdown, std::move(files));
     }
 
-    void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
-        // Read and build the multipart body off the UI thread (each file is
-        // held once, in the body), then one request.
+    // A multipart POST to /api/v4`path`: `build` adds the parts off the UI
+    // thread (reading files there, each held once, in the body) and says
+    // whether there is anything to send. `then` hears the answer, or
+    // "file_unreadable" when there was nothing.
+    using FormDone = prim::Fn<void(const json::Document &, const std::string &err)>;
+    void postForm(std::string_view path, prim::Fn<bool(net::Multipart &)> build, FormDone then) {
         struct Form {
             std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
             bool        any      = false;
@@ -2240,46 +2246,63 @@ struct Backend::Impl {
         auto form = std::make_shared<Form>();
         model::runInBackground(
             app,
-            [files, form, channel = std::string(convId(s->conv))] {
+            [form, build = std::move(build)] {
                 net::Multipart mp(form->boundary);
+                form->any  = build(mp);
+                form->type = mp.contentType();
+                form->body = mp.body();
+            },
+            [this,
+             a   = std::weak_ptr<bool>(alive),
+             url = str::concat({creds().server, "/api/v4", path}),
+             form,
+             then = std::move(then)] {
+                if (a.expired())
+                    return;
+                if (!form->any)
+                    return then(json::Document{}, "file_unreadable");
+                net::Request req;
+                req.method = "POST";
+                req.url    = url;
+                req.headers.push_back({"Authorization", "Bearer " + creds().token});
+                req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
+                req.headers.push_back({"Content-Type", form->type});
+                req.body      = std::move(form->body);
+                req.timeoutMs = kUploadTimeoutMs;
+                transferClient().send(std::move(req), [a, then](net::Response r) {
+                    if (a.expired())
+                        return;
+                    json::Document doc;
+                    doc.parse(std::string(r.body), nullptr);
+                    then(doc, errorOf(r, doc));
+                });
+            }
+        );
+    }
+
+    void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
+        postForm(
+            "/files",
+            [files, channel = std::string(convId(s->conv))](net::Multipart &mp) {
                 mp.field("channel_id", channel);
+                bool any = false;
                 for (const std::string &f : files) {
                     std::string data;
                     if (!file::readAll(f, &data))
                         continue;
                     const std::string_view name = file::baseName(f);
                     mp.file("files", name, mime::fromNameOr(name), data);
-                    form->any = true;
+                    any = true;
                 }
-                form->type = mp.contentType();
-                form->body = mp.body();
+                return any;
             },
-            [this, a = std::weak_ptr<bool>(alive), s, markdown, form] {
-                if (a.expired())
-                    return;
-                if (!form->any)
-                    return fail(s, "file_unreadable");
-                net::Request req;
-                req.method = "POST";
-                req.url    = creds().server + "/api/v4/files";
-                req.headers.push_back({"Authorization", "Bearer " + creds().token});
-                req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
-                req.headers.push_back({"Content-Type", form->type});
-                req.body      = std::move(form->body);
-                req.timeoutMs = kUploadTimeoutMs;
-                transferClient().send(std::move(req), [this, a, s, markdown](net::Response r) {
-                    if (a.expired())
-                        return;
-                    json::Document doc;
-                    doc.parse(std::string(r.body), nullptr);
-                    const std::string err = errorOf(r, doc);
-                    if (!err.empty())
-                        return fail(s, err);
-                    std::vector<std::string> ids;
-                    for (json::Value f : doc.root()["file_infos"])
-                        ids.push_back(own(f["id"]));
-                    post(s, markdown, std::move(ids));
-                });
+            [this, s, markdown](const json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return fail(s, err);
+                std::vector<std::string> ids;
+                for (json::Value f : doc.root()["file_infos"])
+                    ids.push_back(own(f["id"]));
+                post(s, markdown, std::move(ids));
             }
         );
     }
@@ -3158,6 +3181,45 @@ bool Backend::resolveLink(const std::string &url, LinkDone done) {
         return false;
     d.linkPost(std::string(path.substr(3)), answer);
     return true;
+}
+
+model::Backend::EmojiUpload Backend::emojiUpload() const {
+    EmojiUpload u;
+    u.shown = true;
+    if (!_impl->customEmoji)
+        u.blocked = i18n::tr("Custom emoji are turned off on this server.");
+    return u;
+}
+
+void Backend::addEmoji(std::string name, std::string path, Done done) {
+    // POST /emoji: the picture as "image", {name, creator_id} as "emoji".
+    // The answer is the new emoji, added to the Store at once (emoji_added
+    // follows, for everyone else).
+    json::Writer w;
+    w.beginObject();
+    w.key("name").value(name);
+    w.key("creator_id").value(_impl->creds().userId);
+    w.endObject();
+    _impl->postForm(
+        "/emoji",
+        [path = std::move(path), meta = w.str()](net::Multipart &mp) {
+            std::string data;
+            if (!file::readAll(path, &data))
+                return false;
+            const std::string_view file = file::baseName(path);
+            mp.field("emoji", meta);
+            mp.file("image", file, mime::fromNameOr(file), data);
+            return true;
+        },
+        [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err.empty())
+                _impl->addEmoji(doc.root());
+            else
+                LOG_INFO("mattermost", "POST /emoji: %s", err.c_str());
+            if (done)
+                done(err.empty(), err);
+        }
+    );
 }
 
 void Backend::loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) {

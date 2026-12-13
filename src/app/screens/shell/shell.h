@@ -363,7 +363,13 @@ public:
     // A tray host that appears late (a login session's panel) is waited for
     // up to waitMs; with none by then the window shows.
     static constexpr std::string_view kStartMinimizedFlag = "--start-minimized";
-    static constexpr int              kTrayWaitMs         = 15000;
+    // `msga --import-theme '<theme>'`: a custom theme as Settings → Import
+    // takes it (theme JSON or Slack's colour list), applied and saved, the
+    // mode on screen switched to it; a running msga takes it without showing
+    // its window. False for anything else.
+    static constexpr std::string_view kImportThemeFlag    = "--import-theme";
+    bool                              importTheme(std::string_view text);
+    static constexpr int              kTrayWaitMs = 15000;
     void                              startHidden(bool maximized, int waitMs = kTrayWaitMs);
 
     // Shows and raises the window, un-hiding and un-minimising it (tray
