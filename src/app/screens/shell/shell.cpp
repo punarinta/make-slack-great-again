@@ -2258,6 +2258,10 @@ bool Shell::navigateHistory(bool back) {
             const ConvRef c = _ctx.store().findConversation(l.conv);
             return c != kNoConv && _sidebar->rowState(c).exists;
         }
+        // Multi-window (experimental): a workspace moved to another window
+        // is passed over; each window goes back through its own.
+        if (windowFor && windowFor(l.key))
+            return false;
         return findRunning(l.key) != nullptr && onSwitchWorkspace;
     };
     const NavLocation target = back ? _nav.goBack(valid) : _nav.goForward(valid);

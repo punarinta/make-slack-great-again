@@ -100,6 +100,13 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
     int                               destroyed = 0;
     net::Client                       client(app->platform());
     shell::Accounts                   accounts(ctx, sh, win, settings, {}, none, client, {});
+    // As main wires them: switching through Accounts, and which window
+    // holds a workspace.
+    sh.onSwitchWorkspace = [&](const std::string &key) { accounts.switchTo(key); };
+    sh.windowFor         = [&](const std::string &key) -> shell::Shell         *{
+        shell::Shell *o = accounts.shellOf(key);
+        return o == &sh ? nullptr : o;
+    };
     accounts.makeWindow = [&](uint32_t) -> shell::Accounts::Window {
         xctx.reset(new screens::Context{*app, blank, none, images, {}, {}, {}, {}, {}});
         xwin = std::make_unique<ui::Window>(plat::WindowDesc{});
@@ -176,6 +183,27 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
         app->pump(2);
     CHECK(destroyed == 2);
     CHECK(sh.railOrder().size() == 3);
+
+    // Back/Forward passes over a workspace that moved to another window:
+    // the main window's history has first's chat, then second's.
+    const auto waitFor = [&](auto condition) {
+        const double end = app->nowMs() + 5000;
+        while (!condition() && app->nowMs() < end)
+            app->pump(2);
+        return condition();
+    };
+    REQUIRE(waitFor([&] { return ctx.store().findConversation("C1") != model::kNoConv; }));
+    sh.open(ctx.store().findConversation("C1"));
+    accounts.switchTo(second);
+    REQUIRE(waitFor([&] { return ctx.store().findConversation("C1") != model::kNoConv; }));
+    sh.open(ctx.store().findConversation("C1"));
+    CHECK_STR(ctx.store().workspaceId, ids[1]);
+    accounts.moveWorkspace(first, -1);
+    CHECK_FALSE(sh.navigateHistory(true)); // nothing of the main window's own before it
+    CHECK_STR(ctx.store().workspaceId, ids[1]);
+    accounts.closeWindow(1);
+    for (int i = 0; i < 5 && destroyed < 3; ++i)
+        app->pump(2);
 
     accounts.signOut(third);
     accounts.signOut(second);
