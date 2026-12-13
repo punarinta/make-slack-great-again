@@ -115,6 +115,9 @@ public:
     // This server's and team's links: …/pl/<post id>, …/channels/<name>,
     // and the Slack-shaped …/archives/<channel id>/p<ts> msga used to copy.
     bool         resolveLink(const std::string &url, LinkDone done) override;
+    // POST /emoji, where the server allows custom emoji (EnableCustomEmoji).
+    EmojiUpload  emojiUpload() const override;
+    void         addEmoji(std::string name, std::string path, Done done) override;
     void         resolveUser(model::UserRef u) override;
     void         requestPresence(model::UserRef u) override;
     // Hidden: the poll that stands in for a dropped socket slows down.

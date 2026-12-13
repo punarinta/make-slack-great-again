@@ -469,6 +469,23 @@ public:
         if (done)
             done(false, "not supported");
     }
+
+    // ── Custom emoji ────────────────────────────────────────────────────────
+    // Whether the emoji picker offers "Add emoji": not at all (`shown`
+    // false), or greyed out with `blocked` saying why (a tooltip).
+    struct EmojiUpload {
+        bool        shown = false;
+        std::string blocked; // "": it can be used
+    };
+    virtual EmojiUpload emojiUpload() const { return {}; }
+    // Adds the picture at `path` as the workspace's custom emoji `name`; once
+    // done, the Store's custom emoji have it. An error is the service's own
+    // ("error_name_taken"…) or "file_unreadable".
+    virtual void        addEmoji(std::string name, std::string path, Done done) {
+        (void)name, (void)path;
+        if (done)
+            done(false, "not supported");
+    }
     // A thread reply that also appears in the channel ("Also send to channel").
     virtual void sendBroadcast(ConvRef conv, std::string text, Ts threadTs, Done done) {
         send(conv, std::move(text), threadTs, std::move(done));

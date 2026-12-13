@@ -1232,4 +1232,54 @@ TEST("mattermost: a link to a post of this team shows it quoted, as Slack's shar
     CHECK(named == 1);
 }
 
+TEST("mattermost: a custom emoji is uploaded where the server allows them") {
+    // Turned off on the server: offered, greyed out with the reason.
+    scriptBoot();
+    answer("/api/v4/config/client", "{}");
+    {
+        MmEnv e;
+        REQUIRE(e.connect());
+        CHECK(e.be->emojiUpload().shown);
+        CHECK_FALSE(e.be->emojiUpload().blocked.empty());
+    }
+    // From no cache: the boot reads the emoji list (the path the upload posts to).
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    answer("/api/v4/config/client", R"({"EnableCustomEmoji":"true"})");
+    MmEnv e;
+    REQUIRE(e.connect());
+    CHECK(e.be->emojiUpload().blocked.empty());
+    // The boot's emoji list first.
+    REQUIRE(pumpUntil([&] { return !e.store.emojiFor("party").image.empty(); }));
+    const std::string pic = file::join(base::test::makeTempDir("mm-emoji"), "party_cat.gif");
+    REQUIRE(file::writeAtomic(pic, "GIF89a not really"));
+    answer("/api/v4/emoji", R"({"id":"e9","name":"party_cat","creator_id":"U1"})");
+    bool        called = false, ok = false;
+    std::string err;
+    e.be->addEmoji("party_cat", pic, [&](bool o, const std::string &x) {
+        called = true;
+        ok     = o;
+        err    = x;
+    });
+    REQUIRE(pumpUntil([&] { return called; }));
+    CHECK(ok);
+    CHECK(err.empty());
+    // In the Store at once, by its image URL.
+    CHECK_STR(e.store.emojiFor("party_cat").image, fakellm::server() + "/api/v4/emoji/e9/image");
+    // One multipart POST: the picture as "image", {name, creator_id} as "emoji".
+    CHECK(requests("POST", "/api/v4/emoji") == 1);
+    json::Document log;
+    log.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    std::string body, type;
+    for (json::Value r : log.root())
+        if (r["path"].str() == "/api/v4/emoji" && r["method"].str() == "POST") {
+            body = r["body"].str();
+            type = r["headers"]["content-type"].str();
+        }
+    CHECK(type.rfind("multipart/form-data", 0) == 0);
+    CHECK(body.find(R"(name="image"; filename="party_cat.gif")") != std::string::npos);
+    CHECK(body.find(R"("name":"party_cat")") != std::string::npos);
+    CHECK(body.find(R"("creator_id":"U1")") != std::string::npos);
+}
+
 #endif
