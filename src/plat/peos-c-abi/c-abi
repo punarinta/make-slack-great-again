@@ -1,0 +1,46 @@
+c-abi 1
+# The C library ABI (docs/toolchain/OTHER-SOFTWARE.md 4): the headers code compiled outside
+# the OS against this SDK depends on, with their SHA-256 (paths in the SDK). The SDK carries
+# this file as lib/c-abi; a package with prebuilt archives (msga's C++ core) records the first
+# line it was compiled against and its Buildfile refuses another. tools/hosttest/c_abi.sh
+# checks the sums; when a header changes, raise the number above if compiled code sees it
+# (a size, a layout, a macro, a signature), then `sh tools/hosttest/c_abi.sh --record`.
+16a663dcd304217a1eee2798925b5ca90fef0ff2c616f566ff8c49fe92253c83  include/assert.h
+9a67f5244deb4de562ce27852ddc6ad6fd72f9c2bd23efc74bd3be22b4950fd3  include/ctype.h
+3f386e2ca9f13235fb837d3abecb63fabdf83b4e649ee7b3c3fb870c546fe56d  include/errno.h
+6dcb6c5687d48e0b509bed03f01c483c615ec8b69f2584e2f4114f33d594f926  include/float.h
+b59fb9b6863ec3ebc038b2b2088a13ae9b10c2b8e7076dc67af5f72c4ed98d56  include/inttypes.h
+e90847bb4b325f21da4bada89c1ef7f84ee10ace8134d8d17bf09fb982ce3403  include/limits.h
+adb78a0378521dd2099039e1f42f25d7e61011b62c4691999c013a9430aa8b0a  include/math.h
+8fd5eee6b69e7c37408e6994423a7b8c8f4d06888b97d9103f62c9c016bf4ac1  include/setjmp.h
+4b5b0d51fde38b7d1eb32a9fb247e94d444afa20f196ffa1f78a98d9158afe94  include/signal.h
+7cb1a30270e4b2795dc56e5dd356f8987eebabeb18238c70974570cae70ffdc1  include/stdarg.h
+e322c749cfde28d8f5019fe43ad2129d2bfe39980f6aea7e2df130b44fcc01e6  include/stdbool.h
+10092570751abfd687a55070b05a2a386da9b6a8a810b63156c84c03b91b8192  include/stddef.h
+0808ac97c2612153d58028a623157b71d1b4f4b8232bf450240b7defe4aa9b02  include/stdint.h
+922839eeeaac444a4142e9ac80c85d0449c0751b3dfa4c07712a543fc0b5d663  include/stdio.h
+7f8b280d2f91fd2bd139d1619380b9ddbba75c02897d25aa9fb2ebd7f46fb8d7  include/stdlib.h
+dce5de405f1d66ce6ceb123020ec7116a4be6f82a3886743fc64b1cb0301bb87  include/string.h
+f5240ad718bfe9f43ac4c9e032f5b38997dcd7949a9d3dedc839dfea5e6ad58f  include/threads.h
+db22babfa36d83d45743ab0d7888c2bd20679343b104fc4b88d4d232619b60e7  include/time.h
+887519cb8294a83cd0a33959194c8643acbded8c2acb128d4565457cb9969e1c  include/uchar.h
+41be2e40284f4fab719d72b987ee2d194cf5d6737b6eb0c5b112135ebf319a57  compat/include/ctype.h
+2f2dc26ace5f749cbe1c455fb11251df5c0c1beec3048be885f2f6a936ce17a5  compat/include/dirent.h
+228935a318b18d527e76f20756bb1aafdce4ca590db6dce33299b91fce6d1189  compat/include/fcntl.h
+5803e5fb2028456aeb0b50ea4f8c524b86e74186345ca51ad6b45e7072b7e8f6  compat/include/limits.h
+7bd3fa983bde7d215e998f7b0fc26e3488e55fe5d1c382f6d037763a1c048722  compat/include/pthread.h
+83cc78895a1e56f0f3bfb12f701fbe7c4ce48864c27c591460a63cf3adaa2819  compat/include/sched.h
+db0e440b0a49cf0473ca1f6d90b57dcddbf329f1281d9e4ac290c5e5b788f66b  compat/include/setjmp.h
+bf8dd1b09ee9caeab92f19a7e9e23f6496a21ba67f91bc26c62f9150d28f7ba8  compat/include/signal.h
+20ab6cda0febe83830724a911f8f6a03eecef61c637b4fc406b365b65bbc02d2  compat/include/spawn.h
+a80581da5984dfad778fc0e76a47359ff4f574221e05c035f57f6af6b66f96ee  compat/include/stdio.h
+f65febcf48bc43b42e0abbb210ee8dce2e24cf26b5fad1e729066cb94f2b53da  compat/include/stdlib.h
+56f9dfbbe09dfcadf8d6363e4cb87b0e218f815aa95be05a058573f64441da8a  compat/include/string.h
+0d8704815b4a445632208541b3009173c9e31b450786e03187dad1459e74f203  compat/include/strings.h
+8ab45247543b1e5436307982ca0ef6fe38fd864169a0e509702854e87785f4bb  compat/include/sys/random.h
+aeaf900637c10503de8aa02f5fb59ab93bea66d653ec56ba6adbc0a5c987da29  compat/include/sys/stat.h
+4878351fcf2807b4198e13b279178d4751846f6a19de8c17a2690fb43df065e3  compat/include/sys/time.h
+4317d671ac398b2065414be8e85b97a88e2409a2ec072666fea6a4f8e404c1c5  compat/include/sys/types.h
+959169c669de97ca6ea4e4db60583de08367f716d378c86740647344ff53bfaf  compat/include/sys/wait.h
+9e85f456686b0d58a2961d203183d64f4ea08f23559d3ac703729d6c07b479ea  compat/include/time.h
+d85253408cd48b5e31c4c375be6f8592cf72c8701217aafad7a7ef66df7e1f0c  compat/include/unistd.h

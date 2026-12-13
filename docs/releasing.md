@@ -8,6 +8,13 @@ Nothing runs on `master`. The private dev repo has no CI.
 
 1. Sync the mirror (`scripts/sync-to-public.sh`) and
    commit to the mirror's `master` as usual.
+   - **The PEOS package's port** (private repo, before the merge below): in a clone of
+     `peos-research/msga`, `scripts/sync-to-peos-package.sh --push <clone>`. It copies the port
+     (`src/port/peos`, the port headers, the manifest with the release's version) into the
+     package and pushes `msga N.0.0 port` to its `master`; the version is the one the release
+     will get (the last release's + 1; `--version N` to name it). Until the core of the same
+     version arrives (the `peos-publish` job, step 3) the OS refuses to build the package, as
+     its `CONTRACT.md` 4 says. See "The PEOS package" below.
 2. On GitHub, open a pull request from `master` into `release`. **Its description becomes the
    release notes.**
    - The PR runs the full pipeline without publishing:
@@ -21,6 +28,8 @@ Nothing runs on `master`. The private dev repo has no CI.
        that the Intel build has to be cross-compiled on an arm64 runner
      - a Flatpak build and lint
      - the FlatPark package unpacking the new Linux binary (`packaging/flatpark/stage.sh`)
+     - the PEOS package's C++ core (`scripts/make-peos-prebuilt.sh`, job `peos`), kept as the
+       artifact `prebuilt-peos`
      - the Multibackend build (`-DMSGA_MULTIBACKEND=ON`, adds Mattermost) for Linux,
        Windows and macOS arm64 (not for Intel Macs): the same scripts with `--multi`, tests
        included, as `-multi` assets (`msga-linux-x86_64-multi`,
@@ -40,6 +49,8 @@ Nothing runs on `master`. The private dev repo has no CI.
      `flatpak update` follows the releases.
    - FlatPark (job `flatpark`, `.github/workflows/flatpark.yml`): the listing PR until it's merged,
      then a release notice each time. See below
+   - the PEOS package's core: `prebuilt/` pushed to `peos-research/msga`'s `master` as
+     `msga N.0.0 core (make-slack-great-again <sha>)` (job `peos-publish`)
 
 Debug symbols (`.debug`, `.dSYM`) are kept as workflow artifacts named `symbols-<os>-<tag>`
 (`symbols-macos-x86_64-<tag>` for the Intel Mac build; `symbols-<os>-multi-<tag>` for the
@@ -63,6 +74,7 @@ Set these in the mirror under Settings → Secrets and variables → Actions:
 | `HOMEBREW_TAP_TOKEN` | secret | fine-grained PAT: `punarinta/homebrew-msga` only, Contents read/write | cask not updated (warning) |
 | `FLATPAK_SIGNING_KEY` | secret | the armored secret GPG key that signs the Flatpak repository | repository not published (warning) |
 | `FLATPARK_TOKEN` | secret | classic PAT of `punarinta`, scope `public_repo`: forks `flatpark/flatpark`, opens the listing PR | checks run, no PR (warning); unused once listed |
+| `PEOS_PACKAGE_DEPLOY_KEY` | secret | the private half of a deploy key of `peos-research/msga` with write access (that repository alone) | `prebuilt/` built and kept as an artifact, not pushed (warning) |
 
 No app keys are involved. Builds carry no Slack or GIPHY credentials; users add their own.
 
@@ -72,8 +84,9 @@ Actions → Release → **Run workflow** on any branch:
 - **build**: the PR checks only. Nothing is published.
 - **draft**: also creates a **draft** release. Drafts are invisible to the public and have no tag
   until published, so `latest` and msga.app are untouched. The cask goes to the tap's `ci-test`
-  branch, which `brew` never reads. The Flatpak repository isn't published. Delete the draft and the `ci-test` branch
-  afterwards.
+  branch, which `brew` never reads. The Flatpak repository isn't published. The PEOS core goes to
+  `peos-research/msga`'s `ci-test` branch, which the OS never reads. Delete the draft and the
+  `ci-test` branches afterwards.
 
 ## Adding the Intel Mac to a published release
 
@@ -146,3 +159,39 @@ matching `<release>`, and once the release is out the publish job commits the nu
 (`version N`). `sync-to-public.sh` doesn't copy `version.cmake`, so the dev repo's value never
 overwrites it; there it only names local builds. The **flatpak** mode rebuilds the last release
 under its own version.
+
+## The PEOS package
+
+msga reaches PEOS (personal-os) as the package `peos-research/msga` (private), which the OS
+installs and updates from git and builds itself. The OS compiles C only, so the package is two
+halves, published apart (its `CONTRACT.md`):
+
+- **The port** (`msga/`, `package`): the PEOS port's C, from the private repo, by hand at each
+  release: `scripts/sync-to-peos-package.sh` (step 1 above).
+- **The core** (`prebuilt/`): msga's C++ core, compiled outside the OS by the job `peos`:
+  `scripts/make-peos-prebuilt.sh prebuilt` builds it with clang 21 for `x86_64-unknown-none-elf`
+  (`src/plat/cmake/peos-core.cmake`, `MSGA_PORT_IMPL=none`, MinSizeRel) against the PEOS C
+  library ABI snapshot (`src/plat/peos-c-abi`) and nothing else of the SDK; merges the
+  executable's libraries into `libmsga-core.a` with `main.cpp`'s object beside it; adds libc++,
+  libc++abi and compiler-rt's builtins built against the same snapshot
+  (`scripts/build-peos-runtime.sh`, cached by the CI); writes `version`, `c-abi` and
+  `BUILDINFO`; and runs the symbol audit (`scripts/port-symbol-audit.sh` against
+  `scripts/port-allow-peos.txt`). The job `peos-publish` pushes it with `PEOS_PACKAGE_DEPLOY_KEY`.
+  The same script runs locally (`build-peos-core/`, `build-peos-core-sysroot/`).
+
+The OS checks that both halves are one version and that the core was compiled for its SDK's C
+library ABI, and refuses the build otherwise (never a mixed one). A PEOS failure doesn't hold back
+the release; the package then waits for a core.
+
+**Rebuilding the core alone.** **Run workflow**, mode **peos**: the core again from the latest
+release's tag, its version unchanged, with this commit's PEOS build files (the snapshot, the
+allowlist, the scripts), pushed to the package's `master`. For a C ABI change in personal-os or a
+fix of the job. Mode **peos-draft** does the same but pushes to the package's `ci-test` branch,
+which the OS never reads: the safe test of the PEOS jobs.
+
+**A new C library ABI** (personal-os raised `c-abi N` or changed a listed header):
+`scripts/peos-c-abi.sh refresh <personal-os>/build/esp/sdk` copies the SDK's `lib/c-abi` and the
+headers it lists into the snapshot and checks their sums (`scripts/peos-c-abi.sh check` checks
+it alone). If the SDK exports changed too, `scripts/port-allow-peos.sh <sdk>` writes the allowlist
+again. Sync, then run mode **peos**. The runtime's cache key has the `c-abi` line, so the runtime
+is rebuilt.

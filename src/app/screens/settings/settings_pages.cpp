@@ -795,19 +795,50 @@ void SettingsDialog::buildSystem() {
 #else
         auto *useTray = check(g, tr("Use tray"), &_s.useTray, false);
 #endif
+        // These need the tray: greyed out and shown off without one, the
+        // choice kept for when it is back.
+        struct Dependent {
+            ui::CheckBox *box;
+            bool         *field;
+            ui::Label    *desc;
+        };
+        std::vector<Dependent> deps;
 #ifndef __APPLE__ // macOS minimizes to the Dock; hiding the window there would surprise
-        // Needs the tray: greyed out and shown off without one, the choice
-        // kept for when it is back.
-        auto *minimize = check(g, tr("Minimize to tray"), &_s.minimizeToTray, false);
-        auto *desc     = caption(
-            g,
-            tr("When on, minimizing hides the window to the tray instead of the taskbar.\n"
-               "Click the tray icon to bring it back.")
+        deps.push_back(
+            {check(g, tr("Minimize to tray"), &_s.minimizeToTray, false),
+             &_s.minimizeToTray,
+             caption(
+                 g,
+                 tr("When on, minimizing hides the window to the tray instead of the taskbar.\n"
+                    "Click the tray icon to bring it back.")
+             )}
         );
-        auto sync = [this, minimize, desc](bool tray) {
-            minimize->setEnabled(tray);
-            minimize->setChecked(tray && _s.minimizeToTray);
-            desc->setColor(tray ? C::FormTextMuted : C::FormTextFaint);
+        deps.push_back(
+            {check(g, tr("Start in tray"), &_s.startInTray, false),
+             &_s.startInTray,
+             caption(
+                 g,
+                 tr("When on, MSGA starts with its window hidden in the tray, as with the "
+                    "--start-minimized option.")
+             )}
+        );
+#else
+        deps.push_back(
+            {check(g, tr("Start in the menu bar"), &_s.startInTray, false),
+             &_s.startInTray,
+             caption(
+                 g,
+                 tr("When on, MSGA starts without its window, as with the --start-minimized "
+                    "option. Click its menu bar icon to show it.")
+             )}
+        );
+#endif
+        auto sync = [deps](bool tray) {
+            for (const Dependent &d : deps) {
+                d.box->setEnabled(tray);
+                d.box->setChecked(tray && *d.field);
+                d.desc->setColor(tray ? C::FormTextMuted : C::FormTextFaint);
+            }
         };
         sync(_s.useTray);
         useTray->onChange = [this, sync](bool on) {
@@ -815,9 +846,6 @@ void SettingsDialog::buildSystem() {
             sync(on);
             changed();
         };
-#else
-        (void)useTray;
-#endif
     }
 
     heading(_content, tr("Presence"));

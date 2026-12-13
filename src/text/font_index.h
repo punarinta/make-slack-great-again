@@ -21,7 +21,7 @@ enum FaceFlags : uint8_t {
 // POD, written to the cache file as-is (the version number guards layout).
 struct FaceRec {
     uint32_t file   = 0;             // index into Index::files
-    uint32_t family = 0;             // offset of the lowercase family name in Index::pool
+    uint32_t family = 0;             // pool offset of the family name, as the font spells it
     uint32_t covOff = 0, covLen = 0; // coverage bytes in Index::cov
     uint16_t ttc    = 0;
     uint16_t weight = 400, width = 5;

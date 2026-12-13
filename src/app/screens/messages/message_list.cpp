@@ -209,7 +209,6 @@ public:
         _thumb = add<CachedImage>(ctx.images, shown, ImageCache::Shape::Square);
         _thumb->setPlaceholder(C::None);
         _thumb->setLoadingText(tr("Loading image\xE2\x80\xA6"), C::OnDarkDim);
-        _thumb->setAnimated(isGifPath(shown));
         // A GIF shown as a GIF already is the full picture (Slack gives a GIF
         // no thumbnail: url_private is the upload): another copy over it
         // would only download it again.
@@ -218,24 +217,51 @@ public:
             _full = add<CachedImage>(ctx.images, f.source(), ImageCache::Shape::Square);
             _full->setPlaceholder(C::None);
             // Issue #201: over a still preview, the original plays.
-            _full->setAnimated(gif || isGifPath(f.source()));
+            _full->setAnimated(f.isAnimatable() || isGifPath(f.source()));
         }
+        // With no original over it, the picture is the file itself: a GIF
+        // plays by its type too (Mattermost's /api/v4/files/{id} has no .gif).
+        _thumb->setAnimated(isGifPath(shown) || (!_full && f.isAnimatable()));
         setFocusable(true);
+        // The message's other pictures: Previous / Next (and ← →), looping.
+        _siblings = previewSiblings(m, f.path);
+        if (_siblings.size() > 1) {
+            _prev          = add<NavButton>(gfx::Icon::ChevronLeft, tr("Previous"));
+            _prev->onClick = [this] { step(-1); };
+            _next          = add<NavButton>(gfx::Icon::ChevronRight, tr("Next"));
+            _next->onClick = [this] { step(1); };
+        }
     }
     void layout() override {
         const float w = width();
-        _bar->setFrame({0, 0, w, kBarH});
+        // On macOS the bar runs under the window's traffic lights: the name
+        // starts clear of them.
+        const float inset =
+            window() && window()->native().titleBarHeight() > 0 ? kTrafficLightsW : 0;
+        _bar->setFrame({inset, 0, w - inset, kBarH});
         const ui::RectF r = imageRect();
         _thumb->setFrame(r);
         if (_full)
             _full->setFrame(r);
+        if (_prev) {
+            // At the sides, centred on the space below the bar.
+            const float y = std::floor(kBarH + (height() - kBarH - kNavD) / 2);
+            _prev->setFrame({kNavGap, y, kNavD, kNavD});
+            _next->setFrame({w - kNavGap - kNavD, y, kNavD, kNavD});
+        }
     }
     void paint(gfx::Painter &p) override { p.fillRect(bounds(), ui::color(C::ViewerBackdrop)); }
     bool onEvent(ui::Event &e) override {
         if (e.type == ui::EventType::PointerDown) {
-            // The backdrop closes it; the picture and the bar don't.
+            // The backdrop closes it; the picture and the bar don't
+            // (Previous / Next take their own press).
             if (e.button == plat::Button::Left && e.pos.y > kBarH && !imageRect().contains(e.pos))
                 close();
+            return true;
+        }
+        if (e.type == ui::EventType::KeyDown && _prev &&
+            (e.key == plat::Key::Left || e.key == plat::Key::Right)) {
+            step(e.key == plat::Key::Left ? -1 : 1);
             return true;
         }
         return Popup::onEvent(e); // Escape
@@ -243,6 +269,55 @@ public:
 
 private:
     static constexpr float kBarH = 56, kMargin = 24;
+    // Where macOS's traffic lights end (the compact unified title bar) less
+    // the bar's own padding; Previous / Next: 44-px discs 16 px from the sides.
+    static constexpr float kTrafficLightsW = 60, kNavD = 44, kNavGap = 16;
+    // Previous / Next: a chevron on a dark disc, darker under the pointer.
+    class NavButton final : public IconButton {
+    public:
+        NavButton(gfx::Icon icon, std::string tip) : IconButton(icon, 24, C::TooltipText) {
+            setTooltip(std::move(tip));
+            setFocusable(false);
+            setCursor(plat::Cursor::Hand);
+        }
+        void paint(gfx::Painter &p) override {
+            p.fillRoundRect(bounds(), kNavD / 2, hovered() ? 0xb3000000U : 0x80000000U);
+            paintIcon(p);
+        }
+    };
+    // What Previous / Next go through, in order: the pictures among the files
+    // `path` is one of (the message's, or a shared message's).
+    static std::vector<std::string>
+    previewSiblings(const model::Message *m, const std::string &path) {
+        std::vector<std::string> out;
+        const auto               take = [&](const std::vector<model::File> &files) {
+            if (std::none_of(files.begin(), files.end(), [&](const model::File &f) {
+                    return f.path == path;
+                }))
+                return false;
+            for (const model::File &g : files)
+                if (g.hasPreview() && !(g.isCanvas() && !g.id.empty()))
+                    out.push_back(g.path);
+            return true;
+        };
+        if (!m || take(m->files()))
+            return out;
+        for (const model::Attachment &a : m->attachments())
+            if (take(a.files))
+                break;
+        return out;
+    }
+    // The picture `by` away, looping: this viewer gives way to one on it.
+    void step(int by) {
+        const auto         it   = std::find(_siblings.begin(), _siblings.end(), _file.path);
+        const int          n    = int(_siblings.size());
+        const int          at   = it == _siblings.end() ? 0 : int(it - _siblings.begin());
+        MessageList *const list = _list;
+        const Ts           ts   = _ts;
+        const std::string  next = _siblings[size_t(((at + by) % n + n) % n)];
+        close(); // deleted later, and nothing of it is touched after this
+        list->openFileViewer(ts, next);
+    }
     // A round button on the dark bar: 20-px onDark icon, a white wash on hover.
     class ViewerButton final : public IconButton {
     public:
@@ -278,12 +353,14 @@ private:
         };
     }
 
-    Context     &_ctx;
-    MessageList *_list;
-    Ts           _ts;
-    model::File  _file;
-    ui::View    *_bar   = nullptr;
-    CachedImage *_thumb = nullptr, *_full = nullptr;
+    Context                 &_ctx;
+    MessageList             *_list;
+    Ts                       _ts;
+    model::File              _file;
+    ui::View                *_bar   = nullptr;
+    CachedImage             *_thumb = nullptr, *_full = nullptr;
+    std::vector<std::string> _siblings; // previewSiblings; Previous / Next when 2+
+    NavButton               *_prev = nullptr, *_next = nullptr;
 };
 
 // A label's text in window coordinates, not clipped by the list: in a message
@@ -1399,12 +1476,15 @@ void MessageList::placeToolbar() {
     _tbAgent->setVisible(link.offered);
     _tbAgent->setInk(link.linked ? C::Accent : C::FormIconStrong);
     _tbAgent->setTooltip(link.linked ? tr("Open agent thread") : tr("Ask agent"));
-    const ui::SizeF  sz = _toolbar->measure(ui::kInf, ui::kInf);
-    const ui::RectF  rr = _toolbarRow->windowRect();
-    const ui::PointF o  = mapFromWindow({rr.x, rr.y});
-    // cardTop = message top − cardH/2 (straddling the row's top edge),
-    // 12 px from the right; clipped at the viewport's top.
-    _toolbar->setFrame({std::floor(width() - 12 - sz.w), std::floor(o.y - sz.h / 2), sz.w, sz.h});
+    const ui::SizeF  sz  = _toolbar->measure(ui::kInf, ui::kInf);
+    const ui::RectF  rr  = _toolbarRow->windowRect();
+    const ui::PointF o   = mapFromWindow({rr.x, rr.y});
+    // Above the message, 12 px from the right: its bottom tenth over the
+    // row's top edge (so the pointer goes from the row onto it), the rest
+    // over the message before, leaving this one's text clear. At the
+    // viewport's top it comes down to stay whole.
+    const float      top = std::max(0.f, std::floor(o.y - sz.h * 0.9f));
+    _toolbar->setFrame({std::floor(width() - 12 - sz.w), top, sz.w, sz.h});
     _toolbar->setVisible(o.y < height() - _typingH);
 }
 
@@ -2161,7 +2241,7 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
             onEdit(conv, ts);
         break;
     case kCopyLink:
-        copy = _ctx.store().permalink(conv, ts, msg->isReply() ? msg->threadTs : 0);
+        copy = _ctx.backend().messageLink(conv, ts, msg->isReply() ? msg->threadTs : 0);
         break;
     case kCopyLinkInText:
         copy = firstLink(msg->text);

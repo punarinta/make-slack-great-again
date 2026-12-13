@@ -110,13 +110,14 @@ public:
     void setTemplate(bool on) override { templ = on; }
     void setTooltip(std::string_view t) override { tooltip = std::string(t); }
     void setMenu(std::vector<MenuItem> items) override { menu = std::move(items); }
-    bool isVisible() const override { return true; }
+    bool isVisible() const override { return hostShown; }
 
     HeadlessApp          *app;
     std::vector<Image>    icons;
     std::string           tooltip;
     std::vector<MenuItem> menu;
     bool                  templ = false, iconTempl = false;
+    bool                  hostShown = true;
 };
 
 // Depth-first search for an enabled, selectable item.
@@ -483,6 +484,10 @@ public:
         if (!m || !m->enabled)
             return false;
         emit({.type = EventType::TrayMenuItem, .tray = &t, .id = id});
+        return true;
+    }
+    bool traySetHostShown(Tray &t, bool shown) override {
+        static_cast<HeadlessTray &>(t).hostShown = shown;
         return true;
     }
     bool trayProbe(Tray &t, TrayProbe *out) override {

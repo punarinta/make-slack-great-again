@@ -121,6 +121,9 @@ struct File {
     int64_t     durationMs = 0;        // audio / video
 
     bool isImage() const { return mime.compare(0, 6, "image/") == 0 && width > 0; }
+    // A GIF or WebP by its type: a backend's file URL (Mattermost's
+    // /api/v4/files/{id}) may have no extension to go by.
+    bool isAnimatable() const { return isImage() && (mime == "image/gif" || mime == "image/webp"); }
     bool isAudio() const { return mime.compare(0, 6, "audio/") == 0 || subtype == "slack_audio"; }
     bool isPdf() const { return mime == "application/pdf"; }
     // A picture to show inline (an image, a PDF's page).
@@ -179,6 +182,12 @@ struct Attachment {
     std::vector<Block>           blocks;              // structural blocks (see Block)
     std::vector<File>            files;               // the quoted message's files
     bool                         operator==(const Attachment &) const;
+
+    // Where the quoted message lives as its service named it ("#town-square"),
+    // for a channel this workspace doesn't have (Mattermost: another team's on
+    // the server). Not in the disk cache: only Mattermost sets it, whose
+    // messages aren't kept there.
+    std::string place;
 };
 
 // A button under a message (Claude Code's permission question: its options);

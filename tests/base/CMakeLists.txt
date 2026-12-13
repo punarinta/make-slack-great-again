@@ -3,6 +3,7 @@ add_executable(msga_base_tests
     test_utf8.cpp
     test_str.cpp
     test_mime.cpp
+    test_exif.cpp
     test_json.cpp
     test_file.cpp
     test_time.cpp

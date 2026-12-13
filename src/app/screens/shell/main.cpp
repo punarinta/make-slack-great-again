@@ -3,6 +3,11 @@
 //
 //   msga                  the saved workspace, or the logged-out page
 //   msga msga://…         also hands an OAuth callback URL to the sign-in
+//   --start-minimized     start hidden in the tray (as Settings → Start in tray)
+//   --import-theme '<theme>'
+//                         apply a custom theme (JSON or Slack's colour list, as
+//                         Settings → Import takes it); a running msga takes it
+//                         without showing its window
 //   --demo <dir>          the fake workspace in <dir>/fixture.json (only in
 //                         builds configured with -DMSGA_DEMO=ON)
 //   --demo-tour <file>    with --demo: msga's scripted walkthrough (demo/tour.json)
@@ -275,6 +280,8 @@ int main(int argc, char **argv) {
     [[maybe_unused]] int         soakRounds  = 0;
     [[maybe_unused]] bool        browseAll   = false;
     std::string                  logPath;
+    bool                         startMinimized = false;
+    std::string                  importTheme;
     for (int i = 1; i < argc; ++i) {
         const std::string a    = argv[i];
         auto              next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -300,6 +307,10 @@ int main(int argc, char **argv) {
             base::setLogLevel(base::LogLevel::Debug);
         else if (a == "--exit-after")
             exitAfter = std::atoi(next().c_str());
+        else if (a == shell::Shell::kStartMinimizedFlag)
+            startMinimized = true;
+        else if (a == shell::Shell::kImportThemeFlag)
+            importTheme = next();
         else if (a == "--browse-all")
             browseAll = true;
         else if (a == "--soak")
@@ -390,8 +401,11 @@ int main(int argc, char **argv) {
             args.push_back(notificationClickArg(clicked->id, clicked->action));
     }
 #endif
-    if (!pa.claimSingleInstance(instance, args))
+    if (!pa.claimSingleInstance(instance, args)) {
+        // The running msga does the work: say so, or a --log file stays empty.
+        LOG_WARN("app", "msga is already running: handed over to it (quit it to log this run)");
         return 0;
+    }
     // A crash now prints a stack trace (stderr + crash.log, the file earlier
     // versions wrote too) instead of a bare "Segmentation fault", then still core-dumps.
     crash::install(identity::crashLogPath(pa));
@@ -430,6 +444,7 @@ int main(int argc, char **argv) {
                            : settings.theme
     );
     app->setUserTextScale(settings.fontScale());
+    text::setUiFamily(settings.uiFont);
     settings.applyPalettes();
 
     // The demo workspace, or the signed-in one (Accounts points the screens'
@@ -531,8 +546,13 @@ int main(int argc, char **argv) {
     desc.decorations = plat::Decorations::Custom;
     if (settings.hasPosition)
         desc.position = plat::Point{double(settings.x), double(settings.y)};
+    // Hidden in the tray from the start: not for a launch that brings
+    // something to show (a link, an OAuth callback, a notification's click).
+    const bool startHidden = (startMinimized || settings.startInTray) && settings.useTray &&
+                             !demoMode && urls.empty() && !clicked;
+    desc.visible           = !startHidden;
     ui::Window win(desc);
-    if (settings.maximized)
+    if (settings.maximized && !startHidden)
         win.native().setMaximized(true);
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
@@ -540,10 +560,23 @@ int main(int argc, char **argv) {
     sh.settingsInWindow = true; // a window of its own, as Mac apps have
 #endif
     // A restart (an applied update, new Slack app keys) runs with the same
-    // arguments, minus a one-off deep link, OAuth callback, or notification click.
-    for (const std::string &a : args)
-        if (!linkArg(a) && !str::startsWith(a, kNotificationClickArg))
+    // arguments, minus a one-off deep link, OAuth callback, notification click,
+    // --start-minimized (a restart follows a choice made in the window) or
+    // --import-theme and its theme (saved by then).
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string &a = args[i];
+        if (a == shell::Shell::kImportThemeFlag)
+            ++i;
+        else if (
+            !linkArg(a) && !str::startsWith(a, kNotificationClickArg) &&
+            a != shell::Shell::kStartMinimizedFlag
+        )
             sh.restartArgs.push_back(a);
+    }
+    if (!importTheme.empty())
+        sh.importTheme(importTheme);
+    if (startHidden)
+        sh.startHidden(settings.maximized);
 #ifdef MSGA_SELF_UPDATE
     // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
     // updates msga: its /app is read-only anyway.
@@ -593,7 +626,7 @@ int main(int argc, char **argv) {
 
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
-        if (sh.openSlackLink(url)) {
+        if (sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
             sh.restore(token);
             return true;

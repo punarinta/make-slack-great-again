@@ -210,6 +210,11 @@ text::AttributedText richText(
     std::vector<LinkTarget>  *targets = nullptr
 );
 
+// Draws the custom emoji picture `path` into `dst`, animated on the shared
+// clock; the ms until its frame changes (-1: none), as paintEmojiBoxes.
+double
+paintEmoji(Context &ctx, gfx::Painter &p, const std::string &path, ui::RectF dst, ui::View *waiter);
+
 // Draws the custom emoji boxes of a laid-out text at `origin` (box id i is
 // images[i - 1]), animated on the shared clock; `waiter` is repainted when
 // an image lands. Returns the ms until the next frame changes (-1: none) —

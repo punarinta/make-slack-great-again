@@ -604,6 +604,53 @@ TEST("window: Use tray off takes the icon away; close and minimize no longer hid
     pump();
 }
 
+TEST("window: start in tray stays hidden while the icon shows; without one it shows") {
+    Harness          h;
+    plat::TestHooks *hooks = app().platform().testHooks();
+    REQUIRE(h.sh->tray() != nullptr);
+    auto waitMs = [](int ms) {
+        const double end = app().nowMs() + ms;
+        while (app().nowMs() < end)
+            app().pump(10);
+    };
+    // The icon is there: hidden from the start, and it stays so.
+    h.win->native().hide();
+    h.sh->startHidden(false, 200);
+    pump();
+    CHECK_FALSE(h.backend.windowVisible);
+    CHECK_FALSE(h.sh->windowVisible());
+    waitMs(400);
+    CHECK_FALSE(h.sh->windowVisible());
+    h.sh->restore(); // the tray icon's click
+    pump();
+    CHECK(h.sh->windowVisible());
+
+    // The tray host comes up late (a login session's panel): still hidden
+    // once it is there.
+    REQUIRE(hooks->traySetHostShown(*h.sh->tray(), false));
+    h.win->native().hide();
+    h.sh->startHidden(false, 1000);
+    waitMs(300);
+    CHECK_FALSE(h.sh->windowVisible());
+    hooks->traySetHostShown(*h.sh->tray(), true);
+    waitMs(1200);
+    CHECK_FALSE(h.sh->windowVisible());
+    h.sh->restore();
+    pump();
+
+    // No tray host at all: the window shows once the wait is over, never
+    // left running out of reach.
+    hooks->traySetHostShown(*h.sh->tray(), false);
+    h.win->native().hide();
+    h.sh->startHidden(false, 300);
+    pump();
+    CHECK_FALSE(h.sh->windowVisible());
+    waitMs(600);
+    CHECK(h.sh->windowVisible());
+    CHECK(h.backend.windowVisible);
+    hooks->traySetHostShown(*h.sh->tray(), true);
+}
+
 TEST("sidebar: a presence flip restyles rows in place; a roster-shape change rebuilds") {
     Harness         h;
     auto           &sb   = h.sh->sidebar();
@@ -1735,6 +1782,31 @@ TEST("attention: the rail, tray and badge count unread DMs, mentions and chats")
     h.store.updateConversation(rel, [](model::Conversation &c) { c.member = true; });
     // Idle past the 30-day notification window.
     CHECK_FALSE(shell::workspaceAttention(h.store, NotifyLevel::All, now + 40 * 86400).unread);
+}
+
+TEST("sidebar: a muted conversation shows a bell-off, so its row says why it stays quiet") {
+    Harness       h;
+    const ConvRef rel = h.conv("C0RELEASES"), mira = h.conv("D0MIRA");
+    pump();
+    REQUIRE(h.sh->sidebar().rowState(rel).exists);
+    CHECK_FALSE(h.sh->sidebar().rowState(rel).muted);
+    CHECK_FALSE(h.sh->sidebar().rowState(mira).muted);
+    // A channel set to "Nothing": the bell-off, and no badge beside it.
+    h.backend.setNotifyLevel(rel, NotifyLevel::Nothing);
+    pump();
+    CHECK(h.sh->sidebar().rowState(rel).muted);
+    CHECK(h.sh->sidebar().rowState(rel).badge == 0);
+    // Back to its default: gone.
+    h.backend.setNotifyLevel(rel, NotifyLevel::Default);
+    pump();
+    CHECK_FALSE(h.sh->sidebar().rowState(rel).muted);
+    // A muted DM (the service's own mute) shows it too.
+    h.store.updateConversation(mira, [](model::Conversation &c) { c.muted = true; });
+    pump();
+    CHECK(h.sh->sidebar().rowState(mira).muted);
+    h.store.updateConversation(mira, [](model::Conversation &c) { c.muted = false; });
+    pump();
+    CHECK_FALSE(h.sh->sidebar().rowState(mira).muted);
 }
 
 TEST("attention: the app icon badge, DMs and mentions only or all unread") {
@@ -4314,6 +4386,11 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
+    // A service's own links (Mattermost's): taken when this says so.
+    bool resolveLink(const std::string &url, LinkDone done) override {
+        return onResolveLink && onResolveLink(url, std::move(done));
+    }
+    prim::Fn<bool(const std::string &, LinkDone)>          onResolveLink;
     std::vector<SearchHit>                                 searchHits;
     prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
     prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
@@ -4457,6 +4534,82 @@ uint64_t lastNotification(plat::TestHooks::NotificationProbe *out) {
 }
 
 } // namespace
+
+TEST(
+    "workspaces: a link a workspace resolves itself opens there; a late or cancelled answer doesn't"
+) {
+    TwoWorkspaces     w;
+    const std::string kService = "mattermost:T0SECOND"; // not Slack: asked for its own links
+    w.sh->detachWorkspace(kKeyB);
+    w.sh->attachWorkspace(kService, w.b, w.fb);
+    w.sh->setWorkspaceLive(kService, true);
+    w.sh->onSwitchWorkspace = [&w](const std::string &key) {
+        w.switched.push_back(key);
+        w.show(key == kKeyA ? kKeyA : kKeyB);
+    };
+    model::Backend::LinkDone pending;
+    w.fb.onResolveLink = [&pending](const std::string &url, model::Backend::LinkDone done) {
+        if (!url.starts_with("https://chat.example.com/team/"))
+            return false;
+        pending = std::move(done);
+        return true;
+    };
+    const std::string          link = "https://chat.example.com/team/channels/design";
+    const ConvRef              here = w.a.findConversation("C0DESIGN");
+    model::Backend::LinkTarget there;
+    there.conv = w.b.findConversation("C0DESIGN");
+    // Its link: opened in that workspace once the answer comes.
+    REQUIRE(w.sh->openLink(link));
+    pump();
+    CHECK(w.switched.empty());
+    std::exchange(pending, {})(there, {});
+    pump();
+    REQUIRE(w.switched.size() == 1);
+    CHECK_STR(w.switched[0], kService);
+    CHECK(w.sh->current() == there.conv);
+    // A public channel I'm not in: joined, then opened.
+    model::Backend::LinkTarget unjoined;
+    unjoined.conv = w.b.findConversation("C0GENERAL");
+    w.b.updateConversation(unjoined.conv, [](Conversation &c) { c.member = false; });
+    REQUIRE(w.sh->openLink(link));
+    std::exchange(pending, {})(unjoined, {});
+    for (int i = 0; i < 200 && w.sh->current() != unjoined.conv; ++i)
+        app().pump(5);
+    CHECK(w.b.conversation(unjoined.conv).member);
+    CHECK(w.sh->current() == unjoined.conv);
+    // An answer to an older link than the newest is dropped, and so is one
+    // that comes after the user went elsewhere.
+    w.show(kKeyA);
+    w.sh->open(here);
+    pump();
+    w.switched.clear();
+    REQUIRE(w.sh->openLink(link));
+    auto late = std::exchange(pending, {});
+    REQUIRE(w.sh->openLink(link));
+    auto newer = std::exchange(pending, {});
+    late(there, {});
+    pump();
+    CHECK(w.switched.empty());
+    w.sh->open(w.a.findConversation("C0GENERAL"));
+    pump();
+    newer(there, {});
+    pump();
+    CHECK(w.switched.empty());
+    CHECK(w.sh->current() == w.a.findConversation("C0GENERAL"));
+    // Cancelled (the workspace closing): nothing shown; not found: said so.
+    REQUIRE(w.sh->openLink(link));
+    std::exchange(pending, {})({}, "cancelled");
+    pump();
+    CHECK_FALSE(w.sh->errorBanner()->visible());
+    REQUIRE(w.sh->openLink(link));
+    std::exchange(pending, {})({}, "channel_not_found");
+    pump();
+    CHECK(w.sh->errorBanner()->visible());
+    CHECK_STR(w.sh->errorBanner()->text(), "That message or channel isn't available here.");
+    // Not its link: left to Slack's parser and the browser.
+    CHECK_FALSE(w.sh->openLink("https://example.org/page"));
+    w.sh->detachWorkspace(kService);
+}
 
 TEST("workspaces: a background workspace notifies, its name first; the click goes there") {
     TwoWorkspaces  w;

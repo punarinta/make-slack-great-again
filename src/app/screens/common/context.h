@@ -135,8 +135,10 @@ struct Context {
     // The open Store's users folded for the people pickers, one copy for
     // all of them.
     PeopleIndex                         people;
-    // Route a Slack deep link or permalink. False leaves the URL to its system handler.
-    prim::Fn<bool(const std::string &)> openSlackLink;
+    // Open a link inside msga when one of the workspaces can: a Mattermost
+    // server's own message or channel link, a Slack deep link or permalink.
+    // False leaves the URL to its system handler.
+    prim::Fn<bool(const std::string &)> openLink;
 
     bool unreadHeld(ConvRef conv, Ts root) const {
         for (const UnreadHold &h : unreadHolds)

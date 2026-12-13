@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -280,6 +281,9 @@ struct AnimOptions {
     int64_t maxPixels = 32ll << 20; // 128 MB of ARGB32
     // The frames kept at most (0: all); 1 is the first frame alone, a still.
     int     maxFrames = 0;
+    // Set when a GIF was cut to its first frame for passing maxPixels: an
+    // AnimStream can play it from its file instead.
+    bool   *cut       = nullptr;
 };
 // Animated GIF or WebP (when compiled in) → composited frames
 // decoded one at a time, never the whole animation at canvas size
@@ -288,6 +292,29 @@ bool decodeAnimation(std::string_view bytes, std::vector<AnimFrame> *out, const 
 inline bool decodeAnimation(std::string_view bytes, std::vector<AnimFrame> *out) {
     return decodeAnimation(bytes, out, AnimOptions{});
 }
+
+// A GIF too long to hold decoded, played from its file a frame at a time:
+// it reads the file through a small buffer and keeps the decoder's three
+// canvases, never the frames. One thread drives it.
+class AnimStream {
+public:
+    // width×height as AnimOptions' (each frame cover-resized, never past the
+    // canvas). Null when the file can't be read as a GIF.
+    static std::unique_ptr<AnimStream> open(std::string path, int width, int height);
+    ~AnimStream();
+    AnimStream(const AnimStream &)            = delete;
+    AnimStream &operator=(const AnimStream &) = delete;
+
+    // The next frame, the first again after the last. False when the file
+    // has gone or holds no frame.
+    bool next(AnimFrame *out);
+
+    struct Impl;
+
+private:
+    explicit AnimStream(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> _impl;
+};
 
 // High-quality resize (area-average down, bilinear up) — thumbnails, avatars.
 Bitmap resize(const BitmapView &src, int width, int height);

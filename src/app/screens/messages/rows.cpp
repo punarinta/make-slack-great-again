@@ -143,7 +143,7 @@ protected:
             CachedImage::paintPlaceholder(p, r, radius);
             return;
         }
-        const bool  dark = ui::app()->dark();
+        const bool  dark = ui::darkContent();
         const float rr   = _tile ? radius : 0;
         p.fillRoundRect(r, rr, dark ? 0xff262626U : 0xfff5f5f5U);
         p.strokeRoundRect(r, rr, 1, dark ? 0xff3e3e3eU : 0xffccccccU);
@@ -522,7 +522,7 @@ public:
         return ui::Clickable::onEvent(e);
     }
     void paint(gfx::Painter &p) override {
-        const bool      dark = ui::app()->dark();
+        const bool      dark = ui::darkContent();
         const bool      hov  = hovered();
         const ui::RectF b    = bounds();
         using S              = model::Button::Style;
@@ -533,9 +533,7 @@ public:
                 b, 4, dark ? (hov ? 0xff1a9a78U : 0xff148567U) : (hov ? 0xff148567U : 0xff007a5aU)
             );
         } else {
-            p.fillRoundRect(
-                b, 4, dark ? (hov ? 0xff2e2e2eU : 0xff222222U) : (hov ? 0xfff8f8f8U : 0xffffffffU)
-            );
+            p.fillRoundRect(b, 4, ui::color(hov ? C::SurfaceHover : C::Surface));
             p.strokeRoundRect(b, 4, 1, dark ? 0xff5e5e5eU : 0x4d1d1c1dU);
         }
     }
@@ -1642,7 +1640,8 @@ ui::View *MessageRow::addThumb(
     int                maxW,
     int                maxH,
     float              gapAbove,
-    bool               file
+    bool               file,
+    bool               animated
 ) {
     Context          &ctx = _list.ctx();
     // Issue #170: a GIF from Slack's picker is GIPHY's .webp.
@@ -1653,7 +1652,7 @@ ui::View *MessageRow::addThumb(
     const float s = std::min({1.f, float(maxW) / tw, float(maxH) / th});
     tw            = std::floor(tw * s);
     th            = std::floor(th * s);
-    auto *img     = col->add<Thumb>(_list, src, w, h, tw, th, isGifPath(src), _ts, file);
+    auto *img = col->add<Thumb>(_list, src, w, h, tw, th, isGifPath(src) || animated, _ts, file);
     img->style().alignSelf(Align::Start).margins(0, gapAbove, 0, 2);
     return img;
 }
@@ -1670,7 +1669,7 @@ void MessageRow::buildGallery(ui::View *col, const std::vector<const model::File
             f->height,
             Gallery::kTileH,
             Gallery::kTileH,
-            isGifPath(src),
+            isGifPath(src) || f->isAnimatable(),
             ts,
             true
         );
@@ -1698,7 +1697,15 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
         name->style().height(14).margins(0, 6, 0, 0);
         name->setLineHeight(1.0f);
         auto             *img  = static_cast<Thumb *>(addThumb(
-            col, f.isImage() ? f.path : f.thumb, f.width, f.height, kImgMaxW, kImgMaxH, 0, true
+            col,
+            f.isImage() ? f.path : f.thumb,
+            f.width,
+            f.height,
+            kImgMaxW,
+            kImgMaxH,
+            0,
+            true,
+            f.isAnimatable()
         ));
         const Ts          msg  = _ts;
         const std::string path = f.path;
@@ -1862,7 +1869,11 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         top->add<ui::Label>(base::formatTime(model::tsSecs(a.ts)), Font::Small, C::TextFaint)
             ->style()
             .margins(8, 0, 0, 0);
-    if (const std::string place = placeLabel(ctx.store, a.channel); !place.empty()) {
+    // A channel this workspace doesn't have: as the service named it.
+    std::string place = placeLabel(ctx.store, a.channel);
+    if (place.empty())
+        place = a.place;
+    if (!place.empty()) {
         // A thread reply opens in its thread (Slack's from_url has its thread_ts).
         const mrkdwn::MessageRef ref    = mrkdwn::parseMessageLink(a.link);
         const Ts                 thread = ref.conv == a.channel ? model::parseTs(ref.threadTs) : 0;
@@ -1872,8 +1883,10 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         // Kind::Link targets already get that for free (RichLabel::hoverLink).
         // The permalink rides the target too, so a right click offers it
         // ("Open link" / "Copy link address") like any other link.
-        const std::string permalink = mrkdwn::messagePermalink(ref);
-        auto             *posted    = lines->add<RichLabel>(ctx, this);
+        // Another service's link (a Mattermost …/pl/<post id>) is its own.
+        const std::string permalink =
+            ref.valid() ? mrkdwn::messagePermalink(ref) : std::string(a.link);
+        auto *posted = lines->add<RichLabel>(ctx, this);
         posted->setContent(
             styled(arg(tr("Posted in %1"), place), Font::Small, C::TextMuted, 1),
             {{mrkdwn::Kind::Link, permalink}},
@@ -1881,7 +1894,7 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
         );
         posted->onLink = [this, channel = a.channel, ts = a.ts, thread, permalink](uint32_t) {
             Context &ctx = _list.ctx();
-            if (!permalink.empty() && ctx.openSlackLink) {
+            if (!permalink.empty() && ctx.openLink) {
                 openLink(ctx, permalink, window(), {});
                 return;
             }

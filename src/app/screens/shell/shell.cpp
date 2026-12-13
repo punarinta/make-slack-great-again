@@ -902,7 +902,7 @@ Shell::Shell(
     ctx.quickReactions   = [this] { return quickReactions(); };
     ctx.openProfile      = [this](model::UserRef u) { showProfile(u); };
     ctx.openUrl          = [this](const std::string &url) { _ctx.app.platform().openUrl(url); };
-    ctx.openSlackLink    = [this](const std::string &url) { return openSlackLink(url); };
+    ctx.openLink         = [this](const std::string &url) { return openLink(url); };
     // A channel we never joined is joined first.
     ctx.openMessage      = [this](ConvRef c, Ts ts, Ts thread) {
         const model::Conversation *cv =
@@ -1167,6 +1167,24 @@ Shell::Shell(
     fitToScreen();
 }
 
+bool Shell::importTheme(std::string_view text) {
+    // Settings → Import's field holds one theme; this is no bigger.
+    constexpr size_t  kMaxThemeText = 16 * 1024;
+    ui::CustomPalette t;
+    if (text.size() > kMaxThemeText || !settings::parseSlackTheme(text, &t)) {
+        LOG_WARN("shell", "--import-theme: not a theme (theme JSON or Slack's colour list)");
+        return false;
+    }
+    _settings.custom                                                   = t;
+    (_ctx.app.dark() ? _settings.paletteDark : _settings.paletteLight) = int(ui::Palette::Custom);
+    _settings.applyPalettes();
+    _ctx.app.restyle();
+    if (_settingsDlg)
+        _settingsDlg->syncThemeControls();
+    saveSettingsSoon();
+    return true;
+}
+
 // Coalesced: an emoji pick, a toggle or a dialog's changes are one write a
 // moment later, made on a worker (Settings::saveInBackground).
 void Shell::saveSettingsSoon() {
@@ -1408,6 +1426,7 @@ Shell::~Shell() {
     for (plat::TimerId id : _resolveTimers)
         _ctx.app.cancelTimer(id);
     _ctx.app.cancelTimer(_attentionTimer);
+    _ctx.app.cancelTimer(_trayWaitTimer);
     for (const auto &r : _running)
         r->store->unobserve(r->observer);
     _ctx.app.cancelTimer(_visitedTimer);
@@ -2667,6 +2686,52 @@ void Shell::buildScheduledPage(View *stack) {
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
 }
 
+bool Shell::openServiceLink(const std::string &url) {
+    // A link into a workspace whose backend knows its own links (a
+    // Mattermost server's, by its host and team): resolved there, then
+    // opened in that workspace. Dropped once another link was opened or the
+    // user went elsewhere meanwhile.
+    const uint64_t    request = ++_serviceLink;
+    const ConvRef     from    = _current;
+    const std::string fromKey = _activeKey;
+    for (const auto &r : _running) {
+        if (r->key.starts_with("slack:") || !r->live || !r->backend)
+            continue;
+        const std::string  key   = r->key;
+        std::weak_ptr<int> alive = _agentAlive;
+        const bool         mine  = r->backend->resolveLink(
+            url,
+            [this, alive, key, request, from, fromKey](
+                model::Backend::LinkTarget t, const std::string &err
+            ) {
+                if (alive.expired() || request != _serviceLink || _current != from ||
+                    _activeKey != fromKey)
+                    return;
+                Running *run = findRunning(key);
+                if (!run || err == "cancelled") // the workspace went away
+                    return;
+                if (!err.empty() || t.conv == kNoConv) {
+                    showError(tr("That message or channel isn't available here."));
+                    return;
+                }
+                if (!showWorkspaceOf(run->store))
+                    return;
+                if (t.ts)
+                    _ctx.openMessage(t.conv, t.ts, t.thread); // joins first if need be
+                else
+                    openJoining(t.conv);
+            }
+        );
+        if (mine)
+            return true;
+    }
+    return false;
+}
+
+bool Shell::openLink(const std::string &url) {
+    return openServiceLink(url) || openSlackLink(url);
+}
+
 bool Shell::openSlackLink(const std::string &url) {
     using Kind                      = SlackDeepLink::Kind;
     const SlackDeepLink link        = parseSlackDeepLink(url);
@@ -3482,6 +3547,36 @@ void Shell::minimize() {
         _win.native().minimize();
 }
 
+void Shell::startHidden(bool maximized, int waitMs) {
+    _hidden          = true;
+    _hiddenMaximized = maximized;
+    updateReading();
+    syncWindowVisible();
+    if (_tray && _tray->isVisible())
+        return;
+    // No icon yet: a tray host still starting (it registers us by itself
+    // once there) gets a moment; without one the window shows, so msga is
+    // never running out of reach.
+    if (!_tray) {
+        restore();
+        return;
+    }
+    waitForTray(waitMs);
+}
+
+void Shell::waitForTray(int leftMs) {
+    constexpr int kPollMs = 250;
+    _trayWaitTimer        = _ctx.app.addTimer(kPollMs, false, [this, leftMs] {
+        _trayWaitTimer = 0;
+        if (!_hidden || (_tray && _tray->isVisible()))
+            return; // shown meanwhile, or the icon is there
+        if (leftMs > kPollMs)
+            waitForTray(leftMs - kPollMs);
+        else
+            restore();
+    });
+}
+
 bool Shell::hideWindow() {
     if (!_tray || !_tray->isVisible())
         return false;
@@ -3667,9 +3762,17 @@ void Shell::handleAppEvent(const plat::Event &e) {
         if (_notified.erase(e.id))
             saveNotifiedSoon();
         break;
-    case T::InstanceActivated:
-        restore(e.activationToken);
-        break; // a second launch: show this one
+    case T::InstanceActivated: {
+        // A second launch: show this one, unless it asked to start hidden
+        // too (autostart run twice) or only brings a theme (a script's).
+        const auto &a     = e.strings;
+        const auto  theme = std::find(a.begin(), a.end(), kImportThemeFlag);
+        if (theme != a.end() && theme + 1 != a.end())
+            importTheme(theme[1]);
+        if (theme == a.end() && std::find(a.begin(), a.end(), kStartMinimizedFlag) == a.end())
+            restore(e.activationToken);
+        break;
+    }
     default:
         break;
     }
@@ -4246,6 +4349,24 @@ void Shell::renameConversation(ConvRef c) {
     showRenameDialog(_ctx, _win, c);
 }
 
+void Shell::openJoining(ConvRef c) {
+    // Already a member: just open it (even if the sidebar hides it).
+    if (c >= _ctx.store().conversationCount() || _ctx.store().conversation(c).member ||
+        _ctx.store().conversation(c).isDirect()) {
+        open(c);
+        return;
+    }
+    std::weak_ptr<int> alive = _agentAlive;
+    _ctx.backend().joinChannel(c, [this, alive](ConvRef joined, const std::string &err) {
+        if (alive.expired())
+            return;
+        if (joined == kNoConv)
+            showError(err);
+        else
+            open(joined);
+    });
+}
+
 void Shell::openBrowseDialog(int tab) {
     std::weak_ptr<int> alive = _agentAlive;
     showFindChannel(
@@ -4253,21 +4374,7 @@ void Shell::openBrowseDialog(int tab) {
         _win,
         _avatars,
         tab,
-        [this, alive](ConvRef c) {
-            // Already a member: just open it (even if the sidebar hides it).
-            if (_ctx.store().conversation(c).member) {
-                open(c);
-                return;
-            }
-            _ctx.backend().joinChannel(c, [this, alive](ConvRef joined, const std::string &err) {
-                if (alive.expired())
-                    return;
-                if (joined == kNoConv)
-                    showError(err);
-                else
-                    open(joined);
-            });
-        },
+        [this](ConvRef c) { openJoining(c); },
         [this](model::UserRef u) {
             // The DM, created by conversations.open if never messaged.
             _ctx.backend().openDm(u, opener());
@@ -4425,8 +4532,11 @@ void Shell::setFontSize(int size) {
 }
 
 void Shell::applySettings() {
-    // The text size: every window restyles; what bakes sizes in rebuilds.
+    // The text size and font: every window restyles; what bakes sizes in
+    // rebuilds.
     _ctx.app.setUserTextScale(_settings.fontScale());
+    if (text::setUiFamily(_settings.uiFont))
+        _ctx.app.restyle();
     rebuildMenuBar();
     // The send key: the composers read the table on every key; the tooltips
     // and the shortcuts panel show it.
@@ -4503,6 +4613,7 @@ void Shell::applySettings() {
     constexpr size_t kImageBudget = size_t(48) << 20;
     _ctx.images.setBudget(std::min(kImageBudget, size_t(_settings.cacheLimitMb) << 20));
     _ctx.images.setAnimate(_settings.animateMedia);
+    _ctx.images.setPlayLarge(_settings.playLargeGifs);
     _ctx.images.setAnimateEmoji(_settings.animateEmoji);
     static_cast<screens::MessageList *>(_messages)->setThreadsInline(_settings.threadsInline);
 #endif
@@ -4514,12 +4625,13 @@ void Shell::applySettings() {
     // Rows bake the time format and link previews in: rebuild what is shown.
     if (_builtPreviews != _settings.linkPreviews || _built24h != _settings.use24h ||
         _builtAnimate != _settings.animateMedia || _builtEmoji != _settings.animateEmoji ||
-        _builtLanguage != _settings.language) {
+        _builtLarge != _settings.playLargeGifs || _builtLanguage != _settings.language) {
         _builtPreviews = _settings.linkPreviews;
         _built24h      = _settings.use24h;
         _builtLanguage = _settings.language;
         _builtAnimate  = _settings.animateMedia;
         _builtEmoji    = _settings.animateEmoji;
+        _builtLarge    = _settings.playLargeGifs; // a large GIF starts or stops
         rebuildMessageViews();
     }
     // Settings → Appearance (relevant days, Agents & apps, External

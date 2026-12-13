@@ -13,9 +13,11 @@
 #include "base/mime.h"
 #include "base/str.h"
 #include "base/time.h"
+#include "net/net.h"
 #include "plat/plat.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <utility>
 #include "prim/fn.h"
@@ -29,6 +31,55 @@ using model::Ts;
 using model::UserRef;
 
 namespace {
+
+// A server URL's host ("https://chat.example.com/mm" → "chat.example.com"):
+// a message link chip's host (it only needs one, and no '/': the chip's
+// token is '/'-joined).
+std::string serverHost(std::string_view server) {
+    if (const size_t at = server.find("://"); at != std::string_view::npos)
+        server.remove_prefix(at + 3);
+    return std::string(server.substr(0, server.find('/')));
+}
+
+// The link to post `id` in mrkdwn `text` (<url>, <url|label> or a bare URL)
+// made `chip`'s, its label kept; the first one outside code, as the server
+// quoted it.
+void chipPostLink(std::string &text, std::string_view id, const std::string &chip) {
+    const std::string needle = str::concat({"/pl/", id});
+    const auto        word   = [](char c) { return std::isalnum(static_cast<unsigned char>(c)); };
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1)) {
+        size_t end = at + needle.size();
+        // Another, longer id; or inside `code` or a ``` block (an odd count
+        // of backticks before it).
+        if ((end < text.size() && word(text[end])) ||
+            std::count(text.begin(), text.begin() + std::ptrdiff_t(at), '`') % 2)
+            continue;
+        // The URL's own start: back to the space or '<' before it.
+        size_t start = at;
+        while (start > 0 && !std::isspace(static_cast<unsigned char>(text[start - 1])) &&
+               text[start - 1] != '<')
+            --start;
+        if (text.compare(start, 7, "http://") != 0 && text.compare(start, 8, "https://") != 0)
+            continue;
+        if (start > 0 && text[start - 1] == '<') {
+            // <url> or <url|label>: the whole construct (a query string too).
+            end = text.find_first_of("|>", end);
+            if (end == std::string::npos)
+                continue;
+            const size_t close = text.find('>', end);
+            if (close == std::string::npos)
+                continue;
+            const std::string label = text[end] == '|' ? text.substr(end + 1, close - end - 1)
+                                                       : text.substr(start, end - start);
+            text.replace(start - 1, close + 2 - start, str::concat({"<", chip, "|", label, ">"}));
+        } else {
+            // A bare URL ends at the id: what follows ("." or ")") is text.
+            const std::string url = text.substr(start, end - start);
+            text.replace(start, end - start, str::concat({"<", chip, "|", url, ">"}));
+        }
+        return;
+    }
+}
 
 constexpr int     kPollMs               = 30000;  // the socket down: counts and the open chat
 constexpr int     kPollHiddenMs         = 120000; // the same while the window is hidden
@@ -159,7 +210,9 @@ struct Backend::Impl {
     // my "Threaded Discussions" preference ("on", "off", "" = unset). What
     // the sidebar was last told (crtSync).
     std::string                              crtMode, crtPref;
-    bool                                     crtShown = true;
+    // The server lets people add custom emoji (EnableCustomEmoji).
+    bool                                     customEmoji = false;
+    bool                                     crtShown    = true;
 
     ConvRef     active       = kNoConv;
     Ts          activeThread = 0;
@@ -570,6 +623,54 @@ struct Backend::Impl {
                     m.extras().attachments.push_back(std::move(at));
                 continue;
             }
+            if (e["type"].str() == "permalink") {
+                // A link to another post of this team: the server quotes it
+                // (data.post), drawn as Slack's shared-message card.
+                const json::Value      d   = e["data"];
+                const json::Value      q   = d["post"];
+                const std::string_view qid = d["post_id"].str();
+                if (!q.exists() || qid.empty())
+                    continue;
+                model::Attachment at;
+                at.linkPreview = true;
+                at.msgUnfurl   = true;
+                at.channel     = own(d["channel_id"]);
+                const std::string team =
+                    d["team_name"].str().empty() ? teamName : own(d["team_name"]);
+                at.link                    = str::concat({creds().server, "/", team, "/pl/", qid});
+                at.ts                      = tsFor(std::string(qid), q["create_at"].integer());
+                const std::string_view who = q["user_id"].str();
+                if (const model::UserRef u = store.findUser(who); u != kNoUser) {
+                    const model::User &x = store.user(u);
+                    at.author            = x.displayName.empty() ? x.name : x.displayName;
+                    at.authorIcon        = x.avatar;
+                    at.app               = x.bot;
+                }
+                if (at.authorIcon.empty() && !who.empty())
+                    at.authorIcon = str::concat({creds().server, "/api/v4/users/", who, "/image"});
+                at.text                      = toMrkdwn(q["message"].str(), names);
+                // Where it lives, as the server names it: what "Posted in"
+                // and the chip say for a channel of another team (this
+                // team's Store doesn't have it). A DM or group by its name.
+                const std::string_view shown = d["channel_display_name"].str();
+                const std::string_view type  = d["channel_type"].str();
+                if (!shown.empty())
+                    at.place =
+                        type == "D" || type == "G" ? std::string(shown) : str::concat({"#", shown});
+                // The link itself: a chip ("#channel") like a Slack
+                // permalink's, which opens the post by its own link.
+                mrkdwn::MessageRef ref;
+                ref.host = serverHost(creds().server);
+                ref.conv = at.channel;
+                ref.ts   = model::formatTs(at.ts);
+                if (const Ts root = knownTs(q["root_id"].str()))
+                    ref.threadTs = model::formatTs(root);
+                ref.url   = at.link;
+                ref.place = at.place;
+                chipPostLink(m.text, qid, mrkdwn::serviceMessageLink(ref));
+                m.extras().attachments.push_back(std::move(at));
+                continue;
+            }
             if (e["type"].str() != "opengraph")
                 continue;
             const json::Value d = e["data"];
@@ -690,6 +791,105 @@ struct Backend::Impl {
         const ConvRef ref = store.addConversation(std::move(c));
         channelAdded(ref, ch);
         return ref;
+    }
+
+    // A public channel of this team I'm not in (a link led there): in the
+    // Store as not joined, as the channel browser lists it, so opening a
+    // message there joins it first. kNoConv for any other channel.
+    ConvRef addUnjoined(json::Value ch) {
+        if (const ConvRef known = store.findConversation(ch["id"].str()); known != kNoConv)
+            return known;
+        model::Conversation c;
+        if (ch["type"].str() != "O" || !channelOf(ch, json::Value(), &c))
+            return kNoConv;
+        c.member          = false;
+        const ConvRef ref = store.addConversation(std::move(c));
+        channelAdded(ref, ch);
+        return ref;
+    }
+
+    // ── Links into this team (Backend::resolveLink) ─────────────────────────
+    using LinkTarget = model::Backend::LinkTarget;
+    using LinkDone   = model::Backend::LinkDone;
+
+    // Channel `id`: the Store's, else fetched and added when I may read it.
+    void linkChannel(const std::string &id, prim::Fn<void(ConvRef, const std::string &)> done) {
+        if (const ConvRef c = store.findConversation(id); c != kNoConv)
+            return done(c, {});
+        api("GET",
+            "/channels/" + id,
+            {},
+            [this, done](json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return done(kNoConv, err);
+                const ConvRef c = addUnjoined(doc.root());
+                done(c, c == kNoConv ? "channel_not_found" : "");
+            });
+    }
+    // Post `p` of channel `c`: its time, and its thread's root's when a reply.
+    void linkPostIn(ConvRef c, json::Value p, LinkDone done) {
+        LinkTarget t;
+        t.conv                 = c;
+        t.ts                   = tsFor(own(p["id"]), p["create_at"].integer());
+        const std::string root = own(p["root_id"]);
+        if (root.empty())
+            return done(t, {});
+        if ((t.thread = knownTs(root)))
+            return done(t, {});
+        api("GET",
+            "/posts/" + root,
+            {},
+            [this, root, t, done](json::Document &r, const std::string &e) {
+                if (!e.empty())
+                    return done({}, e);
+                LinkTarget at = t;
+                at.thread     = tsFor(root, r.root()["create_at"].integer());
+                done(at, {});
+            });
+    }
+    // Post `id`: where it is.
+    void linkPost(const std::string &id, LinkDone done) {
+        api("GET", "/posts/" + id, {}, [this, done](json::Document &doc, const std::string &err) {
+            if (!err.empty())
+                return done({}, err);
+            auto post = std::make_shared<json::Document>(std::move(doc));
+            linkChannel(
+                own(post->root()["channel_id"]),
+                [this, post, done](ConvRef c, const std::string &e) {
+                    if (c == kNoConv)
+                        return done({}, e);
+                    linkPostIn(c, post->root(), done);
+                }
+            );
+        });
+    }
+    // The post of channel `chan` msga's older links named by its time `ts`
+    // (Store ts: create_at in µs, a same-millisecond one a µs later): the
+    // channel's posts read back from the newest, a page at a time, to it.
+    void linkPostAt(const std::string &chan, Ts ts, const std::string &before, LinkDone done) {
+        std::string path = str::concat({"/channels/", chan, "/posts?per_page=200"});
+        if (!before.empty())
+            path += "&before=" + before;
+        api("GET", path, {}, [this, chan, ts, done](json::Document &doc, const std::string &err) {
+            if (!err.empty())
+                return done({}, err);
+            const int64_t     ms    = ts / 1000;
+            const json::Value posts = doc.root()["posts"];
+            std::string       hit, oldest;
+            int64_t           oldestAt = 0;
+            for (json::Value id : doc.root()["order"]) { // newest first
+                const int64_t at = posts[id.str()]["create_at"].integer();
+                if (at == ms && (tsFor(own(id), at) == ts || hit.empty()))
+                    hit = own(id);
+                oldest   = own(id);
+                oldestAt = at;
+            }
+            if (!hit.empty())
+                return linkPost(hit, done); // its thread's root too
+            if (oldest.empty() || oldestAt < ms)
+                return done({}, "message_not_found");
+            linkPostAt(chan, ts, oldest, done);
+        });
     }
 
     // The channel list joined with the memberships, into the Store at once:
@@ -820,6 +1020,7 @@ struct Backend::Impl {
         teamName               = own(team["name"]);
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         crtMode                = own(boot.config.root()["CollapsedThreads"]);
+        customEmoji            = boot.config.root()["EnableCustomEmoji"].str() == "true";
         // The team's picture, when it has one: its update time in the URL, so
         // a new picture is a new download (Accounts caches it by URL). A
         // removed one (0) drops the cached copy shown before connecting.
@@ -2032,9 +2233,12 @@ struct Backend::Impl {
         upload(s, markdown, std::move(files));
     }
 
-    void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
-        // Read and build the multipart body off the UI thread (each file is
-        // held once, in the body), then one request.
+    // A multipart POST to /api/v4`path`: `build` adds the parts off the UI
+    // thread (reading files there, each held once, in the body) and says
+    // whether there is anything to send. `then` hears the answer, or
+    // "file_unreadable" when there was nothing.
+    using FormDone = prim::Fn<void(const json::Document &, const std::string &err)>;
+    void postForm(std::string_view path, prim::Fn<bool(net::Multipart &)> build, FormDone then) {
         struct Form {
             std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
             bool        any      = false;
@@ -2042,46 +2246,63 @@ struct Backend::Impl {
         auto form = std::make_shared<Form>();
         model::runInBackground(
             app,
-            [files, form, channel = std::string(convId(s->conv))] {
+            [form, build = std::move(build)] {
                 net::Multipart mp(form->boundary);
+                form->any  = build(mp);
+                form->type = mp.contentType();
+                form->body = mp.body();
+            },
+            [this,
+             a   = std::weak_ptr<bool>(alive),
+             url = str::concat({creds().server, "/api/v4", path}),
+             form,
+             then = std::move(then)] {
+                if (a.expired())
+                    return;
+                if (!form->any)
+                    return then(json::Document{}, "file_unreadable");
+                net::Request req;
+                req.method = "POST";
+                req.url    = url;
+                req.headers.push_back({"Authorization", "Bearer " + creds().token});
+                req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
+                req.headers.push_back({"Content-Type", form->type});
+                req.body      = std::move(form->body);
+                req.timeoutMs = kUploadTimeoutMs;
+                transferClient().send(std::move(req), [a, then](net::Response r) {
+                    if (a.expired())
+                        return;
+                    json::Document doc;
+                    doc.parse(std::string(r.body), nullptr);
+                    then(doc, errorOf(r, doc));
+                });
+            }
+        );
+    }
+
+    void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
+        postForm(
+            "/files",
+            [files, channel = std::string(convId(s->conv))](net::Multipart &mp) {
                 mp.field("channel_id", channel);
+                bool any = false;
                 for (const std::string &f : files) {
                     std::string data;
                     if (!file::readAll(f, &data))
                         continue;
                     const std::string_view name = file::baseName(f);
                     mp.file("files", name, mime::fromNameOr(name), data);
-                    form->any = true;
+                    any = true;
                 }
-                form->type = mp.contentType();
-                form->body = mp.body();
+                return any;
             },
-            [this, a = std::weak_ptr<bool>(alive), s, markdown, form] {
-                if (a.expired())
-                    return;
-                if (!form->any)
-                    return fail(s, "file_unreadable");
-                net::Request req;
-                req.method = "POST";
-                req.url    = creds().server + "/api/v4/files";
-                req.headers.push_back({"Authorization", "Bearer " + creds().token});
-                req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
-                req.headers.push_back({"Content-Type", form->type});
-                req.body      = std::move(form->body);
-                req.timeoutMs = kUploadTimeoutMs;
-                transferClient().send(std::move(req), [this, a, s, markdown](net::Response r) {
-                    if (a.expired())
-                        return;
-                    json::Document doc;
-                    doc.parse(std::string(r.body), nullptr);
-                    const std::string err = errorOf(r, doc);
-                    if (!err.empty())
-                        return fail(s, err);
-                    std::vector<std::string> ids;
-                    for (json::Value f : doc.root()["file_infos"])
-                        ids.push_back(own(f["id"]));
-                    post(s, markdown, std::move(ids));
-                });
+            [this, s, markdown](const json::Document &doc, const std::string &err) {
+                if (!err.empty())
+                    return fail(s, err);
+                std::vector<std::string> ids;
+                for (json::Value f : doc.root()["file_infos"])
+                    ids.push_back(own(f["id"]));
+                post(s, markdown, std::move(ids));
             }
         );
     }
@@ -2845,6 +3066,158 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
                 if (done)
                     done(std::move(hits));
             });
+        }
+    );
+}
+
+std::string Backend::messageLink(model::ConvRef conv, model::Ts ts, model::Ts thread) const {
+    // A reply's own post: Mattermost opens it in its thread.
+    const std::string &id = _impl->postId(ts);
+    if (id.empty() || _impl->teamName.empty())
+        return model::Backend::messageLink(conv, ts, thread);
+    return str::concat({_impl->creds().server, "/", _impl->teamName, "/pl/", id});
+}
+
+namespace {
+
+// A Mattermost id: 26 lower-case letters and digits.
+bool postIdLike(std::string_view s) {
+    return s.size() == 26 && std::all_of(s.begin(), s.end(), [](char c) {
+               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+           });
+}
+
+} // namespace
+
+bool Backend::resolveLink(const std::string &url, LinkDone done) {
+    Impl &d = *_impl;
+    if (d.teamName.empty())
+        return false;
+    // This server (scheme, host and port) and this team's path.
+    net::Url link, server;
+    if (!link.parse(url) || !server.parse(d.creds().server) || link.host != server.host ||
+        link.port != server.port || (link.port == 0 && link.scheme != server.scheme))
+        return false;
+    std::string_view path   = link.target;
+    path                    = path.substr(0, path.find_first_of("?#"));
+    // A server under a path prefix: its own path first.
+    std::string_view prefix = server.target;
+    if (prefix.ends_with('/'))
+        prefix.remove_suffix(1);
+    if (!path.starts_with(prefix))
+        return false;
+    path.remove_prefix(prefix.size());
+    const std::string team = str::concat({"/", d.teamName, "/"});
+    if (!path.starts_with(team))
+        return false;
+    path.remove_prefix(team.size());
+    if (path.ends_with('/'))
+        path.remove_suffix(1);
+    // Answered on a later loop turn, never inside this call, and not once
+    // this backend is gone.
+    LinkDone answer = [this, done](LinkTarget t, const std::string &error) {
+        _impl->app.post([done, t, error, a = std::weak_ptr<bool>(_impl->alive)] {
+            if (!a.expired() && done)
+                done(t, error);
+        });
+    };
+    // …/archives/<channel id>/p<16 digits>[?thread_ts=…]: msga's own older
+    // links (Slack's shape, a post's time as its ts).
+    if (path.starts_with("archives/")) {
+        path.remove_prefix(9);
+        const size_t           slash = path.find('/');
+        const std::string_view chan  = path.substr(0, slash);
+        const std::string_view p =
+            slash == std::string_view::npos ? std::string_view() : path.substr(slash + 1);
+        if (!postIdLike(chan))
+            return false;
+        Ts ts = 0;
+        if (p.size() == 17 && p.front() == 'p' &&
+            std::all_of(p.begin() + 1, p.end(), [](char c) { return c >= '0' && c <= '9'; }))
+            ts = model::Ts(std::stoll(std::string(p.substr(1))));
+        d.linkChannel(std::string(chan), [this, ts, answer](ConvRef c, const std::string &err) {
+            if (c == kNoConv)
+                return answer({}, err);
+            if (!ts) {
+                LinkTarget t;
+                t.conv = c;
+                return answer(t, {});
+            }
+            if (const model::Message *m = _store.findMessage(c, ts)) { // loaded: no request
+                LinkTarget t;
+                t.conv   = c;
+                t.ts     = ts;
+                t.thread = m->isReply() ? m->threadTs : 0;
+                return answer(t, {});
+            }
+            if (const std::string &id = _impl->postId(ts); !id.empty())
+                return _impl->linkPost(id, answer); // its thread's root too
+            _impl->linkPostAt(_store.conversation(c).id, ts, {}, answer);
+        });
+        return true;
+    }
+    // …/channels/<name>: the channel by its URL name (a-z, 0-9, '-', '_').
+    if (path.starts_with("channels/")) {
+        const std::string name(path.substr(9));
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            }))
+            return false;
+        d.api(
+            "GET",
+            str::concat({"/teams/", _store.workspaceId, "/channels/name/", name}),
+            {},
+            [this, answer](json::Document &doc, const std::string &err) {
+                LinkTarget t;
+                if (err.empty())
+                    t.conv = _impl->addUnjoined(doc.root());
+                answer(t, t.conv == kNoConv ? (err.empty() ? "channel_not_found" : err) : "");
+            }
+        );
+        return true;
+    }
+    // …/pl/<post id>: the post, and its thread's root when it is a reply.
+    if (!path.starts_with("pl/") || !postIdLike(path.substr(3)))
+        return false;
+    d.linkPost(std::string(path.substr(3)), answer);
+    return true;
+}
+
+model::Backend::EmojiUpload Backend::emojiUpload() const {
+    EmojiUpload u;
+    u.shown = true;
+    if (!_impl->customEmoji)
+        u.blocked = i18n::tr("Custom emoji are turned off on this server.");
+    return u;
+}
+
+void Backend::addEmoji(std::string name, std::string path, Done done) {
+    // POST /emoji: the picture as "image", {name, creator_id} as "emoji".
+    // The answer is the new emoji, added to the Store at once (emoji_added
+    // follows, for everyone else).
+    json::Writer w;
+    w.beginObject();
+    w.key("name").value(name);
+    w.key("creator_id").value(_impl->creds().userId);
+    w.endObject();
+    _impl->postForm(
+        "/emoji",
+        [path = std::move(path), meta = w.str()](net::Multipart &mp) {
+            std::string data;
+            if (!file::readAll(path, &data))
+                return false;
+            const std::string_view file = file::baseName(path);
+            mp.field("emoji", meta);
+            mp.file("image", file, mime::fromNameOr(file), data);
+            return true;
+        },
+        [this, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err.empty())
+                _impl->addEmoji(doc.root());
+            else
+                LOG_INFO("mattermost", "POST /emoji: %s", err.c_str());
+            if (done)
+                done(err.empty(), err);
         }
     );
 }

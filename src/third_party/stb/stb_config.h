@@ -25,6 +25,19 @@ int msga_gif_frames(
     int (*fn)(void *ctx, const unsigned char *rgba, int w, int h, int delayMs),
     void *ctx
 );
+// msga: the same, one frame per msga_gif_next, the bytes read through stb's
+// callbacks (a file streamed, never held whole). Null when not a GIF.
+// msga_gif_next returns the frame (straight RGBA, canvas-sized, valid until
+// the next call) or null at the end / on broken data.
+typedef struct msga_gif_stream msga_gif_stream;
+msga_gif_stream *msga_gif_open(
+    int (*read)(void *user, char *data, int size),
+    void (*skip)(void *user, int n),
+    int (*eof)(void *user),
+    void *user
+);
+const unsigned char *msga_gif_next(msga_gif_stream *st, int *w, int *h, int *delayMs);
+void                 msga_gif_close(msga_gif_stream *st);
 #ifdef __cplusplus
 }
 #endif

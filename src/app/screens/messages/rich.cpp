@@ -45,8 +45,11 @@ std::string placeLabel(const Store &st, std::string_view convId) {
 // A message link's label: "Author in #channel", the author, the place, or
 // "message". The author is known only from a rich_text message_mention.
 std::string messageLinkLabel(const Store &st, const mrkdwn::MessageRef &ref) {
-    const std::string place = placeLabel(st, ref.conv);
-    model::UserRef    a =
+    // A channel this workspace doesn't have: as its service named it.
+    std::string place = placeLabel(st, ref.conv);
+    if (place.empty())
+        place = ref.place;
+    model::UserRef a =
         ref.author.empty() ? st.linkedAuthor(ref.conv, ref.ts) : st.findUser(ref.author);
     const std::string who =
         a != model::kNoUser && !st.user(a).placeholder ? std::string(st.user(a).label()) : "";
@@ -454,7 +457,7 @@ void activateTarget(
         const model::ConvRef     c      = ctx.store().findConversation(ref.conv);
         const model::Ts          thread = model::parseTs(ref.threadTs);
         if (!ref.host.empty()) {
-            if (ctx.openSlackLink) {
+            if (ctx.openLink) {
                 openLink(ctx, mrkdwn::messagePermalink(ref), w, at);
                 break;
             }
@@ -526,6 +529,44 @@ void RichLabel::paint(gfx::Painter &p) {
         });
 }
 
+double paintEmoji(
+    Context &ctx, gfx::Painter &p, const std::string &path, ui::RectF dst, ui::View *waiter
+) {
+    const float           scale = waiter ? waiter->windowScale() : 1.f;
+    // Animated custom emoji (Settings → Animate emoji) all run on one clock,
+    // so every copy of one shows the same frame; the caller repaints when
+    // the soonest of them changes.
+    const bool            anim  = ctx.images.animateEmoji() && !ui::app()->reducedMotion();
+    const ImageCache::Ref r{path, int(std::lround(dst.w * scale)), int(std::lround(dst.h * scale))};
+    double                next = -1;
+    ImageCache::Bitmap    still;
+    const gfx::Bitmap    *bmp = nullptr;
+    ImageCache::Frames    frames;
+    if (anim && (frames = ctx.images.frames(r, waiter)) && frames->size() > 1) {
+        double total = 0;
+        for (const gfx::AnimFrame &f : *frames)
+            total += std::max(20, f.delayMs);
+        double t = std::fmod(ctx.app.nowMs(), total);
+        for (const gfx::AnimFrame &f : *frames) {
+            const double d = std::max(20, f.delayMs);
+            if (t < d) {
+                bmp  = &f.frame;
+                next = d - t;
+                break;
+            }
+            t -= d;
+        }
+    } else if (frames) {
+        bmp = &(*frames)[0].frame;
+    } else if (!anim) {
+        still = ctx.images.get(r, waiter);
+        bmp   = still.get();
+    }
+    if (bmp)
+        p.drawBitmap(bmp->view(), dst, gfx::Sampling::Nearest);
+    return next;
+}
+
 double paintEmojiBoxes(
     Context                        &ctx,
     gfx::Painter                   &p,
@@ -534,13 +575,7 @@ double paintEmojiBoxes(
     const std::vector<std::string> &images,
     ui::View                       *waiter
 ) {
-    const float  scale = waiter ? waiter->windowScale() : 1.f;
-    // Animated custom emoji (Settings → Animate emoji) all run on one clock,
-    // so every copy of one shows the same frame; the caller repaints when
-    // the soonest of them changes.
-    const bool   anim  = ctx.images.animateEmoji() && !ui::app()->reducedMotion();
-    const double now   = ctx.app.nowMs();
-    double       next  = -1;
+    double next = -1;
     for (const text::InlineBox &b : l.boxes()) {
         if (b.id == 0 || b.id > images.size())
             continue;
@@ -553,36 +588,11 @@ double paintEmojiBoxes(
             );
             continue;
         }
-        const ImageCache::Ref r{
-            images[b.id - 1], int(std::lround(b.rect.w * scale)), int(std::lround(b.rect.h * scale))
-        };
-        const ui::RectF    dst{b.rect.x + o.x, b.rect.y + o.y, b.rect.w, b.rect.h};
-        ImageCache::Bitmap still;
-        const gfx::Bitmap *bmp = nullptr;
-        ImageCache::Frames frames;
-        if (anim && (frames = ctx.images.frames(r, waiter)) && frames->size() > 1) {
-            double total = 0;
-            for (const gfx::AnimFrame &f : *frames)
-                total += std::max(20, f.delayMs);
-            double t = std::fmod(now, total);
-            for (const gfx::AnimFrame &f : *frames) {
-                const double d = std::max(20, f.delayMs);
-                if (t < d) {
-                    bmp               = &f.frame;
-                    const double left = d - t;
-                    next              = next < 0 ? left : std::min(next, left);
-                    break;
-                }
-                t -= d;
-            }
-        } else if (frames) {
-            bmp = &(*frames)[0].frame;
-        } else if (!anim) {
-            still = ctx.images.get(r, waiter);
-            bmp   = still.get();
-        }
-        if (bmp)
-            p.drawBitmap(bmp->view(), dst, gfx::Sampling::Nearest);
+        const double left = paintEmoji(
+            ctx, p, images[b.id - 1], {b.rect.x + o.x, b.rect.y + o.y, b.rect.w, b.rect.h}, waiter
+        );
+        if (left >= 0)
+            next = next < 0 ? left : std::min(next, left);
     }
     return next;
 }
@@ -838,7 +848,7 @@ void copyAddress(Context &ctx, const std::string &url, ui::Window *w, ui::PointF
 
 void openLink(Context &ctx, const std::string &url, ui::Window *w, ui::PointF at) {
     if (url.size() <= 7 || !str::iequals(std::string_view(url).substr(0, 7), "mailto:")) {
-        if (ctx.openSlackLink && ctx.openSlackLink(url))
+        if (ctx.openLink && ctx.openLink(url))
             return;
         if (ctx.openUrl)
             ctx.openUrl(url);

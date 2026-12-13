@@ -1,9 +1,11 @@
 #include "app/screens/messages/emoji_picker.h"
 
 #include "app/mrkdwn/emoji.h"
+#include "app/screens/messages/add_emoji.h"
 #include "app/screens/common/icon_button.h"
 #include "app/screens/common/service_mark.h"
 #include "app/screens/messages/image_cache.h"
+#include "app/screens/messages/rich.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/utf8.h"
@@ -209,6 +211,7 @@ public:
         const float top   = scroll ? scroll->scrollOffset() : 0,
                     vh    = scroll ? scroll->height() : height();
         const float scale = windowScale();
+        double      next  = -1;
         std::string tg; // the tone's glyph, once a cell is shaped
         for (const Row &r : _rows) {
             if (r.y + r.h < top || r.y > top + vh)
@@ -254,12 +257,14 @@ public:
                         )
                     );
                 } else if (!c.image.empty()) {
-                    const int px = int(std::lround(24 * scale));
-                    if (auto b = _ctx.images.get(ImageCache::Ref{c.image, px, px}, this))
-                        p.drawBitmap(b->view(), {cr.x + 6, cr.y + 6, 24, 24});
+                    const double left =
+                        paintEmoji(_ctx, p, c.image, {cr.x + 6, cr.y + 6, 24, 24}, this);
+                    if (left >= 0)
+                        next = next < 0 ? left : std::min(next, left);
                 }
             }
         }
+        _anim.schedule(next);
     }
 
 private:
@@ -292,6 +297,7 @@ private:
     }
 
     Context                                   &_ctx;
+    EmojiFrameTimer                            _anim{_ctx, *this};
     std::vector<Cell>                          _cells;
     std::vector<Section>                       _sections;
     std::vector<Row>                           _rows;
@@ -363,6 +369,27 @@ EmojiPicker::EmojiPicker(Context &ctx, Pick onPick) : _ctx(ctx), _onPick(std::mo
     // button while choosing.
     auto *bottom      = add<View>();
     bottom->style().row().padding(2, 0).spacing(2).items(Align::Center).noShrink();
+    // Left: "Add emoji", where the workspace can take one (greyed out with
+    // the reason when it can't: Slack signed in by OAuth, a server with
+    // custom emoji turned off). The picker gives way to the file chooser.
+    if (const Backend::EmojiUpload up = ctx.backend().emojiUpload(); up.shown) {
+        auto *add = bottom->add<Clickable>();
+        add->setLook({C::None, C::FormHighlight, C::FormHighlight, C::FormHighlightStrong, 4});
+        add->style().row().padding(6, 3).spacing(4).items(Align::Center);
+        add->add<IconView>(Icon::Plus, 14, C::FormTextMuted)->setHitTransparent(true);
+        add->add<Label>(tr("Add emoji"), Font::Caption, C::FormTextMuted)->setHitTransparent(true);
+        add->setTooltip(up.blocked.empty() ? std::string(tr("Add a custom emoji")) : up.blocked);
+        add->setEnabled(up.blocked.empty());
+        add->onClick = [this] {
+            ui::Window  *w = window();
+            Context     &c = _ctx;
+            PickerReturn back{anchor(), _onPick}; // back here once it's added
+            close();
+            if (w)
+                showAddEmoji(c, *w, std::move(back));
+        };
+        _addEmoji = add;
+    }
     bottom->add<View>()->style().flex(1);
     _toneRow = bottom->add<View>();
     _toneRow->style().row().spacing(2);
@@ -391,6 +418,20 @@ EmojiPicker::EmojiPicker(Context &ctx, Pick onPick) : _ctx(ctx), _onPick(std::mo
     };
     _skinBtn = skin;
     filter({});
+    // Custom emoji that change while it's open (one just added, a reload)
+    // show at once: the search, as typed, again.
+    _shownRev = ctx.store().customEmojiRevision();
+    _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &) {
+        const uint64_t rev = _ctx.store().customEmojiRevision();
+        if (rev == _shownRev)
+            return;
+        _shownRev = rev;
+        filter(str::trim(_search->text()));
+    });
+}
+
+EmojiPicker::~EmojiPicker() {
+    _ctx.store.unobserve(_observer);
 }
 
 View *EmojiPicker::addGlyph(View *parent, Context &ctx, const std::string &name, float size) {
@@ -398,6 +439,7 @@ View *EmojiPicker::addGlyph(View *parent, Context &ctx, const std::string &name,
     if (!g.image.empty()) {
         auto *img = parent->add<CachedImage>(ctx.images, g.image);
         img->setPlaceholder(C::None);
+        img->setAnimated(true, true);
         img->style().size(size, size);
         return img;
     }
@@ -422,6 +464,11 @@ EmojiPicker *EmojiPicker::show(Window &w, RectF anchor, Context &ctx, Pick onPic
     auto *raw = static_cast<EmojiPicker *>(w.showPopup(std::move(p)));
     raw->_search->focus();
     return raw;
+}
+
+void EmojiPicker::search(std::string_view query) {
+    _search->setText(query);
+    filter(query);
 }
 
 int EmojiPicker::selected() const {

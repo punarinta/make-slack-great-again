@@ -46,6 +46,7 @@ const struct {
     {"unreadsOnlyAppliesToStarred", &Settings::unreadsOnlyAppliesToStarred},
     {"animateEmoji", &Settings::animateEmoji},
     {"animateMedia", &Settings::animateMedia},
+    {"playLargeGifs", &Settings::playLargeGifs},
     {"customTrayIcon", &Settings::customTrayIcon},
     {"notifications", &Settings::notifications},
     {"notifyHuddles", &Settings::notifyHuddles},
@@ -57,6 +58,7 @@ const struct {
     {"voiceCleanup", &Settings::voiceCleanup},
     {"autoUpdates", &Settings::autoUpdates},
     {"minimizeToTray", &Settings::minimizeToTray},
+    {"startInTray", &Settings::startInTray},
     {"slackSession", &Settings::slackSession},
     {"trayMonochrome", &Settings::trayMonochrome},
 };
@@ -91,6 +93,7 @@ const struct {
     const char            *secret = nullptr;
 } kStrings[] = {
     {"language", &Settings::language},
+    {"uiFont", &Settings::uiFont},
     {"trayIconPath", &Settings::trayIconPath},
     {"soundId", &Settings::soundId},
     {"aiDefault", &Settings::aiDefault},

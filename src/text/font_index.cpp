@@ -32,7 +32,7 @@ namespace text::fonts {
 namespace {
 
 constexpr uint32_t kMagic   = 0x49464E4D; // "MNFI"
-constexpr uint32_t kVersion = 4;          // bump when FaceRec/parsing changes
+constexpr uint32_t kVersion = 5;          // bump when FaceRec/parsing changes
 
 // ── OS layer: stat, list ─────────────────────────────────────────────────────
 
@@ -257,6 +257,7 @@ Tables readTables(const Buf &file, size_t faceOff) {
 
 // The typographic family (name ID 16) if present, else the legacy family (1);
 // Windows-platform English first, then any Windows language, then Mac Roman.
+// As the font spells it ("DejaVu Sans"): fonts.cpp matches without case.
 std::string familyName(const Buf &name) {
     const uint32_t count = name.u16(2), strOff = name.u16(4);
     int            best = -1, bestScore = -1;
@@ -297,8 +298,6 @@ std::string familyName(const Buf &name) {
             utf8::append(out, c);
         }
     }
-    for (auto &c : out)
-        c = str::asciiLower(c);
     return out;
 }
 
@@ -443,7 +442,8 @@ void parseFace(
     // FT_Set_Char_Size fails at any size that isn't one of its strikes.
     if (!t.outlines || t.bitmaps)
         f.flags |= kBitmapOnly;
-    if (fam.find("serif") != std::string::npos && fam.find("sans") == std::string::npos)
+    if (const std::string low = str::asciiLower(fam);
+        low.find("serif") != std::string::npos && low.find("sans") == std::string::npos)
         f.flags |= kSerif;
     if (t.fvar.n >= 16) {
         const uint32_t axesOff = t.fvar.u16(4), count = t.fvar.u16(8), size = t.fvar.u16(10);

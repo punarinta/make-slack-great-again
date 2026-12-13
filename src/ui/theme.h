@@ -190,6 +190,9 @@ enum class Font : uint8_t {
 Color       color(C c);
 // A token in a given variant regardless of the current one (theme previews).
 Color       colorIn(C c, bool dark);
+// Whether the message area is dark: the mode, or what a custom theme's
+// pinned contentBg is. For raw colours drawn on it.
+bool        darkContent();
 // The system's text-selection highlight: the OS accent colour, a default
 // blue where the OS reports none. Selected text is drawn white on it.
 Color       systemHighlight();
@@ -215,7 +218,8 @@ void  resolveSpans(text::AttributedText &t);
 // ── Palettes ────────────────────────────────────────────────────────────────
 // The chrome colour sets of the theme presets (Settings → Color
 // theme): rail, sidebar, selection pill and accent over light or dark content.
-// Each content mode keeps its own pick; the content tokens stay as tabled.
+// Each content mode keeps its own pick; the content tokens stay as tabled
+// unless a custom theme pins contentBg / contentText.
 enum class Palette : uint8_t { Purple, Charcoal, Blue, Green, Custom, Count };
 
 // A user-defined palette in Slack's shape: four colours and the switches.
@@ -230,6 +234,9 @@ struct CustomPalette {
     // Pins a legacy Slack theme string names outright; 0 = derive: menu_bg / hover_item,
     // active_item_text, text_color, top_nav_bg, top_nav_text.
     Color itemHover = 0, itemSelText = 0, itemText = 0, titleBarBg = 0, titleBarText = 0;
+    // The message area's background and text (the app's own pins); the rest of
+    // it (hover, borders, dim text) is mixed from the two. 0 = the mode's.
+    Color contentBg = 0, contentText = 0;
 };
 
 // Everything a preview card paints for one palette in one mode.
@@ -237,6 +244,7 @@ struct PaletteColors {
     Color rail, sidebar, bubble, hover, pill, pillInk, text, textDim, scrollThumb;
     Color accent, accentHover, accentPressed, accentSubtle, online, badge;
     Color titleBar, titleBarControl; // the rail and the dim text unless pinned
+    Color surface, ink, inkMuted;    // the message area: the mode's unless pinned
 };
 
 // The picks; defaults are Purple (light) and Charcoal (dark). Call

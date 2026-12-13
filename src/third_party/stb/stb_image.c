@@ -41,3 +41,52 @@ int msga_gif_frames(
    STBI_FREE(g.background);
    return layers;
 }
+
+// The same loop one frame per call, the bytes read through callbacks (a
+// file streamed, never held whole): msga_gif_frames, resumable.
+struct msga_gif_stream {
+   stbi__context     s;
+   stbi__gif         g;
+   stbi_io_callbacks io;
+};
+
+msga_gif_stream *msga_gif_open(
+    int (*read)(void *user, char *data, int size),
+    void (*skip)(void *user, int n),
+    int (*eof)(void *user),
+    void *user
+) {
+   msga_gif_stream *st = (msga_gif_stream *)STBI_MALLOC(sizeof(msga_gif_stream));
+   if (!st)
+      return 0;
+   memset(st, 0, sizeof(*st));
+   st->io.read = read;
+   st->io.skip = skip;
+   st->io.eof  = eof;
+   stbi__start_callbacks(&st->s, &st->io, user);
+   if (!stbi__gif_test(&st->s)) {
+      STBI_FREE(st);
+      return 0;
+   }
+   return st;
+}
+
+const unsigned char *msga_gif_next(msga_gif_stream *st, int *w, int *h, int *delayMs) {
+   int      comp = 0;
+   stbi_uc *u    = stbi__gif_load_next(&st->s, &st->g, &comp, 4, st->g.background);
+   if (u == (stbi_uc *)&st->s || !u)
+      return 0; // the end of the animation, or broken
+   *w       = st->g.w;
+   *h       = st->g.h;
+   *delayMs = st->g.delay;
+   return u;
+}
+
+void msga_gif_close(msga_gif_stream *st) {
+   if (!st)
+      return;
+   STBI_FREE(st->g.out);
+   STBI_FREE(st->g.history);
+   STBI_FREE(st->g.background);
+   STBI_FREE(st);
+}

@@ -301,20 +301,30 @@ void BrowserLogin::start(prim::Fn<void(std::string)> progress, Done done) {
         _app.post([this] { finish({}, {}, "launch_failed"); });
         return;
     }
+    LOG_INFO("signin", "started %s (pid %lld)", b.exe.c_str(), (long long)_proc->pid());
     _startMs = double(base::monotonicMs());
     setProgress(i18n::arg(i18n::tr("Opening %1\xE2\x80\xA6"), b.name));
     _probeTimer = _app.addTimer(kProbeIntervalMs, true, [this] { probe(); });
-    // The window closed before we got anywhere: hand back what we have, so
-    // someone who signed in and quit early still lands in the guided flow.
+    // The process we started exiting says nothing: Edge on Windows hands
+    // off to another process within a second and its window lives on (issue
+    // #252). The CDP socket closing is what says the window went away; before
+    // DevTools answered, the probe timeout does.
     _exitTimer  = _app.addTimer(500, true, [this] {
         if (_done || _proc->running())
             return;
         LOG_INFO("signin", "%s exited (%d)", _browserName.c_str(), _proc->exitStatus());
-        if (_cookie.empty())
-            finish({}, {}, "cancelled");
-        else
-            finish(_cookie, hostTeams(), {});
+        _app.cancelTimer(_exitTimer);
+        _exitTimer = 0;
     });
+}
+
+void BrowserLogin::windowClosed() {
+    // Hand back what we have, so someone who signed in and quit early still
+    // lands in the guided flow.
+    if (_cookie.empty())
+        finish({}, {}, "cancelled");
+    else
+        finish(_cookie, hostTeams(), {});
 }
 
 std::vector<TeamSession> BrowserLogin::hostTeams() const {
@@ -349,6 +359,7 @@ void BrowserLogin::openCdp(const std::string &wsUrl) {
     _ws         = std::make_unique<net::WebSocket>(_app);
     _ws->onText = [this](std::string text) { onMessage(std::move(text)); };
     _ws->onOpen = [this] {
+        LOG_INFO("signin", "%s DevTools connected", _browserName.c_str());
         setProgress(
             i18n::tr(
                 "Sign in to Slack in the browser window \xE2\x80\x94 msga picks "
@@ -375,8 +386,12 @@ void BrowserLogin::openCdp(const std::string &wsUrl) {
         poll();
     };
     _ws->onClosed = [this](int code, std::string) {
-        if (!_done && code == 0) // only fatal before the session is up
+        if (_done)
+            return;
+        if (code == 0) // never opened
             finish({}, {}, "cdp_failed");
+        else // the browser went away (closed, or quit)
+            windowClosed();
     };
     _ws->open(wsUrl);
 }
@@ -621,6 +636,11 @@ void BrowserLogin::finish(std::string cookie, std::vector<TeamSession> teams, st
     if (_done)
         return;
     _done = true;
+    // Never the cookie: only how it ended.
+    if (error.empty())
+        LOG_INFO("signin", "signed in, %zu workspace(s) found", teams.size());
+    else
+        LOG_WARN("signin", "%s sign-in ended: %s", _browserName.c_str(), error.c_str());
     shutdown();
     Done d = std::move(_onDone);
     if (d)
@@ -638,6 +658,7 @@ void BrowserLogin::shutdown() {
         _probeReq = 0;
     }
     _pending.clear();
+    const bool cdpOpen = _ws && _ws->isOpen();
     if (_ws) {
         // Quit the browser over CDP (signalling the wrapper we launched
         // doesn't reach it). The socket lives on a moment so the frame
@@ -657,7 +678,11 @@ void BrowserLogin::shutdown() {
     _wipeScheduled         = true;
     const std::string path = _profile;
     if (!_proc->running()) {
-        wipeLater(_app, path, 0);
+        // A browser that outlived its launcher (Edge) is still closing after
+        // Browser.close: give it the same room as a watched one.
+        wipeLater(_app, path, cdpOpen ? 1500 : 0);
+        if (cdpOpen)
+            wipeLater(_app, path, 8000);
         return;
     }
     // Wipe once the browser is gone, and unconditionally a few seconds later:
