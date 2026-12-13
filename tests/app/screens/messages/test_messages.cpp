@@ -5428,8 +5428,15 @@ TEST("emoji: a new one is a picture of a kind msga shows, its bytes as its name 
     CHECK(emojiFileProblem(asset("avatars/mira.png")).empty());
     CHECK_FALSE(emojiFileProblem(asset("fixture.json")).empty()); // not a picture
     CHECK_FALSE(emojiFileProblem("/no/such/file.png").empty());
-    // A GIF named .png: its bytes say otherwise.
+    // Far past what either service takes: refused before it's read whole.
     const std::string dir = base::test::makeTempDir("emoji-file");
+    std::string       huge;
+    REQUIRE(file::readAll(asset("avatars/mira.png"), &huge));
+    huge.resize(17u << 20);
+    const std::string big = file::join(dir, "big.png");
+    REQUIRE(file::writeAtomic(big, huge));
+    CHECK(emojiFileProblem(big).find("too big") != std::string::npos);
+    // A GIF named .png: its bytes say otherwise.
     std::string gif;
     REQUIRE(file::readAll(asset("gifs/bouncing-ball.gif"), &gif));
     const std::string renamed = file::join(dir, "ball.png");

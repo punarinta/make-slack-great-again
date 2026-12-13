@@ -20,7 +20,10 @@ using ui::C;
 
 namespace {
 
-constexpr size_t kMaxName = 64;
+constexpr size_t  kMaxName      = 64;
+// Far past what either service keeps (they shrink what they take): a larger
+// file isn't read whole into memory to be refused after a long upload.
+constexpr int64_t kMaxFileBytes = 16 << 20;
 
 bool nameChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
@@ -186,6 +189,8 @@ std::string emojiFileProblem(std::string_view path) {
     const std::string_view named = mime::fromName(file::baseName(path));
     if (std::find(std::begin(kTypes), std::end(kTypes), named) == std::end(kTypes))
         return tr(kinds);
+    if (file::size(path) > kMaxFileBytes)
+        return tr("That picture is too big for an emoji. Try a smaller one.");
     std::string head;
     if (!file::readRange(path, 0, 16, &head))
         return tr("That file can't be read.");

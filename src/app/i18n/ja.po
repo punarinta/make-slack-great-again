@@ -903,16 +903,16 @@ msgid "Choose a PNG, JPEG or GIF picture."
 msgstr "PNG、JPEG、GIF のいずれかの画像を選んでください。"
 
 #: src/app/screens/messages/add_emoji.cpp
+msgid "That picture is too big for an emoji. Try a smaller one."
+msgstr "その画像は絵文字には大きすぎます。小さい画像を試してください。"
+
+#: src/app/screens/messages/add_emoji.cpp
 msgid "That file can't be read."
 msgstr "そのファイルを読み込めません。"
 
 #: src/app/screens/messages/add_emoji.cpp
 msgid "That file isn't the picture its name says it is."
 msgstr "ファイルの中身が、名前が示す画像の形式と一致しません。"
-
-#: src/app/screens/messages/add_emoji.cpp
-msgid "That picture is too big for an emoji. Try a smaller one."
-msgstr "その画像は絵文字には大きすぎます。小さい画像を試してください。"
 
 #: src/app/screens/messages/add_emoji.cpp
 msgid "You don't have permission to add emoji in this workspace."
