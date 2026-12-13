@@ -23,14 +23,33 @@
 #                          latest release tag as that release, added to it
 #                          (with the cask for both Macs) — for a release
 #                          published before the Intel build existed
+#                          mode "peos": the PEOS package's prebuilt core
+#                          again, from the latest release tag (its version
+#                          unchanged) with this commit's PEOS build files
+#                          (the C library ABI snapshot, the scripts), pushed
+#                          to peos-research/msga — after a C ABI change in
+#                          personal-os, or a fix of the job
+#                          mode "peos-draft": the same, pushed to the package's
+#                          ci-test branch (the OS never reads it): the PEOS
+#                          job's safe end-to-end test
+#
+# PEOS (personal-os): every run that builds also builds msga's C++ core for
+# the PEOS package peos-research/msga (job peos: scripts/make-peos-prebuilt.sh,
+# its prebuilt/ kept as an artifact); a published release (and the peos mode)
+# then pushes it to that repository's master, a draft run to its ci-test
+# branch (peos-publish). The package's port half is pushed by hand before
+# the release (scripts/sync-to-peos-package.sh, private repo).
 #
 # msga.app/download/* redirects to the newest release here (website/msga.app.conf),
 # so a release needs no site deploy. See docs/releasing.md.
 #
-# Secrets (Settings → Secrets and variables → Actions), both optional — the
+# Secrets (Settings → Secrets and variables → Actions), all optional — the
 # step is skipped without its secret:
 #   HOMEBREW_TAP_TOKEN    fine-grained PAT, punarinta/homebrew-msga, Contents: write
 #   FLATPAK_SIGNING_KEY   the armored secret GPG key that signs the Flatpak repo
+#   PEOS_PACKAGE_DEPLOY_KEY  the private half of a deploy key of
+#                         peos-research/msga with write access (that repository
+#                         alone)
 # The Flatpak repository is a GitHub Pages site of this repo (deployed by the
 # flatpak-site job; msga.app/flatpak/ proxies to it). Flathub isn't fed from
 # here: its policy wants a manifest written by hand, and its own update
@@ -46,9 +65,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build = build and test only; draft = also a draft release + cask on the tap's ci-test branch; flatpak = publish the Flatpak repository from the latest release tag; backfill = add the macOS Intel DMG to the latest release (built from its tag)"
+        description: "build = build and test only; draft = also a draft release + cask on the tap's ci-test branch; flatpak = publish the Flatpak repository from the latest release tag; backfill = add the macOS Intel DMG to the latest release (built from its tag); peos = the PEOS package's prebuilt core again, from the latest release tag; peos-draft = the same, pushed to the package's ci-test branch"
         type: choice
-        options: [build, draft, flatpak, backfill]
+        options: [build, draft, flatpak, backfill, peos, peos-draft]
         default: build
 
 permissions:
@@ -82,6 +101,7 @@ jobs:
       only_flatpak: ${{ steps.plan.outputs.only_flatpak }}
       backfill: ${{ steps.plan.outputs.backfill }}
       backfill_build: ${{ steps.plan.outputs.backfill_build }}
+      only_peos: ${{ steps.plan.outputs.only_peos }}
       ref: ${{ steps.plan.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
@@ -112,7 +132,7 @@ jobs:
               [[ "$prev_version" =~ ^[0-9]+$ ]] || prev_version=0
           fi
 
-          only_flatpak=false; backfill=false; backfill_build=true; ref=""
+          only_flatpak=false; backfill=false; backfill_build=true; only_peos=false; ref=""
           case "$EVENT" in
               push) publish=true; draft=false ;;
               workflow_dispatch)
@@ -121,6 +141,10 @@ jobs:
                       flatpak) # the latest release, as it was tagged
                           publish=false; draft=false; only_flatpak=true; ref="$prev_tag"
                           [[ -n "$ref" ]] || { echo "::error::no release tag to build the Flatpak from"; exit 1; } ;;
+                      peos | peos-draft) # the latest release's PEOS core, built again
+                          publish=false; only_peos=true; ref="$prev_tag"
+                          draft=false; [[ "$MODE" == peos-draft ]] && draft=true
+                          [[ -n "$ref" ]] || { echo "::error::no release tag to build the PEOS core from"; exit 1; } ;;
                       backfill) # the latest release gets the Mac it lacks
                           publish=false; draft=false; backfill=true; ref="$prev_tag"
                           [[ -n "$ref" ]] || { echo "::error::no release to backfill"; exit 1; }
@@ -141,7 +165,7 @@ jobs:
           # every build job, and back onto master once released. The flatpak
           # and backfill modes rebuild the last release itself. Without any
           # release yet, version.cmake's.
-          if [[ "$only_flatpak" == true || "$backfill" == true ]]; then
+          if [[ "$only_flatpak" == true || "$backfill" == true || "$only_peos" == true ]]; then
               version="$prev_version"
           elif (( prev_version > 0 )); then
               version=$((prev_version + 1))
@@ -171,6 +195,7 @@ jobs:
               echo "only_flatpak=${only_flatpak}"
               echo "backfill=${backfill}"
               echo "backfill_build=${backfill_build}"
+              echo "only_peos=${only_peos}"
               echo "ref=${ref}"
           } >>"$GITHUB_OUTPUT"
           {
@@ -178,6 +203,7 @@ jobs:
               echo "Previous release: ${prev_tag:-none} (version ${prev_version})"
               echo "Publishes: ${publish}$([[ $draft == true ]] && echo ' (draft)')"
               if [[ "$backfill" == true ]]; then echo "Backfill: the macOS x86_64 DMG, added to $prev_tag"; fi
+              if [[ "$only_peos" == true ]]; then echo "PEOS: the prebuilt core of $prev_tag (version ${prev_version}), pushed to peos-research/msga"; fi
           } >>"$GITHUB_STEP_SUMMARY"
 
       # A PR run notes the source tree it built and tested (GitHub's preview
@@ -229,7 +255,7 @@ jobs:
   # Mattermost; msga.app downloads only, no packages).
   linux:
     needs: prepare
-    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
+    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true' && needs.prepare.outputs.only_peos != 'true'
     runs-on: ubuntu-24.04
     name: linux${{ matrix.variant }}
     timeout-minutes: 120
@@ -275,7 +301,7 @@ jobs:
   # ── Windows: mingw cross-build in Docker, Wine smoke launch ────────────────
   windows:
     needs: prepare
-    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
+    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true' && needs.prepare.outputs.only_peos != 'true'
     runs-on: ubuntu-24.04
     name: windows${{ matrix.variant }}
     timeout-minutes: 90
@@ -315,7 +341,7 @@ jobs:
   # clang 18 is older than what the code is built with).
   bsd:
     needs: prepare
-    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
+    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true' && needs.prepare.outputs.only_peos != 'true'
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
     timeout-minutes: 90
@@ -364,7 +390,7 @@ jobs:
   # cross-compiled on arm64 (CMAKE_OSX_ARCHITECTURES=x86_64, tests in Rosetta).
   macos:
     needs: prepare
-    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
+    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true' && needs.prepare.outputs.only_peos != 'true'
     runs-on: macos-${{ matrix.os }}
     name: macos (${{ matrix.os }}${{ matrix.variant }})
     timeout-minutes: 120
@@ -419,7 +445,7 @@ jobs:
   # ── Flatpak: builds (from this checkout) and lints; the repo is kept ──────
   flatpak:
     needs: prepare
-    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.backfill != 'true'
+    if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.backfill != 'true' && needs.prepare.outputs.only_peos != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -568,6 +594,164 @@ jobs:
           git commit -q -m "version ${VERSION}" -- version.cmake
           git push -q origin master
           echo "master: version ${VERSION}" >>"$GITHUB_STEP_SUMMARY"
+
+  # ── PEOS: the C++ core of the package peos-research/msga ──────────────────
+  # scripts/make-peos-prebuilt.sh: the core compiled for PEOS (personal-os)
+  # against the C library ABI snapshot (src/plat/peos-c-abi) with clang 21,
+  # merged into prebuilt/ with the C++ runtime (cached: LLVM release, c-abi
+  # line, the runtime script's hash), then the symbol audit. Kept as an
+  # artifact in every mode that builds; peos-publish pushes it. Not a
+  # condition of the release: a PEOS failure holds back only the package
+  # (whose port, pushed before, is then refused by the OS until a core of
+  # its version arrives: rerun with mode peos once fixed).
+  peos:
+    needs: prepare
+    if: needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.ref }} # the release tag in the peos mode
+          fetch-depth: 0 # this workflow's commit too (the peos mode)
+      # The peos mode builds the release's source with this commit's PEOS
+      # build files: a newer snapshot (personal-os raised its C ABI), the
+      # allowlist of a newer SDK, the scripts. Nothing that ships changes.
+      - name: The PEOS build files from this commit
+        if: needs.prepare.outputs.only_peos == 'true'
+        run: |
+          set -euo pipefail
+          git rm -rq --ignore-unmatch src/plat/peos-c-abi
+          git checkout "$GITHUB_SHA" -- src/plat/peos-c-abi src/plat/cmake/peos-core.cmake src/port/CMakeLists.txt \
+              scripts/make-peos-prebuilt.sh scripts/build-peos-runtime.sh scripts/peos-c-abi.sh \
+              scripts/peos-core-link.sh scripts/port-symbol-audit.sh scripts/port-allow-peos.txt
+          git diff --cached --stat
+      - name: Install clang 21 (apt.llvm.org)
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" |
+              sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+              clang-21 llvm-21 cmake ninja-build
+          # clang, clang++, llvm-ar, llvm-nm: LLVM 21's
+          echo /usr/lib/llvm-21/bin >>"$GITHUB_PATH"
+      - name: Set the release version
+        run: perl -pi -e 's/set\(MSGA_VERSION \d+\)/set(MSGA_VERSION ${{ needs.prepare.outputs.version }})/' version.cmake
+      - id: key
+        name: The runtime's cache key
+        run: |
+          set -euo pipefail
+          clang --version | head -1
+          llvm="$(sed -n 's/^LLVM_VERSION=//p' scripts/build-peos-runtime.sh)"
+          cabi="$(head -1 src/plat/peos-c-abi/c-abi | tr ' ' '-')"
+          echo "key=peos-runtime-${llvm}-${cabi}-$(sha256sum scripts/build-peos-runtime.sh | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      - name: Cache the C++ runtime
+        uses: actions/cache@v6
+        with:
+          path: build-peos-core-sysroot/runtime
+          key: ${{ steps.key.outputs.key }}
+      - name: Build prebuilt/
+        env:
+          MSGA_BUILD_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          MSGA_COMMIT="$(git rev-parse HEAD)" scripts/make-peos-prebuilt.sh prebuilt
+          {
+              echo "### PEOS core: msga $(cat prebuilt/version), $(cat prebuilt/c-abi)"
+              echo "Built in $(( $(date +%s) - start )) s."
+              echo '```'
+              (cd prebuilt && ls -l | awk 'NR > 1 { printf "%10d  %s\n", $5, $NF }')
+              echo
+              cat prebuilt/BUILDINFO
+              echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prebuilt-peos
+          path: prebuilt/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Pushes prebuilt/ into peos-research/msga (its CONTRACT.md 5 step 2):
+  # master after a published release or in the peos mode, the ci-test branch
+  # (which the OS never reads) after a draft run. prebuilt/ is replaced whole;
+  # nothing else there is touched. On a non-fast-forward (the port pushed
+  # meanwhile) it fetches, replaces again and retries, three times; it never
+  # force-pushes. Without PEOS_PACKAGE_DEPLOY_KEY it says so and stops.
+  peos-publish:
+    needs: [prepare, peos, publish]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.peos.result == 'success' &&
+      (needs.prepare.outputs.only_peos == 'true' ||
+       (needs.prepare.outputs.publish == 'true' && needs.publish.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DEPLOY_KEY: ${{ secrets.PEOS_PACKAGE_DEPLOY_KEY }}
+      BRANCH: ${{ needs.prepare.outputs.draft == 'true' && 'ci-test' || 'master' }}
+    steps:
+      - name: Check the deploy key
+        id: key
+        run: |
+          if [[ -z "$DEPLOY_KEY" ]]; then
+              echo "::warning::no PEOS_PACKAGE_DEPLOY_KEY secret: prebuilt/ built (artifact prebuilt-peos), not pushed to peos-research/msga"
+              echo "ok=false" >>"$GITHUB_OUTPUT"
+          else
+              echo "ok=true" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.ok == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: prebuilt-peos
+          path: prebuilt
+      - name: Push to peos-research/msga
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" >~/.ssh/peos_package
+          chmod 600 ~/.ssh/peos_package
+          # GitHub's host key (api.github.com/meta), not whatever answers.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/peos_package -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          version="$(cat prebuilt/version)"
+          commit="$(sed -n 's/^msga-commit //p' prebuilt/BUILDINFO)"
+          message="msga ${version} core (make-slack-great-again ${commit:0:7})"
+          git init -q pkg
+          git -C pkg remote add origin git@github.com:peos-research/msga.git
+          for attempt in 1 2 3; do
+              # The branch as it stands (ci-test starts from master).
+              if git -C pkg fetch -q origin "$BRANCH" 2>/dev/null; then
+                  git -C pkg checkout -q -B "$BRANCH" FETCH_HEAD
+              else
+                  git -C pkg fetch -q origin master
+                  git -C pkg checkout -q -B "$BRANCH" FETCH_HEAD
+              fi
+              rm -rf pkg/prebuilt
+              cp -r prebuilt pkg/prebuilt
+              git -C pkg add -A prebuilt
+              if git -C pkg diff --cached --quiet; then
+                  echo "peos-research/msga ${BRANCH} already has this prebuilt/." | tee -a "$GITHUB_STEP_SUMMARY"
+                  exit 0
+              fi
+              git -C pkg commit -q -m "$message"
+              if git -C pkg push -q origin "HEAD:refs/heads/${BRANCH}"; then
+                  echo "peos-research/msga ${BRANCH}: ${message} ($(git -C pkg rev-parse --short HEAD))" >>"$GITHUB_STEP_SUMMARY"
+                  port="$(git -C pkg show HEAD:msga/version 2>/dev/null || echo none)"
+                  [[ "$port" == "$version" ]] ||
+                      echo "::warning::the package's port is msga ${port}, its core now ${version}: the OS refuses to build it until they agree (scripts/sync-to-peos-package.sh)"
+                  exit 0
+              fi
+              echo "push refused (attempt ${attempt}); fetching again"
+              sleep $((attempt * 5))
+          done
+          echo "::error::could not push prebuilt/ to peos-research/msga ${BRANCH}"
+          exit 1
 
   # ── Backfill: the macOS x86_64 DMG for a release published without it ─────
   # Built from the release's tag, as that release's version, on the same
