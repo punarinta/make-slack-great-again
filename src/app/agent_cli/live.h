@@ -20,7 +20,8 @@ void runLive(
     prim::Fn<void(Result)>      done,
     prim::Fn<bool()>            requestActive  = {},
     prim::Fn<bool(json::Value)> fileAllowed    = {},
-    OpenAttachment              openAttachment = {}
+    OpenAttachment              openAttachment = {},
+    size_t                      downloadLimit  = defaultDownloadLimit
 );
 
 } // namespace agent_cli

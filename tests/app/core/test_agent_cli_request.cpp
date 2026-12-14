@@ -159,6 +159,36 @@ TEST("agent CLI grants: attachments check the verified file ID and every Slack s
     base::test::removeTree(cfg);
 }
 
+TEST("agent CLI grants: the attachment size limit comes from the grants file") {
+    const auto     cfg  = base::test::makeTempDir("cli-download-limit-");
+    const auto     path = file::join(cfg, "agent-cli-permissions.json");
+    json::Document req;
+    REQUIRE(req.parse(R"({"action":"files download","workspace":"T01","file":"F01"})"));
+    constexpr size_t mib   = 1024 * 1024;
+    const auto       limit = [&] { return agent_cli::downloadLimit(cfg, req.root()); };
+    const auto       set   = [&](std::string workspaces) {
+        return file::writeAtomic(path, R"({"v":1,"workspaces":{)" + workspaces + "}}", 0600);
+    };
+    CHECK(limit() == agent_cli::defaultDownloadLimit);
+    REQUIRE(set(R"("*":{"download_limit_mib":20})"));
+    CHECK(limit() == 20 * mib);
+    REQUIRE(set(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":64})"));
+    CHECK(limit() == 64 * mib);
+    for (const char *bad : {"0", "65", "-1", "1.5", "\"64\"", "true"}) {
+        REQUIRE(set(
+            std::string(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":)") + bad + "}"
+        ));
+        CHECK(limit() == agent_cli::defaultDownloadLimit);
+    }
+#ifndef _WIN32
+    // A grants file others can write is not trusted, so the default applies.
+    REQUIRE(set(R"("T01":{"download_limit_mib":64})"));
+    ::chmod(path.c_str(), 0666);
+    CHECK(limit() == agent_cli::defaultDownloadLimit);
+#endif
+    base::test::removeTree(cfg);
+}
+
 TEST(
     "agent CLI request: binary attachments stream into a private job and publish with its response"
 ) {

@@ -775,7 +775,7 @@ class Skill(unittest.TestCase):
             if self.root.stat().st_dev == Path(other).stat().st_dev:
                 self.skipTest("the request and output directories share a filesystem")
             block = bytes(range(256)) * 256
-            count = 80  # the full 5 MiB attachment limit
+            count = 96  # 6 MiB: above the inline base64 limit
             expected = hashlib.sha256()
             for _ in range(count):
                 expected.update(block)
@@ -800,7 +800,7 @@ class Skill(unittest.TestCase):
                     str(destination),
                     MSGA_EXECUTABLE=exe,
                 )
-                self.assertEqual(result["bytes"], 5 * 1024 * 1024)
+                self.assertEqual(result["bytes"], 6 * 1024 * 1024)
                 actual = hashlib.sha256()
                 with destination.open("rb") as contents:
                     while chunk := contents.read(65536):
@@ -1001,10 +1001,15 @@ print(json.dumps(result))
                 {
                     "v": 1,
                     "workspaces": {
-                        "*": {"files download": True, "send": True},
+                        "*": {
+                            "files download": True,
+                            "send": True,
+                            "download_limit_mib": 32,
+                        },
                         "TSECOND": {
                             "files download": False,
                             "enabled_actions": ["read", "files download"],
+                            "download_limit_mib": 65,
                         },
                     },
                 }
@@ -1016,6 +1021,7 @@ print(json.dumps(result))
             for a in self.cli("capabilities", "--workspace", TEAM)["actions"]
         }
         self.assertTrue(actions["files download"]["grant"])
+        self.assertEqual(actions["files download"]["download_limit_mib"], 32)
         self.assertFalse(actions["send"]["grant"])
         limited = {
             a["action"]: a
@@ -1023,6 +1029,8 @@ print(json.dumps(result))
         }
         self.assertEqual(set(limited), {"read", "files download"})
         self.assertFalse(limited["files download"]["grant"])
+        # Out of range (1 to 64) falls back to the default, never to the wildcard.
+        self.assertEqual(limited["files download"]["download_limit_mib"], 5)
 
 
 if __name__ == "__main__":

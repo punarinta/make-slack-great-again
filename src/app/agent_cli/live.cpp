@@ -55,6 +55,7 @@ struct Session {
     prim::Fn<bool()>                        requestActive;
     prim::Fn<bool(json::Value)>             fileAllowed;
     OpenAttachment                          openAttachment;
+    size_t                                  downloadLimit = defaultDownloadLimit;
     prim::Fn<void(Result)>                  done;
     std::shared_ptr<DraftTarget>            slot; // holds the composer through read-back and delivery
     std::shared_ptr<const CatalogDirectory> directory;
@@ -183,7 +184,8 @@ void startDownload(const SessionRef &session, int left, const ExchangeRef &state
             state->result = std::move(response);
             state->finish({});
         },
-        state->binary ? session->openAttachment : OpenAttachment{}
+        state->binary ? session->openAttachment : OpenAttachment{},
+        session->downloadLimit
     );
 }
 
@@ -195,7 +197,12 @@ Result download(const SessionRef &session, const std::string &fileId, int timeou
     const auto state = std::make_shared<Exchange>();
     state->subject   = fileId;
     state->binary    = binary;
-    const Wait wait  = onAccount(session, std::clamp(timeoutMs, 1, 15000), state, startDownload);
+    const Wait wait  = onAccount(
+        session,
+        std::clamp(timeoutMs, 1, binary ? spoolDownloadMs : inlineDownloadMs),
+        state,
+        startDownload
+    );
     if (wait == Finished && state->error.empty())
         return std::move(state->result);
     return error(wait == TimedOut ? 15 : 16, "file_read_unavailable");
@@ -257,7 +264,8 @@ void runLive(
     prim::Fn<void(Result)>      done,
     prim::Fn<bool()>            requestActive,
     prim::Fn<bool(json::Value)> fileAllowed,
-    OpenAttachment              openAttachment
+    OpenAttachment              openAttachment,
+    size_t                      downloadLimit
 ) {
     using detail::flag;
     using detail::text;
@@ -307,6 +315,7 @@ void runLive(
                                flag(request, "include_messages"));
     session->fileAllowed    = std::move(fileAllowed);
     session->openAttachment = std::move(openAttachment);
+    session->downloadLimit  = downloadLimit;
     session->args           = json::write(request);
     session->done           = std::move(done);
     model::runInBackground(

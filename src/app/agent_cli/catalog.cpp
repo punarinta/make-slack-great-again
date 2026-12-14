@@ -1413,7 +1413,8 @@ int run(Ctx &c) {
         if (!c.access.downloadFile)
             return c.fail(16, "file_download_unavailable");
         const bool     binary = flag(r, "binary");
-        auto           result = c.access.downloadFile(file, 15000, binary);
+        auto           result =
+            c.access.downloadFile(file, binary ? spoolDownloadMs : inlineDownloadMs, binary);
         json::Document returned;
         const bool     parsed = returned.parse(result.json, nullptr);
         const V        answer = returned.root();
@@ -1694,8 +1695,6 @@ Result executeCatalog(
 
 namespace {
 
-constexpr size_t fileLimit = 5u * 1024 * 1024;
-
 bool fileLocation(S url, S expectedId) {
     constexpr S prefix = "https://files.slack.com/files-pri/";
     if (!url.starts_with(prefix) || !plain(url, 4096) || url.find('#') != S::npos)
@@ -1804,9 +1803,11 @@ void fetchCatalogFile(
     const CatalogFetch    &fetch,
     prim::Fn<bool()>       fileAllowed,
     prim::Fn<void(Result)> done,
-    OpenAttachment         openAttachment
+    OpenAttachment         openAttachment,
+    size_t                 limit
 ) {
-    const auto  size = file["size"];
+    const auto  size    = file["size"];
+    const auto  ceiling = openAttachment ? maxDownloadLimit : inlineDownloadLimit;
     const S     url  = file["url_private_download"].str(text(file, "url_private"));
     int         code = 16;
     const char *why  = nullptr;
@@ -1815,8 +1816,10 @@ void fetchCatalogFile(
     else if (!fileAllowed || !fileAllowed()) {
         code = 30;
         why  = "local_file_permission_required";
-    } else if (!size.isInt() || size.integer() < 0 || size.integer() > int64_t(fileLimit))
+    } else if (!size.isInt() || size.integer() < 0 || size.integer() > int64_t(ceiling))
         why = "file_size_unavailable_or_too_large";
+    else if (size.integer() > int64_t(std::min(limit, ceiling)))
+        why = "file_exceeds_download_limit";
     else if (!fileLocation(url, id) || flag(file, "is_external"))
         why = "unrecognized_private_file_location";
     else if (timeoutMs <= 0) {
@@ -1840,7 +1843,7 @@ void fetchCatalogFile(
     sink->done         = std::move(done);
     net::Request req;
     req.url          = url;
-    req.timeoutMs    = std::min(15000, timeoutMs);
+    req.timeoutMs    = std::min(openAttachment ? spoolDownloadMs : inlineDownloadMs, timeoutMs);
     req.maxRedirects = 0;
     req.handler      = sink;
     fetch(std::move(req), [sink](net::Response response) {
@@ -1861,6 +1864,7 @@ struct Download {
     prim::Fn<bool(json::Value)>      fileAllowed;
     prim::Fn<void(Result)>           done;
     OpenAttachment                   openAttachment;
+    size_t                           limit = defaultDownloadLimit;
     json::Document                   metadata; // the answer of files.info
 
     bool current() const { return *alive && active(); }
@@ -1879,7 +1883,8 @@ void startCatalogDownload(
     prim::Fn<bool()>            active,
     prim::Fn<bool(json::Value)> fileAllowed,
     prim::Fn<void(Result)>      done,
-    OpenAttachment              openAttachment
+    OpenAttachment              openAttachment,
+    size_t                      limit
 ) {
     int         code = 15;
     const char *why  = nullptr;
@@ -1898,12 +1903,14 @@ void startCatalogDownload(
     auto job            = std::make_shared<Download>();
     job->backend        = &backend;
     job->alive          = backend.alive();
-    job->until          = base::monotonicMs() + std::min(15000, timeoutMs);
+    job->until          = base::monotonicMs() +
+                          std::min(openAttachment ? spoolDownloadMs : inlineDownloadMs, timeoutMs);
     job->fileId         = std::move(fileId);
     job->active         = std::move(active);
     job->fileAllowed    = std::move(fileAllowed);
     job->done           = std::move(done);
     job->openAttachment = std::move(openAttachment);
+    job->limit          = limit;
     std::string form;
     addForm(form, "file", job->fileId);
     backend.apiOnce(
@@ -1930,7 +1937,8 @@ void startCatalogDownload(
                     return job->current() && job->fileAllowed(job->metadata.root()["file"]);
                 },
                 [job](Result result) { job->finish(std::move(result)); },
-                std::move(job->openAttachment)
+                std::move(job->openAttachment),
+                job->limit
             );
         }
     );

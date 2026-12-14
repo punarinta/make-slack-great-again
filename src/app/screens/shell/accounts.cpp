@@ -210,7 +210,8 @@ void Accounts::dispatchAgentRequest(
                 [active, config, data](json::Value metadata) {
                     return active() && agent_cli::permittedFile(config, data, metadata);
                 },
-                [file] { return file ? file->openAttachment() : nullptr; }
+                [file] { return file ? file->openAttachment() : nullptr; },
+                agent_cli::downloadLimit(config, data)
             );
             return;
         }

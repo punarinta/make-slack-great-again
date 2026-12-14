@@ -29,6 +29,16 @@ public:
 };
 using OpenAttachment = prim::Fn<std::shared_ptr<AttachmentSpool>()>;
 
+// Attachment size bounds. A base64 answer is held in memory and travels in the
+// JSON reply, so it never exceeds the inline limit. A spooled download streams
+// to a private file; the user's grants file may raise its limit (default 5 MiB)
+// up to the HTTP layer's 64 MiB body limit. Spooled downloads get longer to arrive.
+constexpr size_t inlineDownloadLimit  = 5u * 1024 * 1024;
+constexpr size_t defaultDownloadLimit = 5u * 1024 * 1024;
+constexpr size_t maxDownloadLimit     = 64u * 1024 * 1024;
+constexpr int    inlineDownloadMs     = 15000;
+constexpr int    spoolDownloadMs      = 90000;
+
 struct CatalogDirectory;
 struct CatalogAccess {
     std::shared_ptr<const CatalogDirectory> directory;
@@ -72,7 +82,8 @@ void fetchCatalogFile(
     const CatalogFetch    &fetch,
     prim::Fn<bool()>       fileAllowed,
     prim::Fn<void(Result)> done,
-    OpenAttachment         openAttachment = {}
+    OpenAttachment         openAttachment = {},
+    size_t                 limit          = defaultDownloadLimit
 );
 
 // The app resolves the ID and performs the bounded download on its own UI loop.
@@ -83,7 +94,8 @@ void startCatalogDownload(
     prim::Fn<bool()>            requestActive,
     prim::Fn<bool(json::Value)> fileAllowed,
     prim::Fn<void(Result)>      done,
-    OpenAttachment              openAttachment = {}
+    OpenAttachment              openAttachment = {},
+    size_t                      limit          = defaultDownloadLimit
 );
 
 } // namespace agent_cli

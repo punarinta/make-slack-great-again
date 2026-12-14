@@ -74,7 +74,13 @@ To opt in all workspaces to attachment reads, use the following configuration. A
 {"v":1,"workspaces":{"*":{"files download":true}}}
 ```
 
-A workspace can also set `enabled_actions` to an array of permitted live actions. Inspect its effective actions and grants with `msga-slack capabilities --workspace T0123`. The CLI's help also lists commands that an operator can enable. Unix file ownership continues to govern locally cached data.
+Downloads are limited to 5 MiB by default. To allow larger attachments, set `download_limit_mib` to a whole number from 1 to 64 in a workspace, or under `"*"` for every workspace. A workspace value takes precedence. The limit applies to downloads saved to a file. A base64 response (`--output -`) is always limited to 5 MiB. A value outside that range uses the default. A file over the limit is refused with `file_exceeds_download_limit`. Spooled downloads may take up to 90 seconds.
+
+```json
+{"v":1,"workspaces":{"*":{"files download":true,"download_limit_mib":64}}}
+```
+
+A workspace can also set `enabled_actions` to an array of permitted live actions. Inspect its effective actions, grants and download limit with `msga-slack capabilities --workspace T0123`. The CLI's help also lists commands that an operator can enable. Unix file ownership continues to govern locally cached data.
 
 ### Read an attached document
 
@@ -83,7 +89,7 @@ msga-slack read 'https://example.slack.com/archives/C0456/p1700000000123456' --l
 msga-slack files download --workspace T0123 --file-id F0789 --out ./notes.md
 ```
 
-Use the file ID from the row whose `ts` equals `target_ts`. Each message lists its attached files and available names, titles, MIME types and sizes. Forwarded files retain their Slack file IDs. This works even when the message body is empty or several files have the same name. The download writes a new owner-only file on the calling computer and reports its path and byte count. Without `--out` the file goes to a new owner-only directory under `agent-cli/downloads` in MSGA's cache, named by its file ID and extension, and is removed by a later download once it is a day old. The 5 MiB limit applies to decoded bytes. `--output -` explicitly requests a base64 JSON response.
+Use the file ID from the row whose `ts` equals `target_ts`. Each message lists its attached files and available names, titles, MIME types and sizes. Forwarded files retain their Slack file IDs. This works even when the message body is empty or several files have the same name. The download writes a new owner-only file on the calling computer and reports its path and byte count. Without `--out` the file goes to a new owner-only directory under `agent-cli/downloads` in MSGA's cache, named by its file ID and extension, and is removed by a later download once it is a day old. The size limit (`download_limit_mib`, 5 MiB by default) applies to decoded bytes. `--output -` explicitly requests a base64 JSON response, which is limited to 5 MiB.
 
 ## Commands
 
@@ -111,7 +117,7 @@ Other live commands cover the workspace directory and day-to-day Slack actions. 
 | `directory channels`, `directory users` | Export the whole directory, including remaining pages. Add `--format csv` for CSV or `--limit N` for a single page. |
 | `search --live 'query'`, `unreads` | Use Slack search operators such as `from:` and `after:`, or list unread conversations and mentions. `search --since 30d` (or a date; `d`, `w`, `m` = 30 days, `y` = 365 days) starts on that day like `read --since`: it is sent as `after:` the day before. |
 | `saved list`, `saved update`, `saved clear-completed` | Inspect saved items, change completion or due dates, or clear completed items. |
-| `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB. |
+| `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB unless the grants file sets `download_limit_mib` (up to 64). |
 | `reaction add/remove`, `channel mark/join/leave` | Change a reaction, read position, or your channel membership. |
 | `groups list/mine/join/leave/create/update/members` | Inspect user groups and manage group definitions or membership. |
 

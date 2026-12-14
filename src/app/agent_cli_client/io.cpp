@@ -346,7 +346,7 @@ Reply saveLegacyDownload(json::Value result, const Command &command, Deadline un
         return error(16, "invalid-file-response");
     const auto end  = encoded.find('=');
     const auto data = encoded.substr(0, end);
-    if (encoded.size() % 4 || encoded.size() > (size_t(maxAttachment) + 2) / 3 * 4 ||
+    if (encoded.size() % 4 || encoded.size() > (size_t(maxInlineFile) + 2) / 3 * 4 ||
         (end != std::string_view::npos &&
          (encoded.size() - end > 2 ||
           encoded.substr(end).find_first_not_of('=') != std::string_view::npos)) ||
@@ -358,7 +358,7 @@ Reply saveLegacyDownload(json::Value result, const Command &command, Deadline un
     std::string bytes;
     if (!crypto::base64Decode(encoded, &bytes))
         return error(16, "invalid-file-contents");
-    if (bytes.size() > size_t(maxAttachment))
+    if (bytes.size() > size_t(maxInlineFile))
         return error(16, "file-too-large");
     if (result["size"].exists() &&
         (!result["size"].isInt() || result["size"].exactInteger() != int64_t(bytes.size())))

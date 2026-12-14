@@ -36,5 +36,8 @@ std::shared_ptr<Request> takeRequest(const std::string &cacheDir, std::string_vi
 bool permitted(const std::string &configDir, json::Value request);
 // Check verified files.info metadata for a download before releasing its bytes.
 bool permittedFile(const std::string &configDir, json::Value request, json::Value file);
+// The user's attachment size limit for the request's workspace, in bytes:
+// "download_limit_mib" there or under "*", 1 to 64; otherwise 5 MiB.
+size_t downloadLimit(const std::string &configDir, json::Value request);
 
 } // namespace agent_cli

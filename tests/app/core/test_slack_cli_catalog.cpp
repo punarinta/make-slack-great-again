@@ -463,3 +463,64 @@ TEST("catalog: a cached file-only unread has a usable handle and no private medi
     CHECK(snippets.find("hidden.private.invalid") == std::string::npos);
     CHECK(agent_cli::snapshotUnreads(store, false).find("fixture.txt") == std::string::npos);
 }
+
+TEST("catalog: the grants limit bounds spooled downloads; base64 stays at 5 MiB") {
+    struct Sink final : agent_cli::AttachmentSpool {
+        size_t bytes = 0;
+        bool   write(const char *, size_t count) override { return bytes += count, true; }
+        bool   commit() override { return true; }
+    };
+    const auto metadata = [](size_t size) -> std::shared_ptr<json::Document> {
+        auto doc = std::make_shared<json::Document>();
+        CHECK(doc->parse(
+            R"({"id":"F1","name":"big.zip","mimetype":"application/zip","url_private_download":"https://files.slack.com/files-pri/T1-F1/download/big.zip","size":)" +
+            std::to_string(size) + "}"
+        ));
+        return doc;
+    };
+    int        gets = 0, timeout = 0;
+    const auto download = [&](json::Value file, bool spooled, size_t limit) {
+        Result result{-1, {}};
+        agent_cli::fetchCatalogFile(
+            file,
+            "F1",
+            600000,
+            [&](net::Request req, auto reply) {
+                ++gets;
+                timeout                = req.timeoutMs;
+                const size_t      size = size_t(file["size"].integer());
+                const std::string block(64 * 1024, 'x');
+                for (size_t sent = 0; sent < size; sent += block.size())
+                    CHECK(req.handler->body(block.data(), std::min(block.size(), size - sent)));
+                net::Response response;
+                response.status = 200;
+                reply(std::move(response));
+            },
+            [] { return true; },
+            [&](Result r) { result = std::move(r); },
+            spooled ? agent_cli::OpenAttachment([] { return std::make_shared<Sink>(); })
+                    : agent_cli::OpenAttachment{},
+            limit
+        );
+        return result;
+    };
+    constexpr size_t mib  = 1024 * 1024;
+    const auto       six  = metadata(6 * mib);
+    const auto       code = [](const Result &r, std::string_view why) {
+        return r.code == 16 && r.json.find(why) != std::string::npos;
+    };
+    // The default limit refuses 6 MiB before any request, spooled or not.
+    CHECK(code(
+        download(six->root(), true, agent_cli::defaultDownloadLimit), "file_exceeds_download_limit"
+    ));
+    CHECK(code(download(six->root(), false, 64 * mib), "file_size_unavailable_or_too_large"));
+    CHECK(gets == 0);
+    // A raised limit lets the spooled download through, with the longer deadline.
+    const auto spooled = download(six->root(), true, 8 * mib);
+    CHECK(spooled.code == 0 && spooled.json.find(R"("transfer":"spool")") != std::string::npos);
+    CHECK(gets == 1 && timeout == agent_cli::spoolDownloadMs);
+    // No grant goes past the HTTP layer's body limit.
+    const auto huge = metadata(agent_cli::maxDownloadLimit + 1);
+    CHECK(code(download(huge->root(), true, SIZE_MAX), "file_size_unavailable_or_too_large"));
+    CHECK(gets == 1);
+}

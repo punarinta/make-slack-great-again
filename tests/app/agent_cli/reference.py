@@ -24,7 +24,8 @@ ROOM = re.compile(r"[CDG][A-Z0-9]+")
 USER = re.compile(r"[UW][A-Z0-9]+")
 TS = re.compile(r"[0-9]{9,11}\.[0-9]{6}")
 KINDS = ("channel", "private", "dm", "group")
-MAX_ATTACHMENT = 5 * 1024 * 1024
+MAX_ATTACHMENT = 64 * 1024 * 1024  # spooled; grants set the limit
+MAX_INLINE_FILE = 5 * 1024 * 1024  # a base64 reply
 MAX_BODY = 4 * 12000 + 1024
 ACTIVITY = {
     f"{kind}_{event}"
@@ -149,6 +150,13 @@ def capabilities(team):
         row = {"action": action}
         if action in guarded:
             row["grant"] = grant
+        if action == "files download":
+            limit = workspace.get(
+                "download_limit_mib",
+                rules["workspaces"].get("*", {}).get("download_limit_mib"),
+            )
+            valid = type(limit) is int and 1 <= limit <= MAX_ATTACHMENT >> 20
+            row["download_limit_mib"] = limit if valid else 5
         result.append(row)
     return {"workspace": team, "actions": result}
 
@@ -1369,7 +1377,7 @@ def save_download(result, output):
         binary = base64.b64decode(result.pop("data_base64"), validate=True)
     except (KeyError, ValueError, TypeError):
         raise Failure(16, "invalid-file-contents") from None
-    if len(binary) > MAX_ATTACHMENT:
+    if len(binary) > MAX_INLINE_FILE:
         raise Failure(16, "file-too-large")
     if "size" in result and (
         type(result["size"]) is not int or result["size"] != len(binary)

@@ -675,6 +675,15 @@ std::optional<Reply> capabilities(const Args &args) {
             else
                 w.value(false);
         }
+        if (action == "files download") {
+            // The desktop applies the same rule (agent_cli::downloadLimit).
+            auto limit = workspace["download_limit_mib"];
+            if (!limit.exists())
+                limit = rules.root()["workspaces"]["*"]["download_limit_mib"];
+            const bool valid = limit.isInt() && limit.exactInteger() >= 1 &&
+                               limit.exactInteger() <= maxAttachment / (1024 * 1024);
+            w.key("download_limit_mib").value(valid ? limit.exactInteger() : int64_t(5));
+        }
         w.endObject();
     }
     return Reply(0, w.endArray().endObject().take());

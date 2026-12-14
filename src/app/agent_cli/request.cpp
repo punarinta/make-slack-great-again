@@ -387,4 +387,19 @@ bool permittedFile(const std::string &configDir, json::Value request, json::Valu
         specific.exists() ? specific : rules.root()["workspaces"]["*"]["files download"];
     return scopeAllowed(rule, id, file);
 }
+
+size_t downloadLimit(const std::string &configDir, json::Value request) {
+    json::Document rules;
+    if (!readRules(configDir, rules))
+        return defaultDownloadLimit;
+    const auto workspaces = rules.root()["workspaces"];
+    auto       value      = workspaces[text(request, "workspace")]["download_limit_mib"];
+    if (!value.exists())
+        value = workspaces["*"]["download_limit_mib"];
+    constexpr int64_t mib = 1024 * 1024;
+    if (!value.isInt() || value.exactInteger() < 1 ||
+        value.exactInteger() > int64_t(maxDownloadLimit) / mib)
+        return defaultDownloadLimit;
+    return size_t(value.exactInteger() * mib);
+}
 } // namespace agent_cli
