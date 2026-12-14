@@ -124,10 +124,11 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     style().spacing(12);
     auto *head = add<View>();
     head->style().spacing(2);
-    View       *nameRow  = cardHeader(head, ctx.store(), _item.conv, [this] {
+    View *nameRow        = cardHeader(head, ctx.store(), _item.conv, [this] {
         if (_page.onOpenChannel)
-            _page.onOpenChannel(_item.conv);
+            _page.onOpenChannel(_item.conv, _item.root.ts);
     });
+    _channelLink         = nameRow->child(1); // the name (after its glyph)
     // Beside it, smaller: the thread itself, as "Show N more replies" opens
     // it (the channel at the root, the thread in the side panel).
     auto       *openLink = nameRow->add<TextLink>(tr("Open thread"), Font::Small, C::Link, false);

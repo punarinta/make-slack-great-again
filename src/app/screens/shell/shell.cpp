@@ -2546,20 +2546,30 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    _threadsPage->onOpenThread = [this](ConvRef c, Ts root, Ts message) {
+    // The channel behind a card's thread or name at the thread's root,
+    // centred and flashed (one page of history further at most: an older
+    // root leaves it where it opened).
+    const auto toRoot = [this](ConvRef c, Ts root) {
+#ifdef MSGA_HAVE_MESSAGES
+        if (_current == c)
+            static_cast<screens::MessageList *>(_messages)->jumpTo(root, [] {});
+#else
+        (void)c, (void)root;
+#endif
+    };
+    _threadsPage->onOpenThread = [this, toRoot](ConvRef c, Ts root, Ts message) {
         if (message)
             jumpToMessage(c, message, root);
         else
             openThread(c, root);
-#ifdef MSGA_HAVE_MESSAGES
-        // The channel behind the panel at the thread's root (one page of
-        // history further at most: an older root leaves it where it opened).
-        if (_current == c)
-            static_cast<screens::MessageList *>(_messages)->jumpTo(root, [] {});
-#endif
+        toRoot(c, root);
     };
-    _threadsPage->onOpenChannel = [this](ConvRef c) { open(c); };
-    _sidebar->onThreads         = [this] { showPage(Page::Threads); };
+    // The channel's name: the channel alone, at the thread (as Slack does).
+    _threadsPage->onOpenChannel = [this, toRoot](ConvRef c, Ts root) {
+        open(c);
+        toRoot(c, root);
+    };
+    _sidebar->onThreads = [this] { showPage(Page::Threads); };
 }
 
 // ── The Activity page ───────────────────────────────────────────────────────

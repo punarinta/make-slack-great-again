@@ -3741,10 +3741,27 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     CHECK(!h.sh->threadOpen());
     waitForThreads(page);
     REQUIRE(page.cardCount() > 0);
-    page.onOpenChannel(conv);
+    const Ts   root      = page.card(0).root();
+    auto      &list      = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    // The thread's root on screen in the channel list.
+    const auto rootShown = [&] {
+        for (int i = 0; i < 40; ++i)
+            app().pump(5);
+        // Its message row (the day divider above it carries the same ts).
+        for (size_t i = 0; i < list.items().size(); ++i)
+            if (list.items()[i].ts == root &&
+                list.items()[i].kind == screens::MessageList::ItemKind::Message)
+                return list.list().firstVisible() <= int(i) && int(i) <= list.list().lastVisible();
+        return false;
+    };
+    // The channel's name: the channel alone, scrolled to the thread.
+    auto *name = static_cast<ui::Clickable *>(page.card(0).channelLink());
+    REQUIRE(name != nullptr);
+    name->activate();
     CHECK(h.sh->current() == conv);
     CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
-    CHECK(!h.sh->threadOpen()); // the channel alone
+    CHECK(!h.sh->threadOpen());
+    CHECK(rootShown());
     // "Open thread" beside the name: the thread in its channel.
     h.sh->showPage(shell::Shell::Page::Threads);
     waitForThreads(page);
@@ -3752,21 +3769,10 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     auto *open = static_cast<ui::Clickable *>(page.card(0).openThreadLink());
     REQUIRE(open != nullptr);
     CHECK(open->visible());
-    const Ts root = page.card(0).root();
     open->activate();
     CHECK(h.sh->current() == conv);
     CHECK(h.sh->threadOpen());
-    // The channel behind the panel scrolled to the thread's root.
-    auto &list = *static_cast<screens::MessageList *>(h.sh->messagesView());
-    for (int i = 0; i < 40; ++i)
-        app().pump(5);
-    int at = -1;
-    for (size_t i = 0; i < list.items().size(); ++i)
-        if (list.items()[i].ts == root)
-            at = int(i);
-    REQUIRE(at >= 0);
-    CHECK(list.list().firstVisible() <= at);
-    CHECK(at <= list.list().lastVisible());
+    CHECK(rootShown()); // the channel behind the panel too
 }
 
 TEST("threads page: participants, and a feed that can't be loaded") {
