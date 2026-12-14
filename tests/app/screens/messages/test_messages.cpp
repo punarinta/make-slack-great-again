@@ -4592,6 +4592,18 @@ TEST("blocks: mentions of me, @here/@channel and my user group are the yellow ch
     CHECK(bg("@ops") == other);
 }
 
+TEST("blocks: my mention keywords take the own-mention tint, not in code") {
+    Env e(false);
+    addConv(e.store, {});
+    e.store.setMentionKeywords({"bed"}, {});
+    const text::AttributedText t = richText(e.ctx, "back to bed, not bedroom `bed`", {});
+    std::vector<std::string>   tinted;
+    for (const text::Span &sp : t.spans)
+        if (sp.style.background == ui::themed(ui::C::MentionSelfBg))
+            tinted.emplace_back(std::string_view(t.text).substr(sp.start, sp.end - sp.start));
+    CHECK(tinted == std::vector<std::string>{"bed"}); // the word; not bedroom, not the code
+}
+
 TEST("blocks: a table, a canvas card and a selection as rendered (MSGA_TEST_DUMP)") {
     struct CanvasBackend : DownloadingBackend {
         using DownloadingBackend::DownloadingBackend;

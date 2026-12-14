@@ -261,9 +261,20 @@ public:
     // unread is recounted from there). Fires Meta.
     void                     markUnread(ConvRef c, Ts ts);
     // True if mrkdwn `text` mentions the signed-in user: <@me>, <!here>,
-    // <!channel>, <!everyone>, or a <!subteam^S…> group listed in myGroups.
+    // <!channel>, <!everyone>, a <!subteam^S…> group listed in myGroups, or
+    // one of my mention keywords (setMentionKeywords).
     bool                     mentionsMe(std::string_view text) const;
     std::vector<std::string> myGroups; // user-group ids "me" belongs to
+    // Words that mention me without an @ (Mattermost's mention keys — my
+    // username, first name, words of my own — or Slack's "My keywords"):
+    // whole words, `anyCase` ones in any case, `exactCase` ones as written
+    // (Mattermost's first name). Fires Users (messages repaint).
+    void setMentionKeywords(std::vector<std::string> anyCase, std::vector<std::string> exactCase);
+    // Where those words stand in `text` ([start, end) byte offsets, in
+    // order; none overlap): what the message text highlights.
+    void
+    mentionKeywordSpans(std::string_view text, std::vector<std::pair<size_t, size_t>> &out) const;
+    bool hasMentionKeywords() const { return !_keysAnyCase.empty() || !_keysExact.empty(); }
     // Every user group of the workspace (a <!subteam^S…>
     // mention shows "@handle"); setUsergroups also derives myGroups. Fires
     // Users (mentions repaint).
@@ -514,8 +525,9 @@ private:
     const Message                               *_arrived              = nullptr;
     int                                          _unreadThreads        = 0;
     int                                          _unreadThreadMentions = 0;
-    int                                          _unreadActivity       = 0;
-    bool                                         _realNames            = true;
+    std::vector<std::string>                     _keysAnyCase, _keysExact; // setMentionKeywords
+    int                                          _unreadActivity = 0;
+    bool                                         _realNames      = true;
 
     std::unordered_map<std::string, AiTranscript> _aiTranscripts;
 

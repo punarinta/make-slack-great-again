@@ -3631,6 +3631,33 @@ void waitForThreads(shell::ThreadsPage &page) {
 
 } // namespace
 
+TEST("threads page: a mention in a thread lights the Threads entry, with its count") {
+    // Mattermost can count a mention in a followed thread while it counts
+    // no unread thread: the rail's red dot must still point somewhere.
+    Harness h;
+    REQUIRE(h.backend.capabilities().threadsView);
+    using Nav = shell::Sidebar::Nav;
+    h.store.setUnreadThreads(0);
+    h.store.setUnreadThreadMentions(0);
+    pump();
+    CHECK_FALSE(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
+    h.store.setUnreadThreadMentions(2);
+    pump();
+    CHECK(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 2);
+    // Read: dark again, no count.
+    h.store.setUnreadThreadMentions(0);
+    pump();
+    CHECK_FALSE(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
+    // Unread replies alone: lit, no count.
+    h.store.setUnreadThreads(1);
+    pump();
+    CHECK(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
+}
+
 TEST("threads page: the sidebar entry opens the followed threads, newest first") {
     Harness h;
     REQUIRE(h.backend.capabilities().threadsView);

@@ -513,6 +513,37 @@ TEST("store: mentionsMe matches Slack's rule") {
     CHECK_FALSE(f.s.mentionsMe("plain"));
 }
 
+TEST("store: mention keywords are whole words, in any case or as written") {
+    Fixture f;
+    CHECK_FALSE(f.s.mentionsMe("lead them back to bed"));
+    // Mattermost's: my username (any case), my first name (as written).
+    f.s.setMentionKeywords({"bed", " ", "Bed"}, {"Andrew"});
+    CHECK(f.s.mentionsMe("lead them back to bed"));
+    CHECK(f.s.mentionsMe("BED time"));
+    CHECK(f.s.mentionsMe("bed."));
+    CHECK(f.s.mentionsMe("(bed)"));
+    CHECK_FALSE(f.s.mentionsMe("bedroom")); // inside a longer word
+    CHECK_FALSE(f.s.mentionsMe("abed"));
+    CHECK_FALSE(f.s.mentionsMe("bed_time")); // '_' joins a word
+    CHECK_FALSE(f.s.mentionsMe(
+        "b\xC3\xA9"
+        "d bed\xC3\xA9"
+    )); // nor a non-ASCII letter
+    CHECK(f.s.mentionsMe("hi Andrew"));
+    CHECK_FALSE(f.s.mentionsMe("hi andrew")); // first name: as written
+    // Where they stand: the longest at each place, in order.
+    f.s.setMentionKeywords({"bed", "bed time"}, {});
+    std::vector<std::pair<size_t, size_t>> spans;
+    f.s.mentionKeywordSpans("bed time and bed", spans);
+    REQUIRE(spans.size() == 2);
+    CHECK((spans[0] == std::pair<size_t, size_t>{0, 8}));
+    CHECK((spans[1] == std::pair<size_t, size_t>{13, 16}));
+    // None: back to Slack's rule alone.
+    f.s.setMentionKeywords({}, {});
+    CHECK_FALSE(f.s.hasMentionKeywords());
+    CHECK_FALSE(f.s.mentionsMe("bed"));
+}
+
 TEST("store: thread replies update their root") {
     Fixture f;
     f.s.addPage(f.c, page({100}, f.mira));

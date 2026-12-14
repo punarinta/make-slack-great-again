@@ -1279,6 +1279,20 @@ void SlackBackend::Read::refreshVips() {
 // messaged yet still counts. A set: up to 300 VIPs against a Grid roster
 // of many thousands.
 void SlackBackend::Read::applyPrefs(const json::Value &prefs, uint64_t epoch) {
+    // My keywords (Preferences → Notifications → "My keywords"): words that
+    // mention me without an @, comma-separated, any case, a phrase allowed.
+    {
+        std::vector<std::string> words;
+        const std::string_view   all = prefs["highlight_words"].str();
+        size_t                   at  = 0;
+        while (at <= all.size()) {
+            const size_t comma = std::min(all.find(',', at), all.size());
+            if (const std::string_view w = str::trim(all.substr(at, comma - at)); !w.empty())
+                words.emplace_back(w);
+            at = comma + 1;
+        }
+        s.setMentionKeywords(std::move(words), {});
+    }
     const std::vector<std::string>       ids = mapjson::vipUsers(prefs);
     std::unordered_set<std::string_view> vips;
     for (const std::string &id : ids)

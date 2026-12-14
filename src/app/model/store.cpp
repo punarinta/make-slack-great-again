@@ -6,6 +6,7 @@
 #include "base/time.h"
 
 #include <algorithm>
+#include <cctype>
 #include <tuple>
 #include <charconv>
 #include <limits>
@@ -1441,6 +1442,72 @@ std::string Store::permalink(ConvRef c, Ts ts, Ts thread) const {
     return out;
 }
 
+namespace {
+
+// A keyword's edges: not inside a longer word (letters, digits, '_', and
+// any non-ASCII byte: a word in another script isn't cut up).
+bool wordByte(char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return std::isalnum(u) || c == '_' || u >= 0x80;
+}
+
+bool sameAscii(std::string_view a, std::string_view b, bool anyCase) {
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (anyCase ? std::tolower(static_cast<unsigned char>(a[i])) !=
+                          std::tolower(static_cast<unsigned char>(b[i]))
+                    : a[i] != b[i])
+            return false;
+    return true;
+}
+
+} // namespace
+
+void Store::setMentionKeywords(
+    std::vector<std::string> anyCase, std::vector<std::string> exactCase
+) {
+    const auto clean = [](std::vector<std::string> &v) {
+        for (std::string &w : v)
+            w = std::string(str::trim(w));
+        std::erase_if(v, [](const std::string &w) { return w.empty(); });
+        std::sort(v.begin(), v.end());
+        v.erase(std::unique(v.begin(), v.end()), v.end());
+    };
+    clean(anyCase);
+    clean(exactCase);
+    if (anyCase == _keysAnyCase && exactCase == _keysExact)
+        return;
+    _keysAnyCase = std::move(anyCase);
+    _keysExact   = std::move(exactCase);
+    // Any message's text may highlight differently: every row is drawn again.
+    ++_textRev;
+    textUnlisted();
+    usersChanged();
+}
+
+void Store::mentionKeywordSpans(
+    std::string_view text, std::vector<std::pair<size_t, size_t>> &out
+) const {
+    if (!hasMentionKeywords())
+        return;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (i > 0 && wordByte(text[i - 1]))
+            continue; // only at a word's start
+        size_t len = 0;
+        for (const auto *list : {&_keysAnyCase, &_keysExact})
+            for (const std::string &k : *list)
+                if (k.size() > len && i + k.size() <= text.size() &&
+                    sameAscii(text.substr(i, k.size()), k, list == &_keysAnyCase) &&
+                    (i + k.size() == text.size() || !wordByte(text[i + k.size()])))
+                    len = k.size(); // the longest one there
+        if (len) {
+            out.push_back({i, i + len});
+            i += len - 1;
+        }
+    }
+}
+
 bool Store::mentionsMe(std::string_view text) const {
     // A direct mention, a broadcast keyword,
     // or a user group I belong to — the one predicate every badge uses.
@@ -1464,9 +1531,13 @@ bool Store::mentionsMe(std::string_view text) const {
                 return true;
         }
     }
-    return text.find("<!here") != std::string_view::npos ||
-           text.find("<!channel") != std::string_view::npos ||
-           text.find("<!everyone") != std::string_view::npos;
+    if (text.find("<!here") != std::string_view::npos ||
+        text.find("<!channel") != std::string_view::npos ||
+        text.find("<!everyone") != std::string_view::npos)
+        return true;
+    std::vector<std::pair<size_t, size_t>> spans;
+    mentionKeywordSpans(text, spans);
+    return !spans.empty();
 }
 
 void Store::setTyping(ConvRef ref, UserRef u, Ts thread, bool on, int64_t sinceMs) {

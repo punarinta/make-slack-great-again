@@ -200,6 +200,9 @@ public:
     // conversation or a teammate clears it.
     void selectNav(Nav n);
     Nav  selectedNav() const { return _navSelected; }
+    // Tests: whether a nav entry (Threads, Activity) is lit, and its red count.
+    bool navUnread(Nav n) const;
+    int  navMentions(Nav n) const;
     bool threadsUnread() const;  // the Threads entry is bright (Store::unreadThreads)
     bool activityUnread() const; // the Activity entry is bright (Store::unreadActivity)
     // A click on a row's huddle pill (tests): false when it shows none.

@@ -307,10 +307,11 @@ constexpr const char *kKey = "mattermost:T1";
 void scriptBoot(
     const std::string &channels = {},
     const std::string &prefs    = "[]",
-    const std::string &emoji    = R"([{"id":"e1","name":"party"}])"
+    const std::string &emoji    = R"([{"id":"e1","name":"party"}])",
+    const std::string &me       = R"({"id":"U1","username":"me"})"
 ) {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
-    answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
+    answer("/api/v4/users/me", me);
     answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
     answer(
         "/api/v4/users/me/teams/T1/channels",
@@ -544,13 +545,37 @@ TEST("mattermost threads: the Threads page lists followed threads with their las
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
+TEST("mattermost: my mention keys and first name mention me without an @") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    // Mattermost's defaults: my username (and its @ form, a real mention
+    // already), plus my first name where turned on, and a word of my own.
+    scriptBoot(
+        {},
+        "[]",
+        R"([{"id":"e1","name":"party"}])",
+        R"({"id":"U1","username":"me","first_name":"Andrew",
+            "notify_props":{"mention_keys":"me,@me, deploy ","first_name":"true","channel":"true"}})"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    CHECK(e.store.hasMentionKeywords());
+    CHECK(e.store.mentionsMe("lead them back to me"));
+    CHECK(e.store.mentionsMe("Deploy is done"));
+    CHECK(e.store.mentionsMe("thanks Andrew"));
+    CHECK_FALSE(e.store.mentionsMe("thanks andrew")); // the first name as written
+    CHECK_FALSE(e.store.mentionsMe("meeting at 3"));
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
 TEST("mattermost threads: read marks and following go to the server") {
     if (!haveMmServer())
         return;
     cache::WorkspaceCache::remove(app(), kKey);
     scriptBoot();
     scriptThreads();
-    answer("/api/v4/users/me/teams/T1/threads/r1/read/1700000300000", "{}");
+    answer("/api/v4/users/me/teams/T1/threads/r1/read/1700000300001", "{}");
     answer("/api/v4/users/me/teams/T1/threads/r1/following", "{}");
     MmEnv e;
     REQUIRE(e.connect());
@@ -560,11 +585,13 @@ TEST("mattermost threads: read marks and following go to the server") {
     const model::Ts      root = page.threads[0].root.ts;
     const model::Ts      last = page.threads[0].latestReplies.back().ts;
 
-    // Read up to the last reply: one mark, in ms; the same mark again is not sent.
+    // Read up to the last reply: one mark, in ms, just past it (the server
+    // counts a mention at the mark itself as unread); the same mark again is
+    // not sent.
     e.be->markThreadRead(c, root, last);
     e.be->markThreadRead(c, root, last);
     CHECK(pumpUntil([&] {
-        return requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1;
+        return requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300001") == 1;
     }));
 
     // Unfollowed at once here, then on the server.
@@ -575,7 +602,7 @@ TEST("mattermost threads: read marks and following go to the server") {
         return requests("DELETE", "/api/v4/users/me/teams/T1/threads/r1/following") == 1;
     }));
     CHECK(!e.be->threadFollowed(c, root));
-    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1);
+    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300001") == 1);
     cache::WorkspaceCache::remove(app(), kKey);
 }
 

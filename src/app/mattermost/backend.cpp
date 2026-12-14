@@ -934,6 +934,27 @@ struct Backend::Impl {
             });
     }
 
+    // The words that mention me without an @ (Settings → Notifications →
+    // Keywords that trigger notifications): mention_keys, comma-separated —
+    // my username among them by default, its "@name" form a real mention
+    // already — and, when first_name is on, my first name as written.
+    void applyMentionKeys(json::Value user) {
+        const json::Value        np = user["notify_props"];
+        std::vector<std::string> anyCase, exact;
+        const std::string_view   keys = np["mention_keys"].str();
+        size_t                   at   = 0;
+        while (at <= keys.size()) {
+            const size_t           comma = std::min(keys.find(',', at), keys.size());
+            const std::string_view k     = str::trim(keys.substr(at, comma - at));
+            if (!k.empty() && k.front() != '@')
+                anyCase.emplace_back(k);
+            at = comma + 1;
+        }
+        if (np["first_name"].str() == "true" && !user["first_name"].str().empty())
+            exact.emplace_back(user["first_name"].str());
+        store.setMentionKeywords(std::move(anyCase), std::move(exact));
+    }
+
     // ── Connect ─────────────────────────────────────────────────────────────
     void connect(Done done) {
         api("GET",
@@ -944,6 +965,7 @@ struct Backend::Impl {
                     return done ? done(false, err) : void();
                 const UserRef me = mergeUser(doc.root());
                 store.me         = me;
+                applyMentionKeys(doc.root());
                 loadWorkspace(done);
             });
     }
@@ -1555,10 +1577,15 @@ struct Backend::Impl {
                         return;
                     // Mentions in threads: not in the channels' counts
                     // (mention_count_root), so counted here.
-                    store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
-                    store.setUnreadThreadMentions(
-                        int(doc.root()["total_unread_mentions"].integer())
-                    );
+                    const int threads  = int(doc.root()["total_unread_threads"].integer());
+                    const int mentions = int(doc.root()["total_unread_mentions"].integer());
+                    if (threads != store.unreadThreads() ||
+                        mentions != store.unreadThreadMentions())
+                        LOG_INFO(
+                            "mattermost", "threads: %d unread, %d mentions", threads, mentions
+                        );
+                    store.setUnreadThreads(threads);
+                    store.setUnreadThreadMentions(mentions);
                 });
         });
     }
@@ -1572,6 +1599,15 @@ struct Backend::Impl {
             const std::string_view id   = data["thread_id"].str();
             const Ts               root = knownTs(id);
             const int64_t          at   = data["timestamp"].integer();
+            LOG_INFO(
+                "mattermost",
+                "thread %.*s read elsewhere to %lld (%lld unread, %lld mentions)",
+                int(id.size()),
+                id.data(),
+                (long long)at,
+                (long long)data["unread_replies"].integer(),
+                (long long)data["unread_mentions"].integer()
+            );
             // The server's mark, also one moved back ("Mark unread"
             // elsewhere): a later read here is sent again.
             if (!id.empty() && at > 0)
@@ -1722,16 +1758,36 @@ struct Backend::Impl {
             return;
         store.threadRead(conv, root, ts);
         const std::string &id = postId(root);
-        const int64_t      ms = ts / 1000;
-        if (!crtOn() || id.empty() || threadReadSent[id] >= ms)
+        // Just past the message read: the server counts a mention at the
+        // mark itself as still unread (replies there as read), so a mark at
+        // the last reply's own time left its mention on the badge for good.
+        // Mattermost's clients mark with the time now, always later.
+        const int64_t      ms = ts / 1000 + 1;
+        if (!crtOn() || id.empty())
             return;
+        if (threadReadSent[id] >= ms) {
+            LOG_INFO(
+                "mattermost",
+                "thread %s read to %lld: already sent (%lld)",
+                id.c_str(),
+                (long long)ms,
+                (long long)threadReadSent[id]
+            );
+            return;
+        }
         threadReadSent[id] = ms;
+        LOG_INFO("mattermost", "thread %s read to %lld", id.c_str(), (long long)ms);
         api("PUT",
             str::concat({threadPath(id), "/read/", str::number(ms)}),
             {},
-            [this](const json::Document &, const std::string &err) {
-                if (err.empty())
-                    refreshUnreadThreads();
+            [this, id = std::string(id)](const json::Document &, const std::string &err) {
+                if (!err.empty()) {
+                    // Not sent after all: a later look sends it again.
+                    LOG_WARN("mattermost", "thread %s read: %s", id.c_str(), err.c_str());
+                    threadReadSent.erase(id);
+                    return;
+                }
+                refreshUnreadThreads();
             });
     }
 
@@ -1928,6 +1984,8 @@ struct Backend::Impl {
                 viewedElsewhere(t.key(), t.integer());
         } else if (ev == "user_updated") {
             store.usersChanged(mergeUser(data["user"]));
+            if (data["user"]["id"].str() == meId()) // my notification settings may have changed
+                applyMentionKeys(data["user"]);
         } else if (ev == "preferences_changed" || ev == "preferences_deleted") {
             json::Document p;
             if (p.parse(std::string(data["preferences"].str()), nullptr)) {

@@ -86,6 +86,32 @@ struct Builder {
         return s;
     }
 
+    // Plain text, with my mention keywords (Store::setMentionKeywords) on
+    // the own-mention tint, as the services mark them; code stays as written.
+    void
+    appendPlain(text::AttributedText &t, std::string_view text, const text::Style &s, bool code) {
+        const Store &store = ctx.store;
+        if (code || !store.hasMentionKeywords()) {
+            t.append(text, s);
+            return;
+        }
+        spans.clear();
+        store.mentionKeywordSpans(text, spans);
+        size_t at = 0;
+        for (const auto &[a, b] : spans) {
+            if (a > at)
+                t.append(text.substr(at, a - at), s);
+            text::Style k = s;
+            k.color       = ui::themed(ui::C::MentionText);
+            k.background  = ui::themed(ui::C::MentionSelfBg);
+            t.append(text.substr(a, b - a), k);
+            at = b;
+        }
+        if (at < text.size())
+            t.append(text.substr(at), s);
+    }
+    std::vector<std::pair<size_t, size_t>> spans; // appendPlain's
+
     uint32_t target(Kind k, const std::string &data) {
         targets.push_back({k, data});
         return uint32_t(targets.size());
@@ -114,7 +140,7 @@ struct Builder {
                 s.background = ui::themed(ui::C::CodeBg);
             }
             if (run.entity < 0) {
-                t.append(slice, s);
+                appendPlain(t, slice, s, run.style & mrkdwn::StyleCode);
                 continue;
             }
             const mrkdwn::Entity  &e     = r.entities[size_t(run.entity)];
