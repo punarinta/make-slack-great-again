@@ -4,6 +4,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "gfx/icons_generated.h"
+#include "text/text.h"
 #include "app/screens/common/message_rules.h"
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/message_list.h"
@@ -123,14 +124,18 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     style().spacing(12);
     auto *head = add<View>();
     head->style().spacing(2);
-    View *nameRow  = cardHeader(head, ctx.store(), _item.conv, [this] {
+    View       *nameRow  = cardHeader(head, ctx.store(), _item.conv, [this] {
         if (_page.onOpenChannel)
             _page.onOpenChannel(_item.conv);
     });
     // Beside it, smaller: the thread itself, as "Show N more replies" opens
     // it (the channel at the root, the thread in the side panel).
-    auto *openLink = nameRow->add<TextLink>(tr("Open thread"), Font::Small, C::Link, false);
-    openLink->style().margins(6, 0, 0, 0);
+    auto       *openLink = nameRow->add<TextLink>(tr("Open thread"), Font::Small, C::Link, false);
+    // On the name's baseline: both at the row's foot, the smaller text
+    // raised by what its descent is short of the name's.
+    const float drop     = text::metrics(font(Font::BodyBold), 1).descent -
+                           text::metrics(font(Font::Small), 1).descent;
+    openLink->style().alignSelf(Align::End).margins(6, 0, 0, std::max(0.f, drop));
     openLink->onClick = [this] { openThread(); };
     _openLink         = openLink;
     auto *pill        = nameRow->add<Label>(tr("New"), Font::PlateName, C::AccentText);
