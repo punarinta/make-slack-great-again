@@ -3744,6 +3744,17 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     page.onOpenChannel(conv);
     CHECK(h.sh->current() == conv);
     CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
+    CHECK(!h.sh->threadOpen()); // the channel alone
+    // "Open thread" beside the name: the thread in its channel.
+    h.sh->showPage(shell::Shell::Page::Threads);
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    auto *open = static_cast<ui::Clickable *>(page.card(0).openThreadLink());
+    REQUIRE(open != nullptr);
+    CHECK(open->visible());
+    open->activate();
+    CHECK(h.sh->current() == conv);
+    CHECK(h.sh->threadOpen());
 }
 
 TEST("threads page: participants, and a feed that can't be loaded") {

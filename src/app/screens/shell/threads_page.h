@@ -1,6 +1,7 @@
 // The sidebar's "Threads" page (like the official client's Threads
 // view): every thread the user follows, newest activity first, as
-// cards — the channel name (a click opens it) over the participants and a
+// cards — the channel name (a click opens it) and a smaller "Open thread"
+// beside it over the participants and a
 // "New" pill, then in a bordered card the root, "Show N more replies", the
 // latest replies (a click on one opens the real thread) and an inline reply
 // box ("Reply in thread…" turns into a thread composer). Data comes from
@@ -104,6 +105,7 @@ public:
     // fixed; tests).
     ui::View      *rootList() const { return _rootList; }
     ui::View      *replyList() const { return _replies; }
+    ui::View      *openThreadLink() const { return _openLink; } // beside the channel name
 
     void showComposer();                    // "Reply in thread…"
     void openThread(model::Ts message = 0); // marks it read, then onOpenThread
@@ -117,10 +119,10 @@ private:
     ThreadsPage                   &_page;
     model::Backend::FollowedThread _item;
     model::Ts                      _latest = 0; // newest reply shown
-    ui::View                      *_body = nullptr, *_replies = nullptr, *_rootList = nullptr;
-    ui::View                      *_newPill  = nullptr;
-    ui::Button                    *_replyBtn = nullptr;
-    Composer                      *_composer = nullptr;
+    ui::View   *_body = nullptr, *_replies = nullptr, *_rootList = nullptr, *_openLink = nullptr;
+    ui::View   *_newPill  = nullptr;
+    ui::Button *_replyBtn = nullptr;
+    Composer   *_composer = nullptr;
 };
 
 } // namespace shell
