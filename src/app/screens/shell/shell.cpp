@@ -2305,6 +2305,10 @@ void Shell::applyPendingNav() {
 // navigate; a swipe that navigates flashes the arrow badge over the chat.
 bool Shell::navInput(const plat::Event &e) {
     using T = plat::EventType;
+    // A press in a Threads card reads it (as opening the thread did); the
+    // press goes on to whatever it is on.
+    if (e.type == T::PointerDown && _threadsPage && pageOpen(Page::Threads) && !topDialog())
+        _threadsPage->notePress({float(e.pos.x), float(e.pos.y)});
     if ((e.type == T::PointerDown || e.type == T::PointerUp) &&
         (e.button == plat::Button::Back || e.button == plat::Button::Forward)) {
         if (e.type == T::PointerDown)

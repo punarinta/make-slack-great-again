@@ -354,6 +354,17 @@ ThreadsPage::ThreadsPage(
     _more->onClick = [this] { showMore(); };
 }
 
+void ThreadsPage::notePress(ui::PointF windowPos) {
+    if (!visible() || !window())
+        return;
+    for (Card *c : _cards)
+        if (c->visible() && c->windowRect().contains(windowPos)) {
+            if (c->unread())
+                c->markRead();
+            return;
+        }
+}
+
 void ThreadsPage::onChange(const model::Change &ch) {
     // Hidden, nobody sees the cards, and showing the page again (open())
     // loads the list anew.

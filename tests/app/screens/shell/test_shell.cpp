@@ -3723,6 +3723,40 @@ TEST("threads page: a card draws its messages as the list does, Reply in thread 
 }
 #endif
 
+TEST("threads page: a press anywhere in an unread card reads it, the press going on") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    // Card 0's thread unread from its first reply, the page loaded again.
+    const ConvRef conv    = page.card(0).conv();
+    const Ts      root    = page.card(0).root();
+    const auto   *replies = h.store.replies(conv, root);
+    REQUIRE(replies && !replies->empty());
+    REQUIRE(h.backend.canMarkThreadUnread(conv, root));
+    h.backend.markThreadUnread(conv, root, replies->front().ts);
+    page.open();
+    waitForThreads(page);
+    shell::ThreadsPage::Card *card = nullptr;
+    for (size_t i = 0; i < page.cardCount(); ++i)
+        if (page.card(i).conv() == conv && page.card(i).root() == root)
+            card = &page.card(i);
+    REQUIRE(card != nullptr);
+    pump();
+    REQUIRE(card->unread());
+    CHECK(card->newPill()->visible());
+    // A press outside it: nothing.
+    page.notePress({-10, -10});
+    CHECK(card->unread());
+    // On its messages (here, in the middle of the card): read, the pill gone.
+    const ui::RectF r = card->windowRect();
+    page.notePress({r.x + r.w / 2, r.y + r.h / 2});
+    CHECK_FALSE(card->unread());
+    CHECK_FALSE(card->newPill()->visible());
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Threads)); // nothing opened
+}
+
 TEST("threads page: a message opens its thread; the channel name its channel") {
     Harness h;
     h.sh->showPage(shell::Shell::Page::Threads);

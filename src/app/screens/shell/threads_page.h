@@ -64,6 +64,10 @@ public:
     ui::Button *markAllButton() const { return _markAll; }
     // Cards the filter lets through (tests).
     size_t      shownCount() const;
+    // A press anywhere in the window (the shell's input filter, before any
+    // view): one inside an unread card reads that thread, whatever the
+    // press then does there (select text, open a preview, react…).
+    void        notePress(ui::PointF windowPos);
 
 private:
     void loadPage(std::string cursor);
