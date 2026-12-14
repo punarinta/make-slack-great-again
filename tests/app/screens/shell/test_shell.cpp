@@ -3692,6 +3692,37 @@ TEST("threads page: a card's reply box posts into the thread and the card follow
     CHECK(!card.unread());
 }
 
+#ifdef MSGA_HAVE_MESSAGES
+TEST("threads page: a card draws its messages as the list does, Reply in thread its reply box") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    shell::ThreadsPage::Card &card    = page.card(0);
+    // The root and the latest replies in fixed message lists (previews,
+    // reactions and the hover toolbar as in a conversation).
+    auto                     *root    = static_cast<screens::MessageList *>(card.rootList());
+    auto                     *replies = static_cast<screens::MessageList *>(card.replyList());
+    REQUIRE(root && replies);
+    CHECK(root->fixed());
+    CHECK(replies->fixed());
+    REQUIRE(root->items().size() == 1);
+    CHECK(root->items()[0].ts == card.root());
+    CHECK(root->message(card.root()) != nullptr);
+    CHECK(replies->items().size() == card.replyRows());
+    CHECK(root->list().viewFor(0) != nullptr); // drawn
+    CHECK(root->height() > 0);
+    // The toolbar's Reply in thread: the card's own reply box, not the panel.
+    REQUIRE(root->onReply);
+    root->onReply(card.conv(), card.root());
+    REQUIRE(card.composer());
+    CHECK(card.composer()->thread() == card.root());
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Threads));
+    CHECK(!h.sh->threadOpen());
+}
+#endif
+
 TEST("threads page: a message opens its thread; the channel name its channel") {
     Harness h;
     h.sh->showPage(shell::Shell::Page::Threads);

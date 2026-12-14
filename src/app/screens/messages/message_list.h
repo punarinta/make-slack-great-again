@@ -77,6 +77,16 @@ public:
     // Thread mode (the thread panel): the root, a "N replies" divider, the replies.
     void    showThread(ConvRef conv, Ts root);
     void    clear(); // shows nothing, stops observing
+    // Fixed (the Threads page's cards): these copies of `conv`'s messages,
+    // in order, drawn as the list draws messages (previews, reactions, the
+    // hover toolbar) at the height that fits them: no scrolling, history,
+    // day dividers, thread bars or read marking. A copy follows the Store's
+    // message while the Store has one, and the reactions made here.
+    void    showFixed(ConvRef conv, std::vector<model::Message> messages);
+    bool    fixed() const { return _fixedMode; }
+    // Adds or takes back my reaction (every place the list reacts from): a
+    // fixed copy the Store doesn't hold changes at once.
+    void    react(Ts ts, const std::string &name, bool add);
     ConvRef conversation() const { return _conv; }
     Ts      threadRoot() const { return _root; }
     bool    threadMode() const { return _root != 0; }
@@ -274,7 +284,9 @@ public:
 
     void      layout() override;
     bool      onEvent(ui::Event &e) override;
-    ui::SizeF measureContent(float, float) override { return {0, 0}; }
+    ui::SizeF measureContent(float availW, float) override {
+        return _fixedMode ? ui::SizeF{availW, _fitH} : ui::SizeF{0, 0};
+    }
 
 private:
     class Adapter;
@@ -345,61 +357,65 @@ private:
         int         state = 0; // 0 loading, 1 loaded, -1 failed
     };
 
-    Context                   &_ctx;
-    std::unique_ptr<Adapter>   _adapter;
-    ui::VirtualList           *_list    = nullptr;
-    ui::Label                 *_typing  = nullptr;
-    ListState                 *_state   = nullptr;
-    float                      _typingH = 22; // 0: no typing row (setTypingRow)
-    ui::View                  *_toolbar = nullptr, *_tbQuick = nullptr;
-    std::vector<std::string>   _quickNames;  // what _tbQuick's buttons are for
-    std::vector<std::string>   _quickImages; // and their pictures (Store::EmojiGlyph::image)
-    ui::Clickable             *_tbEmoji = nullptr, *_tbForward = nullptr, *_tbMore = nullptr;
-    class ActionButton        *_tbReply = nullptr, *_tbSave = nullptr, *_tbAgent = nullptr;
-    ui::View                  *_fileBar = nullptr, *_fileView = nullptr; // the hovered file
-    class ActionButton        *_fbReact = nullptr;
-    Ts                         _fileTs  = 0;
-    std::string                _filePath;
-    MessageRow                *_toolbarRow = nullptr;
-    std::vector<Item>          _items;
-    std::shared_ptr<char>      _alive; // guards timers and backend callbacks
-    ConvRef                    _conv = model::kNoConv;
-    Ts                         _root = 0, _markedTs = 0, _flashTs = 0, _jumpTs = 0;
-    prim::Fn<void()>           _jumpMissing;
-    uint32_t                   _observer  = 0;
-    plat::TimerId              _edgeTimer = 0, _flashTimer = 0, _usersTimer = 0;
+    Context                    &_ctx;
+    std::unique_ptr<Adapter>    _adapter;
+    ui::VirtualList            *_list    = nullptr;
+    ui::Label                  *_typing  = nullptr;
+    ListState                  *_state   = nullptr;
+    float                       _typingH = 22; // 0: no typing row (setTypingRow)
+    ui::View                   *_toolbar = nullptr, *_tbQuick = nullptr;
+    std::vector<std::string>    _quickNames;  // what _tbQuick's buttons are for
+    std::vector<std::string>    _quickImages; // and their pictures (Store::EmojiGlyph::image)
+    ui::Clickable              *_tbEmoji = nullptr, *_tbForward = nullptr, *_tbMore = nullptr;
+    class ActionButton         *_tbReply = nullptr, *_tbSave = nullptr, *_tbAgent = nullptr;
+    ui::View                   *_fileBar = nullptr, *_fileView = nullptr; // the hovered file
+    class ActionButton         *_fbReact = nullptr;
+    Ts                          _fileTs  = 0;
+    std::string                 _filePath;
+    MessageRow                 *_toolbarRow = nullptr;
+    std::vector<Item>           _items;
+    std::shared_ptr<char>       _alive; // guards timers and backend callbacks
+    ConvRef                     _conv = model::kNoConv;
+    Ts                          _root = 0, _markedTs = 0, _flashTs = 0, _jumpTs = 0;
+    prim::Fn<void()>            _jumpMissing;
+    uint32_t                    _observer  = 0;
+    plat::TimerId               _edgeTimer = 0, _flashTimer = 0, _usersTimer = 0;
     // The Store revisions the rows were last bound against (usersChanged).
-    const model::Store        *_seenStore   = nullptr;
-    uint64_t                   _seenProfile = 0, _seenText = 0;
-    int                        _rowBinds  = 0;
-    uint32_t                   _bodyEpoch = 0;
-    MessageRow                *_rows = nullptr; // every message row (live, kept, spare), linked
-    bool                       _loadingOlder = false, _loadingThread = false;
-    uint64_t                   _historyLoad = 0, _threadLoad = 0;
-    bool                       _refreshingThread = false;
-    State                      _workspaceState   = State::None;
+    const model::Store         *_seenStore   = nullptr;
+    uint64_t                    _seenProfile = 0, _seenText = 0;
+    int                         _rowBinds  = 0;
+    uint32_t                    _bodyEpoch = 0;
+    MessageRow                 *_rows = nullptr; // every message row (live, kept, spare), linked
+    bool                        _loadingOlder = false, _loadingThread = false;
+    uint64_t                    _historyLoad = 0, _threadLoad = 0;
+    bool                        _refreshingThread = false;
+    State                       _workspaceState   = State::None;
     // The hidden threads' roots as last drawn, at this Store local revision.
-    std::vector<Ts>            _hiddenRoots;
-    uint64_t                   _seenLocalRev = 0;
+    std::vector<Ts>             _hiddenRoots;
+    uint64_t                    _seenLocalRev = 0;
     // Selection.
-    TextPos                    _selAnchor, _selFocus;
-    bool                       _selDragging = false;
-    ui::PointF                 _selPointer;
-    plat::TimerId              _selScrollTimer = 0;
+    TextPos                     _selAnchor, _selFocus;
+    bool                        _selDragging = false;
+    ui::PointF                  _selPointer;
+    plat::TimerId               _selScrollTimer = 0;
     // Opening: where to land once the first page is laid out — the saved
     // position, else the first message after this read cursor (0: bottom).
-    std::vector<SavedAnchor>   _anchors;
-    SavedAnchor                _openAnchor;
-    Ts                         _openLastRead   = 0;
-    bool                       _openPending    = false;
-    bool                       _reading        = true;
+    std::vector<SavedAnchor>    _anchors;
+    SavedAnchor                 _openAnchor;
+    Ts                          _openLastRead   = 0;
+    bool                        _openPending    = false;
+    bool                        _reading        = true;
     // Inline threads, dismissed previews, folded images, expanded cards.
-    bool                       _threadsInline  = false;
-    Ts                         _openThreadRoot = 0;
+    bool                        _threadsInline  = false;
+    Ts                          _openThreadRoot = 0;
     // Not "_inline": a keyword to MSVC, and a macro (__inline) in mingw's CRT.
-    std::vector<Ts>            _inlineThreads;
-    std::vector<Key>           _dismissed, _folded, _expanded;
-    std::vector<CanvasPreview> _canvasPreviews;
+    std::vector<Ts>             _inlineThreads;
+    std::vector<Key>            _dismissed, _folded, _expanded;
+    std::vector<CanvasPreview>  _canvasPreviews;
+    // Fixed mode (showFixed): the copies shown, and the height they take.
+    std::vector<model::Message> _fixed;
+    bool                        _fixedMode = false;
+    float                       _fitH      = 0;
 };
 
 } // namespace screens

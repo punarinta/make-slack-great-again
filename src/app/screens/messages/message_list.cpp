@@ -796,7 +796,68 @@ MessageList::~MessageList() {
 }
 
 const model::Message *MessageList::message(Ts ts) const {
+    if (_fixedMode) {
+        for (const model::Message &m : _fixed)
+            if (m.ts == ts)
+                return &m;
+        return nullptr;
+    }
     return messageListLookup(_ctx.store(), _conv, _root, ts);
+}
+
+void MessageList::showFixed(ConvRef conv, std::vector<model::Message> messages) {
+    hideToolbar();
+    clearSelection();
+    _fixedMode = true;
+    _fixed     = std::move(messages);
+    _conv      = conv;
+    _root      = 0;
+    // Sized by its rows, inside a scrolling page: every row built and
+    // measured, nothing kept to the bottom, no typing line.
+    setLayoutBoundary(false);
+    _list->setStickToBottom(false);
+    _list->setBottomAligned(false);
+    _list->setOverscan(1e6f);
+    _list->setClickFocus(false);
+    _typingH = 0;
+    rebuild(false);
+    resetRows();
+    subscribe();
+    invalidateLayout();
+}
+
+void MessageList::react(Ts ts, const std::string &name, bool add) {
+    _ctx.backend().react(_conv, ts, name, add);
+    // A copy the Store holds follows its Update; one it doesn't, here.
+    if (!_fixedMode || _ctx.store().findMessage(_conv, ts))
+        return;
+    for (model::Message &m : _fixed) {
+        if (m.ts != ts)
+            continue;
+        const model::UserRef me = _ctx.store().me;
+        auto it = std::find_if(m.reactions.begin(), m.reactions.end(), [&](const auto &r) {
+            return r.name == name;
+        });
+        if (add && it == m.reactions.end()) {
+            model::Reaction r;
+            r.name  = name;
+            r.count = 1;
+            r.users = {me};
+            m.reactions.push_back(std::move(r));
+        } else if (add && std::find(it->users.begin(), it->users.end(), me) == it->users.end()) {
+            ++it->count;
+            it->users.push_back(me);
+        } else if (
+            !add && it != m.reactions.end() &&
+            std::find(it->users.begin(), it->users.end(), me) != it->users.end()
+        ) {
+            std::erase(it->users, me);
+            if (--it->count <= 0)
+                m.reactions.erase(it);
+        }
+        rowChanged(ts);
+        return;
+    }
 }
 
 void MessageList::subscribe() {
@@ -808,6 +869,7 @@ void MessageList::subscribe() {
 }
 
 void MessageList::clear() {
+    _fixed.clear();
     saveAnchor();
     clearSelection();
     if (_observer)
@@ -940,7 +1002,16 @@ void MessageList::rebuild(bool notify) {
     _seenLocalRev = _ctx.store().localRevision();
     _hiddenRoots  = _root == 0 && _conv != model::kNoConv ? _ctx.store().hiddenThreads(_conv)
                                                           : std::vector<Ts>();
-    if (_conv != model::kNoConv) {
+    if (_fixedMode) {
+        // The copies, grouped as anywhere, without day dividers.
+        const model::Message *prev = nullptr;
+        for (const model::Message &m : _fixed) {
+            items.push_back(
+                {m.ts, 0, isSystem(m) ? Kind::System : Kind::Message, prev && groupable(*prev, m)}
+            );
+            prev = &m;
+        }
+    } else if (_conv != model::kNoConv) {
         const model::Conversation &c = _ctx.store().conversation(_conv);
         DayOf                      dayOf;
         auto                       addRun = [&](const auto &msgs, bool days) {
@@ -1082,6 +1153,25 @@ int MessageList::itemIndex(Ts ts) const {
 
 void MessageList::onChange(const model::Change &ch) {
     using CK = model::ChangeKind;
+    if (_fixedMode && ch.kind != CK::Users) {
+        // A shown message changed in the Store (an edit, a reaction): its
+        // copy follows; a deleted one goes. (Names and pictures: as ever.)
+        if (ch.kind != CK::Update && ch.kind != CK::Remove)
+            return;
+        for (size_t i = 0; i < _fixed.size(); ++i) {
+            if (_fixed[i].ts != ch.ts)
+                continue;
+            if (ch.kind == CK::Remove) {
+                _fixed.erase(_fixed.begin() + std::ptrdiff_t(i));
+                rebuild(true);
+            } else if (const model::Message *m = _ctx.store().findMessage(_conv, ch.ts)) {
+                _fixed[i] = m->clone();
+                rowChanged(ch.ts);
+            }
+            return;
+        }
+        return;
+    }
     switch (ch.kind) {
     case CK::Typing:
         updateTyping();
@@ -1377,7 +1467,7 @@ void MessageList::scheduleEdgeCheck() {
 }
 
 void MessageList::checkEdges() {
-    if (_conv == model::kNoConv)
+    if (_conv == model::kNoConv || _fixedMode)
         return;
     if (_root != 0) {
         // An open thread reads itself — on load and on each new reply
@@ -1439,6 +1529,15 @@ void MessageList::layout() {
     _state->setFrame(_list->frame());
     _typing->setFrame({16, std::max(0.f, h - _typingH), std::max(0.f, w - 32), _typingH});
     placeToolbar();
+    if (_fixedMode) {
+        // As tall as its rows: once they are measured, the page lays out again.
+        const float h = std::ceil(_list->contentExtent());
+        if (h != _fitH) {
+            _fitH = h;
+            invalidateLayout();
+        }
+        return;
+    }
     // Both placements need the viewport size. An explicit jump takes priority.
     if (!applyJump())
         applyOpenTarget();
@@ -1539,14 +1638,14 @@ void MessageList::toggleQuickReaction(const std::string &name) {
     const Ts ts = m->ts;
     if (mine) {
         const std::string n = mine->name; // react() may change the message
-        _ctx.backend().react(_conv, ts, n, false);
+        react(ts, n, false);
         return;
     }
     // Under the name the message already has it by, in my tone.
     std::string add = name;
     if (same && baseOf(same->name) != base)
         add = str::concat({baseOf(same->name), std::string_view(name).substr(base.size())});
-    _ctx.backend().react(_conv, ts, add, true);
+    react(ts, add, true);
 }
 
 void MessageList::hideToolbar() {
@@ -1734,11 +1833,17 @@ void MessageList::markUnread(Ts ts) {
 void MessageList::openReactionPicker(Ts ts, ui::RectF anchor) {
     if (!window())
         return;
-    const ConvRef conv = _conv;
-    Context      &ctx  = _ctx;
-    EmojiPicker::show(*window(), anchor, _ctx, [&ctx, conv, ts](const std::string &name) {
-        ctx.backend().react(conv, ts, name, true);
-    });
+    const ConvRef       conv  = _conv;
+    Context            &ctx   = _ctx;
+    std::weak_ptr<char> alive = _alive;
+    EmojiPicker::show(
+        *window(), anchor, _ctx, [this, alive, &ctx, conv, ts](const std::string &name) {
+            if (!alive.expired() && conv == _conv)
+                react(ts, name, true); // a fixed copy too
+            else
+                ctx.backend().react(conv, ts, name, true);
+        }
+    );
 }
 
 namespace {

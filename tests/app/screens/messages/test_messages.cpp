@@ -5693,3 +5693,56 @@ TEST("emoji: the add dialog names the picture from its file and uploads it") {
     pump(2);
     CHECK_STR(picked, "ball_three");
 }
+
+TEST(
+    "thread: a fixed list shows copies as messages, sized to fit; reacting on one the Store lacks"
+) {
+    Env                         e(false);
+    const int64_t               t0 = sameDayStart(600);
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "in the store"));
+    const ConvRef  c         = addConv(e.store, std::move(ms));
+    const Ts       inStoreTs = t0 * 1000000;
+    // A Threads card's root: far older than the loaded history, a copy only
+    // (Mira reacted :wave:).
+    const int64_t  oldSecs   = t0 - 30 * 86400;
+    model::Message old       = msg(1, oldSecs, "an old root");
+    old.reactions.push_back({"wave", 1, {1}});
+    const Ts                    oldTs = old.ts;
+    std::vector<model::Message> copies;
+    copies.push_back(std::move(old));
+    copies.push_back(e.store.findMessage(c, inStoreTs)->clone());
+    e.list->showFixed(c, std::move(copies));
+    pump(3);
+    CHECK(e.list->fixed());
+    // The copies, no day dividers between a month-old message and today's.
+    REQUIRE(e.list->items().size() == 2);
+    CHECK(e.list->items()[0].kind == Kind::Message);
+    CHECK(e.list->items()[1].kind == Kind::Message);
+    REQUIRE(e.list->message(oldTs) != nullptr);
+    CHECK_STR(e.list->message(oldTs)->text, "an old root");
+    CHECK(e.row(oldTs) != nullptr); // drawn as a message row
+    // As tall as its rows: a card holds it, nothing scrolls inside.
+    const float h = e.list->measure(800, ui::kInf).h;
+    CHECK(h > 0);
+    CHECK(h < 400);
+    // My reaction on the copy the Store lacks shows at once, and goes again.
+    const auto mine = [&](Ts ts, const char *name) {
+        for (const model::Reaction &r : e.list->message(ts)->reactions)
+            if (r.name == name)
+                return std::find(r.users.begin(), r.users.end(), e.store.me) != r.users.end();
+        return false;
+    };
+    e.list->react(oldTs, "wave", true);
+    CHECK(mine(oldTs, "wave"));
+    CHECK(e.list->message(oldTs)->reactions.front().count == 2);
+    e.list->react(oldTs, "wave", false);
+    CHECK_FALSE(mine(oldTs, "wave"));
+    CHECK(e.list->message(oldTs)->reactions.front().count == 1);
+    e.list->react(oldTs, "tada", true);
+    CHECK(mine(oldTs, "tada"));
+    // One the Store holds follows the Store (the backend's reaction there).
+    e.list->react(inStoreTs, "tada", true);
+    pump(2);
+    CHECK(mine(inStoreTs, "tada"));
+}

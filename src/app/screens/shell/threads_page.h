@@ -100,6 +100,10 @@ public:
     ui::View      *replyButton() const { return _replyBtn; }
     Composer      *composer() const { return _composer; }
     ui::View      *newPill() const { return _newPill; }
+    // The root's and the replies' message lists (screens::MessageList,
+    // fixed; tests).
+    ui::View      *rootList() const { return _rootList; }
+    ui::View      *replyList() const { return _replies; }
 
     void showComposer();                    // "Reply in thread…"
     void openThread(model::Ts message = 0); // marks it read, then onOpenThread
@@ -113,7 +117,7 @@ private:
     ThreadsPage                   &_page;
     model::Backend::FollowedThread _item;
     model::Ts                      _latest = 0; // newest reply shown
-    ui::View                      *_body = nullptr, *_replies = nullptr;
+    ui::View                      *_body = nullptr, *_replies = nullptr, *_rootList = nullptr;
     ui::View                      *_newPill  = nullptr;
     ui::Button                    *_replyBtn = nullptr;
     Composer                      *_composer = nullptr;

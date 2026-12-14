@@ -6,6 +6,7 @@
 #include "gfx/icons_generated.h"
 #include "app/screens/common/message_rules.h"
 #ifdef MSGA_HAVE_MESSAGES
+#include "app/screens/messages/message_list.h"
 #include "app/screens/messages/rich.h"
 #endif
 
@@ -23,7 +24,8 @@ namespace shell {
 
 namespace {
 
-// One message inside a card: avatar, name and time
+#ifndef MSGA_HAVE_MESSAGES
+// One message inside a card (a build without the message list): avatar, name and time
 // over the rich body, a one-line summary of attached files. A click outside
 // a link opens the real thread.
 class MessageRow final : public Clickable {
@@ -62,6 +64,7 @@ public:
         }
     }
 };
+#endif
 
 } // namespace
 
@@ -103,6 +106,14 @@ std::string threadParticipants(const model::Store &store, const model::Message &
 
 // ── Card ────────────────────────────────────────────────────────────────────
 
+// What a card's body adds beside its message rows' own gutter, to line its
+// other children up with them (0 where the rows are this page's own).
+#ifdef MSGA_HAVE_MESSAGES
+constexpr float kGutter = 16;
+#else
+constexpr float kGutter = 0;
+#endif
+
 ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     : _page(page), _item(std::move(item)) {
     screens::Context &ctx = page._ctx;
@@ -123,10 +134,26 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     _newPill = pill;
     head->add<Label>(participants(), Font::Small, C::TextMuted)->setMaxLines(1);
 
-    _body                                                           = cardBody(this);
+    _body = cardBody(this);
+#ifdef MSGA_HAVE_MESSAGES
+    // The root and its latest replies as the message list draws them —
+    // previews, reactions, the hover toolbar — sized to fit; its Reply in
+    // thread is this card's reply box.
+    // The rows bring their own 16-px gutter: the body keeps 8 of its 24,
+    // so the avatars sit where they did; the link, button and reply box
+    // take the other 16 (kGutter).
+    _body->style().padding(8, 16, 8, 16);
+    auto                       *root = _body->add<screens::MessageList>(ctx);
+    std::vector<model::Message> rootCopy;
+    rootCopy.push_back(_item.root.clone());
+    root->showFixed(_item.conv, std::move(rootCopy));
+    root->onReply = [this](model::ConvRef, Ts) { showComposer(); };
+    _rootList     = root;
+#else
     _body->add<MessageRow>(ctx, page._avatars, _item.root)->onClick = [this] {
         openThread(_item.root.ts);
     };
+#endif
     // "Show N more replies": the rest lives in the thread panel.
     const int hidden = int(_item.root.replyCount) - int(_item.latestReplies.size());
     if (hidden > 0) {
@@ -138,9 +165,16 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
             true
         );
         more->onClick = [this] { openThread(); };
+        more->style().margins(kGutter, 0, kGutter, 0);
     }
+#ifdef MSGA_HAVE_MESSAGES
+    auto *replies    = _body->add<screens::MessageList>(ctx);
+    replies->onReply = [this](model::ConvRef, Ts) { showComposer(); };
+    _replies         = replies;
+#else
     _replies = _body->add<View>();
     _replies->style().spacing(4);
+#endif
     rebuildReplies();
     _latest = _item.root.latestReply;
     for (const model::Message &m : _item.latestReplies)
@@ -148,7 +182,7 @@ ThreadsPage::Card::Card(ThreadsPage &page, FollowedThread item)
     _replyBtn =
         _body->add<Button>(tr("Reply in thread…"), Button::Kind::Secondary, Button::Form::Small);
     _replyBtn->setFocusable(false);
-    _replyBtn->style().alignSelf(Align::Start).margins(0, 4, 0, 0);
+    _replyBtn->style().alignSelf(Align::Start).margins(kGutter, 4, 0, 0);
     _replyBtn->onClick = [this] { showComposer(); };
 }
 
@@ -161,11 +195,20 @@ std::string ThreadsPage::Card::participants() const {
 }
 
 void ThreadsPage::Card::rebuildReplies() {
+#ifdef MSGA_HAVE_MESSAGES
+    std::vector<model::Message> copies;
+    copies.reserve(_item.latestReplies.size());
+    for (const model::Message &m : _item.latestReplies)
+        copies.push_back(m.clone());
+    _replies->setVisible(!copies.empty());
+    static_cast<screens::MessageList *>(_replies)->showFixed(_item.conv, std::move(copies));
+#else
     _replies->clearChildren();
     for (const model::Message &m : _item.latestReplies)
         _replies->add<MessageRow>(_page._ctx, _page._avatars, m)->onClick = [this, ts = m.ts] {
             openThread(ts);
         };
+#endif
 }
 
 void ThreadsPage::Card::markRead() {
@@ -195,7 +238,7 @@ void ThreadsPage::Card::showComposer() {
     _composer->setScheduleVisible(false);
     // In line with the avatars: the card's padding is the gutter the chat
     // footer's margins otherwise give (flush horizontal margins).
-    _composer->style().padding(0, 8, 0, 0);
+    _composer->style().padding(kGutter, 8, kGutter, 0);
     if (_page._setupComposer)
         _page._setupComposer(*_composer);
     _composer->setTarget(_item.conv, _item.root.ts);
@@ -247,8 +290,10 @@ void ThreadsPage::Card::onChange(const model::Change &ch) {
         if (it == shown.end())
             return;
         if (const model::Message *m = store.findMessage(_item.conv, ch.ts)) {
-            *it     = m->clone();
-            changed = true;
+            *it = m->clone();
+#ifndef MSGA_HAVE_MESSAGES
+            changed = true; // the message lists follow the Store themselves
+#endif
         }
     } else if (ch.kind == K::Remove) {
         const auto it = findTs(ch.ts);
