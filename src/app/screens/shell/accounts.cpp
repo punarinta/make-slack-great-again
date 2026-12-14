@@ -313,8 +313,12 @@ void Accounts::moveWorkspace(const std::string &key, int window) {
     else
         _homes[key] = to;
     saveHomes();
-    if (Running *r = find(key); r && to != 0)
-        viewById(to)->shell->attachWorkspace(key, r->store, *r->backend);
+    if (Running *r = find(key)) {
+        if (to != 0)
+            viewById(to)->shell->attachWorkspace(key, r->store, *r->backend);
+        // Polls as its new window shows (hidden or minimised: slowly).
+        r->backend->setWindowVisible(home(key).shell->windowVisible());
+    }
     // What the old window shows now: another of its own, else it closes
     // (the main one shows the signed-out page).
     if (wasShown) {
@@ -372,6 +376,10 @@ void Accounts::closeWindow(uint32_t id) {
     saveHomes();
     dropView(id);
     refreshRail();
+    // Back in the main window: they poll as it shows.
+    for (const auto &r : _running)
+        if (home(r->key).id == 0)
+            r->backend->setWindowVisible(_shell.windowVisible());
 }
 
 void Accounts::startNext() {
@@ -406,6 +414,7 @@ std::vector<ui::MenuItem> Accounts::addChoices() const {
 }
 
 void Accounts::add(int id) {
+    _addTo = 0; // the app menu's: the main window (promptAdd sets its own after)
     // After the menu has gone, before a browser opens.
     _ctx.app.platform().post([this, id] {
         if (id == kAddSlack)
@@ -419,15 +428,42 @@ void Accounts::add(int id) {
     });
 }
 
-void Accounts::promptAdd(ui::PointF anchor) {
-    ui::Menu::popupAt(_win, anchor, addChoices(), [this](int id) { add(id); });
+void Accounts::promptAdd(ui::PointF anchor, Shell *from) {
+    View *v = nullptr;
+    for (View &x : _views)
+        if (from && x.shell == from)
+            v = &x;
+    ui::Menu::popupAt(v ? *v->win : _win, anchor, addChoices(), [this, from](int id) {
+        addFrom(id, from);
+    });
+}
+
+void Accounts::addFrom(int id, Shell *from) {
+    uint32_t to = 0;
+    for (const View &v : _views)
+        if (from && v.shell == from)
+            to = v.id;
+    add(id);
+    _addTo = to; // add() starts from the main window; this one asked
+}
+
+ui::Window &Accounts::addWindow() {
+    const View *v = viewById(_addTo);
+    return v ? *v->win : _win;
+}
+
+void Accounts::placeNew(const std::string &key, bool existed) {
+    if (existed || _addTo == 0 || !viewById(_addTo) || _homes.count(key))
+        return;
+    _homes[key] = _addTo;
+    saveHomes();
 }
 
 void Accounts::connectClaudeCode() {
     // Accounts lives as long as the app: the answer always finds it.
     claude::checkSetup(_ctx.app.platform(), [this](claude::Credentials creds, std::string error) {
         if (!error.empty()) {
-            showMessage(_win, tr("Login failed"), error);
+            showMessage(addWindow(), tr("Login failed"), error);
             return;
         }
         adoptRecord(claude::toRecord(creds));
@@ -437,14 +473,17 @@ void Accounts::connectClaudeCode() {
 #ifdef MSGA_MULTIBACKEND
 void Accounts::connectMattermost() {
     showMattermostSignInDialog(
-        _ctx, _win, _client, [this](std::vector<mattermost::Credentials> creds) {
+        _ctx, addWindow(), _client, [this](std::vector<mattermost::Credentials> creds) {
             if (creds.empty())
                 return;
             std::vector<std::string> keys;
             for (const auto &c : creds) {
-                auth::WorkspaceRecord rec = mattermost::toRecord(c);
-                keys.push_back(rec.key());
+                auth::WorkspaceRecord rec     = mattermost::toRecord(c);
+                const std::string     key     = rec.key();
+                const bool            existed = _store.find(key) != nullptr;
+                keys.push_back(key);
                 _store.save(std::move(rec));
+                placeNew(key, existed);
             }
             _store.setActive(keys.front());
             for (const auto &k : keys)
@@ -467,7 +506,7 @@ void Accounts::sessionDialog(bool appKeysLink) {
     h.imported = [this](std::vector<slack::Credentials> c) { addSessionWorkspaces(std::move(c)); };
     if (appKeysLink)
         h.useAppKeys = [this] { loginWithAppKeys(); };
-    showSessionImportDialog(_ctx, _win, _client, std::move(h));
+    showSessionImportDialog(_ctx, addWindow(), _client, std::move(h));
 }
 
 void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
@@ -482,9 +521,12 @@ void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
     }
     std::vector<std::string> added;
     for (const auto &c : creds) {
-        auth::WorkspaceRecord rec = slack::toRecord(c);
-        added.push_back(rec.key());
+        auth::WorkspaceRecord rec     = slack::toRecord(c);
+        const std::string     key     = rec.key();
+        const bool            existed = _store.find(key) != nullptr;
+        added.push_back(key);
         _store.save(std::move(rec));
+        placeNew(key, existed);
     }
     const std::string first = added.front();
     _store.setActive(first);
@@ -524,9 +566,11 @@ void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
         std::move(stale),
         [this, first](std::vector<slack::Credentials> valid, std::string) {
             for (const auto &c : valid) {
-                auth::WorkspaceRecord rec = slack::toRecord(c);
-                const std::string     key = rec.key();
+                auth::WorkspaceRecord rec     = slack::toRecord(c);
+                const std::string     key     = rec.key();
+                const bool            existed = _store.find(key) != nullptr;
                 _store.save(std::move(rec));
+                placeNew(key, existed);
                 restart(key);
             }
             releaseLater(_ctx.app.platform(), _remint);
@@ -546,7 +590,7 @@ void Accounts::loginWithAppKeys() {
         if (!error.empty()) {
             // A user's cancel is not an error.
             if (error != "cancelled")
-                showMessage(_win, tr("Login failed"), error);
+                showMessage(addWindow(), tr("Login failed"), error);
             return;
         }
         // OAuth sign-in ⇒ app-keys mode (live push), the mode following how
@@ -561,8 +605,10 @@ void Accounts::loginWithAppKeys() {
 }
 
 void Accounts::adoptRecord(auth::WorkspaceRecord rec) {
-    const std::string key = rec.key();
+    const std::string key     = rec.key();
+    const bool        existed = _store.find(key) != nullptr;
     _store.save(std::move(rec));
+    placeNew(key, existed);
     _store.setActive(key);
     restart(key);
     activate(key);
@@ -665,7 +711,7 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
                     v.shell->commandsChanged(x->key);
         };
         backend->setZenMode(_settings.zenMode(key));
-        backend->setWindowVisible(_shell.windowVisible());
+        backend->setWindowVisible(home(key).shell->windowVisible());
         r->claude  = backend.get();
         r->backend = std::move(backend);
         _links->setAgents(&st, r->claude);
@@ -678,7 +724,7 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         backend->onError    = onError;
-        backend->setWindowVisible(_shell.windowVisible());
+        backend->setWindowVisible(home(key).shell->windowVisible());
         r->mattermost = backend.get();
         r->backend    = std::move(backend);
     }
@@ -725,7 +771,9 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
             backend->setRealtime(socketMode());
         backend->setPresenceMode(model::Backend::PresenceMode(_settings.presence));
         backend->setNamesMode(model::Backend::NamesMode(_settings.names));
-        backend->setWindowVisible(_shell.windowVisible()); // started while hidden: polls slowly
+        backend->setWindowVisible(
+            home(key).shell->windowVisible()
+        ); // started while hidden: polls slowly
         r->slack   = backend.get();
         r->backend = std::move(backend);
         _links->attach(st, *r->slack);
@@ -1051,6 +1099,7 @@ void Accounts::showSignedOut(View &v) {
 }
 
 void Accounts::importSession() {
+    _addTo = 0; // Settings': the main window
     sessionDialog(false);
 }
 

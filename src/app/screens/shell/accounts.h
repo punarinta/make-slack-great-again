@@ -55,7 +55,11 @@ public:
     // Opens the active workspace, or the signed-out page.
     void                      start();
     // The rail's "+" / "Log in to workspace": the service menu at `anchor`.
-    void                      promptAdd(ui::PointF anchor);
+    // (Multi-window) from `from`'s window (null: the main one): the menu
+    // and sign-in show there, and what is signed in lands there.
+    void                      promptAdd(ui::PointF anchor, Shell *from = nullptr);
+    // That menu's choice (an addChoices id) made in `from`'s window.
+    void                      addFrom(int id, Shell *from);
     // What that menu offers (ids for add()); the macOS app menu lists them too.
     std::vector<ui::MenuItem> addChoices() const;
     void                      add(int id); // sign in to that service
@@ -139,6 +143,13 @@ private:
     std::unordered_map<std::string, uint32_t> _homes; // key → window (absent: main)
     View                                     &mainView() { return _views.front(); }
     View                                     *viewById(uint32_t id);
+    // The window an add from the rail's "+" asked from (0: the main one):
+    // its sign-in dialogs show there, its new workspaces live there.
+    uint32_t                                  _addTo = 0;
+    ui::Window                               &addWindow();
+    // A workspace record just saved by a sign-in: new (it wasn't there
+    // before), it lives in the window the add came from.
+    void                                      placeNew(const std::string &key, bool existed);
     View       &home(const std::string &key); // the window `key` lives in
     View       *showing(const Running *r);    // the window showing it
     void        saveHomes();

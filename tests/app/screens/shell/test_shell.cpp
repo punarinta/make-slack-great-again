@@ -5182,11 +5182,13 @@ TEST("updates: opening chats leaves the update check and its events alone") {
     h.sh->open(h.conv("D0MIRA"));
     pump();
     REQUIRE(!h.sh->errorBanner()->visible());
-    u.checkNow(); // nothing listens on 127.0.0.1:9: Failed reaches the banner
-    for (int i = 0; i < 400 && !h.sh->errorBanner()->visible(); ++i)
+    u.checkNow(); // nothing listens on 127.0.0.1:9: Failed reaches the alert
+    for (int i = 0; i < 400 && !h.sh->alertWindow(); ++i)
         app().pump(5);
-    CHECK(h.sh->errorBanner()->visible());
-    CHECK_FALSE(h.sh->errorBanner()->text().empty());
+    // (Multi-window) app-wide news: its own window, not the main window's
+    // banner.
+    CHECK(h.sh->alertWindow() != nullptr);
+    CHECK_FALSE(h.sh->errorBanner()->visible());
     h.sh->setUpdater(nullptr);
 }
 #endif

@@ -557,9 +557,9 @@ int main(int argc, char **argv) {
         win.native().setMaximized(true);
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
-#ifdef __APPLE__
-    sh.settingsInWindow = true; // a window of its own, as Mac apps have
-#endif
+    // A window of its own, as Mac apps have (multi-window: everywhere, one
+    // for the app).
+    sh.settingsInWindow = true;
     // A restart (an applied update, new Slack app keys) runs with the same
     // arguments, minus a one-off deep link, OAuth callback, notification click,
     // --start-minimized (a restart follows a choice made in the window) or
@@ -695,10 +695,10 @@ int main(int argc, char **argv) {
         shell::Accounts &acc  = *accounts;
         // Every window's shell talks to the one Accounts.
         const auto       wire = [&](shell::Shell &s) {
-            s.onAddWorkspace              = [&acc](ui::PointF at) { acc.promptAdd(at); };
-            s.addChoices                  = [&acc] { return acc.addChoices(); };
-            s.onAddService                = [&acc](int id) { acc.add(id); };
-            s.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
+            s.onAddWorkspace        = [&acc, self = &s](ui::PointF at) { acc.promptAdd(at, self); };
+            s.addChoices            = [&acc] { return acc.addChoices(); };
+            s.onAddService          = [&acc](int id) { acc.add(id); };
+            s.menus().hooks.signOut = [&acc](const std::string &key) { acc.signOut(key); };
             s.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
                 acc.setMuted(key, on);
             };
@@ -753,30 +753,73 @@ int main(int argc, char **argv) {
             x.ctx->ai     = &ai;
             x.ctx->audio  = &audio;
             plat::WindowDesc d;
-            d.title       = "MSGA";
-            d.appId       = appId;
-            d.wmClass     = "MSGA";
-            d.size        = {1000, 700};
-            d.minSize     = shell::Shell::kMinWindowSize;
-            d.decorations = plat::Decorations::Custom;
-            if (settings.hasPosition) // cascaded off the main window
+            d.title        = "MSGA";
+            d.appId        = appId;
+            d.wmClass      = "MSGA";
+            d.size         = {1000, 700};
+            d.minSize      = shell::Shell::kMinWindowSize;
+            d.decorations  = plat::Decorations::Custom;
+            // Where it was last (Settings::windowGeometry), else cascaded off
+            // the main window.
+            bool maximized = false, placed = false;
+            for (const std::string &g : settings.windowGeometry) {
+                unsigned n  = 0;
+                int      gx = 0, gy = 0, gw = 0, gh = 0, gm = 0;
+                if (std::sscanf(g.c_str(), "%u %d %d %d %d %d", &n, &gx, &gy, &gw, &gh, &gm) == 6 &&
+                    n == id && gw > 0 && gh > 0) {
+                    d.size     = {gw, gh};
+                    d.position = plat::Point{double(gx), double(gy)};
+                    maximized  = gm != 0;
+                    placed     = true;
+                }
+            }
+            if (!placed && settings.hasPosition)
                 d.position = plat::Point{
                     double(settings.x + 40 * int(id)), double(settings.y + 40 * int(id))
                 };
             x.win = std::make_unique<ui::Window>(d);
+            if (maximized)
+                x.win->native().setMaximized(true);
             x.sh =
                 std::make_unique<shell::Shell>(*x.ctx, *x.win, settings, settingsPath, "", false);
-#ifdef __APPLE__
             x.sh->settingsInWindow = true;
-#endif
+            x.sh->settingsOwner    = &sh; // the app's one Settings window
             wire(*x.sh);
-            x.sh->onQuit            = [&] { app->quit(); };
+            // Its Quit (or an update's restart) is the app's: the main
+            // window saves everything first.
+            x.sh->restartArgs = sh.restartArgs;
+            x.sh->onQuit      = [&] { sh.quit(); };
+
             x.win->onCloseRequested = [&acc, id] { acc.closeWindow(id); };
             const shell::Accounts::Window w{x.sh.get(), x.ctx.get(), x.win.get()};
             extraWindows[id] = std::move(x);
             return w;
         };
         acc.destroyWindow = [&extraWindows](uint32_t id) { extraWindows.erase(id); };
+        // The other windows' places, saved with the main window's.
+        sh.beforeSave     = [&settings, &extraWindows] {
+            settings.windowGeometry.clear();
+            for (const auto &[id, x] : extraWindows) {
+                plat::Window &nat = x.win->native();
+                if (nat.isFullscreen())
+                    continue;
+                const plat::Size s   = nat.size();
+                const auto       pos = nat.position();
+                char             buf[96];
+                std::snprintf(
+                    buf,
+                    sizeof buf,
+                    "%u %d %d %d %d %d",
+                    id,
+                    pos ? int(pos->x) : 0,
+                    pos ? int(pos->y) : 0,
+                    int(s.w),
+                    int(s.h),
+                    nat.isMaximized() ? 1 : 0
+                );
+                settings.windowGeometry.push_back(buf);
+            }
+        };
         acc.start();
         for (const std::string &url : urls) {
             if (str::startsWith(url, "msga://"))

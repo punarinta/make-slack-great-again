@@ -1455,6 +1455,7 @@ Shell::~Shell() {
         _shortcutsDlg->onClosed = nullptr;
     // Settings' own window goes first, without telling us it closed.
     _ctx.app.cancelTimer(_settingsWinTimer);
+    _ctx.app.cancelTimer(_alertWinTimer);
     if (_settingsWin) {
         if (_settingsDlg)
             _settingsDlg->onClosed = nullptr;
@@ -2044,7 +2045,13 @@ void Shell::syncWindowVisible() {
         return;
     _windowVisible = visible;
     _sidebar->setWindowShown(visible);
-    eachBackend([visible](model::Backend &b) { b.setWindowVisible(visible); });
+    // This window's workspaces only: one in another window polls as that
+    // one shows.
+    if (_running.empty())
+        _ctx.backend().setWindowVisible(visible);
+    for (const auto &r : _running)
+        if (!(windowFor && windowFor(r->key)))
+            r->backend->setWindowVisible(visible);
 }
 
 // The Settings dialog's sample notification with the workspace
@@ -3707,14 +3714,27 @@ void Shell::setUpdater(update::Updater *u) {
     rebuildMenuBar(); // Help → Check for updates comes and goes with it
     if (!u)
         return;
+    // App-wide news: in a window of its own, not in any one workspace's.
     _updateListener = u->listen([this](const update::Updater::Event &e) {
         using K = update::Updater::Event::Kind;
         if (e.kind == K::Ready)
-            _updateBar->showUpdateReady();
-        else if (e.kind == K::Failed)
-            showError(e.message); // the error banner
+#ifdef __APPLE__
+            showAlert(
+                tr("A new version of msga is ready to install."), tr("Open installer"), [this] {
+                    applyUpdate();
+                }
+            );
+#else
+            showAlert(
+                tr("A new version of msga has been downloaded. Restart to apply."),
+                tr("Restart now"),
+                [this] { applyUpdate(); }
+            );
+#endif
+        else if (e.kind == K::Failed && !_settingsDlg) // else its page says
+            showAlert(e.message, {}, nullptr);
     });
-    u->onChecked    = [this](int64_t when) {
+    u->onChecked = [this](int64_t when) {
         _settings.lastUpdateCheck = when; // when the last check ran
         saveSettingsSoon();
     };
@@ -4017,13 +4037,19 @@ void Shell::openSettings() {
 
 void Shell::openAiSettings() {
     // An open dialog turns to the page.
-    if (_settingsDlg)
+    if (settingsOwner)
+        settingsOwner->openAiSettings();
+    else if (_settingsDlg)
         _settingsDlg->showPage(settings::SettingsDialog::Page::Ai);
     else
         openSettingsAt(uint8_t(settings::SettingsDialog::Page::Ai));
 }
 
 void Shell::openSettingsAt(uint8_t page) {
+    if (settingsOwner) { // one Settings window for the app
+        settingsOwner->openSettingsAt(page);
+        return;
+    }
     if (_settingsDlg) {
         if (_settingsWin) // in its own window: bring that forward
             _settingsWin->native().activate();
@@ -4167,6 +4193,54 @@ void Shell::openSettingsWindow(settings::SettingsDialog *dlg) {
     w.showPopup(std::unique_ptr<Popup>(dlg));
     w.native().activate();
     dlg->sections().focus();
+}
+
+// The app-wide notice's window: the text, "Later" and the action (none:
+// "OK"). A newer notice replaces the one showing.
+void Shell::showAlert(const std::string &text, const std::string &action, prim::Fn<void()> act) {
+    _ctx.app.cancelTimer(_alertWinTimer);
+    _alertWinTimer = 0;
+    plat::WindowDesc desc;
+    desc.title   = "MSGA";
+    desc.size    = {440, 150};
+    desc.minSize = {360, 130};
+    if (const auto at = _win.native().position()) { // over the main window
+        const plat::Size main = _win.native().size();
+        desc.position         = plat::Point{
+            at->x + std::max(0, (main.w - 440) / 2), at->y + std::max(0, (main.h - 150) / 3)
+        };
+    }
+    _alertWin          = std::make_unique<ui::Window>(desc);
+    ui::Window &w      = *_alertWin;
+    w.onCloseRequested = [this] { closeAlert(); };
+    auto *body         = w.root().add<ui::View>();
+    body->style().column().padding(20).spacing(16);
+    auto *label = body->add<ui::Label>(text, ui::Font::Body, ui::C::Text);
+    label->setMaxLines(0);
+    label->style().flex(1);
+    auto *row = body->add<ui::View>();
+    row->style().row().spacing(8).justifyContent(ui::Justify::End).noShrink();
+    if (act) {
+        auto *later    = row->add<ui::Button>(tr("Later"), ui::Button::Kind::Secondary);
+        later->onClick = [this] { closeAlert(); };
+    }
+    const bool hasAct = bool(act);
+    auto      *ok     = row->add<ui::Button>(hasAct ? action : tr("OK"), ui::Button::Kind::Primary);
+    ok->onClick       = [this, act = std::move(act)] {
+        if (act)
+            act();
+        closeAlert();
+    };
+    w.native().activate();
+}
+
+void Shell::closeAlert() {
+    // Not from inside its own event: once this one is through.
+    _ctx.app.cancelTimer(_alertWinTimer);
+    _alertWinTimer = _ctx.app.addTimer(0, false, [this] {
+        _alertWinTimer = 0;
+        _alertWin.reset();
+    });
 }
 
 std::string Shell::workspaceIconPath() const {
@@ -4610,6 +4684,10 @@ void Shell::showShortcutsDialog() {
 }
 
 void Shell::openSettingsPage(uint8_t page) {
+    if (settingsOwner) {
+        settingsOwner->openSettingsPage(page);
+        return;
+    }
     if (_settingsDlg) {
         _settingsDlg->showPage(settings::SettingsDialog::Page(page));
         if (_settingsWin)
@@ -4621,6 +4699,10 @@ void Shell::openSettingsPage(uint8_t page) {
 
 #ifdef MSGA_SELF_UPDATE
 void Shell::checkForUpdates() {
+    if (settingsOwner) {
+        settingsOwner->checkForUpdates();
+        return;
+    }
     openSettingsPage(uint8_t(settings::SettingsDialog::Page::System));
     if (_updater && !_updater->busy())
         _updater->checkNow(); // the page shows it from Started on
@@ -4949,6 +5031,8 @@ void Shell::storeCollapsed() {
 }
 
 void Shell::saveState(bool now) {
+    if (_primary && beforeSave) // the other windows' sizes, with the main one's
+        beforeSave();
     _composer->stashNow();
     storeVisited();
     if (_thread)

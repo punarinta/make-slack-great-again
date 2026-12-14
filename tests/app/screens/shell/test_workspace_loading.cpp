@@ -2,6 +2,7 @@
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
 #include "base/time.h"
+#include "screens/settings/settings_dialog.h"
 #include "screens/shell/accounts.h"
 #include "screens/shell/settings.h"
 #include "screens/shell/shell.h"
@@ -109,8 +110,11 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
     };
     accounts.makeWindow = [&](uint32_t) -> shell::Accounts::Window {
         xctx.reset(new screens::Context{*app, blank, none, images, {}, {}, {}, {}, {}});
-        xwin = std::make_unique<ui::Window>(plat::WindowDesc{});
-        xsh  = std::make_unique<shell::Shell>(*xctx, *xwin, settings, "", "", false);
+        xwin                = std::make_unique<ui::Window>(plat::WindowDesc{});
+        xsh                 = std::make_unique<shell::Shell>(*xctx, *xwin, settings, "", "", false);
+        sh.settingsInWindow = true;
+        xsh->settingsInWindow = true;
+        xsh->settingsOwner    = &sh;
         return {xsh.get(), xctx.get(), xwin.get()};
     };
     accounts.destroyWindow = [&](uint32_t) {
@@ -149,6 +153,32 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
     CHECK(accounts.shellOf(first) == &sh);
     CHECK(settings.windowWorkspaces == std::vector<std::string>{"1 " + second});
     CHECK(accounts.windowOf(second) == 1);
+
+    // Adding from that window's "+": the sign-in shows there, not in the main
+    // window (what it signs in then lives there too).
+    accounts.addFrom(accounts.addChoices().front().id, xsh.get()); // Slack
+    for (int i = 0; i < 5 && !xwin->topPopup(); ++i)
+        app->pump(2);
+    REQUIRE(xwin->topPopup() != nullptr);
+    CHECK(win.topPopup() == nullptr);
+    xwin->topPopup()->close();
+    app->pump(2);
+
+    // Settings is one window for the app, however it's opened: from the
+    // other window, then from the main one, it's the main shell's.
+    xsh->openSettings();
+    app->pump(2);
+    REQUIRE(sh.settingsDialog() != nullptr);
+    CHECK(xsh->settingsDialog() == nullptr);
+    settings::SettingsDialog *const dlg = sh.settingsDialog();
+    sh.openSettings();
+    xsh->openAiSettings();
+    app->pump(2);
+    CHECK(sh.settingsDialog() == dlg);
+    CHECK(xsh->settingsDialog() == nullptr);
+    dlg->close();
+    app->pump(4);
+    CHECK(sh.settingsDialog() == nullptr);
 
     // Another one into that window ("Move to window" → Window 1): both on
     // its rail, the one moved on screen; the menu's label names both.

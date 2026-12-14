@@ -120,6 +120,9 @@ public:
     // window with its label: the rail menu's "Move to window".
     prim::Fn<uint32_t(const std::string &key)>                windowOf;
     prim::Fn<std::vector<std::pair<uint32_t, std::string>>()> windowList;
+    // The main window's state is about to be saved (on quit, on hiding to
+    // the tray): the other windows' places go into the settings too.
+    prim::Fn<void()>                                          beforeSave;
     // Settings applied here: the other windows apply them too.
     prim::Fn<void()>                                          onSettingsApplied;
     // `conv` of `key`'s workspace, in this window (switching to it first).
@@ -317,10 +320,14 @@ public:
     // …on its AI assistance page (the Summarize notice's "Open settings").
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
+    ui::Window               *alertWindow() const { return _alertWin.get(); } // app-wide notices
     // Settings opens in a window of its own (macOS: main sets it) instead
     // of over the main window, which stays in use meanwhile. Set before the
     // first openSettings().
     bool                      settingsInWindow = false;
+    // (Multi-window) another window's shell: the main one, which owns the
+    // single Settings window; every way of opening Settings here goes there.
+    Shell                    *settingsOwner    = nullptr;
     ui::Window               *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
@@ -744,13 +751,19 @@ private:
     settings::SettingsDialog   *_settingsDlg = nullptr;
     std::unique_ptr<ui::Window> _settingsWin;          // settingsInWindow: the dialog's own
     plat::TimerId               _settingsWinTimer = 0; // drops it after the dialog closed
-    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    // (Multi-window) the app-wide notices' window (an update ready, failed):
+    // one for the app, the main window's shell owns it.
+    std::unique_ptr<ui::Window> _alertWin;
+    plat::TimerId               _alertWinTimer = 0; // drops it after it closed
+    void  showAlert(const std::string &text, const std::string &action, prim::Fn<void()> act);
+    void  closeAlert();
+    void  openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
     // Settings covers the main window (in it, not in a window of its own).
-    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
-    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
-    float                    textScale() const;     // as ui::font applies it
-    void                     styleChanged();        // theme or text size: the window's style walk
-    float                    _builtTextScale = 1;
+    bool  settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void  rebuildMessageViews(); // the rows bake settings and text sizes in
+    float textScale() const;     // as ui::font applies it
+    void  styleChanged();        // theme or text size: the window's style walk
+    float _builtTextScale                    = 1;
     plat::TimerId            _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
     bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;

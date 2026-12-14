@@ -119,6 +119,7 @@ const struct {
     {"quickReactionNames", &Settings::quickReactionNames},
     {"zenWorkspaces", &Settings::zenWorkspaces},
     {"windowWorkspaces", &Settings::windowWorkspaces},
+    {"windowGeometry", &Settings::windowGeometry},
 };
 
 const struct {

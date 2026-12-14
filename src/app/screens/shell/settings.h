@@ -100,6 +100,9 @@ struct Settings {
     // Multi-window (EXPERIMENTAL POC): "<window> <workspace key>" for each
     // workspace not in the main window (window 1, 2, …).
     std::vector<std::string> windowWorkspaces;
+    // Multi-window: each other window's place, "<window> <x> <y> <w> <h>
+    // <maximized 0|1>" (logical), as it was when the app last saved.
+    std::vector<std::string> windowGeometry;
     std::string              trayIconPath; // the picture for the custom tray icon
 
     // ── Composer state ──────────────────────────────────────────────────────
