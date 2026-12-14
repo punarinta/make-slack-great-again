@@ -103,6 +103,7 @@ int shell::Settings::*const kAppearanceInts[] = {
     &shell::Settings::relevantDays,
     &shell::Settings::names,
     &shell::Settings::quickReactions,
+    &shell::Settings::threadJumpReach,
 };
 bool shell::Settings::*const kNotifyBools[] = {
     &shell::Settings::notifications,

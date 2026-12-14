@@ -293,7 +293,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_FALSE(def.directAndExternalFirst);
     CHECK_FALSE(def.unreadsOnlyAppliesToCustomSections);
     CHECK_FALSE(def.unreadsOnlyAppliesToStarred);
-    CHECK(def.names == 0); // as set in Slack
+    CHECK(def.names == 0);           // as set in Slack
+    CHECK(def.threadJumpReach == 1); // about 250 messages
     CHECK(def.cacheLimitMb == 250);
     CHECK_FALSE(def.playLargeGifs); // more CPU: asked for
     CHECK_STR(def.language, "system");
@@ -341,6 +342,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.mentionUsage                       = {{"U0MIRA", 5}, {"U0JONAS", 1}};
     s.emojiSkinTone                      = 3;
     s.quickReactions                     = 2;
+    s.threadJumpReach                    = 0;
     s.quickReactionNames                 = {"tada", "fire", "eyes"};
     s.lastAttachDir                      = "/tmp/pics";
     s.downloadsDir                       = "/tmp/saved";
@@ -394,6 +396,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK(r.mentionUsage == s.mentionUsage);
     CHECK(r.emojiSkinTone == 3);
     CHECK(r.quickReactions == 2);
+    CHECK(r.threadJumpReach == 0);
     REQUIRE(r.quickReactionNames.size() == 3);
     CHECK_STR(r.quickReactionNames[1], "fire");
     CHECK_STR(r.lastAttachDir, "/tmp/pics");
@@ -835,6 +838,10 @@ TEST("settings: Appearance changes wait for Save, which applies them and closes"
     h.click(d.find("24-hour clock (14:34)"));
     h.click(d.find("Show link previews"));
     h.click(d.find("Display names"));
+    // Settings → Threads: how far back a thread is looked for.
+    h.click(d.find("Up to about 1,000 messages (slower in busy channels)"));
+    CHECK(d.draft().threadJumpReach == 2);
+    CHECK(h.settings.threadJumpReach == 1);
     auto *days = static_cast<ui::SpinBox *>(d.find("14 days"));
     REQUIRE(days != nullptr);
     days->focus();
@@ -886,6 +893,8 @@ TEST("settings: Appearance changes wait for Save, which applies them and closes"
     const shell::Settings r = h.saved();
     CHECK(r.fontSize == 2 && r.use24h && !r.linkPreviews && r.relevantDays == 16);
     CHECK(h.settings.names == 2 && r.names == 2);
+    CHECK(h.settings.threadJumpReach == 2 && r.threadJumpReach == 2);
+    CHECK(h.settings.threadJumpPages() == 20);
     file::remove(path);
 }
 
