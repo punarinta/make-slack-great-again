@@ -1813,15 +1813,30 @@ struct Backend::Impl {
 
     void markThreadUnread(ConvRef conv, Ts root, Ts ts) {
         const std::string &rootId = postId(root), &replyId = postId(ts);
-        if (conv >= store.conversationCount() || ts <= root || rootId.empty() || replyId.empty())
+        if (conv >= store.conversationCount() || ts <= root || rootId.empty() || replyId.empty()) {
+            LOG_WARN(
+                "mattermost",
+                "thread mark unread: not sent (root id '%s', reply id '%s')",
+                rootId.c_str(),
+                replyId.c_str()
+            );
             return;
+        }
         threadReadSent.erase(rootId);
-        api("PUT",
+        LOG_INFO("mattermost", "thread %s unread from %s", rootId.c_str(), replyId.c_str());
+        // The Threads entry at once, as Slack's does; the server's totals
+        // settle it after.
+        store.setUnreadThreads(std::max(store.unreadThreads(), 1));
+        // POST (a PUT here is a 404, which went unnoticed).
+        api("POST",
             str::concat({threadPath(rootId), "/set_unread/", replyId}),
             {},
-            [this](const json::Document &, const std::string &err) {
-                if (err.empty())
-                    refreshUnreadThreads();
+            [this, rootId = std::string(rootId)](const json::Document &, const std::string &err) {
+                if (!err.empty()) {
+                    LOG_WARN("mattermost", "thread %s unread: %s", rootId.c_str(), err.c_str());
+                    return;
+                }
+                refreshUnreadThreads();
             });
     }
 

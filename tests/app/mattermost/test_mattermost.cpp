@@ -577,6 +577,7 @@ TEST("mattermost threads: read marks and following go to the server") {
     scriptThreads();
     answer("/api/v4/users/me/teams/T1/threads/r1/read/1700000300001", "{}");
     answer("/api/v4/users/me/teams/T1/threads/r1/following", "{}");
+    answer("/api/v4/users/me/teams/T1/threads/r1/set_unread/p2", "{}");
     MmEnv e;
     REQUIRE(e.connect());
     const model::Backend::ThreadsView page = loadThreads(e);
@@ -593,6 +594,17 @@ TEST("mattermost threads: read marks and following go to the server") {
     CHECK(pumpUntil([&] {
         return requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300001") == 1;
     }));
+
+    // Mark unread from a reply: POST (a PUT is the server's 404), and the
+    // Threads entry lit at once.
+    const model::Ts second = page.threads[0].latestReplies.front().ts; // "two" (p2)
+    e.store.setUnreadThreads(0);
+    e.be->markThreadUnread(c, root, second);
+    CHECK(e.store.unreadThreads() == 1);
+    CHECK(pumpUntil([&] {
+        return requests("POST", "/api/v4/users/me/teams/T1/threads/r1/set_unread/p2") == 1;
+    }));
+    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/set_unread/p2") == 0);
 
     // Unfollowed at once here, then on the server.
     e.be->setThreadFollowed(c, root, false);
