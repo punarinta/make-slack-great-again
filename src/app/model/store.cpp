@@ -1491,7 +1491,34 @@ void Store::mentionKeywordSpans(
 ) const {
     if (!hasMentionKeywords())
         return;
+    const auto space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
     for (size_t i = 0; i < text.size(); ++i) {
+        // Not inside links or code, as the services leave them out: a
+        // <…> entity or link, a `code` span or ``` block, a bare URL
+        // ("https://bed.wtf/…" mentions nobody).
+        if (text[i] == '<') {
+            if (const size_t close = text.find('>', i); close != std::string_view::npos) {
+                i = close;
+                continue;
+            }
+        } else if (text[i] == '`') {
+            size_t n = 0;
+            while (i + n < text.size() && text[i + n] == '`')
+                ++n;
+            const size_t close =
+                text.find(std::string_view("```").substr(0, std::min<size_t>(n, 3)), i + n);
+            i = close == std::string_view::npos ? text.size() : close + std::min<size_t>(n, 3) - 1;
+            continue;
+        } else if (i == 0 || space(text[i - 1])) {
+            size_t end = i;
+            while (end < text.size() && !space(text[end]))
+                ++end;
+            const std::string_view word = text.substr(i, end - i);
+            if (word.find("://") != std::string_view::npos || word.starts_with("www.")) {
+                i = end;
+                continue;
+            }
+        }
         if (i > 0 && wordByte(text[i - 1]))
             continue; // only at a word's start
         size_t len = 0;

@@ -531,6 +531,13 @@ TEST("store: mention keywords are whole words, in any case or as written") {
     )); // nor a non-ASCII letter
     CHECK(f.s.mentionsMe("hi Andrew"));
     CHECK_FALSE(f.s.mentionsMe("hi andrew")); // first name: as written
+    // Not inside links or code, as the services leave them out.
+    CHECK_FALSE(f.s.mentionsMe("https://bed.wtf/g/2mam.gif"));
+    CHECK_FALSE(f.s.mentionsMe("see www.bed.example and http://x.y/bed"));
+    CHECK_FALSE(f.s.mentionsMe("<https://bed.wtf/x|the bed link>"));
+    CHECK_FALSE(f.s.mentionsMe("run `bed` or ```\nbed\n```"));
+    CHECK(f.s.mentionsMe("https://bed.wtf/x for bed")); // the word after the URL
+    CHECK(f.s.mentionsMe("`code` then bed"));
     // Where they stand: the longest at each place, in order.
     f.s.setMentionKeywords({"bed", "bed time"}, {});
     std::vector<std::pair<size_t, size_t>> spans;
