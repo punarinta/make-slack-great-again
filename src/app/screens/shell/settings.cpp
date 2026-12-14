@@ -77,7 +77,6 @@ const struct {
     {"relevantDays", &Settings::relevantDays, 1, 365},
     {"names", &Settings::names, 0, 2},
     {"quickReactions", &Settings::quickReactions, 0, 2},
-    {"threadJumpReach", &Settings::threadJumpReach, 0, 2},
     {"notifyLevel", &Settings::notifyLevel, 0, 1},
     {"badgeLevel", &Settings::badgeLevel, 0, 1},
     {"railDotLevel", &Settings::railDotLevel, 0, 1},

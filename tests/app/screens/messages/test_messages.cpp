@@ -39,6 +39,7 @@
 #include "ui/controls.h"
 
 #include <algorithm>
+#include <climits>
 #include <atomic>
 #include <chrono>
 #include <new>
@@ -5801,9 +5802,10 @@ TEST("loading: a jump looks back as many history pages as it is given, then give
     list->jumpTo(target, [&] { missing = true; }, 2);
     CHECK(until([&] { return missing; }));
     CHECK(backend.asked == 2);
-    // Five: the third page has it; no further request, it's on screen.
+    // No limit (the Threads page's "Keep looking"): the third page has it;
+    // no further request, it's on screen.
     missing = false;
-    list->jumpTo(target, [&] { missing = true; }, 5);
+    list->jumpTo(target, [&] { missing = true; }, INT_MAX);
     pump(10);
     CHECK(until([&] {
         for (size_t i = 0; i < list->items().size(); ++i)

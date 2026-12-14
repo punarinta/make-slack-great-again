@@ -46,18 +46,13 @@ struct Settings {
     bool          showRail    = true; // the workspace rail; the footer's toggle hides it
 
     // ── Appearance ──────────────────────────────────────────────────────────
-    int               paletteLight = 0, paletteDark = 1; // ui::Palette per content mode
-    ui::CustomPalette custom;
-    std::string       uiFont;            // font family (text::setUiFamily); empty = the default
-    int               fontSize    = 1;   // 0 small, 1 medium, 2 large, 3 custom (fontScale)
-    int               fontPercent = 100; // custom: % of medium
-    std::string       language    = "system"; // "system", "en", "ja"
-    bool              use24h = false, threadsInline = false, linkPreviews = true;
-    // Settings → Threads: how far back opening a thread from the Threads
-    // page looks for it in its channel (0 the latest page only, 1 about 250
-    // messages, 2 about 1,000): threadJumpPages() history pages at most.
-    int               threadJumpReach = 1;
-    int threadJumpPages() const { return threadJumpReach <= 0 ? 1 : threadJumpReach == 1 ? 5 : 20; }
+    int                      paletteLight = 0, paletteDark = 1; // ui::Palette per content mode
+    ui::CustomPalette        custom;
+    std::string              uiFont; // font family (text::setUiFamily); empty = the default
+    int                      fontSize    = 1;   // 0 small, 1 medium, 2 large, 3 custom (fontScale)
+    int                      fontPercent = 100; // custom: % of medium
+    std::string              language    = "system"; // "system", "en", "ja"
+    bool                     use24h = false, threadsInline = false, linkPreviews = true;
     // use24h came from the file; without it the clock follows the language
     // (Japanese convention is 24-hour).
     bool                     use24hSaved    = false;

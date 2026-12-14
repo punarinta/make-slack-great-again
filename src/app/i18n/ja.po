@@ -1788,22 +1788,6 @@ msgid "Inline (expand replies under the message)"
 msgstr "インライン（メッセージの下に返信を展開）"
 
 #: src/app/screens/settings/settings_dialog.cpp
-msgid "Opening a thread from the Threads page scrolls its channel to it, looking back:"
-msgstr "スレッドページからスレッドを開くと、チャンネルがそのスレッドまでスクロールします。さかのぼる範囲:"
-
-#: src/app/screens/settings/settings_dialog.cpp
-msgid "Over the latest messages only"
-msgstr "最新のメッセージのみ"
-
-#: src/app/screens/settings/settings_dialog.cpp
-msgid "Up to about 250 messages"
-msgstr "約250件まで"
-
-#: src/app/screens/settings/settings_dialog.cpp
-msgid "Up to about 1,000 messages (slower in busy channels)"
-msgstr "約1,000件まで（活発なチャンネルでは時間がかかります）"
-
-#: src/app/screens/settings/settings_dialog.cpp
 msgid "One-click reactions"
 msgstr "ワンクリックリアクション"
 
@@ -3821,6 +3805,22 @@ msgid "Couldn't find the message."
 msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Thread not found"
+msgstr "スレッドが見つかりません"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The thread couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr "直近の%1件のメッセージにスレッドが見つかりませんでした。さらにさかのぼって探しますか？時間がかかる場合があります。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Keep looking"
+msgstr "さらに探す"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Couldn't find the thread's message in this channel."
+msgstr "このチャンネルでスレッドのメッセージが見つかりませんでした。"
+
+#: src/app/screens/shell/shell.cpp
 msgid "Featured"
 msgstr "おすすめ"
 
@@ -5016,6 +5016,18 @@ msgstr "ダウンロードに失敗しました: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "ダウンロードした更新ファイルが破損しています（チェックサム不一致）。"
+
+#~ msgid "Opening a thread from the Threads page scrolls its channel to it, looking back:"
+#~ msgstr "スレッドページからスレッドを開くと、チャンネルがそのスレッドまでスクロールします。さかのぼる範囲:"
+
+#~ msgid "Over the latest messages only"
+#~ msgstr "最新のメッセージのみ"
+
+#~ msgid "Up to about 250 messages"
+#~ msgstr "約250件まで"
+
+#~ msgid "Up to about 1,000 messages (slower in busy channels)"
+#~ msgstr "約1,000件まで（活発なチャンネルでは時間がかかります）"
 
 #~ msgid "That picture is too big for an emoji."
 #~ msgstr "その画像は絵文字には大きすぎます。"

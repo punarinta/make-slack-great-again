@@ -65,6 +65,7 @@
 #endif
 
 #include <algorithm>
+#include <climits>
 #include <utility>
 #include <tuple>
 #include <cmath>
@@ -2546,15 +2547,10 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    // The channel behind a card's thread or name at the thread's root,
-    // centred and flashed (Settings → Threads says how many history pages
-    // it may load: an older root leaves it where it opened).
+    // The channel behind a card's thread or name at the thread's root.
     const auto toRoot = [this](ConvRef c, Ts root) {
 #ifdef MSGA_HAVE_MESSAGES
-        if (_current == c)
-            static_cast<screens::MessageList *>(_messages)->jumpTo(
-                root, [] {}, _settings.threadJumpPages()
-            );
+        jumpToThreadRoot(c, root);
 #else
         (void)c, (void)root;
 #endif
@@ -2941,6 +2937,50 @@ void Shell::revealThreadMessage(ConvRef conv, Ts ts, Ts root) {
     openThread(conv, root);
     if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
         panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
+}
+
+void Shell::jumpToThreadRoot(ConvRef conv, Ts root) {
+    // About 250 messages (Slack's pages are 50, Mattermost's 60).
+    constexpr int kThreadLookBack = 5;
+    if (_current != conv)
+        return;
+    auto *list = static_cast<screens::MessageList *>(_messages);
+    list->jumpTo(
+        root,
+        [this, conv, root] {
+            // Moved on meanwhile, or the whole history is in and the root
+            // isn't (deleted): the channel stays where it opened.
+            if (_current != conv || !_ctx.store().conversation(conv).hasMoreBefore)
+                return;
+            const size_t searched = _ctx.store().conversation(conv).messages.size();
+            auto         d        = Dialog::confirm(
+                tr("Thread not found"),
+                i18n::arg(
+                    tr("The thread couldn't be found in the previous %1 messages. Keep looking "
+                       "back? It might take a while."),
+                    str::number(int64_t(searched))
+                ),
+                tr("Keep looking"),
+                Button::Kind::Primary,
+                themed(C::FormText)
+            );
+            // Until it's found or the channel's start: opening another
+            // conversation stops it.
+            d->onAccepted = [this, conv, root] {
+                if (_current != conv)
+                    return;
+                static_cast<screens::MessageList *>(_messages)->jumpTo(
+                    root,
+                    [this] {
+                        showError(tr("Couldn't find the thread's message in this channel."));
+                    },
+                    INT_MAX
+                );
+            };
+            _win.showPopup(std::move(d));
+        },
+        kThreadLookBack
+    );
 }
 #endif
 
