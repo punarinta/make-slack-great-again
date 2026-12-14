@@ -2547,12 +2547,14 @@ void Shell::buildThreadsPage(View *stack) {
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
     // The channel behind a card's thread or name at the thread's root,
-    // centred and flashed (one page of history further at most: an older
-    // root leaves it where it opened).
+    // centred and flashed (Settings → Threads says how many history pages
+    // it may load: an older root leaves it where it opened).
     const auto toRoot = [this](ConvRef c, Ts root) {
 #ifdef MSGA_HAVE_MESSAGES
         if (_current == c)
-            static_cast<screens::MessageList *>(_messages)->jumpTo(root, [] {});
+            static_cast<screens::MessageList *>(_messages)->jumpTo(
+                root, [] {}, _settings.threadJumpPages()
+            );
 #else
         (void)c, (void)root;
 #endif

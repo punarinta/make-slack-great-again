@@ -1788,6 +1788,22 @@ msgid "Inline (expand replies under the message)"
 msgstr "インライン（メッセージの下に返信を展開）"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Opening a thread from the Threads page scrolls its channel to it, looking back:"
+msgstr "スレッドページからスレッドを開くと、チャンネルがそのスレッドまでスクロールします。さかのぼる範囲:"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Over the latest messages only"
+msgstr "最新のメッセージのみ"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Up to about 250 messages"
+msgstr "約250件まで"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Up to about 1,000 messages (slower in busy channels)"
+msgstr "約1,000件まで（活発なチャンネルでは時間がかかります）"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "One-click reactions"
 msgstr "ワンクリックリアクション"
 

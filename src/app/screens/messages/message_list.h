@@ -131,7 +131,9 @@ public:
     void scrollToMessage(Ts ts, bool animated = true, bool flash = true);
     // Reveal an exact timestamp after layout and any pending load. If an
     // adjacent history page or the thread refresh lacks it, call onMissing.
-    void jumpTo(Ts ts, prim::Fn<void()> onMissing = {});
+    // `pages`: how many older history pages it may load looking for ts
+    // (one at a time, each a request), before onMissing.
+    void jumpTo(Ts ts, prim::Fn<void()> onMissing = {}, int pages = 1);
     void cancelJump();
 
     // "Reply in thread" from the toolbar or menu (default: Context::openThread).
@@ -414,6 +416,7 @@ private:
     std::vector<CanvasPreview>  _canvasPreviews;
     // Fixed mode (showFixed): the copies shown, and the height they take.
     std::vector<model::Message> _fixed;
+    int                         _jumpPages = 1; // jumpTo: pages it may still load
     bool                        _fixedMode = false;
     float                       _fitH      = 0;
 };

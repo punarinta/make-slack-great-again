@@ -5746,3 +5746,73 @@ TEST(
     pump(2);
     CHECK(mine(inStoreTs, "tada"));
 }
+
+namespace {
+// Older history a page at a time, one request each (newest page first).
+struct PagedBackend : DownloadingBackend {
+    using DownloadingBackend::DownloadingBackend;
+    std::vector<std::vector<model::Message>> older;
+    int                                      asked = 0;
+    void                                     loadHistory(ConvRef conv, Ts, Done done) override {
+        ++asked;
+        app().platform().post([this, conv, done = std::move(done)] {
+            if (!older.empty()) {
+                _store.addPage(conv, std::move(older.front()));
+                older.erase(older.begin());
+            }
+            const bool more = !older.empty();
+            _store.updateConversation(conv, [more](model::Conversation &c) {
+                c.hasMoreBefore = more;
+            });
+            if (done)
+                done(true, {});
+        });
+    }
+};
+} // namespace
+
+TEST("loading: a jump looks back as many history pages as it is given, then gives up") {
+    model::Store  store;
+    PagedBackend  backend{store, app().platform()};
+    ImageCache    images{app().platform()};
+    Context       ctx{app(), store, backend, images};
+    const int64_t t0   = base::nowSecs() - 3600;
+    // The loaded page: 30 messages; three older pages of 30 behind it.
+    const auto    page = [&](int from) {
+        std::vector<model::Message> p;
+        for (int i = 0; i < 30; ++i)
+            p.push_back(msg(0, t0 - 60 * (from + 30 - i), "older"));
+        return p;
+    };
+    std::vector<model::Message> latest = page(-30);
+    const ConvRef               c      = addConv(store, std::move(latest));
+    store.updateConversation(c, [](model::Conversation &x) { x.hasMoreBefore = true; });
+    for (int k = 0; k < 3; ++k)
+        backend.older.push_back(page(30 * k));
+    const Ts         target = (t0 - 60 * (60 + 30)) * 1000000; // the oldest page's first
+    plat::WindowDesc d;
+    d.size    = {800, 600};
+    auto win  = std::make_unique<ui::Window>(d);
+    auto list = win->root().add<MessageList>(ctx);
+    list->showConversation(c);
+    pump(3);
+    // Two pages allowed: both asked for, the message not among them.
+    bool missing = false;
+    list->jumpTo(target, [&] { missing = true; }, 2);
+    CHECK(until([&] { return missing; }));
+    CHECK(backend.asked == 2);
+    // Five: the third page has it; no further request, it's on screen.
+    missing = false;
+    list->jumpTo(target, [&] { missing = true; }, 5);
+    pump(10);
+    CHECK(until([&] {
+        for (size_t i = 0; i < list->items().size(); ++i)
+            if (list->items()[i].ts == target && list->items()[i].kind == Kind::Message)
+                return list->list().firstVisible() <= int(i) &&
+                       int(i) <= list->list().lastVisible();
+        return false;
+    }));
+    CHECK_FALSE(missing);
+    CHECK(backend.asked == 3);
+    win.reset();
+}

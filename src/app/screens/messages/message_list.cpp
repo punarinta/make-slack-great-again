@@ -2559,9 +2559,10 @@ void MessageList::openCsvPreview(const model::File &f) {
     });
 }
 
-void MessageList::jumpTo(Ts ts, prim::Fn<void()> onMissing) {
+void MessageList::jumpTo(Ts ts, prim::Fn<void()> onMissing, int pages) {
     _jumpTs      = ts;
     _jumpMissing = std::move(onMissing);
+    _jumpPages   = std::max(1, pages);
     if (applyJump() || _conv == model::kNoConv || itemIndex(ts) >= 0)
         return;
     if (threadMode()) {
@@ -2585,6 +2586,15 @@ void MessageList::cancelJump() {
 void MessageList::finishJumpPage() {
     if (!_jumpTs || applyJump() || itemIndex(_jumpTs) >= 0)
         return;
+    // Older still, and pages left to look in: the next one (checkEdges
+    // asks for it while the target is missing).
+    if (!threadMode() && _conv != model::kNoConv && --_jumpPages > 0) {
+        const model::Conversation &c = _ctx.store().conversation(_conv);
+        if (c.hasMoreBefore && !c.messages.empty() && _jumpTs < c.messages.front().ts) {
+            scheduleEdgeCheck();
+            return;
+        }
+    }
     _jumpTs = 0;
     if (auto missing = std::exchange(_jumpMissing, {}))
         missing();

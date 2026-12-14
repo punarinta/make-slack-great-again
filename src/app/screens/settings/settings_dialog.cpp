@@ -584,6 +584,17 @@ void SettingsDialog::buildAppearance() {
          tr("Inline (expand replies under the message)")},
         &d.threadsInline
     );
+    caption(
+        _content,
+        tr("Opening a thread from the Threads page scrolls its channel to it, looking back:")
+    );
+    radios(
+        _content,
+        {tr("Over the latest messages only"),
+         tr("Up to about 250 messages"),
+         tr("Up to about 1,000 messages (slower in busy channels)")},
+        &d.threadJumpReach
+    );
 
 #ifdef MSGA_HAVE_MESSAGES
     heading(_content, tr("One-click reactions"));
