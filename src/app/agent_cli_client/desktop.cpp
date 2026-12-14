@@ -25,7 +25,7 @@ std::optional<Command> fastCommand(const Args &words) {
         i        = 2;
     } else
         return {};
-    bool live = false;
+    bool live = false, timed = false;
     for (; i < words.size(); ++i) {
         const std::string_view word = words[i];
         if (word == "--live" && cmd.kind == Command::Status) {
@@ -44,6 +44,7 @@ std::optional<Command> fastCommand(const Args &words) {
             if (!parseInteger(value, seconds) || seconds <= 0)
                 return {};
             cmd.timeout = std::min(seconds, 3600);
+            timed       = true;
         } else if (cmd.kind == Command::Download && key == "--file-id")
             cmd.file = value;
         else if (cmd.kind == Command::Download && (key == "--out" || key == "--output"))
@@ -55,6 +56,8 @@ std::optional<Command> fastCommand(const Args &words) {
         (cmd.kind == Command::Download &&
          (cmd.out == "-" || !validId(cmd.file, "F"))))
         return {};
+    if (cmd.kind == Command::Download && !timed)
+        cmd.timeout = downloadTimeout;
     cmd.arguments = words;
     return cmd;
 }

@@ -518,7 +518,7 @@ TEST("catalog: the grants limit bounds spooled downloads; base64 stays at 5 MiB"
     // A raised limit lets the spooled download through, with the longer deadline.
     const auto spooled = download(six->root(), true, 8 * mib);
     CHECK(spooled.code == 0 && spooled.json.find(R"("transfer":"spool")") != std::string::npos);
-    CHECK(gets == 1 && timeout == agent_cli::spoolDownloadMs);
+    CHECK(gets == 1 && timeout == agent_cli::spoolDeadlineMs(6 * mib));
     // No grant goes past the HTTP layer's body limit.
     const auto huge = metadata(agent_cli::maxDownloadLimit + 1);
     CHECK(code(download(huge->root(), true, SIZE_MAX), "file_size_unavailable_or_too_large"));

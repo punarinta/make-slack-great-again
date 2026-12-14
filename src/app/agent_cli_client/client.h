@@ -15,7 +15,7 @@ using Clock                                     = std::chrono::steady_clock;
 using Deadline                                  = Clock::time_point;
 constexpr size_t                  maxRequest    = 96 * 1024;
 constexpr size_t                  maxReply      = 10 * 1024 * 1024;
-constexpr int64_t                 maxAttachment = 64 * 1024 * 1024; // spooled; grants set the limit
+constexpr int64_t                 maxAttachment = int64_t(1) << 30; // spooled; grants set the limit
 constexpr int64_t                 maxInlineFile = 5 * 1024 * 1024;  // a base64 reply
 inline constexpr std::string_view sshFileEnd    = "MEND";
 
@@ -34,6 +34,9 @@ public:
 private:
     int _value;
 };
+
+// A download without --timeout: a 1 GiB attachment at 1 MiB/s, with room to spare.
+constexpr int downloadTimeout = 1200;
 
 struct Command {
     enum Kind { Workspaces, Status, Download, Cached, Catalog } kind;

@@ -24,7 +24,7 @@ ROOM = re.compile(r"[CDG][A-Z0-9]+")
 USER = re.compile(r"[UW][A-Z0-9]+")
 TS = re.compile(r"[0-9]{9,11}\.[0-9]{6}")
 KINDS = ("channel", "private", "dm", "group")
-MAX_ATTACHMENT = 64 * 1024 * 1024  # spooled; grants set the limit
+MAX_ATTACHMENT = 1 << 30  # spooled; grants set the limit
 MAX_INLINE_FILE = 5 * 1024 * 1024  # a base64 reply
 MAX_BODY = 4 * 12000 + 1024
 ACTIVITY = {
@@ -1423,7 +1423,7 @@ def arguments(argv):
         return p
 
     def live_options(p):
-        p.add_argument("--timeout", type=positive, default=120)
+        p.add_argument("--timeout", type=positive, default=None)
         p.add_argument(
             "--start-app",
             action="store_true",
@@ -1541,7 +1541,16 @@ def arguments(argv):
     p = add("unreads", "list unread channels and DMs")
     live_options(p)
     catalog_options(p, "unreads")
-    return parser.parse_args(argv)
+    a = parser.parse_args(argv)
+    if getattr(a, "timeout", 0) is None:
+        # A download saved to a file may be up to 1 GiB (at 1 MiB/s, with room).
+        download = (
+            getattr(a, "cmd", None) == "files"
+            and getattr(a, "verb", None) == "download"
+            and getattr(a, "output", None) != "-"
+        )
+        a.timeout = 1200 if download else 120
+    return a
 
 
 def read_body(filename):

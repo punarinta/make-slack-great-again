@@ -738,6 +738,43 @@ TEST("http: a handler hears a 2xx body as it comes, on the worker; other answers
     CHECK(hs->pieces == 1);
 }
 
+TEST("http: a streamed body may pass the buffered limit when its handler says so") {
+    NEED_SERVER();
+    struct Count final : net::Handler {
+        size_t got  = 0;
+        bool   same = true;
+        bool   body(const char *d, size_t n) override {
+            for (size_t i = 0; i < n && same; i += 4093)
+                same = uint8_t(d[i]) == (got + i) % 251;
+            got += n;
+            return true;
+        }
+    };
+    const size_t n   = 64 * 1024 * 1024 + 1; // one byte past the buffered limit
+    auto         run = [&](size_t maxStreamedBody) {
+        auto h             = std::make_shared<Count>();
+        h->streamBody      = true;
+        h->maxStreamedBody = maxStreamedBody;
+        net::Request req;
+        req.url       = srv.base + "/big?n=" + std::to_string(n);
+        req.timeoutMs = 60000;
+        req.handler   = h;
+        return std::make_pair(fetch(std::move(req)), h);
+    };
+    auto [raised, hr] = run(n);
+    CHECK_STR(raised.error, "");
+    CHECK(raised.status == 200);
+    CHECK(hr->got == n);
+    CHECK(hr->same);
+#if !defined(_WIN32) && !defined(__APPLE__)
+    // Without it, the POSIX transport keeps its own limit.
+    auto [kept, hk] = run(0);
+    CHECK(kept.status == 0);
+    CHECK_STR(kept.error, "protocol: body too large");
+    CHECK(hk->got == 0);
+#endif
+}
+
 TEST("http: HEAD and 204 have no body") {
     NEED_SERVER();
     net::Request req;

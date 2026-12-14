@@ -74,10 +74,10 @@ To opt in all workspaces to attachment reads, use the following configuration. A
 {"v":1,"workspaces":{"*":{"files download":true}}}
 ```
 
-Downloads are limited to 5 MiB by default. To allow larger attachments, set `download_limit_mib` to a whole number from 1 to 64 in a workspace, or under `"*"` for every workspace. A workspace value takes precedence. The limit applies to downloads saved to a file. A base64 response (`--output -`) is always limited to 5 MiB. A value outside that range uses the default. A file over the limit is refused with `file_exceeds_download_limit`. Spooled downloads may take up to 90 seconds.
+Downloads are limited to 5 MiB by default. To allow larger attachments, set `download_limit_mib` to a whole number from 1 to 1024 (Slack's 1 GiB per-file limit) in a workspace, or under `"*"` for every workspace. A workspace value takes precedence. The limit applies to downloads saved to a file. A base64 response (`--output -`) is always limited to 5 MiB. A value outside that range uses the default. A file over the limit is refused with `file_exceeds_download_limit`. A download saved to a file may take 30 seconds plus one second per MiB, so about 18 minutes for 1 GiB. Without `--timeout`, `files download` waits up to 20 minutes.
 
 ```json
-{"v":1,"workspaces":{"*":{"files download":true,"download_limit_mib":64}}}
+{"v":1,"workspaces":{"*":{"files download":true,"download_limit_mib":100}}}
 ```
 
 A workspace can also set `enabled_actions` to an array of permitted live actions. Inspect its effective actions, grants and download limit with `msga-slack capabilities --workspace T0123`. The CLI's help also lists commands that an operator can enable. Unix file ownership continues to govern locally cached data.
@@ -117,7 +117,7 @@ Other live commands cover the workspace directory and day-to-day Slack actions. 
 | `directory channels`, `directory users` | Export the whole directory, including remaining pages. Add `--format csv` for CSV or `--limit N` for a single page. |
 | `search --live 'query'`, `unreads` | Use Slack search operators such as `from:` and `after:`, or list unread conversations and mentions. `search --since 30d` (or a date; `d`, `w`, `m` = 30 days, `y` = 365 days) starts on that day like `read --since`: it is sent as `after:` the day before. |
 | `saved list`, `saved update`, `saved clear-completed` | Inspect saved items, change completion or due dates, or clear completed items. |
-| `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB unless the grants file sets `download_limit_mib` (up to 64). |
+| `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB unless the grants file sets `download_limit_mib` (up to 1024). |
 | `reaction add/remove`, `channel mark/join/leave` | Change a reaction, read position, or your channel membership. |
 | `groups list/mine/join/leave/create/update/members` | Inspect user groups and manage group definitions or membership. |
 

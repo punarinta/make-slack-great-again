@@ -32,12 +32,16 @@ using OpenAttachment = prim::Fn<std::shared_ptr<AttachmentSpool>()>;
 // Attachment size bounds. A base64 answer is held in memory and travels in the
 // JSON reply, so it never exceeds the inline limit. A spooled download streams
 // to a private file; the user's grants file may raise its limit (default 5 MiB)
-// up to the HTTP layer's 64 MiB body limit. Spooled downloads get longer to arrive.
+// up to Slack's own 1 GiB per-file limit.
 constexpr size_t inlineDownloadLimit  = 5u * 1024 * 1024;
 constexpr size_t defaultDownloadLimit = 5u * 1024 * 1024;
-constexpr size_t maxDownloadLimit     = 64u * 1024 * 1024;
+constexpr size_t maxDownloadLimit     = size_t(1) << 30;
 constexpr int    inlineDownloadMs     = 15000;
-constexpr int    spoolDownloadMs      = 90000;
+// A spooled GET may take 30 s plus 1 s per MiB (at least 1 MiB/s): ~18 min for 1 GiB.
+constexpr int    spoolDeadlineMs(size_t bytes) {
+    return 30000 + int(bytes / 1024);
+}
+constexpr int spoolDownloadMs = spoolDeadlineMs(maxDownloadLimit) + inlineDownloadMs;
 
 struct CatalogDirectory;
 struct CatalogAccess {

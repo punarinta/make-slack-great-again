@@ -1009,7 +1009,7 @@ print(json.dumps(result))
                         "TSECOND": {
                             "files download": False,
                             "enabled_actions": ["read", "files download"],
-                            "download_limit_mib": 65,
+                            "download_limit_mib": 1025,
                         },
                     },
                 }
@@ -1029,7 +1029,7 @@ print(json.dumps(result))
         }
         self.assertEqual(set(limited), {"read", "files download"})
         self.assertFalse(limited["files download"]["grant"])
-        # Out of range (1 to 64) falls back to the default, never to the wildcard.
+        # Out of range (1 to 1024) falls back to the default, never to the wildcard.
         self.assertEqual(limited["files download"]["download_limit_mib"], 5)
 
 

@@ -172,9 +172,9 @@ TEST("agent CLI grants: the attachment size limit comes from the grants file") {
     CHECK(limit() == agent_cli::defaultDownloadLimit);
     REQUIRE(set(R"("*":{"download_limit_mib":20})"));
     CHECK(limit() == 20 * mib);
-    REQUIRE(set(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":64})"));
-    CHECK(limit() == 64 * mib);
-    for (const char *bad : {"0", "65", "-1", "1.5", "\"64\"", "true"}) {
+    REQUIRE(set(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":1024})"));
+    CHECK(limit() == 1024 * mib);
+    for (const char *bad : {"0", "1025", "-1", "1.5", "\"64\"", "true"}) {
         REQUIRE(set(
             std::string(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":)") + bad + "}"
         ));

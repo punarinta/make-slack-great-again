@@ -1834,6 +1834,7 @@ void fetchCatalogFile(
     auto sink          = std::make_shared<FileBody>();
     sink->streamBody   = true;
     sink->streamErrors = bool(spool);
+    sink->maxStreamedBody = size_t(size.integer()); // beyond the transport's buffered limit
     sink->spool        = std::move(spool);
     sink->size         = size_t(size.integer());
     sink->id           = id;
@@ -1843,7 +1844,8 @@ void fetchCatalogFile(
     sink->done         = std::move(done);
     net::Request req;
     req.url          = url;
-    req.timeoutMs    = std::min(openAttachment ? spoolDownloadMs : inlineDownloadMs, timeoutMs);
+    req.timeoutMs =
+        std::min(sink->spool ? spoolDeadlineMs(sink->size) : inlineDownloadMs, timeoutMs);
     req.maxRedirects = 0;
     req.handler      = sink;
     fetch(std::move(req), [sink](net::Response response) {
@@ -1916,7 +1918,7 @@ void startCatalogDownload(
     backend.apiOnce(
         "files.info",
         std::move(form),
-        int(job->until - base::monotonicMs()),
+        int(std::min<int64_t>(inlineDownloadMs, job->until - base::monotonicMs())),
         [job](json::Document doc, std::string error) {
             if (!job->current())
                 return reply(job->done, 15, "cancelled");
