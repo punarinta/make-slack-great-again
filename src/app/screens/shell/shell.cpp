@@ -2551,6 +2551,12 @@ void Shell::buildThreadsPage(View *stack) {
             jumpToMessage(c, message, root);
         else
             openThread(c, root);
+#ifdef MSGA_HAVE_MESSAGES
+        // The channel behind the panel at the thread's root (one page of
+        // history further at most: an older root leaves it where it opened).
+        if (_current == c)
+            static_cast<screens::MessageList *>(_messages)->jumpTo(root, [] {});
+#endif
     };
     _threadsPage->onOpenChannel = [this](ConvRef c) { open(c); };
     _sidebar->onThreads         = [this] { showPage(Page::Threads); };

@@ -3752,9 +3752,21 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     auto *open = static_cast<ui::Clickable *>(page.card(0).openThreadLink());
     REQUIRE(open != nullptr);
     CHECK(open->visible());
+    const Ts root = page.card(0).root();
     open->activate();
     CHECK(h.sh->current() == conv);
     CHECK(h.sh->threadOpen());
+    // The channel behind the panel scrolled to the thread's root.
+    auto &list = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    for (int i = 0; i < 40; ++i)
+        app().pump(5);
+    int at = -1;
+    for (size_t i = 0; i < list.items().size(); ++i)
+        if (list.items()[i].ts == root)
+            at = int(i);
+    REQUIRE(at >= 0);
+    CHECK(list.list().firstVisible() <= at);
+    CHECK(at <= list.list().lastVisible());
 }
 
 TEST("threads page: participants, and a feed that can't be loaded") {
