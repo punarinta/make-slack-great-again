@@ -125,10 +125,15 @@ public:
     prim::Fn<void()>                                          beforeSave;
     // Settings applied here: the other windows apply them too.
     prim::Fn<void()>                                          onSettingsApplied;
+    // (Multi-window) the window the app menu's in-window actions (Keyboard
+    // shortcuts, Add workspace) go to: the focused one, else the one focused
+    // last. Unset: this one.
+    prim::Fn<Shell *()>                                       menuTarget;
+    uint64_t focusedAt() const { return _focusedAt; } // order of focusing
     // `conv` of `key`'s workspace, in this window (switching to it first).
-    void openIn(const std::string &key, model::ConvRef conv);
+    void     openIn(const std::string &key, model::ConvRef conv);
     // A notification's target, opened in this window (`token` raises it).
-    void openTarget(
+    void     openTarget(
         const std::string &key,
         const std::string &convId,
         model::Ts          root,
@@ -658,6 +663,7 @@ private:
     std::string            _activeKey;
     bool                   _haveWorkspaces = false; // setWorkspaces was called
     bool                   _primary        = true;  // the main window's (see primary())
+    uint64_t               _focusedAt      = 0;     // when this window was last focused (focusedAt)
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
     bool                   _signedIn = true;
 

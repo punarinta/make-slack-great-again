@@ -697,7 +697,7 @@ int main(int argc, char **argv) {
         const auto       wire = [&](shell::Shell &s) {
             s.onAddWorkspace        = [&acc, self = &s](ui::PointF at) { acc.promptAdd(at, self); };
             s.addChoices            = [&acc] { return acc.addChoices(); };
-            s.onAddService          = [&acc](int id) { acc.add(id); };
+            s.onAddService          = [&acc, self = &s](int id) { acc.addFrom(id, self); };
             s.menus().hooks.signOut = [&acc](const std::string &key) { acc.signOut(key); };
             s.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
                 acc.setMuted(key, on);
@@ -796,8 +796,20 @@ int main(int argc, char **argv) {
             return w;
         };
         acc.destroyWindow = [&extraWindows](uint32_t id) { extraWindows.erase(id); };
+        // The app menu's in-window actions: the window in use, else the one
+        // used last.
+        sh.menuTarget     = [&sh, &win, &extraWindows]() -> shell::Shell     *{
+            shell::Shell *last = &sh;
+            for (const auto &[id, x] : extraWindows) {
+                if (x.win->isActive())
+                    return x.sh.get();
+                if (x.sh->focusedAt() > last->focusedAt())
+                    last = x.sh.get();
+            }
+            return win.isActive() ? &sh : last;
+        };
         // The other windows' places, saved with the main window's.
-        sh.beforeSave     = [&settings, &extraWindows] {
+        sh.beforeSave = [&settings, &extraWindows] {
             settings.windowGeometry.clear();
             for (const auto &[id, x] : extraWindows) {
                 plat::Window &nat = x.win->native();

@@ -180,6 +180,21 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
     app->pump(4);
     CHECK(sh.settingsDialog() == nullptr);
 
+    // The app menu's Help → Keyboard shortcuts (id 20): in the window in use
+    // (main's menuTarget picks it), not the main window.
+    sh.menuTarget = [&]() -> shell::Shell * { return xsh.get(); };
+    plat::Event menu;
+    menu.type = plat::EventType::AppMenuItem;
+    menu.id   = 20;
+    sh.handleAppEvent(menu);
+    app->pump(2);
+    CHECK(xwin->topPopup() != nullptr);
+    CHECK(win.topPopup() == nullptr);
+    if (xwin->topPopup())
+        xwin->topPopup()->close();
+    app->pump(2);
+    sh.menuTarget = nullptr;
+
     // Another one into that window ("Move to window" → Window 1): both on
     // its rail, the one moved on screen; the menu's label names both.
     accounts.moveWorkspace(third, 1);

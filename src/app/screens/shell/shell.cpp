@@ -1587,8 +1587,12 @@ void Shell::buildTitleBar(View *parent) {
             updateTitleButtons();
             syncFullScreenChrome();
             syncWindowVisible(); // minimised or back
-        } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut)
+        } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut) {
+            static uint64_t focusOrder = 0; // across the app's windows
+            if (e.type == plat::EventType::FocusIn)
+                _focusedAt = ++focusOrder;
             updateReading();
+        }
         // Dragged onto another monitor: re-fit.
         if (e.type == plat::EventType::Moved) {
             const uint64_t on = _win.native().monitor();
@@ -3809,6 +3813,15 @@ void Shell::handleAppEvent(const plat::Event &e) {
         openSettingsPage(uint8_t(settings::SettingsDialog::Page::About));
         break;
     case T::AppMenuItem:
+        // In-window actions: in the window being used, else the one used
+        // last, brought forward (shown again from the tray).
+        if (Shell *t = menuTarget ? menuTarget() : this;
+            t && t != this &&
+            (e.id == kAppMenuAddWorkspace || e.id == kAppMenuShortcuts ||
+             (e.id >= kAppMenuAddService && e.id < kAppMenuAddService + 16))) {
+            t->handleAppEvent(e);
+            break;
+        }
         if (e.id == kAppMenuAddWorkspace) {
             restore({});
             // The rail's + when it shows, as if it were clicked; else the
@@ -3825,6 +3838,8 @@ void Shell::handleAppEvent(const plat::Event &e) {
                 onAddService(int(e.id - kAppMenuAddService));
             }
         } else if (e.id == kAppMenuShortcuts) {
+            if (!_win.isActive())
+                restore({}); // shown where it can be seen
             showShortcutsDialog();
 #ifdef MSGA_SELF_UPDATE
         } else if (e.id == kAppMenuCheckUpdates) {
