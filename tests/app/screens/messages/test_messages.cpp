@@ -5840,6 +5840,7 @@ TEST("thread: a reply also sent to the channel shows the thread it replied to") 
     const int64_t  t0             = sameDayStart(600);
     model::Message root           = msg(1, t0, "happy RCS day\nfor those who celebrate");
     root.replyCount               = 1;
+    root.latestReply              = (t0 + 60) * 1000000; // the copy below is its newest reply
     const Ts       rootTs         = root.ts;
     model::Message copy           = msg(0, t0 + 60, "It works it works!");
     copy.extras().subtype         = "thread_broadcast";
@@ -5868,8 +5869,22 @@ TEST("thread: a reply also sent to the channel shows the thread it replied to") 
     CHECK(e.threads[0].second == rootTs);
     // The root's own row has no such line.
     CHECK(findLeaf(e.row(rootTs), "Replied to a thread") == nullptr);
+    // "View newer replies" once the thread goes on past the copy, live.
+    CHECK(findLeaf(e.row(rootTs + 60 * 1000000), "View newer replies") == nullptr);
+    e.store.updateMessage(c, rootTs, [&](model::Message &r) {
+        ++r.replyCount;
+        r.latestReply = (t0 + 90) * 1000000;
+    });
+    pump();
+    ui::View *more = findLeaf(e.row(rootTs + 60 * 1000000), "View newer replies");
+    REQUIRE(more);
+    static_cast<ui::Clickable *>(more->parent())->activate();
+    REQUIRE(e.threads.size() == 2);
+    CHECK(e.threads[1].second == rootTs);
     ui::View *other = e.row(rootTs + 120 * 1000000);
     REQUIRE(other);
     CHECK(findLeaf(other, "Replied to a thread") != nullptr);
     CHECK(findLeaf(other, "Replied to a thread:") == nullptr);
+    CHECK(findLeaf(other, "View newer replies") == nullptr); // its root unknown
+    dump(e, "broadcast-newer");
 }

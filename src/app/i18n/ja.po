@@ -1524,6 +1524,10 @@ msgid "Replied to a thread:"
 msgstr "スレッドに返信しました："
 
 #: src/app/screens/messages/rows.cpp
+msgid "View newer replies"
+msgstr "新しい返信を表示"
+
+#: src/app/screens/messages/rows.cpp
 msgid "Call"
 msgstr "通話"
 
