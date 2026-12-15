@@ -2517,8 +2517,10 @@ SlackBackend::Read::mapPage(ConvRef c, const json::Value &arr, bool topLevel) {
         model::Message m = mapjson::toMessage(v, s);
         if (!m.ts)
             continue;
-        if (topLevel && m.isReply())
-            m.threadTs = 0;
+        if (topLevel && m.isReply()) {
+            m.extras().broadcastRoot = m.threadTs; // "Replied to a thread: …"
+            m.threadTs               = 0;
+        }
         if (const model::Message *old = s.findMessage(c, m.ts))
             m.saved = old->saved;
         else

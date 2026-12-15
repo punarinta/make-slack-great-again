@@ -373,6 +373,8 @@ void fields(IO &io, model::Message &m) {
         io.num(x.call.startSec);
         io.num(x.call.endSec);
         io.flags({&x.call.ended, &x.call.peopleKnown});
+        // A channel's copy of a thread reply: its root.
+        io.num(x.broadcastRoot);
         io.close();
     }
 }
@@ -748,8 +750,10 @@ Ts WorkspaceCache::loadMessages(ConvRef c) {
         fields(io, m);
         if (m.ts <= 0)
             continue;
-        if (m.isReply())
-            m.threadTs = 0; // a top-level list: a page must not mix in replies
+        if (m.isReply()) { // a top-level list: a page must not mix in replies
+            m.extras().broadcastRoot = m.threadTs;
+            m.threadTs               = 0;
+        }
         page.push_back(std::move(m));
     }
     if (page.empty())

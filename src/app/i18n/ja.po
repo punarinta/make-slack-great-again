@@ -1516,6 +1516,14 @@ msgid "Saved for later"
 msgstr "後で見るために保存済み"
 
 #: src/app/screens/messages/rows.cpp
+msgid "Replied to a thread"
+msgstr "スレッドに返信しました"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Replied to a thread:"
+msgstr "スレッドに返信しました："
+
+#: src/app/screens/messages/rows.cpp
 msgid "Call"
 msgstr "通話"
 
