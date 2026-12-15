@@ -1686,12 +1686,13 @@ TEST("slack read: an app-key workspace keeps mutes local") {
     CHECK(Log().count("users.prefs.set") == 0);
 }
 
-TEST("slack read: the VIP list comes with the connect's users.prefs.get") {
+TEST("slack read: the VIP list and My keywords come with the connect's users.prefs.get") {
     if (!haveServer())
         return;
     Env e;
     set(kMeg);
-    set(R"({"users.prefs.get": {"ok": true, "prefs": {"vip_users": "UMEG,UNEW"}}})");
+    set(R"({"users.prefs.get": {"ok": true, "prefs": {"vip_users": "UMEG,UNEW",
+                                 "highlight_words": "deploy, on call ,"}}})");
     REQUIRE(e.connect());
     REQUIRE(pumpUntil([&] { return e.user("UMEG").vip; }, 3000));
     CHECK_FALSE(e.user("UMIRA").vip);
@@ -1699,6 +1700,10 @@ TEST("slack read: the VIP list comes with the connect's users.prefs.get") {
     const model::UserRef fresh = e.store.findUser("UNEW");
     REQUIRE(fresh != model::kNoUser);
     CHECK(e.store.user(fresh).vip);
+    // My keywords mention me (any case, a phrase too), with no call of their own.
+    CHECK(e.store.mentionsMe("Deploy is done"));
+    CHECK(e.store.mentionsMe("who is on call?"));
+    CHECK_FALSE(e.store.mentionsMe("redeploying"));
     CHECK(Log().count("users.prefs.get") == 1);
 }
 
