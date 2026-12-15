@@ -9,6 +9,7 @@
 #include "screens/shell/recent_folders.h"
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/shell_text.h"
+#include "screens/shell/teammate_page_model.h"
 
 #include <algorithm>
 #include "prim/fn.h"
@@ -173,10 +174,9 @@ void TeammatePage::rebuild(bool fresh) {
     std::vector<Row> rows;
     const int64_t    now = _ctx.backend().nowSecs();
     for (ConvRef c = 0; c < st.conversationCount(); ++c) {
-        const model::Conversation &cv = st.conversation(c);
-        if (!cv.member || cv.kind != model::ConvKind::Dm || cv.dmUser >= st.userCount() ||
-            _ctx.backend().agentSessionRole(c) != _mate.id)
+        if (!isTeammateConversation(st, c, _mate.id, _ctx.backend().agentSessionRole(c)))
             continue;
+        const model::Conversation &cv = st.conversation(c);
         const model::User &u = st.user(cv.dmUser);
         Row                r;
         r.item.id     = cv.id;

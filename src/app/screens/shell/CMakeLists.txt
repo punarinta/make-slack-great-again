@@ -40,6 +40,7 @@ add_library(msga_screens_shell STATIC
     sidebar_model.cpp
     slack_deep_link.cpp
     teammate_page.cpp
+    teammate_page_model.cpp
     workflow_form.cpp
     pick_field.cpp
     overview_page.cpp
