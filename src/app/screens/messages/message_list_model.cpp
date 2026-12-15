@@ -100,4 +100,8 @@ bool removesPreviewServerSide(
     return !m.pending && removePreviewCapability && mine(store, m);
 }
 
+bool isMyEditableMessage(const model::Store &store, const model::Message &m) {
+    return mine(store, m) && m.subtype().empty() && !m.pending;
+}
+
 } // namespace screens

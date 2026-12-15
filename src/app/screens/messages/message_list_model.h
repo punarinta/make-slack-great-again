@@ -48,4 +48,10 @@ bool removesPreviewServerSide(
     const model::Store &store, const model::Message &m, bool removePreviewCapability
 );
 
+// "Edit last message" (the up-arrow-in-empty-composer shortcut): my own,
+// already-sent (not pending), plain message (no subtype — skips system/bot
+// messages). Same kNoUser guard as canDeleteMessage/canDeleteFile: signed
+// out, me == kNoUser must not match a kNoUser-authored message.
+bool isMyEditableMessage(const model::Store &store, const model::Message &m);
+
 } // namespace screens

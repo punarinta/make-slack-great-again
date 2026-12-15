@@ -14,6 +14,7 @@
 #include "base/time.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
+#include "app/screens/messages/message_list_model.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/mention_rank.h"
 #include "screens/shell/composer_popups.h"
@@ -967,7 +968,7 @@ void Composer::editLast() {
         return;
     const model::Store &st   = _ctx.store;
     const auto          mine = [&](const model::Message &m) {
-        return m.user == st.me && st.me != model::kNoUser && m.subtype().empty() && !m.pending;
+        return screens::isMyEditableMessage(st, m);
     };
     if (_key.thread) {
         if (const auto *r = st.replies(_key.conv, _key.thread))

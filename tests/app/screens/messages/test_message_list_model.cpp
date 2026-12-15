@@ -202,3 +202,22 @@ TEST("message_list_model: removesPreviewServerSide — own, sent, capability pre
     People admin(true);
     CHECK_FALSE(removesPreviewServerSide(admin.s, plainMessage(200, admin.other), true));
 }
+
+TEST("message_list_model: isMyEditableMessage — own, sent, plain message only") {
+    People  p;
+    Message own = plainMessage(100, p.me);
+    CHECK(isMyEditableMessage(p.s, own));
+    CHECK_FALSE(isMyEditableMessage(p.s, plainMessage(200, p.other))); // wrong user
+
+    Store         signedOut; // me == kNoUser
+    const Message anon = plainMessage(100, kNoUser);
+    CHECK_FALSE(isMyEditableMessage(signedOut, anon)); // the kNoUser regression
+
+    Message system = plainMessage(100, p.me);
+    system.extras().subtype = "channel_join";
+    CHECK_FALSE(isMyEditableMessage(p.s, system));
+
+    Message pending   = plainMessage(100, p.me);
+    pending.pending   = true;
+    CHECK_FALSE(isMyEditableMessage(p.s, pending));
+}
