@@ -1178,7 +1178,7 @@ msgstr "%1と%2"
 msgid "Several people are typing…"
 msgstr "複数の人が入力中…"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/threads_page.cpp
 msgid "Open thread"
 msgstr "スレッドを開く"
 
@@ -3803,6 +3803,22 @@ msgstr "このSlackファイルには共有できるリンクがありません�
 #: src/app/screens/shell/shell.cpp
 msgid "Couldn't find the message."
 msgstr "メッセージが見つかりませんでした。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Thread not found"
+msgstr "スレッドが見つかりません"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The thread couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr "直近の%1件のメッセージにスレッドが見つかりませんでした。さらにさかのぼって探しますか？時間がかかる場合があります。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Keep looking"
+msgstr "さらに探す"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Couldn't find the thread's message in this channel."
+msgstr "このチャンネルでスレッドのメッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Featured"

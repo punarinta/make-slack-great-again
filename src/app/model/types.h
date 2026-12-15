@@ -93,6 +93,11 @@ struct Reaction {
     bool                 operator==(const Reaction &) const; // store.cpp (all equality is)
 };
 
+// Adds / removes `user`'s reaction `name` in `reactions`, the count kept in
+// step (store.cpp; the Store's messages and copies outside it alike).
+// False: nothing to change (already so).
+bool setReaction(std::vector<Reaction> &reactions, std::string_view name, UserRef user, bool on);
+
 struct File {
     std::string id;
     std::string name;

@@ -65,6 +65,7 @@
 #endif
 
 #include <algorithm>
+#include <climits>
 #include <utility>
 #include <tuple>
 #include <cmath>
@@ -2304,6 +2305,10 @@ void Shell::applyPendingNav() {
 // navigate; a swipe that navigates flashes the arrow badge over the chat.
 bool Shell::navInput(const plat::Event &e) {
     using T = plat::EventType;
+    // A press in a Threads card reads it (as opening the thread did); the
+    // press goes on to whatever it is on.
+    if (e.type == T::PointerDown && _threadsPage && pageOpen(Page::Threads) && !topDialog())
+        _threadsPage->notePress({float(e.pos.x), float(e.pos.y)});
     if ((e.type == T::PointerDown || e.type == T::PointerUp) &&
         (e.button == plat::Button::Back || e.button == plat::Button::Forward)) {
         if (e.type == T::PointerDown)
@@ -2546,14 +2551,27 @@ void Shell::buildThreadsPage(View *stack) {
     _threadsPage =
         stack->add<ThreadsPage>(_ctx, _avatars, _drafts, [this](Composer &c) { setupComposer(c); });
     _threadsPage->setVisible(false);
-    _threadsPage->onOpenThread = [this](ConvRef c, Ts root, Ts message) {
+    // The channel behind a card's thread or name at the thread's root.
+    const auto toRoot = [this](ConvRef c, Ts root) {
+#ifdef MSGA_HAVE_MESSAGES
+        jumpToThreadRoot(c, root);
+#else
+        (void)c, (void)root;
+#endif
+    };
+    _threadsPage->onOpenThread = [this, toRoot](ConvRef c, Ts root, Ts message) {
         if (message)
             jumpToMessage(c, message, root);
         else
             openThread(c, root);
+        toRoot(c, root);
     };
-    _threadsPage->onOpenChannel = [this](ConvRef c) { open(c); };
-    _sidebar->onThreads         = [this] { showPage(Page::Threads); };
+    // The channel's name: the channel alone, at the thread (as Slack does).
+    _threadsPage->onOpenChannel = [this, toRoot](ConvRef c, Ts root) {
+        open(c);
+        toRoot(c, root);
+    };
+    _sidebar->onThreads = [this] { showPage(Page::Threads); };
 }
 
 // ── The Activity page ───────────────────────────────────────────────────────
@@ -2923,6 +2941,50 @@ void Shell::revealThreadMessage(ConvRef conv, Ts ts, Ts root) {
     openThread(conv, root);
     if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()))
         panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
+}
+
+void Shell::jumpToThreadRoot(ConvRef conv, Ts root) {
+    // About 250 messages (Slack's pages are 50, Mattermost's 60).
+    constexpr int kThreadLookBack = 5;
+    if (_current != conv)
+        return;
+    auto *list = static_cast<screens::MessageList *>(_messages);
+    list->jumpTo(
+        root,
+        [this, conv, root] {
+            // Moved on meanwhile, or the whole history is in and the root
+            // isn't (deleted): the channel stays where it opened.
+            if (_current != conv || !_ctx.store().conversation(conv).hasMoreBefore)
+                return;
+            const size_t searched = _ctx.store().conversation(conv).messages.size();
+            auto         d        = Dialog::confirm(
+                tr("Thread not found"),
+                i18n::arg(
+                    tr("The thread couldn't be found in the previous %1 messages. Keep looking "
+                       "back? It might take a while."),
+                    str::number(int64_t(searched))
+                ),
+                tr("Keep looking"),
+                Button::Kind::Primary,
+                themed(C::FormText)
+            );
+            // Until it's found or the channel's start: opening another
+            // conversation stops it.
+            d->onAccepted = [this, conv, root] {
+                if (_current != conv)
+                    return;
+                static_cast<screens::MessageList *>(_messages)->jumpTo(
+                    root,
+                    [this] {
+                        showError(tr("Couldn't find the thread's message in this channel."));
+                    },
+                    INT_MAX
+                );
+            };
+            _win.showPopup(std::move(d));
+        },
+        kThreadLookBack
+    );
 }
 #endif
 

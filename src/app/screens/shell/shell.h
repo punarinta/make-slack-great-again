@@ -403,6 +403,10 @@ private:
     uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
+    // The open channel at a Threads card's thread root, centred and
+    // flashed: the last kThreadLookBack history pages first; still missing,
+    // a dialog asks before paging back further (each page a request).
+    void jumpToThreadRoot(model::ConvRef conv, model::Ts root);
 #endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     // Settings on that page: an open one turns to it (and comes forward).

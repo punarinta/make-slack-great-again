@@ -489,7 +489,9 @@ void scriptThreads() {
     answer(
         "/api/v4/posts/r1/thread",
         R"({"order":["p3","p2","p1","r1"],"posts":{
-              "r1":{"id":"r1","channel_id":"c1","user_id":"U2","message":"root","create_at":1700000000000},
+              "r1":{"id":"r1","channel_id":"c1","user_id":"U2","message":"root","create_at":1700000000000,
+                    "metadata":{"embeds":[{"type":"opengraph","url":"https://example.com/a",
+                                           "data":{"title":"Example A","description":"About A"}}]}},
               "p1":{"id":"p1","channel_id":"c1","user_id":"U3","root_id":"r1","message":"one","create_at":1700000100000},
               "p2":{"id":"p2","channel_id":"c1","user_id":"U2","root_id":"r1","message":"two","create_at":1700000200000},
               "p3":{"id":"p3","channel_id":"c1","user_id":"U3","root_id":"r1","message":"three","create_at":1700000300000}}})"
@@ -529,6 +531,11 @@ TEST("mattermost threads: the Threads page lists followed threads with their las
     CHECK(t.root.replyCount == 3);
     CHECK(t.root.latestReply == 1700000300000000);
     CHECK(t.root.replyUsers.size() == 2);
+    // The thread call's root, with its metadata (the threads list sends the
+    // post without it): the link preview, as in the conversation.
+    REQUIRE(t.root.attachments().size() == 1);
+    CHECK(t.root.attachments()[0].linkPreview);
+    CHECK_STR(t.root.attachments()[0].title, "Example A");
     CHECK(t.lastRead == 1700000100000999);
     CHECK(page.totalUnreadReplies == 2);
     CHECK(!page.hasMore);

@@ -3692,6 +3692,71 @@ TEST("threads page: a card's reply box posts into the thread and the card follow
     CHECK(!card.unread());
 }
 
+#ifdef MSGA_HAVE_MESSAGES
+TEST("threads page: a card draws its messages as the list does, Reply in thread its reply box") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    shell::ThreadsPage::Card &card    = page.card(0);
+    // The root and the latest replies in fixed message lists (previews,
+    // reactions and the hover toolbar as in a conversation).
+    auto                     *root    = static_cast<screens::MessageList *>(card.rootList());
+    auto                     *replies = static_cast<screens::MessageList *>(card.replyList());
+    REQUIRE(root && replies);
+    CHECK(root->fixed());
+    CHECK(replies->fixed());
+    REQUIRE(root->items().size() == 1);
+    CHECK(root->items()[0].ts == card.root());
+    CHECK(root->message(card.root()) != nullptr);
+    CHECK(replies->items().size() == card.replyRows());
+    CHECK(root->list().viewFor(0) != nullptr); // drawn
+    CHECK(root->height() > 0);
+    // The toolbar's Reply in thread: the card's own reply box, not the panel.
+    REQUIRE(root->onReply);
+    root->onReply(card.conv(), card.root());
+    REQUIRE(card.composer());
+    CHECK(card.composer()->thread() == card.root());
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Threads));
+    CHECK(!h.sh->threadOpen());
+}
+#endif
+
+TEST("threads page: a press anywhere in an unread card reads it, the press going on") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    // Card 0's thread unread from its first reply, the page loaded again.
+    const ConvRef conv    = page.card(0).conv();
+    const Ts      root    = page.card(0).root();
+    const auto   *replies = h.store.replies(conv, root);
+    REQUIRE(replies && !replies->empty());
+    REQUIRE(h.backend.canMarkThreadUnread(conv, root));
+    h.backend.markThreadUnread(conv, root, replies->front().ts);
+    page.open();
+    waitForThreads(page);
+    shell::ThreadsPage::Card *card = nullptr;
+    for (size_t i = 0; i < page.cardCount(); ++i)
+        if (page.card(i).conv() == conv && page.card(i).root() == root)
+            card = &page.card(i);
+    REQUIRE(card != nullptr);
+    pump();
+    REQUIRE(card->unread());
+    CHECK(card->newPill()->visible());
+    // A press outside it: nothing.
+    page.notePress({-10, -10});
+    CHECK(card->unread());
+    // On its messages (here, in the middle of the card): read, the pill gone.
+    const ui::RectF r = card->windowRect();
+    page.notePress({r.x + r.w / 2, r.y + r.h / 2});
+    CHECK_FALSE(card->unread());
+    CHECK_FALSE(card->newPill()->visible());
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Threads)); // nothing opened
+}
+
 TEST("threads page: a message opens its thread; the channel name its channel") {
     Harness h;
     h.sh->showPage(shell::Shell::Page::Threads);
@@ -3710,9 +3775,32 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     CHECK(!h.sh->threadOpen());
     waitForThreads(page);
     REQUIRE(page.cardCount() > 0);
-    page.onOpenChannel(conv);
+    const Ts   root      = page.card(0).root();
+    auto      &list      = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    // The thread's root on screen in the channel list, flashed.
+    const auto rootShown = [&] { return until([&] { return showsJump(list, root); }); };
+    // The channel's name: the channel alone, scrolled to the thread.
+    auto      *name      = static_cast<ui::Clickable *>(page.card(0).channelLink());
+    REQUIRE(name != nullptr);
+    name->activate();
     CHECK(h.sh->current() == conv);
     CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
+    CHECK(!h.sh->threadOpen());
+    CHECK(rootShown());
+    // The name's flash over first: only a new jump flashes the root again
+    // (the channel comes back where it was left, at the root).
+    REQUIRE(until([&] { return !list.flashing(root); }));
+    // "Open thread" beside the name: the thread in its channel.
+    h.sh->showPage(shell::Shell::Page::Threads);
+    waitForThreads(page);
+    REQUIRE(page.cardCount() > 0);
+    auto *open = static_cast<ui::Clickable *>(page.card(0).openThreadLink());
+    REQUIRE(open != nullptr);
+    CHECK(open->visible());
+    open->activate();
+    CHECK(h.sh->current() == conv);
+    CHECK(h.sh->threadOpen());
+    CHECK(rootShown()); // the channel behind the panel too
 }
 
 TEST("threads page: participants, and a feed that can't be loaded") {

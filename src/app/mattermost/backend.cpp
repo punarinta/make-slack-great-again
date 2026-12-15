@@ -16,6 +16,7 @@
 #include "net/net.h"
 #include "plat/plat.h"
 
+#include <optional>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -1664,8 +1665,20 @@ struct Backend::Impl {
                 acc->pending = wanted.size();
                 for (size_t i = 0; i < wanted.size(); ++i)
                     loadLatestReplies(
-                        wanted[i].first, wanted[i].second, [this, acc, i](auto replies) {
-                            acc->page.threads[i].latestReplies = std::move(replies);
+                        wanted[i].first,
+                        wanted[i].second,
+                        [this, acc, i](auto replies, model::Message *full) {
+                            FollowedThread &f = acc->page.threads[i];
+                            f.latestReplies   = std::move(replies);
+                            // The thread call's root has its metadata (the
+                            // threads list's doesn't): link previews and
+                            // permalink chips. The list's counts stay.
+                            if (full) {
+                                full->replyCount  = f.root.replyCount;
+                                full->latestReply = f.root.latestReply;
+                                full->replyUsers  = std::move(f.root.replyUsers);
+                                f.root            = std::move(*full);
+                            }
                             if (--acc->pending)
                                 return;
                             fetchMissingUsers();
@@ -1676,13 +1689,14 @@ struct Backend::Impl {
             });
     }
 
-    // A thread's last few replies, oldest first (none if the call fails).
+    // A thread's last few replies, oldest first (none if the call fails),
+    // and its root as that call sends it (null: not among them).
     // Asked as the newest page before the last reply; a server that ignores
     // the paging sends the whole thread, cut here the same way.
     void loadLatestReplies(
-        const std::string                          &rootId,
-        int64_t                                     lastReplyMs,
-        prim::Fn<void(std::vector<model::Message>)> done
+        const std::string                                            &rootId,
+        int64_t                                                       lastReplyMs,
+        prim::Fn<void(std::vector<model::Message>, model::Message *)> done
     ) {
         api("GET",
             str::concat(
@@ -1697,13 +1711,16 @@ struct Backend::Impl {
             [this,
              rootId,
              done = std::move(done)](const json::Document &doc, const std::string &err) {
-                std::vector<model::Message> replies;
+                std::vector<model::Message>   replies;
+                std::optional<model::Message> full;
                 if (err.empty()) {
                     const Ts root = knownTs(rootId);
                     for (model::Message &m : pageOf(doc, false))
                         if (m.ts != root) {
                             m.threadTs = root;
                             replies.push_back(std::move(m));
+                        } else {
+                            full = std::move(m);
                         }
                     std::sort(replies.begin(), replies.end(), [](const auto &a, const auto &b) {
                         return a.ts < b.ts;
@@ -1711,7 +1728,7 @@ struct Backend::Impl {
                     if (replies.size() > size_t(kThreadCardReplies))
                         replies.erase(replies.begin(), replies.end() - kThreadCardReplies);
                 }
-                done(std::move(replies));
+                done(std::move(replies), full ? &*full : nullptr);
             });
     }
 

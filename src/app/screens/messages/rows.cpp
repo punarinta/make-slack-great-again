@@ -1391,7 +1391,8 @@ void MessageRow::buildTail(ui::View *col, const model::Message &m) {
     if (!m.reactions.empty())
         buildReactions(col, m);
     // A hidden thread (Hide thread) keeps its message, without the thread.
-    if (m.replyCount > 0 && !(_list.threadMode() && m.ts == _list.threadRoot()) &&
+    // A fixed list (a Threads card) shows the thread's replies itself.
+    if (m.replyCount > 0 && !_list.fixed() && !(_list.threadMode() && m.ts == _list.threadRoot()) &&
         !_list.threadHiddenHere(m.ts)) {
         buildThreadSummary(col, m);
         if (_list.inlineOpen(m.ts))
@@ -1991,8 +1992,9 @@ void MessageRow::buildReactions(ui::View *col, const model::Message &m) {
         }
         pill->setTooltip(arg(tr("%1 reacted with :%2:"), who, r.name));
         const std::string name = r.name;
-        pill->onClick          = [&ctx, conv, ts, name, mine] {
-            ctx.backend().react(conv, ts, name, !mine);
+        pill->onClick          = [list = &_list, conv, ts, name, mine] {
+            if (list->conversation() == conv)
+                list->react(ts, name, !mine);
         };
     }
     // No "+" pill after the chips: reactions are added from the
