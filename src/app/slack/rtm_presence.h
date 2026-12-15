@@ -83,6 +83,9 @@ public:
     // A view_opened frame (a form a workflow or app opened) or a
     // workflow_execution_outcome_changed one (how a run stands), whole.
     prim::Fn<void(const json::Value &frame)>         onWorkflow;
+    // A user_change or user_status_changed frame, whole: a profile or
+    // status edited anywhere (the only push a session workspace gets for it).
+    prim::Fn<void(const json::Value &frame)>         onUser;
 
     // ── Test seams ──────────────────────────────────────────────────────────
     struct Timing {

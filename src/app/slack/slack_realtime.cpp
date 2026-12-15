@@ -152,6 +152,8 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
             });
         };
         rtm->onWorkflow = [this](const json::Value &frame) { this->b.workflowFrame(frame); };
+        // Profiles and statuses of people we hold (others aren't interned).
+        rtm->onUser     = [this](const json::Value &frame) { apply(frame, false); };
         rtm->onPresence = [this](const std::string &id, bool active) {
             const UserRef r = s.findUser(id);
             if (r == kNoUser || s.user(r).active == active)
@@ -335,7 +337,7 @@ void SlackBackend::Live::apply(const json::Value &ev, bool ours) {
             fetchJoined(std::string(id));
         return;
     }
-    if (type == "user_change") {
+    if (type == "user_change" || type == "user_status_changed") {
         // The full user object (users.list's shape); presence and DND are
         // not in it and stay as they are.
         model::User u = mapjson::toUser(ev["user"]);

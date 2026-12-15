@@ -387,7 +387,7 @@ void makeDir(const std::string &path) {
 // A PEOS component gets no environment from a starter: what ctest sets on
 // Linux is set here, before every other constructor (priority 101: before
 // the suites' globals, built from local times — kAfternoon in test_time).
-// Scratch files go under the component's own data area (/apps/<name>/tmp,
+// Scratch files go under the component's own data area (/apps/peos-research/<name>/tmp,
 // the only place its manifest mounts), not /tmp; the zone is the one ctest
 // pins (Europe/Stockholm), as the POSIX rule PEOS's libc takes.
 __attribute__((constructor(101))) void peosTestEnvironment() {

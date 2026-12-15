@@ -190,6 +190,14 @@ std::string openRtm() {
     return id;
 }
 
+// A server frame on the newest open RTM socket.
+void sendRtm(std::string_view frame) {
+    std::string body = R"({"conn":")" + openRtm() + R"(","text":)";
+    json::escapeString(body, frame);
+    body += '}';
+    ctl("POST", "/_ctl/ws/send", std::move(body));
+}
+
 // ws:rtm frames whose text contains `needle`.
 int rtmFrames(std::string_view needle) {
     const Log l;
@@ -940,15 +948,9 @@ TEST("slack realtime: the presence link streams Slack Connect partners' presence
     const model::UserRef ext = e.store.findUser("UEXT");
     REQUIRE(ext != model::kNoUser);
     CHECK_FALSE(e.store.user(ext).active);
-    auto send = [](const std::string &frame) {
-        std::string body = R"({"conn":")" + openRtm() + R"(","text":)";
-        json::escapeString(body, frame);
-        body += '}';
-        ctl("POST", "/_ctl/ws/send", std::move(body));
-    };
-    send(R"({"type":"presence_change","user":"UEXT","presence":"active"})");
+    sendRtm(R"({"type":"presence_change","user":"UEXT","presence":"active"})");
     REQUIRE(pumpUntil([&] { return e.store.user(ext).active; }));
-    send(R"({"type":"presence_change","users":["UEXT"],"presence":"away"})");
+    sendRtm(R"({"type":"presence_change","users":["UEXT"],"presence":"away"})");
     REQUIRE(pumpUntil([&] { return !e.store.user(ext).active; }));
     // Unchanged set: not re-sent per presence round.
     pumpFor(1500);
@@ -956,6 +958,35 @@ TEST("slack realtime: the presence link streams Slack Connect partners' presence
     // A new socket subscribes to nobody: the set goes again after its hello.
     ctl("POST", "/_ctl/ws/close", R"({"conn":")" + openRtm() + R"(","code":1001})");
     REQUIRE(pumpUntil([&] { return rtmFrames(R"("presence_sub")") == 2; }, 5000));
+}
+
+TEST("slack realtime: the presence link keeps teammates' statuses current (issue #272)") {
+    if (!haveServer())
+        return;
+    // A session workspace: no Socket Mode, so the RTM link is the only push.
+    Env e(true, false);
+    REQUIRE(e.connect());
+    e.be->setPresenceMode(Mode::WhileRunning);
+    REQUIRE(pumpUntil([&] { return e.be->presenceLink() == Link::Active; }));
+    const model::UserRef mira = e.store.findUser("UMIRA");
+    REQUIRE(mira != model::kNoUser);
+    sendRtm(
+        R"({"type":"user_status_changed","user":{"id":"UMIRA","name":"mira","profile":{"real_name":"Mira","status_text":"Lunch","status_emoji":":taco:"}}})"
+    );
+    REQUIRE(pumpUntil([&] { return e.store.user(mira).statusText == "Lunch"; }));
+    CHECK(e.store.user(mira).statusEmoji == "taco");
+    // Cleared elsewhere: a user_change without a status.
+    sendRtm(
+        R"({"type":"user_change","user":{"id":"UMIRA","name":"mira","profile":{"real_name":"Mira"}}})"
+    );
+    REQUIRE(pumpUntil([&] { return e.store.user(mira).statusText.empty(); }));
+    CHECK(e.store.user(mira).statusEmoji.empty());
+    // Someone we don't hold isn't interned.
+    sendRtm(
+        R"({"type":"user_change","user":{"id":"UNOBODY","name":"x","profile":{"real_name":"X"}}})"
+    );
+    pumpFor(300);
+    CHECK(e.store.findUser("UNOBODY") == model::kNoUser);
 }
 
 TEST("slack realtime: rtm.connect refusing the token makes the link unavailable") {
