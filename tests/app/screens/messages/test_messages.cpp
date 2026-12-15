@@ -5728,6 +5728,9 @@ TEST(
     REQUIRE(e.list->message(oldTs) != nullptr);
     CHECK_STR(e.list->message(oldTs)->text, "an old root");
     CHECK(e.row(oldTs) != nullptr); // drawn as a message row
+    // Nothing hovered yet: no hover toolbar built (built on first hover).
+    CHECK(e.list->quickReactionBar() == nullptr);
+    CHECK(e.list->replyButton() == nullptr);
     // As tall as its rows: a card holds it, nothing scrolls inside.
     const float h = e.list->measure(800, ui::kInf).h;
     CHECK(h > 0);

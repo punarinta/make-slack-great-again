@@ -609,16 +609,28 @@ MessageList::MessageList(Context &ctx)
     _state          = add<ListState>();
     _list->onScroll = [this] {
         hideToolbar();
-        _fileView = nullptr;
-        _fileBar->setVisible(false);
+        hideFileBar();
         scheduleEdgeCheck();
     };
     _typing = add<ui::Label>("", Font::Small, C::TextMuted);
     _typing->setMaxLines(1);
+    // The hover toolbar and the file action bar are built on first use
+    // (buildToolbar, buildFileBar): most lists, a Threads card's among
+    // them, are never hovered.
+}
+
+void MessageList::buildToolbar() {
+    if (_toolbar)
+        return;
+    // Under the file bar, as it was built first or not (over the rest).
+    int index = -1;
+    for (size_t i = 0; _fileBar && i < childCount(); ++i)
+        if (child(i) == _fileBar)
+            index = int(i);
     // The hover toolbar: the one-click reactions, Add reaction, Reply in
     // thread, Forward message, Save for later, Ask agent (agent thread
     // links), More actions.
-    auto *toolbar   = add<ToolbarCard>();
+    auto *toolbar   = static_cast<ToolbarCard *>(adopt(std::make_unique<ToolbarCard>(), index));
     toolbar->onMenu = [this](ui::PointF at) {
         return _toolbarRow && openMenu(_toolbarRow->ts(), at);
     };
@@ -659,7 +671,11 @@ MessageList::MessageList(Context &ctx)
             openMenu(_toolbarRow->ts(), {r.x, r.y + r.h});
         }
     };
-    _toolbar->setVisible(false);
+}
+
+void MessageList::buildFileBar() {
+    if (_fileBar)
+        return;
     // The file action bar: Download, Share, Add reaction, More actions.
     auto *fileBar     = add<ToolbarCard>();
     fileBar->onMenu   = [this](ui::PointF at) { return openMenu(_fileTs, at); };
@@ -681,7 +697,6 @@ MessageList::MessageList(Context &ctx)
         const ui::RectF r = fileMore->windowRect();
         openFileMenu(_fileTs, _filePath, {r.x, r.y + r.h});
     };
-    _fileBar->setVisible(false);
 }
 
 ui::View *MessageList::replyButton() const {
@@ -745,28 +760,27 @@ void MessageList::fileHovered(ui::View *v, Ts ts, const std::string &path, bool 
     _ctx.app.platform().post([this, alive, v] {
         if (alive.expired() || _fileView != v)
             return;
-        if (!v->hovered() && !_fileBar->hovered()) {
-            _fileView = nullptr;
-            _fileBar->setVisible(false);
-        }
+        if (!v->hovered() && !(_fileBar && _fileBar->hovered()))
+            hideFileBar();
     });
 }
 
 void MessageList::fileGone(ui::View *v) {
     if (!v || v != _fileView)
         return;
-    _fileView = nullptr;
-    _fileTs   = 0;
+    hideFileBar();
+    _fileTs = 0;
     _filePath.clear();
-    _fileBar->setVisible(false);
 }
 
 void MessageList::placeFileBar() {
     const model::Message *m = message(_fileTs);
     if (!_fileView || !_fileView->window() || !m || m->pending) {
-        _fileBar->setVisible(false);
+        if (_fileBar)
+            _fileBar->setVisible(false);
         return;
     }
+    buildFileBar();
     // Add reaction: on every message but my own in an agent session, as on
     // the message toolbar (every backend takes reactions).
     const bool agent = _ctx.backend().isAgentSession(_conv);
@@ -1525,16 +1539,16 @@ void MessageList::layout() {
 }
 
 void MessageList::placeToolbar() {
-    if (!_toolbarRow || !_toolbarRow->visible() || !_toolbarRow->window()) {
-        _toolbar->setVisible(false);
-        return;
-    }
-    const model::Message *m = message(_toolbarRow->ts());
+    const model::Message *m = _toolbarRow && _toolbarRow->visible() && _toolbarRow->window()
+                                  ? message(_toolbarRow->ts())
+                                  : nullptr;
     // No toolbar on pending sends and system rows.
     if (!m || m->pending || isSystem(*m)) {
-        _toolbar->setVisible(false);
+        if (_toolbar)
+            _toolbar->setVisible(false);
         return;
     }
+    buildToolbar();
     const bool agent = _ctx.backend().isAgentSession(_conv);
     // Emoji: on every message but my own in an agent session (every backend
     // takes reactions); Save: caps.messageReminders (not agent sessions).
@@ -1634,7 +1648,14 @@ void MessageList::hideToolbar() {
         _toolbarRow->update();
     }
     _toolbarRow = nullptr;
-    _toolbar->setVisible(false);
+    if (_toolbar)
+        _toolbar->setVisible(false);
+}
+
+void MessageList::hideFileBar() {
+    _fileView = nullptr;
+    if (_fileBar)
+        _fileBar->setVisible(false);
 }
 
 void MessageList::rowHovered(MessageRow *row, bool on) {
@@ -1654,7 +1675,8 @@ void MessageList::rowHovered(MessageRow *row, bool on) {
     _ctx.app.platform().post([this, alive, row] {
         if (alive.expired() || _toolbarRow != row)
             return;
-        if (!row->hovered() && !_toolbar->hovered() && !_fileBar->hovered())
+        if (!row->hovered() && !(_toolbar && _toolbar->hovered()) &&
+            !(_fileBar && _fileBar->hovered()))
             hideToolbar();
     });
 }
@@ -1730,8 +1752,7 @@ bool MessageList::onEvent(ui::Event &e) {
         return false;
     case ui::EventType::PointerLeave:
         hideToolbar();
-        _fileView = nullptr;
-        _fileBar->setVisible(false);
+        hideFileBar();
         return false;
     // Files dropped anywhere on the list attach to the composer below it.
     case ui::EventType::DropEnter:

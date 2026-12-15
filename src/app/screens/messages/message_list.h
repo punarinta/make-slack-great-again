@@ -308,6 +308,10 @@ private:
     void syncQuickReactions(bool shown);
     void toggleQuickReaction(const std::string &name);
     void placeFileBar();
+    void hideFileBar(); // and forgets the hovered file
+    // Built on first use: most lists are never hovered.
+    void buildToolbar();
+    void buildFileBar();
     bool applyJump();
     void finishJumpPage();
     // Rows whose thread was hidden or shown since the last look are bound again.
