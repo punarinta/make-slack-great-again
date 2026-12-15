@@ -795,13 +795,19 @@ MessageList::~MessageList() {
     clearChildren();       // rows reach back into this object while being destroyed
 }
 
+namespace {
+// A fixed list's copy of message `ts` (null: none).
+template <class Copies>
+auto *fixedCopy(Copies &copies, Ts ts) {
+    const auto it =
+        std::find_if(copies.begin(), copies.end(), [ts](const auto &m) { return m.ts == ts; });
+    return it == copies.end() ? nullptr : &*it;
+}
+} // namespace
+
 const model::Message *MessageList::message(Ts ts) const {
-    if (_fixedMode) {
-        for (const model::Message &m : _fixed)
-            if (m.ts == ts)
-                return &m;
-        return nullptr;
-    }
+    if (_fixedMode)
+        return fixedCopy(_fixed, ts);
     return messageListLookup(_ctx.store(), _conv, _root, ts);
 }
 
@@ -831,32 +837,9 @@ void MessageList::react(Ts ts, const std::string &name, bool add) {
     // A copy the Store holds follows its Update; one it doesn't, here.
     if (!_fixedMode || _ctx.store().findMessage(_conv, ts))
         return;
-    for (model::Message &m : _fixed) {
-        if (m.ts != ts)
-            continue;
-        const model::UserRef me = _ctx.store().me;
-        auto it = std::find_if(m.reactions.begin(), m.reactions.end(), [&](const auto &r) {
-            return r.name == name;
-        });
-        if (add && it == m.reactions.end()) {
-            model::Reaction r;
-            r.name  = name;
-            r.count = 1;
-            r.users = {me};
-            m.reactions.push_back(std::move(r));
-        } else if (add && std::find(it->users.begin(), it->users.end(), me) == it->users.end()) {
-            ++it->count;
-            it->users.push_back(me);
-        } else if (
-            !add && it != m.reactions.end() &&
-            std::find(it->users.begin(), it->users.end(), me) != it->users.end()
-        ) {
-            std::erase(it->users, me);
-            if (--it->count <= 0)
-                m.reactions.erase(it);
-        }
+    if (model::Message *m = fixedCopy(_fixed, ts)) {
+        model::setReaction(m->reactions, name, _ctx.store().me, add);
         rowChanged(ts);
-        return;
     }
 }
 
@@ -1156,19 +1139,17 @@ void MessageList::onChange(const model::Change &ch) {
     if (_fixedMode && ch.kind != CK::Users) {
         // A shown message changed in the Store (an edit, a reaction): its
         // copy follows; a deleted one goes. (Names and pictures: as ever.)
-        if (ch.kind != CK::Update && ch.kind != CK::Remove)
+        if ((ch.kind != CK::Update && ch.kind != CK::Remove) || ch.conv != _conv)
             return;
-        for (size_t i = 0; i < _fixed.size(); ++i) {
-            if (_fixed[i].ts != ch.ts)
-                continue;
-            if (ch.kind == CK::Remove) {
-                _fixed.erase(_fixed.begin() + std::ptrdiff_t(i));
-                rebuild(true);
-            } else if (const model::Message *m = _ctx.store().findMessage(_conv, ch.ts)) {
-                _fixed[i] = m->clone();
-                rowChanged(ch.ts);
-            }
+        model::Message *copy = fixedCopy(_fixed, ch.ts);
+        if (!copy)
             return;
+        if (ch.kind == CK::Remove) {
+            _fixed.erase(_fixed.begin() + (copy - _fixed.data()));
+            rebuild(true);
+        } else if (const model::Message *m = _ctx.store().findMessage(_conv, ch.ts)) {
+            *copy = m->clone();
+            rowChanged(ch.ts);
         }
         return;
     }

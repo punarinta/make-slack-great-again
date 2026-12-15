@@ -3777,19 +3777,10 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     REQUIRE(page.cardCount() > 0);
     const Ts   root      = page.card(0).root();
     auto      &list      = *static_cast<screens::MessageList *>(h.sh->messagesView());
-    // The thread's root on screen in the channel list.
-    const auto rootShown = [&] {
-        for (int i = 0; i < 40; ++i)
-            app().pump(5);
-        // Its message row (the day divider above it carries the same ts).
-        for (size_t i = 0; i < list.items().size(); ++i)
-            if (list.items()[i].ts == root &&
-                list.items()[i].kind == screens::MessageList::ItemKind::Message)
-                return list.list().firstVisible() <= int(i) && int(i) <= list.list().lastVisible();
-        return false;
-    };
+    // The thread's root on screen in the channel list, flashed.
+    const auto rootShown = [&] { return until([&] { return showsJump(list, root); }); };
     // The channel's name: the channel alone, scrolled to the thread.
-    auto *name = static_cast<ui::Clickable *>(page.card(0).channelLink());
+    auto      *name      = static_cast<ui::Clickable *>(page.card(0).channelLink());
     REQUIRE(name != nullptr);
     name->activate();
     CHECK(h.sh->current() == conv);
