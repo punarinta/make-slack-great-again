@@ -1483,7 +1483,7 @@ void Store::setMentionKeywords(
     // Any message's text may highlight differently: every row is drawn again.
     ++_textRev;
     textUnlisted();
-    usersChanged();
+    usersTouched();
 }
 
 void Store::mentionKeywordSpans(
@@ -1505,9 +1505,11 @@ void Store::mentionKeywordSpans(
             size_t n = 0;
             while (i + n < text.size() && text[i + n] == '`')
                 ++n;
-            const size_t close =
-                text.find(std::string_view("```").substr(0, std::min<size_t>(n, 3)), i + n);
-            i = close == std::string_view::npos ? text.size() : close + std::min<size_t>(n, 3) - 1;
+            const size_t w     = std::min<size_t>(n, 3);
+            const size_t close = text.find(std::string_view("```").substr(0, w), i + n);
+
+            // Unclosed: literal backticks, the text after them still counts.
+            i = close == std::string_view::npos ? i + n - 1 : close + w - 1;
             continue;
         } else if (i == 0 || space(text[i - 1])) {
             size_t end = i;

@@ -2047,11 +2047,6 @@ ConvRow *Sidebar::rowFor(ConvRef conv) const {
     return conv < _rowOf.size() ? _rowOf[conv] : nullptr;
 }
 
-bool Sidebar::navUnread(Nav n) const {
-    const auto *r = static_cast<const NavRow *>(navRow(n));
-    return r && r->unread;
-}
-
 int Sidebar::navMentions(Nav n) const {
     const auto *r = static_cast<const NavRow *>(navRow(n));
     return r && r->badge && r->badge->visible() ? std::max(0, r->badge->shown()) : 0;

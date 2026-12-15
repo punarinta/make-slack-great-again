@@ -3640,21 +3640,21 @@ TEST("threads page: a mention in a thread lights the Threads entry, with its cou
     h.store.setUnreadThreads(0);
     h.store.setUnreadThreadMentions(0);
     pump();
-    CHECK_FALSE(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK_FALSE(h.sh->sidebar().threadsUnread());
     CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
     h.store.setUnreadThreadMentions(2);
     pump();
-    CHECK(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK(h.sh->sidebar().threadsUnread());
     CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 2);
     // Read: dark again, no count.
     h.store.setUnreadThreadMentions(0);
     pump();
-    CHECK_FALSE(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK_FALSE(h.sh->sidebar().threadsUnread());
     CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
     // Unread replies alone: lit, no count.
     h.store.setUnreadThreads(1);
     pump();
-    CHECK(h.sh->sidebar().navUnread(Nav::Threads));
+    CHECK(h.sh->sidebar().threadsUnread());
     CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
 }
 

@@ -538,6 +538,7 @@ TEST("store: mention keywords are whole words, in any case or as written") {
     CHECK_FALSE(f.s.mentionsMe("run `bed` or ```\nbed\n```"));
     CHECK(f.s.mentionsMe("https://bed.wtf/x for bed")); // the word after the URL
     CHECK(f.s.mentionsMe("`code` then bed"));
+    CHECK(f.s.mentionsMe("it`s bed time")); // an unclosed backtick isn't code
     // Where they stand: the longest at each place, in order.
     f.s.setMentionKeywords({"bed", "bed time"}, {});
     std::vector<std::pair<size_t, size_t>> spans;
