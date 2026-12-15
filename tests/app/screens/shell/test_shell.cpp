@@ -3787,6 +3787,9 @@ TEST("threads page: a message opens its thread; the channel name its channel") {
     CHECK(!h.sh->pageOpen(shell::Shell::Page::Threads));
     CHECK(!h.sh->threadOpen());
     CHECK(rootShown());
+    // The name's flash over first: only a new jump flashes the root again
+    // (the channel comes back where it was left, at the root).
+    REQUIRE(until([&] { return !list.flashing(root); }));
     // "Open thread" beside the name: the thread in its channel.
     h.sh->showPage(shell::Shell::Page::Threads);
     waitForThreads(page);

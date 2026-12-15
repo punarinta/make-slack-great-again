@@ -919,25 +919,28 @@ size_t Store::trimIdleHistory(Ts quietBefore, std::vector<std::pair<ConvRef, Ts>
     return gone;
 }
 
-void setReaction(std::vector<Reaction> &reactions, std::string_view name, UserRef u, bool on) {
+bool setReaction(std::vector<Reaction> &reactions, std::string_view name, UserRef u, bool on) {
     auto it = std::find_if(reactions.begin(), reactions.end(), [&](const Reaction &r) {
         return r.name == name;
     });
     if (on) {
         if (it == reactions.end()) {
             reactions.push_back(Reaction{std::string(name), 1, {u}});
-        } else if (std::find(it->users.begin(), it->users.end(), u) == it->users.end()) {
-            it->users.push_back(u);
-            ++it->count;
+            return true;
         }
-    } else if (it != reactions.end()) {
-        const auto before = it->users.size();
-        std::erase(it->users, u);
-        if (it->users.size() != before && it->count)
-            --it->count;
-        if (it->count == 0)
-            reactions.erase(it);
+        if (std::find(it->users.begin(), it->users.end(), u) != it->users.end())
+            return false;
+        it->users.push_back(u);
+        ++it->count;
+        return true;
     }
+    if (it == reactions.end() || !std::erase(it->users, u))
+        return false;
+    if (it->count)
+        --it->count;
+    if (it->count == 0)
+        reactions.erase(it);
+    return true;
 }
 
 bool Store::setReaction(ConvRef ref, Ts ts, std::string_view name, UserRef u, bool on) {

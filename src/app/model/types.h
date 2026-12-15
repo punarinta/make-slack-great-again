@@ -95,7 +95,8 @@ struct Reaction {
 
 // Adds / removes `user`'s reaction `name` in `reactions`, the count kept in
 // step (store.cpp; the Store's messages and copies outside it alike).
-void setReaction(std::vector<Reaction> &reactions, std::string_view name, UserRef user, bool on);
+// False: nothing to change (already so).
+bool setReaction(std::vector<Reaction> &reactions, std::string_view name, UserRef user, bool on);
 
 struct File {
     std::string id;
