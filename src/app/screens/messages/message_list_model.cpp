@@ -71,12 +71,11 @@ bool groupingHolds(
     return !next || groupable(*m, *next) == items[i + 1].grouped;
 }
 
-namespace {
-
-// Signed out, me == kNoUser would match every kNoUser-authored message.
-bool mine(const model::Store &store, const model::Message &m) {
+bool isMine(const model::Store &store, const model::Message &m) {
     return store.me != model::kNoUser && m.user == store.me;
 }
+
+namespace {
 
 bool meAdmin(const model::Store &store) {
     return store.me != model::kNoUser && store.user(store.me).admin;
@@ -87,17 +86,21 @@ bool meAdmin(const model::Store &store) {
 bool canDeleteMessage(
     const model::Store &store, const model::Message &m, bool agentSession, bool backendAllows
 ) {
-    return (agentSession || mine(store, m) || meAdmin(store)) && backendAllows;
+    return (agentSession || isMine(store, m) || meAdmin(store)) && backendAllows;
 }
 
 bool canDeleteFile(const model::Store &store, const model::Message &m) {
-    return mine(store, m) || meAdmin(store);
+    return isMine(store, m) || meAdmin(store);
 }
 
 bool removesPreviewServerSide(
     const model::Store &store, const model::Message &m, bool removePreviewCapability
 ) {
-    return !m.pending && removePreviewCapability && mine(store, m);
+    return !m.pending && removePreviewCapability && isMine(store, m);
+}
+
+bool isMyEditableMessage(const model::Store &store, const model::Message &m) {
+    return isMine(store, m) && !m.pending && isConversational(m) && m.subtype() != "bot_message";
 }
 
 } // namespace screens

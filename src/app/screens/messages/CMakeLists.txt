@@ -5,6 +5,7 @@ add_library(msga_screens_messages STATIC
     rich.cpp
     table_view.cpp
     rows.cpp
+    rows_model.cpp
     audio_card.cpp
     message_list.cpp
     message_list_model.cpp

@@ -6,6 +6,7 @@ string(TIMESTAMP MSGA_BUILD_TIMESTAMP "%Y-%m-%d %H:%M:%S" UTC)
 add_library(msga_screens_settings STATIC
     settings_dialog.cpp
     settings_pages.cpp
+    settings_model.cpp
     ../shell/settings.cpp)
 target_include_directories(msga_screens_settings PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../..

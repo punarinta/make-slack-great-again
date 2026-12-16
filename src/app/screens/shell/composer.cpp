@@ -14,6 +14,7 @@
 #include "base/time.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
+#include "app/screens/messages/message_list_model.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/mention_rank.h"
 #include "screens/shell/composer_popups.h"
@@ -965,10 +966,8 @@ void Composer::formatAction(shortcuts::Id id) {
 void Composer::editLast() {
     if (_key.conv == model::kNoConv || _ctx.backend().isAgentSession(_key.conv))
         return;
-    const model::Store &st   = _ctx.store;
-    const auto          mine = [&](const model::Message &m) {
-        return m.user == st.me && st.me != model::kNoUser && m.subtype().empty() && !m.pending;
-    };
+    const model::Store &st = _ctx.store;
+    const auto mine = [&](const model::Message &m) { return screens::isMyEditableMessage(st, m); };
     if (_key.thread) {
         if (const auto *r = st.replies(_key.conv, _key.thread))
             for (auto it = r->rbegin(); it != r->rend(); ++it)
@@ -1394,7 +1393,7 @@ void Composer::stashNow() {
 
 void Composer::beginEdit(model::Ts ts) {
     const model::Message *m = _ctx.store().findMessage(_key.conv, ts);
-    if (!m || m->user != _ctx.store().me || m->user == model::kNoUser)
+    if (!m || !screens::isMyEditableMessage(_ctx.store(), *m))
         return;
     if (!_editTs)
         _editStash = _edit->empty() ? std::string() : _edit->html();

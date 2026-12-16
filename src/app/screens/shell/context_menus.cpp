@@ -3,6 +3,7 @@
 #include "base/i18n.h"
 #include "base/str.h"
 #include "gfx/icons_generated.h"
+#include "screens/shell/context_menus_model.h"
 #include "screens/shell/shell.h"
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/sidebar_model.h"
@@ -168,8 +169,7 @@ std::vector<ui::MenuItem> Menus::workspaceItems(const Workspace &w) const {
     if (const model::Store *ws = w.store    ? w.store
                                  : w.active ? &st
                                             : nullptr;
-        ws && ws->me != model::kNoUser && (ws->user(ws->me).admin || ws->user(ws->me).owner) &&
-        !ws->workspaceUrl.empty())
+        ws && canManageWorkspace(*ws))
         add(items, kWorkspaceAdmin, false, bool(_ctx.openUrl));
     add(items, kChangeIcon, false, bool(hooks.changeWorkspaceIcon));
     add(items, (w.active ? st.workspaceMuted : w.muted) ? kUnmuteWorkspace : kMuteWorkspace);
