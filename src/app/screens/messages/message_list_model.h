@@ -51,7 +51,8 @@ bool removesPreviewServerSide(
     const model::Store &store, const model::Message &m, bool removePreviewCapability
 );
 
-// No subtype, since that's a system/bot message, not something to edit.
+// Sent, and a person's own words: a broadcast reply, /me or a file share
+// edits like a plain message; a system row or an app's post does not.
 bool isMyEditableMessage(const model::Store &store, const model::Message &m);
 
 } // namespace screens

@@ -100,7 +100,7 @@ bool removesPreviewServerSide(
 }
 
 bool isMyEditableMessage(const model::Store &store, const model::Message &m) {
-    return isMine(store, m) && m.subtype().empty() && !m.pending;
+    return isMine(store, m) && !m.pending && isConversational(m) && m.subtype() != "bot_message";
 }
 
 } // namespace screens

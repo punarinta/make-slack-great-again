@@ -1936,10 +1936,15 @@ TEST("composer: editing a message saves through the backend and gives the draft 
     h.store.conversation(design).messages.back().pending = true;
     c.beginEdit(mine);
     CHECK(c.editing() == 0);
-    h.store.conversation(design).messages.back().pending = false;
+    h.store.conversation(design).messages.back().pending          = false;
     h.store.conversation(design).messages.back().extras().subtype = "channel_join";
     c.beginEdit(mine);
     CHECK(c.editing() == 0);
+    // A reply also sent to the channel is still the user's own words.
+    h.store.conversation(design).messages.back().extras().subtype = "thread_broadcast";
+    c.beginEdit(mine);
+    CHECK(c.editing() == mine);
+    c.endEdit();
 }
 
 // ── Markdown formatting (Settings → Appearance) ─────────────────────────────

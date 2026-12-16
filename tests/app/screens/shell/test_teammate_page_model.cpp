@@ -33,23 +33,23 @@ TEST("teammate_page_model: isTeammateConversation -- not a member") {
 }
 
 TEST("teammate_page_model: isTeammateConversation -- not a DM") {
-    Store s;
+    Store        s;
     Conversation c;
-    c.id     = "C1";
-    c.kind   = ConvKind::Channel;
-    c.member = true;
+    c.id       = "C1";
+    c.kind     = ConvKind::Channel;
+    c.member   = true;
     ConvRef cr = s.addConversation(std::move(c));
     CHECK(!isTeammateConversation(s, cr, "mate-1", "mate-1"));
 }
 
 TEST("teammate_page_model: isTeammateConversation -- dmUser out of range") {
-    Store   s;
+    Store s;
     s.addUser({}); // userCount() == 1
     Conversation c;
-    c.id     = "D1";
-    c.kind   = ConvKind::Dm;
-    c.dmUser = 5; // out of range
-    c.member = true;
+    c.id       = "D1";
+    c.kind     = ConvKind::Dm;
+    c.dmUser   = 5; // out of range
+    c.member   = true;
     ConvRef cr = s.addConversation(std::move(c));
     CHECK(!isTeammateConversation(s, cr, "mate-1", "mate-1"));
 }

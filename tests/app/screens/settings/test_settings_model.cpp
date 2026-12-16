@@ -19,7 +19,7 @@ TEST("settings_model: expandAgainstDefault reads \"\" back as the default") {
 }
 
 TEST("settings_model: a preset field round-trips through store then read") {
-    const std::string def = "gpt-5.6-terra";
+    const std::string def     = "gpt-5.6-terra";
     // Set to the preset default: stored empty, read back as the default.
     const std::string stored1 = normalizeAgainstDefault(def, def);
     CHECK_STR(expandAgainstDefault(stored1, def), def);
@@ -35,13 +35,13 @@ TEST("settings_model: a preset field round-trips through store then read") {
 
 TEST("settings_model: llm::activeOf -- the default provider while connected, else the first") {
     llm::Provider a, b;
-    a.id        = "anthropic";
-    a.isPreset  = true; // so connected() checks apiKey, not baseUrl
-    b.id        = "openai";
-    b.isPreset  = true;
-    b.apiKey    = "sk-xyz"; // only b is connected
+    a.id       = "anthropic";
+    a.isPreset = true; // so connected() checks apiKey, not baseUrl
+    b.id       = "openai";
+    b.isPreset = true;
+    b.apiKey   = "sk-xyz"; // only b is connected
     std::vector<llm::Provider> ps{a, b};
-    const llm::Provider *active = llm::activeOf(ps, "anthropic");
+    const llm::Provider       *active = llm::activeOf(ps, "anthropic");
     REQUIRE(active != nullptr);
     CHECK_STR(active->id, "openai"); // default not connected: falls to the first connected
 
@@ -55,7 +55,9 @@ TEST("settings_model: llm::activeOf -- the default provider while connected, els
     CHECK(llm::activeOf(empty, "anthropic") == nullptr);
 }
 
-TEST("settings_model: llm::sttProviderOf -- the first connected provider whose format transcribes") {
+TEST(
+    "settings_model: llm::sttProviderOf -- the first connected provider whose format transcribes"
+) {
     llm::Provider claude, custom;
     claude.id       = "anthropic";
     claude.isPreset = true;
@@ -67,7 +69,7 @@ TEST("settings_model: llm::sttProviderOf -- the first connected provider whose f
     const std::vector<llm::Provider> claudeOnly{claude};
     CHECK(llm::sttProviderOf(claudeOnly) == nullptr);
     const std::vector<llm::Provider> both{claude, custom};
-    const llm::Provider *p = llm::sttProviderOf(both);
+    const llm::Provider             *p = llm::sttProviderOf(both);
     REQUIRE(p != nullptr);
     CHECK_STR(p->id, "custom-1");
 }

@@ -177,8 +177,8 @@ void TeammatePage::rebuild(bool fresh) {
         if (!isTeammateConversation(st, c, _mate.id, _ctx.backend().agentSessionRole(c)))
             continue;
         const model::Conversation &cv = st.conversation(c);
-        const model::User &u = st.user(cv.dmUser);
-        Row                r;
+        const model::User         &u  = st.user(cv.dmUser);
+        Row                        r;
         r.item.id     = cv.id;
         r.item.avatar = u.avatar.empty() ? _mate.avatar : u.avatar;
         r.item.title  = st.displayName(c);

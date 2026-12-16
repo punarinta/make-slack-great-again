@@ -28,6 +28,12 @@ bool isSystem(const model::Message &m) {
            s == "channel_purpose" || s == "channel_name" || s == "pinned_item";
 }
 
+bool isConversational(const model::Message &m) {
+    const std::string &s = m.subtype();
+    return s.empty() || s == "bot_message" || s == "thread_broadcast" || s == "me_message" ||
+           s == "file_share";
+}
+
 bool isBot(const model::Store &st, const model::Message &m) {
     return m.subtype() == "bot_message" || (m.user != model::kNoUser && st.user(m.user).bot);
 }

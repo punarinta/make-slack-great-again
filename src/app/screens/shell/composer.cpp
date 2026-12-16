@@ -966,10 +966,8 @@ void Composer::formatAction(shortcuts::Id id) {
 void Composer::editLast() {
     if (_key.conv == model::kNoConv || _ctx.backend().isAgentSession(_key.conv))
         return;
-    const model::Store &st   = _ctx.store;
-    const auto          mine = [&](const model::Message &m) {
-        return screens::isMyEditableMessage(st, m);
-    };
+    const model::Store &st = _ctx.store;
+    const auto mine = [&](const model::Message &m) { return screens::isMyEditableMessage(st, m); };
     if (_key.thread) {
         if (const auto *r = st.replies(_key.conv, _key.thread))
             for (auto it = r->rbegin(); it != r->rend(); ++it)

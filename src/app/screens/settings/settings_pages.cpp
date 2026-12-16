@@ -493,8 +493,9 @@ void SettingsDialog::saveAiEditor() {
         const PresetInfo *pi = presetInfo(p->id);
         if (!key.empty())
             p->key = key;
-        p->model    = settings::normalizeAgainstDefault(model, pi->defaultModel);
-        p->sttModel = settings::normalizeAgainstDefault(stt, pi->sttModel ? pi->sttModel : std::string());
+        p->model = settings::normalizeAgainstDefault(model, pi->defaultModel);
+        p->sttModel =
+            settings::normalizeAgainstDefault(stt, pi->sttModel ? pi->sttModel : std::string());
     } else {
         if (url.empty()) {
             _p->aiError->setText(tr("Enter the server URL (for example http://localhost:8000/v1)"));

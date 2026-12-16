@@ -239,11 +239,14 @@ void Shell::maybeNotify(
         // Same claim re-entering (e.g. a deferred re-notify): neither a
         // repeat to suppress nor a new claim to record.
         const bool        sameMsg  = hasEntry && it->second.ts == m.ts;
-        if (!sameMsg &&
-            shouldSuppressRepeatAlert(
-                hasEntry, hasEntry ? it->second.ts : 0, hasEntry ? it->second.at : 0, now,
-                c.lastRead, root != 0
-            ))
+        if (!sameMsg && shouldSuppressRepeatAlert(
+                            hasEntry,
+                            hasEntry ? it->second.ts : 0,
+                            hasEntry ? it->second.at : 0,
+                            now,
+                            c.lastRead,
+                            root != 0
+                        ))
             return;
         if (!sameMsg)
             _alertedUnread[tag] = {m.ts, now};

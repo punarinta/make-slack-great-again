@@ -11,8 +11,10 @@ namespace shell {
 // agentSessionRole is passed in rather than read from Store, since it's a
 // Backend call, not model state.
 bool isTeammateConversation(
-    const model::Store &store, model::ConvRef conv, const std::string &mateId,
-    const std::string &agentSessionRole
+    const model::Store &store,
+    model::ConvRef      conv,
+    const std::string  &mateId,
+    const std::string  &agentSessionRole
 );
 
 } // namespace shell
