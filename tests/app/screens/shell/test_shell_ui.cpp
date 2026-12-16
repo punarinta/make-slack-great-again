@@ -2101,7 +2101,12 @@ TEST("composer: editing shows the banner; Escape and its cross leave it") {
     Harness       h;
     const ConvRef design = h.conv("C0DESIGN");
     auto         &c      = h.composer();
-    h.backend.send(design, "mine *bold* & <@U0MIRA>", 0, nullptr);
+    bool          sent   = false;
+    h.backend.send(design, "mine *bold* & <@U0MIRA>", 0, [&](bool ok, const std::string &) {
+        sent = ok;
+    });
+    for (int i = 0; i < 200 && !sent; ++i)
+        app().pump(5);
     pump();
     const Ts ts = h.store.conversation(design).messages.back().ts;
     c.beginEdit(ts);

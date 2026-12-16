@@ -1395,7 +1395,7 @@ void Composer::stashNow() {
 
 void Composer::beginEdit(model::Ts ts) {
     const model::Message *m = _ctx.store().findMessage(_key.conv, ts);
-    if (!m || m->user != _ctx.store().me || m->user == model::kNoUser)
+    if (!m || !screens::isMyEditableMessage(_ctx.store(), *m))
         return;
     if (!_editTs)
         _editStash = _edit->empty() ? std::string() : _edit->html();

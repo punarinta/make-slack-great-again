@@ -1931,6 +1931,15 @@ TEST("composer: editing a message saves through the backend and gives the draft 
     CHECK_STR(c.edit().text(), "half a thought");
     c.beginEdit(h.store.conversation(design).messages.front().ts);
     CHECK(c.editing() == 0);
+    // Direct beginEdit() (shell.cpp's onEdit path) must reject what editLast()
+    // already filters out: a still-pending send, and a subtype/system message.
+    h.store.conversation(design).messages.back().pending = true;
+    c.beginEdit(mine);
+    CHECK(c.editing() == 0);
+    h.store.conversation(design).messages.back().pending = false;
+    h.store.conversation(design).messages.back().extras().subtype = "channel_join";
+    c.beginEdit(mine);
+    CHECK(c.editing() == 0);
 }
 
 // ── Markdown formatting (Settings → Appearance) ─────────────────────────────
