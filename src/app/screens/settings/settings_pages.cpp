@@ -1,5 +1,6 @@
 // SettingsDialog: the AI assistance, Storage, System and About pages.
 #include "screens/settings/settings_dialog.h"
+#include "screens/settings/settings_model.h"
 #include "screens/settings/settings_parts.h"
 
 #include "app/cache/workspace_cache.h"
@@ -27,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <vector>
 
 using namespace ui;
 using i18n::arg;
@@ -62,10 +64,8 @@ const PresetInfo *presetInfo(std::string_view id) {
 }
 
 std::string modelOf(const shell::AiProvider &p) {
-    if (!p.model.empty())
-        return p.model;
     const PresetInfo *pi = presetInfo(p.id);
-    return pi ? pi->defaultModel : std::string();
+    return settings::expandAgainstDefault(p.model, pi ? pi->defaultModel : std::string());
 }
 
 // What the row says about a key: its last four characters.
@@ -73,15 +73,22 @@ std::string keyLabel(const std::string &key) {
     return key.size() > 4 ? "\xE2\x80\xA6" + key.substr(key.size() - 4) : std::string(tr("key"));
 }
 
-// The provider the assistant uses: the default while connected, else the
-// first connected one.
+// The same conversion shell.cpp uses to feed llm::Service, so the rules
+// below reuse its logic instead of re-deriving it.
+llm::Provider toLlm(const shell::AiProvider &p) {
+    return llm::fromSettings(p.id, p.name, p.url, p.key, p.model, p.sttModel);
+}
+
 const shell::AiProvider *activeProvider(const shell::Settings &s) {
-    if (const shell::AiProvider *p = s.provider(s.aiDefault); p && p->connected())
-        return p;
+    std::vector<llm::Provider> conv;
     for (const shell::AiProvider &p : s.ai)
-        if (p.connected())
-            return &p;
-    return nullptr;
+        conv.push_back(toLlm(p));
+    const llm::Provider *active = llm::activeOf(conv, s.aiDefault);
+    return active ? s.provider(active->id) : nullptr;
+}
+
+bool sttCapable(const shell::AiProvider &p) {
+    return llm::supportsTranscription(toLlm(p).format);
 }
 
 // A server that is not this machine or the local network, reached without
@@ -339,10 +346,9 @@ void SettingsDialog::refreshAiList() {
 }
 
 void SettingsDialog::refreshVoiceHint() {
-    // Speech-to-text needs an OpenAI-format endpoint (not Anthropic).
     bool stt = false;
     for (const shell::AiProvider &p : _s.ai)
-        stt |= p.connected() && p.id != "anthropic";
+        stt |= p.connected() && sttCapable(p);
     if (_p->voiceWarn)
         _p->voiceWarn->setVisible(!stt);
 }
@@ -403,8 +409,9 @@ void SettingsDialog::showAiEditor(const std::string &id) {
     }
     _p->aiKeyHint->setText(hint);
     _p->aiKeyHint->setVisible(!hint.empty());
-    // Speech-to-text only on OpenAI-format endpoints.
-    const bool stt = !p || p->id != "anthropic";
+    // Speech-to-text only on a format that supports it (a new, not-yet-saved
+    // custom server defaults to one that does).
+    const bool stt = !p || sttCapable(*p);
     _p->aiSttRow->setVisible(stt);
     _p->aiStt->setText(p ? p->sttModel : std::string());
     _p->aiStt->edit().setPlaceholder(pi && pi->sttModel ? pi->sttModel : kCustomSttModel);
@@ -486,8 +493,8 @@ void SettingsDialog::saveAiEditor() {
         const PresetInfo *pi = presetInfo(p->id);
         if (!key.empty())
             p->key = key;
-        p->model    = model == pi->defaultModel ? std::string() : model;
-        p->sttModel = pi->sttModel && stt == pi->sttModel ? std::string() : stt;
+        p->model    = settings::normalizeAgainstDefault(model, pi->defaultModel);
+        p->sttModel = settings::normalizeAgainstDefault(stt, pi->sttModel ? pi->sttModel : std::string());
     } else {
         if (url.empty()) {
             _p->aiError->setText(tr("Enter the server URL (for example http://localhost:8000/v1)"));
@@ -514,7 +521,7 @@ void SettingsDialog::saveAiEditor() {
         p->name     = name;
         p->url      = url;
         p->model    = model;
-        p->sttModel = stt == kCustomSttModel ? std::string() : stt;
+        p->sttModel = settings::normalizeAgainstDefault(stt, kCustomSttModel);
         if (!key.empty())
             p->key = key;
     }
