@@ -5,6 +5,7 @@
 #include "app/media/sounds.h"
 #include "app/screens/common/message_rules.h"
 #include "app/screens/common/message_text.h"
+#include "app/screens/messages/message_list_model.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -204,7 +205,7 @@ void Shell::maybeNotify(
         return; // too old: a backfill, not news
     if (!_settings.notifications || st.workspaceMuted)
         return;
-    if ((st.me != kNoUser && m.user == st.me) || m.pending)
+    if (screens::isMine(st, m) || m.pending)
         return;
     // Huddles notify on their own; an agent's mid-task updates (tool calls,
     // interim remarks) are shown but never announced.

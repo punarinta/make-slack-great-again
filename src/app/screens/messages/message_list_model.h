@@ -11,6 +11,9 @@
 
 namespace screens {
 
+// Signed out (me == kNoUser) must not match a kNoUser-authored message.
+bool isMine(const model::Store &store, const model::Message &m);
+
 // Thread replies in thread mode unless `ts` is the root (that one lives in
 // the conversation's own messages). Null outside a conversation or if `ts`
 // isn't loaded.
@@ -48,10 +51,7 @@ bool removesPreviewServerSide(
     const model::Store &store, const model::Message &m, bool removePreviewCapability
 );
 
-// "Edit last message" (the up-arrow-in-empty-composer shortcut): my own,
-// already-sent (not pending), plain message (no subtype — skips system/bot
-// messages). Same kNoUser guard as canDeleteMessage/canDeleteFile: signed
-// out, me == kNoUser must not match a kNoUser-authored message.
+// No subtype, since that's a system/bot message, not something to edit.
 bool isMyEditableMessage(const model::Store &store, const model::Message &m);
 
 } // namespace screens

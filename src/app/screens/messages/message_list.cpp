@@ -2107,7 +2107,7 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (!m || m->pending)
         return items;
     const Store &st    = _ctx.store;
-    const bool   mine  = m->user == st.me && m->user != model::kNoUser;
+    const bool   mine  = screens::isMine(st, *m);
     // Agent sessions (Claude Code): no permalinks, pins, reminders, edits or
     // moves, and a thread only opens where one exists (a subagent run or a
     // /btw branch) — "Reply in thread" where it takes replies.
