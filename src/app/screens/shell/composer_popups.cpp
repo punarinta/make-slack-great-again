@@ -145,8 +145,10 @@ private:
 
 // ── PickList ────────────────────────────────────────────────────────────────
 
-PickList::PickList(Avatars *avatars, std::vector<Item> items, bool wide, Pick onPick)
-    : _avatars(avatars), _items(std::move(items)), _onPick(std::move(onPick)) {
+PickList::PickList(
+    Avatars *avatars, screens::ImageCache *images, std::vector<Item> items, bool wide, Pick onPick
+)
+    : _avatars(avatars), _images(images), _items(std::move(items)), _onPick(std::move(onPick)) {
     setModal(false); // the editor keeps the keyboard
     setCard(false);
     card(this, 6);
@@ -180,9 +182,15 @@ void PickList::update(std::vector<Item> items, bool wide, PointF anchor) {
 }
 
 PickList *PickList::show(
-    Window &w, Avatars *avatars, PointF anchor, std::vector<Item> items, bool wide, Pick onPick
+    Window              &w,
+    Avatars             *avatars,
+    screens::ImageCache *images,
+    PointF               anchor,
+    std::vector<Item>    items,
+    bool                 wide,
+    Pick                 onPick
 ) {
-    auto *p = new PickList(avatars, std::move(items), wide, std::move(onPick));
+    auto *p = new PickList(avatars, images, std::move(items), wide, std::move(onPick));
     p->setAnchor({anchor.x, anchor.y, 0, 0}, Place::Above);
     w.showPopup(std::unique_ptr<Popup>(p));
     return p;
@@ -231,7 +239,16 @@ void PickList::build() {
             confirm();
         };
         if (plain) {
-            row->style().padding(10, 0);
+            row->style().padding(10, 0).spacing(8);
+            // A custom emoji: its picture first, playing as it does in
+            // messages (Settings → Animate emoji).
+#ifdef MSGA_HAVE_MESSAGES
+            if (!it.emoji.empty() && _images) {
+                auto *pic = row->add<screens::CachedImage>(*_images, it.emoji);
+                pic->style().size(20, 20).noShrink();
+                pic->setAnimated(true, true);
+            }
+#endif
             row->add<Label>(it.display, Font::Control, C::FormText)->setMaxLines(1);
             _badges.push_back(nullptr);
         } else if (it.kind == Item::Kind::Channel) {
