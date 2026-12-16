@@ -246,6 +246,7 @@ void PickList::build() {
             if (!it.emoji.empty() && _images) {
                 auto *pic = row->add<screens::CachedImage>(*_images, it.emoji);
                 pic->style().size(20, 20).noShrink();
+                pic->setPlaceholder(C::None); // as the picker and reactions
                 pic->setAnimated(true, true);
             }
 #endif
