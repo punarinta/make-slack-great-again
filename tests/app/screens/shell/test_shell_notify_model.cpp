@@ -89,3 +89,46 @@ TEST("shell_notify_model: shouldNotifyHuddleStart -- a channel only on \"All new
         s.conversation(dm), NotifyLevel::Mentions, true, true, false, true, kNoUser
     ));
 }
+
+TEST("shell_notify_model: shouldSuppressRepeatAlert -- first alert, no entry yet") {
+    CHECK(!shouldSuppressRepeatAlert(false, 0, 0, 1000, 0, false));
+}
+
+TEST("shell_notify_model: shouldSuppressRepeatAlert -- repeat suppressed while unread and fresh") {
+    CHECK(shouldSuppressRepeatAlert(true, 100, 1000, 1000, 0, false));
+}
+
+TEST("shell_notify_model: shouldSuppressRepeatAlert -- repeat allowed once the spot is read") {
+    // conversationLastRead >= the alerted message's ts.
+    CHECK(!shouldSuppressRepeatAlert(true, 100, 1000, 1000, 100, false));
+    CHECK(!shouldSuppressRepeatAlert(true, 100, 1000, 1000, 150, false));
+}
+
+TEST("shell_notify_model: shouldSuppressRepeatAlert -- repeat allowed once stale") {
+    CHECK(!shouldSuppressRepeatAlert(true, 100, 1000, 1000 + kNotifyOnceExpirySecs, 0, false));
+    // Not stale yet, one second short: still suppressed.
+    CHECK(shouldSuppressRepeatAlert(true, 100, 1000, 1000 + kNotifyOnceExpirySecs - 1, 0, false));
+    // Read and stale at once: still not suppressed (read alone is enough).
+    CHECK(!shouldSuppressRepeatAlert(true, 100, 1000, 1000 + kNotifyOnceExpirySecs, 100, false));
+}
+
+TEST("shell_notify_model: shouldSuppressRepeatAlert -- a thread ignores conversation lastRead") {
+    // A thread's hold only lifts via withdrawRead's own ThreadRead check
+    // (isAlertCoveredByRead), never via the conversation's lastRead: "read"
+    // is never true for a thread here, so only staleness can let it through.
+    CHECK(shouldSuppressRepeatAlert(true, 100, 1000, 1000, 1000, true));
+    CHECK(!shouldSuppressRepeatAlert(true, 100, 1000, 1000 + kNotifyOnceExpirySecs, 1000, true));
+}
+
+TEST("shell_notify_model: shouldSuppressRepeatAlert -- clock stepping back stays suppressed") {
+    // entryAt in the future of nowSecs (wall clock moved backward): the
+    // staleness subtraction goes negative, never >= the expiry, so this
+    // behaves like "fresh", not an immediate expiry.
+    CHECK(shouldSuppressRepeatAlert(true, 100, 2000, 1000, 0, false));
+}
+
+TEST("shell_notify_model: isAlertCoveredByRead -- covered once upTo reaches the alerted ts") {
+    CHECK(!isAlertCoveredByRead(100, 99));
+    CHECK(isAlertCoveredByRead(100, 100));
+    CHECK(isAlertCoveredByRead(100, 150));
+}

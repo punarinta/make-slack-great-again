@@ -16,6 +16,9 @@ constexpr int64_t kGroupMicros = 300LL * 1000000;
 
 // A system line: joins, leaves, topic / purpose / name changes, pins.
 bool isSystem(const model::Message &m);
+// People talking (a bot's post, a broadcast reply, /me, a file share) as
+// opposed to "joined the channel" style rows.
+bool isConversational(const model::Message &m);
 // Posted by a bot or an app (its own name and picture, the APP tag).
 bool isBot(const model::Store &st, const model::Message &m);
 // `cur` continues `prev`'s group: the same author (bot name too) within

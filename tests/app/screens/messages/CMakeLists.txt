@@ -10,3 +10,7 @@ endforeach()
 # message_list_model.h's free functions: a bare model::Store, no plat/widget tree.
 target_sources(msga_app_tests PRIVATE test_message_list_model.cpp)
 msga_add_test(message_list_model_tests COMMAND msga_app_tests test_message_list_model LABELS messages)
+
+# rows_model.h's free functions: a bare model::Attachment/Block, no ui:: dependency.
+target_sources(msga_app_tests PRIVATE test_rows_model.cpp)
+msga_add_test(rows_model_tests COMMAND msga_app_tests test_rows_model LABELS messages)

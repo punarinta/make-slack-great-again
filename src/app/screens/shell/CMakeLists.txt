@@ -10,6 +10,7 @@ add_library(msga_screens_shell STATIC
     composer.cpp
     composer_popups.cpp
     context_menus.cpp
+    context_menus_model.cpp
     files_page.cpp
     fuzzy_match.cpp
     gif_search.cpp
@@ -39,6 +40,7 @@ add_library(msga_screens_shell STATIC
     sidebar_model.cpp
     slack_deep_link.cpp
     teammate_page.cpp
+    teammate_page_model.cpp
     workflow_form.cpp
     pick_field.cpp
     overview_page.cpp

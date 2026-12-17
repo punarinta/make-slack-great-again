@@ -84,4 +84,21 @@ Provider fromSettings(
     return p;
 }
 
+const Provider *activeOf(const std::vector<Provider> &providers, const std::string &defaultId) {
+    for (const Provider &p : providers)
+        if (p.id == defaultId && p.connected())
+            return &p;
+    for (const Provider &p : providers)
+        if (p.connected())
+            return &p;
+    return nullptr;
+}
+
+const Provider *sttProviderOf(const std::vector<Provider> &providers) {
+    for (const Provider &p : providers)
+        if (p.connected() && supportsTranscription(p.format))
+            return &p;
+    return nullptr;
+}
+
 } // namespace llm

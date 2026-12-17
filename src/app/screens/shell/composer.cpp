@@ -14,6 +14,7 @@
 #include "base/time.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
+#include "app/screens/messages/message_list_model.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/mention_rank.h"
 #include "screens/shell/composer_popups.h"
@@ -965,10 +966,8 @@ void Composer::formatAction(shortcuts::Id id) {
 void Composer::editLast() {
     if (_key.conv == model::kNoConv || _ctx.backend().isAgentSession(_key.conv))
         return;
-    const model::Store &st   = _ctx.store;
-    const auto          mine = [&](const model::Message &m) {
-        return m.user == st.me && st.me != model::kNoUser && m.subtype().empty() && !m.pending;
-    };
+    const model::Store &st = _ctx.store;
+    const auto mine = [&](const model::Message &m) { return screens::isMyEditableMessage(st, m); };
     if (_key.thread) {
         if (const auto *r = st.replies(_key.conv, _key.thread))
             for (auto it = r->rbegin(); it != r->rend(); ++it)
@@ -1394,7 +1393,7 @@ void Composer::stashNow() {
 
 void Composer::beginEdit(model::Ts ts) {
     const model::Message *m = _ctx.store().findMessage(_key.conv, ts);
-    if (!m || m->user != _ctx.store().me || m->user == model::kNoUser)
+    if (!m || !screens::isMyEditableMessage(_ctx.store(), *m))
         return;
     if (!_editTs)
         _editStash = _edit->empty() ? std::string() : _edit->html();
@@ -2772,11 +2771,17 @@ void Composer::computePickList() {
                 // A workspace alias of a standard emoji is its character, as
                 // a pick from the picker inserts it; a custom picture has no
                 // Unicode form, so it goes as the :code: Slack renders.
+                // One lookup: the character, else the picture shown beside
+                // the name.
+                model::Store::EmojiGlyph custom;
+                if (e.custom)
+                    custom = _ctx.store().emojiFor(e.name);
                 const std::string g =
-                    e.custom ? _ctx.store().emojiFor(e.name).unicode : emoji::toUnicode(e.name);
+                    e.custom ? std::move(custom.unicode) : emoji::toUnicode(e.name);
                 if (g.empty()) {
                     it.display = str::concat({":", e.name, ":"});
                     it.insert  = it.display;
+                    it.emoji   = std::move(custom.image);
                 } else {
                     it.display = str::concat({g, "  :", e.name, ":"});
                     it.insert  = g;
@@ -2807,7 +2812,13 @@ void Composer::computePickList() {
     }
     std::weak_ptr<int> alive = _alive;
     _pick                    = PickList::show(
-        *w, _avatars, anchor, std::move(items), wide, [this, alive](const PickList::Item &it) {
+        *w,
+        _avatars,
+        &_ctx.images,
+        anchor,
+        std::move(items),
+        wide,
+        [this, alive](const PickList::Item &it) {
             if (alive.expired())
                 return;
             _pick = nullptr;

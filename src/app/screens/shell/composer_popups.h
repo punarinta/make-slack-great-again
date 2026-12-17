@@ -24,7 +24,8 @@ public:
     // What a row shows. A mention row: avatar (or the megaphone for @channel
     // & co.), a bold name, APP badge, presence dot, dim subtitle, and a status
     // kept whole on the right ("Disabled in threads"). A channel row: hash or
-    // lock and the bold name. A plain row: one line (emoji "👋  :wave:").
+    // lock and the bold name. A plain row: one line (emoji "👋  :wave:"; a
+    // custom emoji its picture, animated as in messages, and ":name:").
     struct Item {
         // Command: a two-line slash-command row (icon, "/name usage",
         // "source · description").
@@ -41,21 +42,29 @@ public:
         std::string title, subtitle, status;
         std::string usage, source; // commands: the argument hint, where it comes from
         std::string avatar;        // path
+        std::string emoji;         // plain: a custom emoji's picture (URL)
         bool        bot = false, privateChannel = false;
         int         presence                       = 0; // 0 none, 1 active, 2 away, 3 dnd
         bool        operator==(const Item &) const = default;
     };
     using Pick = prim::Fn<void(const Item &)>;
 
-    PickList(Avatars *avatars, std::vector<Item> items, bool wide, Pick onPick);
+    PickList(
+        Avatars             *avatars,
+        screens::ImageCache *images,
+        std::vector<Item>    items,
+        bool                 wide,
+        Pick                 onPick
+    );
     // Shows it with its bottom edge 4 px above `anchor` (window coordinates).
     static PickList *show(
-        ui::Window       &w,
-        Avatars          *avatars,
-        ui::PointF        anchor,
-        std::vector<Item> items,
-        bool              wide,
-        Pick              onPick
+        ui::Window          &w,
+        Avatars             *avatars,
+        screens::ImageCache *images, // custom emoji pictures
+        ui::PointF           anchor,
+        std::vector<Item>    items,
+        bool                 wide,
+        Pick                 onPick
     );
 
     // New rows in the open list (the next keystroke's), re-anchored; the
@@ -75,6 +84,7 @@ private:
     void                         build();
     void                         applyWidth(bool wide);
     Avatars                     *_avatars;
+    screens::ImageCache         *_images;
     std::vector<Item>            _items;
     std::vector<ui::Clickable *> _rows;
     std::vector<ui::View *>      _badges; // the selected row's "Enter" chip

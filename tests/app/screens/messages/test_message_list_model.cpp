@@ -202,3 +202,40 @@ TEST("message_list_model: removesPreviewServerSide — own, sent, capability pre
     People admin(true);
     CHECK_FALSE(removesPreviewServerSide(admin.s, plainMessage(200, admin.other), true));
 }
+
+TEST("message_list_model: isMine — the kNoUser guard every other rule here builds on") {
+    People p;
+    CHECK(isMine(p.s, plainMessage(100, p.me)));
+    CHECK_FALSE(isMine(p.s, plainMessage(200, p.other)));
+
+    Store         signedOut; // me == kNoUser
+    const Message anon = plainMessage(100, kNoUser);
+    CHECK_FALSE(isMine(signedOut, anon)); // the kNoUser regression
+}
+
+TEST("message_list_model: isMyEditableMessage — own, sent, plain message only") {
+    People  p;
+    Message own = plainMessage(100, p.me);
+    CHECK(isMyEditableMessage(p.s, own));
+    CHECK_FALSE(isMyEditableMessage(p.s, plainMessage(200, p.other))); // wrong user
+
+    Store         signedOut; // me == kNoUser
+    const Message anon = plainMessage(100, kNoUser);
+    CHECK_FALSE(isMyEditableMessage(signedOut, anon)); // the kNoUser regression
+
+    Message system          = plainMessage(100, p.me);
+    system.extras().subtype = "channel_join";
+    CHECK_FALSE(isMyEditableMessage(p.s, system));
+    Message app          = plainMessage(100, p.me);
+    app.extras().subtype = "bot_message";
+    CHECK_FALSE(isMyEditableMessage(p.s, app));
+    for (const char *s : {"thread_broadcast", "me_message", "file_share"}) {
+        Message own2          = plainMessage(100, p.me);
+        own2.extras().subtype = s;
+        CHECK(isMyEditableMessage(p.s, own2));
+    }
+
+    Message pending = plainMessage(100, p.me);
+    pending.pending = true;
+    CHECK_FALSE(isMyEditableMessage(p.s, pending));
+}

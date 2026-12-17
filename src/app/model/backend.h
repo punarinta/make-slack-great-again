@@ -831,8 +831,12 @@ public:
         Ts          thread = 0; // non-zero: a reply in that thread
         std::string text;       // the message's mrkdwn (it may not be loaded)
     };
-    // Messages containing `query` (case-insensitive), newest first.
-    virtual void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done);
+    // Messages containing `query` (case-insensitive), newest first. With
+    // `onlyIn` set, only that conversation's messages: backends narrow the
+    // query server-side where they can and filter the hits to it either way.
+    virtual void search(
+        std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn = kNoConv
+    );
 
     // The sidebar's "Threads" page (Capabilities::threadsView):
     // the threads I follow, newest activity first. Copies,

@@ -98,17 +98,21 @@ public:
     void openDmGroup(
         const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
-    void         setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
-    void         deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
-    void         downloadFile(const std::string &url, std::string toPath, Done done) override;
-    void         joinChannel(model::ConvRef conv, ConvDone done) override;
-    void         createChannel(std::string name, bool isPrivate, ConvDone done) override;
-    void         loadChannelDirectory() override;
-    void         userTyping(model::ConvRef conv, model::Ts threadTs) override;
-    void         setPresence(bool away, Done done) override;
-    void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
-    void         loadMembers(model::ConvRef conv, MembersDone done) override;
-    void         search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
+    void setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
+    void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
+    void downloadFile(const std::string &url, std::string toPath, Done done) override;
+    void joinChannel(model::ConvRef conv, ConvDone done) override;
+    void createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    void loadChannelDirectory() override;
+    void userTyping(model::ConvRef conv, model::Ts threadTs) override;
+    void setPresence(bool away, Done done) override;
+    void setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
+    void loadMembers(model::ConvRef conv, MembersDone done) override;
+    void search(
+        std::string                            query,
+        prim::Fn<void(std::vector<SearchHit>)> done,
+        model::ConvRef                         onlyIn = model::kNoConv
+    ) override;
     void         loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
     // <server>/<team>/pl/<post id>, as Mattermost's own apps open it.
     std::string  messageLink(model::ConvRef conv, model::Ts ts, model::Ts thread) const override;

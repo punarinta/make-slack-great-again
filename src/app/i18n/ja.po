@@ -3585,6 +3585,10 @@ msgid "Close search"
 msgstr "検索を閉じる"
 
 #: src/app/screens/shell/message_search.cpp
+msgid "Only in this chat"
+msgstr "このチャットのみ"
+
+#: src/app/screens/shell/message_search.cpp
 msgid "No results found."
 msgstr "結果が見つかりませんでした。"
 
@@ -3817,6 +3821,10 @@ msgid "Couldn't find the message."
 msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Keep looking"
+msgstr "さらに探す"
+
+#: src/app/screens/shell/shell.cpp
 msgid "Thread not found"
 msgstr "スレッドが見つかりません"
 
@@ -3825,12 +3833,16 @@ msgid "The thread couldn't be found in the previous %1 messages. Keep looking ba
 msgstr "直近の%1件のメッセージにスレッドが見つかりませんでした。さらにさかのぼって探しますか？時間がかかる場合があります。"
 
 #: src/app/screens/shell/shell.cpp
-msgid "Keep looking"
-msgstr "さらに探す"
-
-#: src/app/screens/shell/shell.cpp
 msgid "Couldn't find the thread's message in this channel."
 msgstr "このチャンネルでスレッドのメッセージが見つかりませんでした。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Message not found"
+msgstr "メッセージが見つかりません"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The message couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr "直近の%1件のメッセージの中に見つかりませんでした。さらにさかのぼって探しますか？時間がかかる場合があります。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Featured"

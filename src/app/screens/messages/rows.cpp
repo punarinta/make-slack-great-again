@@ -10,6 +10,7 @@
 #include "app/screens/common/tag_badge.h"
 #include "app/screens/messages/audio_card.h"
 #include "app/screens/messages/rich.h"
+#include "app/screens/messages/rows_model.h"
 #include "app/screens/messages/table_view.h"
 #include "base/file.h"
 #include "base/i18n.h"
@@ -589,24 +590,6 @@ private:
     MessageRow *_row;
     int         _index;
 };
-
-// An attachment that
-// is nothing but image blocks (the GIF picker's) or a table (table messages)
-// draws without the colour bar.
-bool onlyBlocks(const model::Attachment &a, model::Block::Kind kind) {
-    using K  = model::Block::Kind;
-    bool any = false;
-    for (const model::Block &b : a.blocks) {
-        if (b.kind == kind && (kind != K::Image || !b.image.empty()))
-            any = true;
-        else if (
-            b.kind == K::Divider || b.kind == K::Image || b.kind == K::Table || !b.text.empty()
-        )
-            return false;
-    }
-    return any && a.pretext.empty() && a.author.empty() && a.title.empty() && a.text.empty() &&
-           a.fields.empty() && a.footer.empty() && a.image.empty();
-}
 
 } // namespace
 

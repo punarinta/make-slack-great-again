@@ -33,12 +33,8 @@ void Service::unobserveProviders(uint32_t id) {
 }
 
 const Provider *Service::active() const {
-    for (const Provider &p : _providers)
-        if (p.id == _defaultId && p.connected())
-            return &p;
-    for (const Provider &p : _providers)
-        if (p.connected())
-            return &p;
+    if (const Provider *p = activeOf(_providers, _defaultId))
+        return p;
     return _standInAnswer ? &_standIn : nullptr;
 }
 
@@ -46,10 +42,7 @@ const Provider *Service::sttProvider() const {
     const Provider *a = active();
     if (a && a != &_standIn && supportsTranscription(a->format))
         return a;
-    for (const Provider &p : _providers)
-        if (p.connected() && supportsTranscription(p.format))
-            return &p;
-    return nullptr;
+    return sttProviderOf(_providers);
 }
 
 void Service::setStandIn(Provider p, prim::Fn<std::string(std::string_view)> answer) {
