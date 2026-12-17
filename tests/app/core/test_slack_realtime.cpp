@@ -300,6 +300,36 @@ TEST("slack realtime: a reply to a thread I started is followed, its root unload
     CHECK(!e.be->threadFollowed(c, model::parseTs("1800000000.000060")));
 }
 
+// The channel's copy of a thread reply keeps its root ("Replied to a thread:
+// …") through an edit, which replaces the rest of it.
+TEST("slack realtime: an edit keeps a reply also sent to the channel on its root") {
+    if (!haveServer())
+        return;
+    Env e;
+    REQUIRE(e.connect());
+    REQUIRE(e.live());
+    const ConvRef  c    = e.conv("C1");
+    const Ts       root = model::parseTs("1800000000.000100");
+    const Ts       ts   = model::parseTs("1800000000.000800");
+    model::Message copy;
+    copy.ts                     = ts;
+    copy.text                   = "v1";
+    copy.extras().subtype       = "thread_broadcast";
+    copy.extras().broadcastRoot = root;
+    e.store.addMessage(c, std::move(copy));
+    REQUIRE(push(envelope(
+        "bc-1",
+        R"({"type":"message","subtype":"message_changed","channel":"C1","message":{"type":"message",)"
+        R"("subtype":"thread_broadcast","user":"UMIRA","text":"v2","ts":"1800000000.000800",)"
+        R"("thread_ts":"1800000000.000100","edited":{"ts":"1"}}})"
+    )));
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(c, ts)->text == "v2"; }));
+    const model::Message *m = e.store.findMessage(c, ts);
+    CHECK(m->threadTs == 0); // still in the channel's list
+    REQUIRE(m->extra);
+    CHECK(m->extra->broadcastRoot == root);
+}
+
 TEST("slack realtime: edits, deletions, reactions, presence, users and marks") {
     if (!haveServer())
         return;
