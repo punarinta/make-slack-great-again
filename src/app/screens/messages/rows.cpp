@@ -1364,15 +1364,57 @@ void MessageRow::buildMessage(const model::Message &m, bool grouped) {
     col->style().flex(1).spacing(0);
     if (!grouped)
         buildHeader(col, m, false);
+    if (m.extra && m.extra->broadcastRoot && !_list.threadMode())
+        buildBroadcastLine(col, m.extra->broadcastRoot);
     buildContent(col, m, true);
     _col = col;
     rememberBody(m);
     buildTail(col, m);
 }
 
+// A thread reply also sent to the channel, as Slack marks it: "Replied to a
+// thread:" and the start of the root, which opens the thread.
+void MessageRow::buildBroadcastLine(ui::View *col, Ts root) {
+    Context &ctx  = _list.ctx();
+    auto    *line = col->add<ui::Clickable>();
+    line->style().row().spacing(4).items(Align::Center).margins(0, 0, 0, 2);
+    std::string rootText;
+    if (const model::Message *r = ctx.store().findMessage(_list.conversation(), root))
+        rootText = plainText(ctx.store(), r->text);
+    if (const size_t nl = rootText.find('\n'); nl != std::string::npos)
+        rootText.resize(nl); // its first line
+    auto *lead = line->add<ui::Label>(
+        rootText.empty() ? tr("Replied to a thread") : tr("Replied to a thread:"),
+        Font::Small,
+        C::TextMuted
+    );
+    lead->setMaxLines(1);
+    lead->style().noShrink();
+    lead->setHitTransparent(true);
+    if (!rootText.empty()) {
+        auto *snippet = line->add<ui::Label>(std::move(rootText), Font::Small, C::Link);
+        snippet->setMaxLines(1);
+        snippet->style().flex(1);
+        snippet->setHitTransparent(true);
+    }
+    line->onClick = [this, root] { _list.reply(root); };
+}
+
 void MessageRow::buildTail(ui::View *col, const model::Message &m) {
     if (!m.reactions.empty())
         buildReactions(col, m);
+    // A thread reply also sent here, its thread gone on since: Slack's "View
+    // newer replies" (the thread, from its root's newest reply).
+    if (const Ts root = m.extra ? m.extra->broadcastRoot : 0; root && !_list.threadMode()) {
+        const model::Message *r = _list.ctx().store().findMessage(_list.conversation(), root);
+        if (r && r->latestReply > m.ts) {
+            auto *more = col->add<ui::Clickable>();
+            more->style().alignSelf(Align::Start).margins(0, 4, 0, 0);
+            more->add<ui::Label>(tr("View newer replies"), Font::SmallSemibold, C::Link)
+                ->setHitTransparent(true);
+            more->onClick = [this, root] { _list.reply(root); };
+        }
+    }
     // A hidden thread (Hide thread) keeps its message, without the thread.
     // A fixed list (a Threads card) shows the thread's replies itself.
     if (m.replyCount > 0 && !_list.fixed() && !(_list.threadMode() && m.ts == _list.threadRoot()) &&

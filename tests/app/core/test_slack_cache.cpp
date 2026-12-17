@@ -220,6 +220,38 @@ TEST("slack cache: a cold start writes it, a warm start shows it before the netw
     CHECK_STR(e.c("C1").messages[1].text, "third"); // "second" was deleted
 }
 
+// "Replied to a thread: …" on a reply also sent to the channel comes back
+// from the cache too: its thread's root is kept with it.
+TEST("slack cache: a reply also sent to the channel keeps its thread's root") {
+    if (!haveServer())
+        return;
+    wipe();
+    {
+        Env e;
+        set(R"({"conversations.history": {"ok": true, "has_more": false, "messages": [
+              {"type": "message", "ts": "1700000003.000000", "thread_ts": "1700000001.000000",
+               "user": "UME", "text": "also here", "subtype": "thread_broadcast"},
+              {"type": "message", "ts": "1700000001.000000", "thread_ts": "1700000001.000000",
+               "user": "UMIRA", "text": "root", "reply_count": 1}]}})");
+        REQUIRE(e.connect());
+        e.be->setActiveConversation(e.conv("C1"), 0);
+        bool done = false;
+        e.be->loadHistory(e.conv("C1"), 0, [&](bool, const std::string &) { done = true; });
+        REQUIRE(pumpUntil([&] { return done; }));
+        REQUIRE(e.c("C1").messages.size() == 2);
+    }
+    Env e(false);
+    REQUIRE(e.warm);
+    const model::Conversation &general = e.c("C1");
+    e.be->setActiveConversation(e.conv("C1"), 0); // its cached page shows at once
+    REQUIRE(general.messages.size() == 2);
+    const model::Message &copy = general.messages[1];
+    CHECK_STR(copy.text, "also here");
+    CHECK(copy.threadTs == 0);
+    REQUIRE(copy.extra);
+    CHECK(copy.extra->broadcastRoot == model::parseTs("1700000001.000000"));
+}
+
 TEST("slack cache: a presence flip doesn't re-serialise users.json; a profile change does") {
     if (!haveServer())
         return;
