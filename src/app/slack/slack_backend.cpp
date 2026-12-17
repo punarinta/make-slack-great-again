@@ -51,6 +51,7 @@ constexpr int64_t     kRosterSoonestGapMs     = 10'000;
 constexpr int64_t     kRosterFallbackGapMs    = 15 * 60'000;
 constexpr int64_t     kDirectoryGapMs         = 10 * 60'000; // the channel browser's list
 constexpr int64_t     kCountsPollGapMs        = 10'000;
+constexpr int64_t     kRtmPollGapMs           = 1'000; // socket-triggered poll spacing
 constexpr int64_t     kThreadsPollGapMs       = 20'000;
 constexpr int64_t     kBackgroundPollGapMs    = 2 * 60'000;
 constexpr int64_t     kPresencePollGapMs      = 60'000;
@@ -398,6 +399,7 @@ struct SlackBackend::Read {
     // the revision of the last poll that landed.
     std::vector<Ts> pollBaseline;
     std::vector<uint64_t> completedPoll;
+    std::vector<int64_t>  rtmPollAt; // last socket-triggered poll, per conversation
     uint64_t              pollRevision = 0;
     Ts                   &baselineOf(ConvRef c);
     size_t                bgIdx             = 0;
@@ -448,6 +450,9 @@ struct SlackBackend::Read {
     // fromCounts: a client.counts snapshot (else the roster's own numbers).
     void applyActivity(const std::vector<mapjson::Counts> &snapshot, bool fromCounts);
     void pollConversation(ConvRef c, bool foreground, Ts hint = 0);
+    // A message event on the presence socket: poll this conversation now
+    // instead of at the next tick (the frame itself is not applied).
+    void pollArrived(ConvRef c);
     int  headPagesMapped = 0; // the open chat's, mapped (headPagesMappedForTest)
     // The open chat's last applied head page: its body's hash and the
     // conversation's messagesRevision() right after. The same answer over the
@@ -3174,6 +3179,25 @@ Ts &SlackBackend::Read::baselineOf(ConvRef c) {
 // gap), detects deletions and refreshes an open thread whose root moved.
 int SlackBackend::headPagesMappedForTest() const {
     return _read ? _read->headPagesMapped : 0;
+}
+
+void SlackBackend::onSessionMessage(ConvRef c) {
+    if (_read)
+        _read->pollArrived(c);
+}
+
+void SlackBackend::Read::pollArrived(ConvRef c) {
+    if (c >= s.conversationCount())
+        return;
+    const int64_t t = now();
+    if (rtmPollAt.size() <= c)
+        rtmPollAt.resize(c + 1, 0);
+    if (t - rtmPollAt[c] < kRtmPollGapMs)
+        return; // a burst: this poll's answer (or the next tick) covers it
+    rtmPollAt[c] = t;
+    if (c == openConv)
+        lastFg = t; // the tick's own poll waits its turn again
+    pollConversation(c, c == openConv);
 }
 
 void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
