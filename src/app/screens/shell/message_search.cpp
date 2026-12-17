@@ -114,15 +114,29 @@ MessageSearch::MessageSearch(screens::Context &ctx) : _ctx(ctx) {
     _field->onChange  = [this] { onFieldChanged(); };
     auto *closeBtn    = header->add<GlyphButton>(Icon::X, 24, 14, C::FormIcon, tr("Close search"));
     closeBtn->onClick = [this] { close(); };
-    _list             = _card->add<ScrollView>();
+    // Scope row: "Only in this chat" and the conversation's name, shown only
+    // while one is open (setScopeConv); unticked searches the workspace.
+    _scopeRow         = _card->add<View>();
+    _scopeRow->setBackground(C::FormBg);
+    _scopeRow->style().row().padding(12, 2, 8, 8).spacing(8).items(Align::Center);
+    _scopeBox = _scopeRow->add<CheckBox>(tr("Only in this chat"));
+    _scopeBox->setFocusable(false);
+    _scopeBox->onChange = [this](bool on) { setOnlyHere(on); };
+    _scopeName          = _scopeRow->add<Label>("", Font::Body, C::FormTextFaint);
+    _scopeName->setMaxLines(1);
+    _scopeRow->setVisible(false);
+    _list = _card->add<ScrollView>();
     _list->setBackground(C::FormBg);
     _list->setVisible(false); // shown only once a search is run
     // The dimmed area below the results card.
     add<View>()->style().flex(1);
-    // A late-resolved user can now be named in a result's preview.
+    // A late-resolved user can now be named in a result's preview (and in
+    // the scope row's conversation name).
     _observer = _ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
-        if (ch.kind == model::ChangeKind::Users && !_results.empty() && visible() &&
-            _ctx.store().namedRevision() != _namedRev)
+        if (ch.kind != model::ChangeKind::Users || _ctx.store().namedRevision() == _namedRev)
+            return;
+        refreshScope();
+        if (!_results.empty() && visible())
             renameSoon();
     });
 }
@@ -140,6 +154,7 @@ void MessageSearch::toggle() {
 }
 
 void MessageSearch::show() {
+    refreshScope(); // the name may have resolved while hidden
     setVisible(true);
     animateTo(true);
     _field->focus();
@@ -206,6 +221,9 @@ void MessageSearch::reset() {
     clearResults();
     _list->setVisible(false);
     ++_generation; // a search still running belongs to the old workspace
+    _scopeConv = model::kNoConv;
+    _onlyHere  = false;
+    refreshScope();
 }
 
 void MessageSearch::paint(gfx::Painter &p) {
@@ -319,12 +337,52 @@ void MessageSearch::runSearch(const std::string &query) {
     addStatus(tr("Searching\xE2\x80\xA6"));
     const uint32_t     gen   = ++_generation;
     std::weak_ptr<int> alive = _alive;
-    _ctx.backend().search(q, [this, alive, gen](std::vector<model::Backend::SearchHit> hits) {
-        if (alive.expired() || gen != _generation)
-            return;
-        _results = std::move(hits);
-        populate();
-    });
+    _ctx.backend().search(
+        q,
+        [this, alive, gen](std::vector<model::Backend::SearchHit> hits) {
+            if (alive.expired() || gen != _generation)
+                return;
+            _results = std::move(hits);
+            populate();
+        },
+        _onlyHere ? _scopeConv : model::kNoConv
+    );
+}
+
+void MessageSearch::setScopeConv(ConvRef conv) {
+    if (conv == _scopeConv)
+        return; // the same chat: the toggle, the results and the pick stay
+    _scopeConv = conv;
+    _onlyHere  = conv != model::kNoConv; // scoped while a conversation is open
+    refreshScope();
+    // The results shown were searched in another scope: drop them, so the
+    // reopen (show) searches the field's text again.
+    clearResults();
+}
+
+void MessageSearch::refreshScope() {
+    _scopeBox->setChecked(_onlyHere);
+    _scopeName->setText(
+        _scopeConv != model::kNoConv ? searchConvLabel(_ctx.store, _scopeConv) : ""
+    );
+    const bool row = _scopeConv != model::kNoConv;
+    if (_scopeRow->visible() == row)
+        return; // the store's Users changes land here often: no relayout
+    _scopeRow->setVisible(row);
+    _card->invalidateLayout();
+}
+
+void MessageSearch::setOnlyHere(bool on) {
+    if (_onlyHere == on)
+        return;
+    _onlyHere = on;
+    _scopeBox->setChecked(on);
+    // The results shown belong to the other scope: search again at once,
+    // and keep typing in the field.
+    const std::string q(str::trim(_field->text()));
+    if (!q.empty())
+        runSearch(q);
+    _field->focus();
 }
 
 void MessageSearch::addStatus(std::string text) {

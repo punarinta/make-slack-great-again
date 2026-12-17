@@ -389,6 +389,8 @@ TEST("search: Enter searches, the arrows pick a result, Enter opens it and close
     h.chord(kCtrl, K::F);
     shell::MessageSearch *s = h.sh->messageSearch();
     REQUIRE(s->shown());
+    // The search opens scoped to the DM; this test's hit lives in the channel.
+    s->setOnlyHere(false);
     s->field().setText("  proposal b ");
     h.key(K::Enter);
     CHECK(s->list()->visible());
@@ -412,8 +414,9 @@ TEST("search: Enter searches, the arrows pick a result, Enter opens it and close
     // Nothing matches: the status line.
     h.chord(kCtrl, K::F);
     REQUIRE(s->shown());
-    CHECK_STR(s->field().text(), "  proposal b "); // kept, and selected
-    CHECK(s->selected() == 0);                     // so is the pick: Enter would open it again
+    CHECK_STR(s->field().text(), "  proposal b ");    // kept, and selected
+    CHECK(s->scopeConv() == design && s->onlyHere()); // another chat: scoped to it afresh
+    CHECK(s->selected() == -1); // the pick belonged to the other scope's results
     s->runSearch("no such words anywhere");
     CHECK_STR(s->statusText(), "Searching\xE2\x80\xA6"); // until the backend answers
     for (int i = 0; i < 1000 && s->statusText() == "Searching\xE2\x80\xA6"; ++i)
