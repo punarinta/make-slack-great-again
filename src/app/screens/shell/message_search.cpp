@@ -144,6 +144,7 @@ void MessageSearch::show() {
     animateTo(true);
     _field->focus();
     _field->selectAll();
+    onFieldChanged(); // text a hide cut off mid-debounce is searched now
 }
 
 void MessageSearch::hideNow() {

@@ -581,6 +581,21 @@ TEST("search: typing live-searches after a pause; clearing the field hides the r
     CHECK_FALSE(s->list()->visible());
 }
 
+TEST("search: closing before the pause ends; reopening searches the typed text") {
+    Harness h;
+    h.chord(kCtrl, K::F);
+    shell::MessageSearch *s = h.sh->messageSearch();
+    REQUIRE(s->shown());
+    s->field().setText("proposal b");
+    s->hideNow(); // the pending live search goes with it
+    h.chord(kCtrl, K::F);
+    REQUIRE(s->shown());
+    for (int i = 0; i < 1000 && s->results().empty(); ++i)
+        pump(5);
+    CHECK(!s->results().empty()); // not stuck on "Searching…"
+    CHECK_STR(s->query(), "proposal b");
+}
+
 TEST("search: a result's labels") {
     Harness             h;
     const model::Store &st = h.store;
