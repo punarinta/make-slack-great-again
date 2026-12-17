@@ -3117,12 +3117,9 @@ void Backend::loadMembers(model::ConvRef conv, MembersDone done) {
 void Backend::search(
     std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn
 ) {
-    // Scoped to one conversation: a channel narrows server-side with
-    // in:name; a DM has no name to narrow by, so its hits are filtered out
-    // of the page below either way.
-    if (onlyIn != kNoConv && onlyIn < _store.conversationCount() &&
-        !_store.conversation(onlyIn).isDirect() && !_store.conversation(onlyIn).name.empty())
-        query += " in:" + _store.conversation(onlyIn).name;
+    // Scoped to one conversation: the hits are filtered to it below. No
+    // in: term, as the server matches that to the channel's handle (name),
+    // which the store doesn't keep: its display name would match nothing.
     json::Writer w;
     w.beginObject();
     w.key("terms").value(query);
@@ -3145,7 +3142,8 @@ void Backend::search(
             auto                     kept = std::make_shared<json::Document>(std::move(doc));
             std::vector<std::string> roots;
             for (json::Value p : kept->root()["posts"])
-                roots.emplace_back(p["root_id"].str());
+                if (onlyIn == kNoConv || _impl->convOfPost(p) == onlyIn)
+                    roots.emplace_back(p["root_id"].str());
             _impl->ensureRoots(std::move(roots), [this, kept, done, onlyIn] {
                 std::vector<SearchHit> hits;
                 const json::Value      posts = kept->root()["posts"];

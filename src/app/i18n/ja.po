@@ -3574,7 +3574,7 @@ msgstr "検索を閉じる"
 
 #: src/app/screens/shell/message_search.cpp
 msgid "Only in this chat"
-msgstr ""
+msgstr "このチャットのみ"
 
 #: src/app/screens/shell/message_search.cpp
 msgid "No results found."

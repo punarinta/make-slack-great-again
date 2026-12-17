@@ -5839,6 +5839,45 @@ TEST("search: opening it in a chat scopes to that chat until unticked") {
         channelHit = channelHit || hit.conv == design;
     CHECK(channelHit);
 }
+
+TEST("search: reopened in another chat, it searches that chat again") {
+    TwoWorkspaces w;
+    const ConvRef design = w.a.findConversation("C0DESIGN");
+    const ConvRef mira   = w.a.findConversation("D0MIRA");
+    REQUIRE(!w.a.conversation(design).messages.empty());
+    REQUIRE(!w.a.conversation(mira).messages.empty());
+    w.fa.searchHits = {
+        {mira, w.a.conversation(mira).messages.back().ts, 0, "A hit in the DM"},
+        {design, w.a.conversation(design).messages.back().ts, 0, "A hit in the channel"},
+    };
+    w.sh->open(mira);
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.field().setText("hit");
+    search.runSearch("hit");
+    REQUIRE(until([&] { return search.results().size() == 1; }));
+    REQUIRE(search.results()[0].conv == mira);
+
+    // Opening the channel hides the search; reopening keeps the text but
+    // not the DM's results.
+    w.sh->open(design);
+    w.sh->openSearch();
+    REQUIRE(search.shown());
+    CHECK(search.scopeConv() == design);
+    CHECK(search.results().empty());
+    REQUIRE(until([&] { return search.results().size() == 1; }));
+    CHECK(search.results()[0].conv == design);
+
+    // Unticked, closed and reopened in the same chat: as it was left.
+    search.setOnlyHere(false);
+    REQUIRE(until([&] { return search.results().size() == 2; }));
+    w.sh->openSearch(); // a second press closes it
+    REQUIRE(!search.visible());
+    w.sh->openSearch();
+    REQUIRE(search.shown());
+    CHECK_FALSE(search.onlyHere());
+    CHECK(search.results().size() == 2);
+}
 #endif
 
 #ifdef MSGA_HAVE_MESSAGES

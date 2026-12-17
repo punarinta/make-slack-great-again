@@ -49,7 +49,8 @@ public:
     void           runSearch(const std::string &query);
     // The conversation the scope toggle names — the open one, set by the
     // shell on every open (kNoConv: no conversation, the toggle hides and
-    // the search is workspace-wide). Scoped by default while one is open.
+    // the search is workspace-wide). Scoped by default in each newly opened
+    // one; reopened in the same one, the toggle is as it was left.
     void           setScopeConv(model::ConvRef conv);
     bool           onlyHere() const { return _onlyHere; }
     model::ConvRef scopeConv() const { return _scopeConv; }

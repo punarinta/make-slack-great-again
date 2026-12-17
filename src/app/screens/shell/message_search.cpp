@@ -350,17 +350,25 @@ void MessageSearch::runSearch(const std::string &query) {
 }
 
 void MessageSearch::setScopeConv(ConvRef conv) {
+    if (conv == _scopeConv)
+        return; // the same chat: the toggle, the results and the pick stay
     _scopeConv = conv;
     _onlyHere  = conv != model::kNoConv; // scoped while a conversation is open
     refreshScope();
+    // The results shown were searched in another scope: drop them, so the
+    // reopen (show) searches the field's text again.
+    clearResults();
 }
 
 void MessageSearch::refreshScope() {
-    _scopeRow->setVisible(_scopeConv != model::kNoConv);
     _scopeBox->setChecked(_onlyHere);
     _scopeName->setText(
         _scopeConv != model::kNoConv ? searchConvLabel(_ctx.store, _scopeConv) : ""
     );
+    const bool row = _scopeConv != model::kNoConv;
+    if (_scopeRow->visible() == row)
+        return; // the store's Users changes land here often: no relayout
+    _scopeRow->setVisible(row);
     _card->invalidateLayout();
 }
 
