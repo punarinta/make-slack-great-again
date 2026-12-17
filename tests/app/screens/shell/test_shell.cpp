@@ -6023,6 +6023,27 @@ TEST("message jumps: a permalink without thread metadata can still reach a cold 
     REQUIRE(until([&] { return showsJump(list, target); }));
 }
 
+TEST("message jumps: a cold reply inside the loaded history opens its thread without asking") {
+    TwoWorkspaces w;
+    const ConvRef conv   = w.a.findConversation("C0DESIGN");
+    const Ts      root   = w.a.conversation(conv).messages.back().ts;
+    const Ts      target = root + 1500000;
+    w.a.workspaceUrl     = "https://lumen.slack.com/";
+    w.a.updateConversation(conv, [](Conversation &c) { c.hasMoreBefore = true; });
+    w.fa.onLookupMessage = [&](ConvRef, Ts, model::Backend::MessageDone done) {
+        Message reply;
+        reply.ts       = target;
+        reply.threadTs = root;
+        reply.user     = w.a.me;
+        reply.text     = "The omitted original reply";
+        done(true, std::move(reply));
+    };
+    REQUIRE(w.sh->openSlackLink(w.a.permalink(conv, target)));
+    REQUIRE(until([&] { return w.sh->threadOpen() || w.win->topPopup() != nullptr; }));
+    CHECK(w.win->topPopup() == nullptr); // paging back can't reach a newer message
+    CHECK(w.sh->threadOpen());
+}
+
 TEST("message jumps: Saved and Threads reveal the selected reply") {
     TwoWorkspaces        w;
     const ConvRef        conv   = w.a.findConversation("C0DESIGN");

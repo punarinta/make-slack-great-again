@@ -2943,78 +2943,66 @@ void Shell::revealThreadMessage(ConvRef conv, Ts ts, Ts root) {
         panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
 }
 
-void Shell::jumpToThreadRoot(ConvRef conv, Ts root) {
+void Shell::pageBackTo(
+    ConvRef conv, Ts ts, std::string title, std::string question, prim::Fn<void(bool)> missing
+) {
     // About 250 messages (Slack's pages are 50, Mattermost's 60).
-    constexpr int kThreadLookBack = 5;
-    if (_current != conv)
-        return;
-    auto *list = static_cast<screens::MessageList *>(_messages);
-    list->jumpTo(
-        root,
-        [this, conv, root] {
-            // Moved on meanwhile, or the whole history is in and the root
-            // isn't (deleted): the channel stays where it opened.
-            if (_current != conv || !_ctx.store().conversation(conv).hasMoreBefore)
+    constexpr int  kLookBack = 5;
+    const uint64_t request   = _messageJump;
+    const auto live = [this, conv, request] { return request == _messageJump && _current == conv; };
+    static_cast<screens::MessageList *>(_messages)->jumpTo(
+        ts,
+        [this, ts, live, title = std::move(title), question = std::move(question), missing] {
+            if (!live())
                 return;
-            const size_t searched = _ctx.store().conversation(conv).messages.size();
-            auto         d        = Dialog::confirm(
-                tr("Thread not found"),
-                i18n::arg(
-                    tr("The thread couldn't be found in the previous %1 messages. Keep looking "
-                       "back? It might take a while."),
-                    str::number(int64_t(searched))
-                ),
+            // The whole history is in, or `ts` falls inside what's loaded
+            // (a reply, a gap): paging back can't reach it.
+            const model::Conversation &c = _ctx.store().conversation(_current);
+            if (!c.hasMoreBefore || (!c.messages.empty() && ts >= c.messages.front().ts)) {
+                missing(false);
+                return;
+            }
+            auto d = Dialog::confirm(
+                title,
+                i18n::arg(question, str::number(int64_t(c.messages.size()))),
                 tr("Keep looking"),
                 Button::Kind::Primary,
                 themed(C::FormText)
             );
-            // Until it's found or the channel's start: opening another
-            // conversation stops it.
-            d->onAccepted = [this, conv, root] {
-                if (_current != conv)
+            // Until it's found or the channel's start: leaving the
+            // conversation or a newer jump stops it.
+            d->onAccepted = [this, ts, live, missing] {
+                if (!live())
                     return;
                 static_cast<screens::MessageList *>(_messages)->jumpTo(
-                    root,
-                    [this] {
-                        showError(tr("Couldn't find the thread's message in this channel."));
+                    ts,
+                    [live, missing] {
+                        if (live())
+                            missing(true);
                     },
                     INT_MAX
                 );
             };
             _win.showPopup(std::move(d));
         },
-        kThreadLookBack
+        kLookBack
     );
 }
-#endif
 
-#ifdef MSGA_HAVE_MESSAGES
-void Shell::revealMissingMessage(ConvRef conv, Ts ts, uint64_t request) {
-    if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
-        revealThreadMessage(conv, ts, m->threadTs);
+void Shell::jumpToThreadRoot(ConvRef conv, Ts root) {
+    if (_current != conv)
         return;
-    }
-    std::weak_ptr<int> alive = _agentAlive;
-    _ctx.backend().loadMessage(
-        conv, ts, [this, alive, request, conv, ts](bool ok, model::Message message) {
-            if (alive.expired() || request != _messageJump)
-                return;
-            if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
-                static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
-                return;
-            }
-            if (!ok || message.ts != ts) {
-                showError(tr("Couldn't find the message."));
-                return;
-            }
-            if (message.isReply()) {
-                revealThreadMessage(conv, ts, message.threadTs);
-                return;
-            }
-            // An isolated old message belongs in the thread viewer.
-            // Inserting it into the channel history would skip the intervening pages.
-            _ctx.store().setThreadRoot(conv, std::move(message));
-            revealThreadMessage(conv, ts, ts);
+    // Not there (deleted): the channel stays where it opened, unless the
+    // user asked to keep looking.
+    pageBackTo(
+        conv,
+        root,
+        tr("Thread not found"),
+        tr("The thread couldn't be found in the previous %1 messages. Keep looking back? It might "
+           "take a while."),
+        [this](bool asked) {
+            if (asked)
+                showError(tr("Couldn't find the thread's message in this channel."));
         }
     );
 }
@@ -3033,59 +3021,42 @@ void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {
         revealThreadMessage(conv, ts, thread);
         return;
     }
-    // A reply the Store already knows opens its thread at once; the
-    // channel history never lists it, so paging could not reach it.
-    if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
-        revealThreadMessage(conv, ts, m->threadTs);
-        return;
-    }
-    auto          &messages         = *static_cast<screens::MessageList *>(_messages);
-    const uint64_t request          = _messageJump;
-    // About 250 messages back (Slack's pages are 50, Mattermost's 60) —
-    // the same look-back as jumpToThreadRoot. Still missing, a dialog asks
-    // before paging back further (each page a request); with no history
-    // left, the message is fetched by timestamp instead.
-    constexpr int  kMessageLookBack = 5;
-    messages.jumpTo(
+    const uint64_t request = _messageJump;
+    pageBackTo(
+        conv,
         ts,
-        [this, conv, ts, request] {
-            if (request != _messageJump || _current != conv ||
-                !_ctx.store().conversation(conv).hasMoreBefore) {
-                // Moved on meanwhile (stale: drop), or the whole history is
-                // in and the message isn't: fetch it by timestamp.
-                if (request == _messageJump && _current == conv)
-                    revealMissingMessage(conv, ts, request);
+        tr("Message not found"),
+        tr("The message couldn't be found in the previous %1 messages. Keep looking back? It "
+           "might take a while."),
+        [this, conv, ts, request](bool) {
+            if (const model::Message *m = _ctx.store().findMessage(conv, ts); m && m->isReply()) {
+                revealThreadMessage(conv, ts, m->threadTs);
                 return;
             }
-            const size_t searched = _ctx.store().conversation(conv).messages.size();
-            auto         d        = Dialog::confirm(
-                tr("Message not found"),
-                i18n::arg(
-                    tr("The message couldn't be found in the previous %1 messages. Keep "
-                       "looking back? It might take a while."),
-                    str::number(int64_t(searched))
-                ),
-                tr("Keep looking"),
-                Button::Kind::Primary,
-                themed(C::FormText)
+            std::weak_ptr<int> alive = _agentAlive;
+            _ctx.backend().loadMessage(
+                conv, ts, [this, alive, request, conv, ts](bool ok, model::Message message) {
+                    if (alive.expired() || request != _messageJump)
+                        return;
+                    if (_ctx.store().indexOf(conv, ts) != SIZE_MAX) {
+                        static_cast<screens::MessageList *>(_messages)->jumpTo(ts);
+                        return;
+                    }
+                    if (!ok || message.ts != ts) {
+                        showError(tr("Couldn't find the message."));
+                        return;
+                    }
+                    if (message.isReply()) {
+                        revealThreadMessage(conv, ts, message.threadTs);
+                        return;
+                    }
+                    // An isolated old message belongs in the thread viewer.
+                    // Inserting it into the channel history would skip the intervening pages.
+                    _ctx.store().setThreadRoot(conv, std::move(message));
+                    revealThreadMessage(conv, ts, ts);
+                }
             );
-            // Until it's found or the channel's start: leaving the
-            // conversation or a newer jump stops it.
-            d->onAccepted = [this, conv, ts, request] {
-                if (request != _messageJump || _current != conv)
-                    return;
-                static_cast<screens::MessageList *>(_messages)->jumpTo(
-                    ts,
-                    [this, conv, ts, request] {
-                        if (request == _messageJump && _current == conv)
-                            revealMissingMessage(conv, ts, request);
-                    },
-                    INT_MAX
-                );
-            };
-            _win.showPopup(std::move(d));
-        },
-        kMessageLookBack
+        }
     );
 #else
     (void)ts;
