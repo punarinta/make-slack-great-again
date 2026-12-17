@@ -246,6 +246,9 @@ struct MessageExtras {
     std::string             botId;  // Slack: the posting app's bot id (a button press names it)
     Huddle                  huddle; // subtype "huddle_thread": its room's summary
     Call                    call;   // a call block's call
+    // A thread reply also sent to the channel (subtype "thread_broadcast"),
+    // in the channel's list: its thread's root ("Replied to a thread: …").
+    Ts                      broadcastRoot = 0;
 
     // Out of line (store.cpp): the implicit ones would inline a dozen string
     // and vector destructors into every function that drops a message.

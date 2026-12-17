@@ -446,9 +446,20 @@ private:
     uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
-    // The open channel at a Threads card's thread root, centred and
-    // flashed: the last kThreadLookBack history pages first; still missing,
-    // a dialog asks before paging back further (each page a request).
+    // The open channel paged back to `ts`, centred and flashed: the last
+    // few history pages first; still missing with older history left, a
+    // dialog (`title`, `question` with %1 = messages searched) asks before
+    // paging on to the channel's start. `missing(asked)` runs when it isn't
+    // found: the start reached (asked: after the dialog), or `ts` inside
+    // what's loaded. Another conversation or a newer jump drops it.
+    void pageBackTo(
+        model::ConvRef       conv,
+        model::Ts            ts,
+        std::string          title,
+        std::string          question,
+        prim::Fn<void(bool)> missing
+    );
+    // The open channel at a Threads card's thread root (pageBackTo).
     void jumpToThreadRoot(model::ConvRef conv, model::Ts root);
 #endif
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page

@@ -464,6 +464,32 @@ TEST("slack read: a thread loads every replies page and refreshes its root") {
     CHECK_STR(l.get("conversations.replies")["form"]["ts"].str(), "1700000200.000200");
 }
 
+// A reply also sent to the channel is a top-level message in the channel's
+// history: it stays there, remembering its thread's root ("Replied to a
+// thread: …").
+TEST("slack read: a reply also sent to the channel keeps its thread's root in the channel") {
+    if (!haveServer())
+        return;
+    Env           e(nullptr);
+    const ConvRef c = e.addChannel("C1");
+    script("conversations.history", R"([
+      {"ok": true, "has_more": false, "messages": [
+        {"type": "message", "ts": "1700000300.000000", "thread_ts": "1700000200.000200",
+         "user": "UME", "text": "It works it works!", "subtype": "thread_broadcast"},
+        {"type": "message", "ts": "1700000200.000200", "thread_ts": "1700000200.000200",
+         "user": "UMIRA", "text": "the root", "reply_count": 1}]}
+    ])");
+    REQUIRE(e.history(c, 0));
+    const model::Conversation &conv = e.store.conversation(c);
+    REQUIRE(conv.messages.size() == 2);
+    const model::Message &copy = conv.messages[1];
+    CHECK_STR(copy.text, "It works it works!");
+    CHECK(copy.threadTs == 0); // in the channel's list, not the thread's
+    REQUIRE(copy.extra);
+    CHECK(copy.extra->broadcastRoot == model::parseTs("1700000200.000200"));
+    CHECK(!conv.messages[0].extra || conv.messages[0].extra->broadcastRoot == 0);
+}
+
 // The thread download relies on it: one failed page fails the whole load
 // (no partial thread reported as complete), and a looping cursor ends.
 TEST("slack read: a failed replies page fails the thread load; a looping cursor stops") {

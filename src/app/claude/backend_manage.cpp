@@ -1023,7 +1023,9 @@ void Backend::searchTexts(Tracked &t, std::vector<SearchText> &out) {
     }
 }
 
-void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
+void Backend::search(
+    std::string query, prim::Fn<void(std::vector<SearchHit>)> done, model::ConvRef onlyIn
+) {
     // What every session shows is gathered here, unrendered; its Markdown is
     // rendered (as the lists render it) and matched on a worker.
     struct Session {
@@ -1041,7 +1043,7 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
         for (auto &[id, tp] : _sessions) {
             Tracked       &t     = *tp;
             const Tracked *owner = asThread(t) ? find(t.forkOf) : &t;
-            if (!owner || owner->ref == kNoConv)
+            if (!owner || owner->ref == kNoConv || (onlyIn != kNoConv && owner->ref != onlyIn))
                 continue;
             job->sessions.push_back({owner->ref, {}});
             searchTexts(t, job->sessions.back().texts);

@@ -31,6 +31,14 @@ msga_add_test(sidebar_model_tests COMMAND msga_app_tests test_sidebar_model LABE
 target_sources(msga_app_tests PRIVATE test_shell_notify_model.cpp)
 msga_add_test(shell_notify_model_tests COMMAND msga_app_tests test_shell_notify_model LABELS shell)
 
+# teammate_page_model.h's free functions: same, a bare model::Store.
+target_sources(msga_app_tests PRIVATE test_teammate_page_model.cpp)
+msga_add_test(teammate_page_model_tests COMMAND msga_app_tests test_teammate_page_model LABELS shell)
+
+# context_menus_model.h's free functions: same, a bare model::Store.
+target_sources(msga_app_tests PRIVATE test_context_menus_model.cpp)
+msga_add_test(context_menus_model_tests COMMAND msga_app_tests test_context_menus_model LABELS shell)
+
 # buildVoiceContext: a bare model::Store, no screens::Context/ui:: needed.
 target_sources(msga_app_tests PRIVATE test_voice_strip.cpp)
 msga_add_test(voice_strip_tests COMMAND msga_app_tests test_voice_strip LABELS shell)

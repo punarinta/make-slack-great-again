@@ -1217,6 +1217,13 @@ void MessageList::onChange(const model::Change &ch) {
         }
         if (i >= 0)
             _list->itemsChanged(i, 1);
+        // A root's replies changed: its replies also sent here may now say
+        // "View newer replies".
+        if (const model::Message *m = message(ch.ts); m && m->replyCount > 0)
+            for (const model::Message &x : _ctx.store().conversation(_conv).messages)
+                if (x.extra && x.extra->broadcastRoot == ch.ts)
+                    if (const int j = itemIndex(x.ts); j >= 0)
+                        _list->itemsChanged(j, 1);
     } else {
         rebuild(true);
     }
@@ -2107,7 +2114,6 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (!m || m->pending)
         return items;
     const Store &st    = _ctx.store;
-    const bool   mine  = m->user == st.me && m->user != model::kNoUser;
     // Agent sessions (Claude Code): no permalinks, pins, reminders, edits or
     // moves, and a thread only opens where one exists (a subagent run or a
     // /btw branch) — "Reply in thread" where it takes replies.
@@ -2137,7 +2143,7 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
             items, _ctx.backend().threadFollowed(_conv, root) ? kUnfollowThread : kFollowThread
         );
     ui::addMenuSeparator(items);
-    if (mine && onEdit && !agent) {
+    if (onEdit && !agent && isMyEditableMessage(st, *m)) {
         addItem(items, kEdit);
         ui::addMenuSeparator(items);
     }

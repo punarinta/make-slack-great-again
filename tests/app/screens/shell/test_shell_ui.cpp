@@ -2050,6 +2050,43 @@ TEST("composer: # lists channels, : completes emoji") {
 }
 
 #ifdef MSGA_HAVE_MESSAGES
+// Typed ":partyc": a custom emoji's row shows its picture beside ":name:",
+// animated as in messages; a standard emoji's row is its character, no
+// picture.
+TEST("composer: the : completion shows a custom emoji's picture, animated") {
+    Harness h;
+    auto   &c = h.composer();
+    h.store.setCustomEmoji("partycat_qzv", "https://emoji.example/partycat.gif");
+    c.edit().focus();
+    c.edit().insertText(":partycat_q");
+    pump();
+    REQUIRE(c.pickList() != nullptr);
+    REQUIRE(c.pickList()->count() == 1);
+    CHECK_STR(c.pickList()->item(0).display, ":partycat_qzv:");
+    CHECK_STR(c.pickList()->item(0).emoji, "https://emoji.example/partycat.gif");
+    // The row: the picture, then ":name:".
+    const auto named = [](std::string_view n) {
+        return [n](ui::View *v) { return v->accessibleName() == n && v->childCount() == 0; };
+    };
+    ui::View *name = findView(c.pickList(), named(":partycat_qzv:"));
+    REQUIRE(name != nullptr);
+    REQUIRE(name->parent()->childCount() == 2);
+    auto *pic = static_cast<screens::CachedImage *>(name->parent()->child(0));
+    CHECK_STR(pic->path(), "https://emoji.example/partycat.gif");
+    CHECK(pic->animated());
+    // A standard emoji: its character, no picture.
+    c.edit().clear();
+    c.edit().insertText(":tad");
+    pump();
+    REQUIRE(c.pickList() != nullptr);
+    CHECK(c.pickList()->item(0).emoji.empty());
+    ui::View *tada = findView(c.pickList(), named(c.pickList()->item(0).display));
+    REQUIRE(tada != nullptr);
+    CHECK(tada->parent()->childCount() == 1); // the text alone
+}
+#endif
+
+#ifdef MSGA_HAVE_MESSAGES
 TEST("composer: a pick from the emoji picker is the glyph, not the :code:") {
     Harness h;
     auto   &c = h.composer();
@@ -2101,7 +2138,12 @@ TEST("composer: editing shows the banner; Escape and its cross leave it") {
     Harness       h;
     const ConvRef design = h.conv("C0DESIGN");
     auto         &c      = h.composer();
-    h.backend.send(design, "mine *bold* & <@U0MIRA>", 0, nullptr);
+    bool          sent   = false;
+    h.backend.send(design, "mine *bold* & <@U0MIRA>", 0, [&](bool ok, const std::string &) {
+        sent = ok;
+    });
+    for (int i = 0; i < 200 && !sent; ++i)
+        app().pump(5);
     pump();
     const Ts ts = h.store.conversation(design).messages.back().ts;
     c.beginEdit(ts);
