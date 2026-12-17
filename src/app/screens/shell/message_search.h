@@ -1,9 +1,11 @@
 // Ctrl/Cmd+F and the header's search button: an overlay over the message area (list, typing line,
 // composer) that dims it and puts a card at its top: the search icon, the
 // "Search messages…" field and a close button, then the results once a
-// search ran. Enter searches (Backend::search); ↑ / ↓ move through the
-// results, Enter or a click opens one (onResult) and closes; Esc and the
-// close button fade it out.
+// search ran. Editing the field searches live (debounced) and drops the
+// previous query's results and pick; Enter searches at once, or opens the
+// pick while the text is unchanged. ↑ / ↓ move through the results, Enter
+// or a click opens one (onResult) and closes; Esc and the close button fade
+// it out.
 #pragma once
 
 #include "screens/common/context.h"
@@ -48,6 +50,8 @@ public:
     void activate(int index);
 
     ui::TextEdit                                 &field() const { return *_field; }
+    // The trimmed query _results belongs to (empty: no live results).
+    const std::string                            &query() const { return _query; }
     const std::vector<model::Backend::SearchHit> &results() const { return _results; }
     int                                           selected() const { return _sel; }
     // What the list shows: the results' rows, or the one status row
@@ -61,6 +65,14 @@ public:
 
 private:
     class Card;
+    // The field's text changed: while it no longer matches _query the
+    // results and the pick are stale — drop them and search the new text
+    // once typing pauses.
+    void        onFieldChanged();
+    void        scheduleSearch(std::string query);
+    void        cancelDebounce();
+    // Results, rows and the pick go; a reply still in flight is ignored.
+    void        clearResults();
     void        populate();
     // The rows' texts again, in place (a user resolved: a mention's name);
     // the keyboard selection stays. Coalesced: once per burst of changes.
@@ -79,7 +91,9 @@ private:
     std::vector<ui::Clickable *>           _rows;
     std::vector<ui::Label *>               _heads, _previews; // per row: its two lines
     std::vector<model::Backend::SearchHit> _results;
+    std::string                            _query; // trimmed query _results belongs to
     std::string                            _statusText;
+    plat::TimerId                          _debounce   = 0; // live search, once typing pauses
     int                                    _sel        = -1;
     uint32_t                               _generation = 0; // the search a reply belongs to
     model::Store::ObserverId               _observer   = 0;
