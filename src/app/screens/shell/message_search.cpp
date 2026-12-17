@@ -24,6 +24,7 @@ namespace {
 constexpr double kFadeMs       = 350; // the dimming's and the card's fades
 constexpr float  kOverlayAlpha = 70;  // surface.overlay
 constexpr size_t kPreviewChars = 120;
+constexpr int    kDebounceMs   = 450; // live search, once typing pauses
 
 // The search icon: the 16 px glyph in a 20 px box, a hover tooltip.
 class SearchIcon final : public View {
@@ -110,6 +111,7 @@ MessageSearch::MessageSearch(screens::Context &ctx) : _ctx(ctx) {
     _field->setFont(Font::Field);
     _field->setPlaceholder(tr("Search messages\xE2\x80\xA6"));
     _field->onKey     = [this](const Event &e) { return e.type == EventType::KeyDown && key(e); };
+    _field->onChange  = [this] { onFieldChanged(); };
     auto *closeBtn    = header->add<GlyphButton>(Icon::X, 24, 14, C::FormIcon, tr("Close search"));
     closeBtn->onClick = [this] { close(); };
     // Scope row: "Only in this chat" and the conversation's name, shown only
@@ -140,6 +142,7 @@ MessageSearch::MessageSearch(screens::Context &ctx) : _ctx(ctx) {
 }
 
 MessageSearch::~MessageSearch() {
+    cancelDebounce();
     _ctx.store.unobserve(_observer);
 }
 
@@ -156,6 +159,7 @@ void MessageSearch::show() {
     animateTo(true);
     _field->focus();
     _field->selectAll();
+    onFieldChanged(); // text a hide cut off mid-debounce is searched now
 }
 
 void MessageSearch::hideNow() {
@@ -173,6 +177,7 @@ void MessageSearch::close() {
 }
 
 void MessageSearch::finishHide() {
+    cancelDebounce(); // a hidden search does not go looking on its own
     const bool hadFocus = window() && isAncestorOf(window()->focusView());
     setVisible(false);
     if (hadFocus && onHidden)
@@ -211,15 +216,10 @@ bool MessageSearch::tick(double nowMs) {
 
 void MessageSearch::reset() {
     hideNow();
-    _field->clear();
-    _results.clear();
-    _rows.clear();
-    _heads.clear();
-    _previews.clear();
-    _list->content()->clearChildren();
+    cancelDebounce();
+    _field->clear(); // fires onChange: clears the results too (idempotent here)
+    clearResults();
     _list->setVisible(false);
-    _statusText.clear();
-    _sel = -1;
     ++_generation; // a search still running belongs to the old workspace
     _scopeConv = model::kNoConv;
     _onlyHere  = false;
@@ -254,20 +254,79 @@ bool MessageSearch::key(const Event &e) {
         return _list->onEvent(page);
     }
     case plat::Key::Enter:
-    case plat::Key::KpEnter:
-        if (_sel >= 0)
+    case plat::Key::KpEnter: {
+        const std::string q(str::trim(_field->text()));
+        // The pick opens only while it still belongs to the field's text;
+        // edited text searches now instead of opening a stale result.
+        if (_sel >= 0 && q == _query)
             activate(_sel);
         else
-            runSearch(std::string(str::trim(_field->text())));
+            runSearch(q);
         return true;
+    }
     default:
         return false;
     }
 }
 
-void MessageSearch::runSearch(const std::string &query) {
-    if (query.empty())
+void MessageSearch::clearResults() {
+    _results.clear();
+    _rows.clear();
+    _heads.clear();
+    _previews.clear();
+    _list->content()->clearChildren();
+    _statusText.clear();
+    _sel = -1;
+    _query.clear();
+    ++_generation; // a reply still in flight belongs to the cleared results
+}
+
+void MessageSearch::cancelDebounce() {
+    if (!_debounce)
         return;
+    _ctx.app.platform().cancelTimer(_debounce);
+    _debounce = 0;
+}
+
+void MessageSearch::scheduleSearch(std::string query) {
+    cancelDebounce();
+    std::weak_ptr<int> alive = _alive;
+    _debounce =
+        _ctx.app.platform().addTimer(kDebounceMs, false, [this, alive, query = std::move(query)] {
+            if (alive.expired())
+                return;
+            _debounce = 0;
+            // A newer edit owns the search (its own debounce is pending).
+            if (std::string(str::trim(_field->text())) != query)
+                return;
+            runSearch(query);
+        });
+}
+
+void MessageSearch::onFieldChanged() {
+    const std::string q(str::trim(_field->text()));
+    if (q == _query)
+        return; // the results and the pick still belong to this text
+    cancelDebounce();
+    clearResults();
+    if (q.empty()) {
+        _list->setVisible(false);
+        return;
+    }
+    _list->setVisible(true);
+    addStatus(tr("Searching\xE2\x80\xA6"));
+    scheduleSearch(q);
+}
+
+void MessageSearch::runSearch(const std::string &query) {
+    cancelDebounce();
+    const std::string q(str::trim(query));
+    if (q.empty()) {
+        clearResults();
+        _list->setVisible(false);
+        return;
+    }
+    _query = q;
     _results.clear();
     _sel = -1;
     _list->setVisible(true);
@@ -279,7 +338,7 @@ void MessageSearch::runSearch(const std::string &query) {
     const uint32_t     gen   = ++_generation;
     std::weak_ptr<int> alive = _alive;
     _ctx.backend().search(
-        query,
+        q,
         [this, alive, gen](std::vector<model::Backend::SearchHit> hits) {
             if (alive.expired() || gen != _generation)
                 return;
@@ -390,6 +449,7 @@ void MessageSearch::navigateBy(int delta) {
 }
 
 void MessageSearch::activate(int index) {
+    cancelDebounce();
     if (index < 0 || size_t(index) >= _results.size() || size_t(index) >= _rows.size())
         return;
     const model::Backend::SearchHit hit = _results[size_t(index)];
