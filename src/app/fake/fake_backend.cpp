@@ -780,7 +780,9 @@ void FakeBackend::userTyping(ConvRef, Ts) {
     // Nobody is watching the fake workspace type.
 }
 
-void FakeBackend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
+void FakeBackend::search(
+    std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn
+) {
     std::vector<SearchHit> hits;
     // Trimmed, case-insensitive substring over the rendered text (so a query
     // never matches markup like "<@U…>").
@@ -791,6 +793,8 @@ void FakeBackend::search(std::string query, prim::Fn<void(std::vector<SearchHit>
         q.remove_suffix(1);
     if (!q.empty()) {
         for (ConvRef c = 0; c < _store.conversationCount(); ++c) {
+            if (onlyIn != model::kNoConv && c != onlyIn)
+                continue;
             const auto &conv = _store.conversation(c);
             auto        scan = [&](const std::vector<model::Message> &msgs, Ts thread) {
                 for (const auto &m : msgs)

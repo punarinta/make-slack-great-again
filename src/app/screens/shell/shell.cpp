@@ -2358,6 +2358,7 @@ void Shell::openSearch() {
     if (!_signedIn)
         return;
     showMessageArea(); // the search sits over the messages
+    _search->setScopeConv(_current);
     _search->toggle();
 }
 

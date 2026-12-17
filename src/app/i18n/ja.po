@@ -3573,6 +3573,10 @@ msgid "Close search"
 msgstr "検索を閉じる"
 
 #: src/app/screens/shell/message_search.cpp
+msgid "Only in this chat"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
 msgid "No results found."
 msgstr "結果が見つかりませんでした。"
 

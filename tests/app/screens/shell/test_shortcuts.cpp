@@ -389,6 +389,8 @@ TEST("search: Enter searches, the arrows pick a result, Enter opens it and close
     h.chord(kCtrl, K::F);
     shell::MessageSearch *s = h.sh->messageSearch();
     REQUIRE(s->shown());
+    // The search opens scoped to the DM; this test's hit lives in the channel.
+    s->setOnlyHere(false);
     s->field().setText("  proposal b ");
     h.key(K::Enter);
     CHECK(s->list()->visible());

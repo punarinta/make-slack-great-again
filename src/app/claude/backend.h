@@ -175,7 +175,11 @@ public:
     // Your reactions, for you alone: Claude never hears of them, and they're
     // kept in memory only — gone when msga quits.
     void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
-    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
+    void search(
+        std::string                            query,
+        prim::Fn<void(std::vector<SearchHit>)> done,
+        model::ConvRef                         onlyIn = model::kNoConv
+    ) override;
     std::vector<AgentRole> agentRoles() const override;
     std::string            saveAgentRole(const AgentRole &role, std::string *error) override;
     void                   removeAgentRole(const std::string &id) override;

@@ -3114,7 +3114,15 @@ void Backend::loadMembers(model::ConvRef conv, MembersDone done) {
     );
 }
 
-void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
+void Backend::search(
+    std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn
+) {
+    // Scoped to one conversation: a channel narrows server-side with
+    // in:name; a DM has no name to narrow by, so its hits are filtered out
+    // of the page below either way.
+    if (onlyIn != kNoConv && onlyIn < _store.conversationCount() &&
+        !_store.conversation(onlyIn).isDirect() && !_store.conversation(onlyIn).name.empty())
+        query += " in:" + _store.conversation(onlyIn).name;
     json::Writer w;
     w.beginObject();
     w.key("terms").value(query);
@@ -3126,7 +3134,7 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
         "POST",
         str::concat({"/teams/", _creds.teamId, "/posts/search"}),
         w.take(),
-        [this, done](json::Document &doc, const std::string &err) {
+        [this, done, onlyIn](json::Document &doc, const std::string &err) {
             if (!err.empty()) {
                 if (done)
                     done({});
@@ -3138,13 +3146,13 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
             std::vector<std::string> roots;
             for (json::Value p : kept->root()["posts"])
                 roots.emplace_back(p["root_id"].str());
-            _impl->ensureRoots(std::move(roots), [this, kept, done] {
+            _impl->ensureRoots(std::move(roots), [this, kept, done, onlyIn] {
                 std::vector<SearchHit> hits;
                 const json::Value      posts = kept->root()["posts"];
                 for (json::Value id : kept->root()["order"]) {
                     const json::Value p = posts[id.str()];
                     const ConvRef     c = _impl->convOfPost(p);
-                    if (c == kNoConv || Impl::skipPost(p))
+                    if (c == kNoConv || Impl::skipPost(p) || (onlyIn != kNoConv && c != onlyIn))
                         continue;
                     SearchHit h;
                     h.conv   = c;
