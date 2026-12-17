@@ -4515,6 +4515,12 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
+    void loadHistory(ConvRef c, Ts before, Done done) override {
+        if (onLoadHistory)
+            onLoadHistory(c, before, std::move(done));
+        else
+            fake::FakeBackend::loadHistory(c, before, std::move(done));
+    }
     // A service's own links (Mattermost's): taken when this says so.
     bool resolveLink(const std::string &url, LinkDone done) override {
         return onResolveLink && onResolveLink(url, std::move(done));
@@ -4522,6 +4528,7 @@ struct LiveFake : fake::FakeBackend {
     prim::Fn<bool(const std::string &, LinkDone)>          onResolveLink;
     std::vector<SearchHit>                                 searchHits;
     prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
+    prim::Fn<void(ConvRef, Ts, Done)>                      onLoadHistory;
     prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
     std::string                                            requestedFile;
     File                                                   fileForLink;
@@ -5881,6 +5888,110 @@ TEST("search jumps: an old result opens by timestamp without adding gaps to the 
     auto &list = static_cast<screens::ThreadPanel *>(w.sh->threadPanel())->list();
     REQUIRE(until([&] { return showsJump(list, target); }));
     CHECK(w.a.indexOf(conv, target) == SIZE_MAX); // history can still page from its real beginning
+}
+
+TEST("search jumps: a result a few pages back scrolls the chat itself to it") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("D0MIRA");
+    REQUIRE(conv != kNoConv);
+    REQUIRE(!w.a.conversation(conv).messages.empty());
+    w.sh->open(conv);
+    pump();
+    const Ts                          front  = w.a.conversation(conv).messages.front().ts;
+    const Ts                          target = front - 90000000;
+    // Three older pages of 30 behind the loaded one; the hit is the
+    // oldest message of the third page.
+    std::vector<std::vector<Message>> older;
+    for (int page = 0; page < 3; ++page) {
+        std::vector<Message> p;
+        for (int i = 0; i < 30; ++i) {
+            Message m;
+            m.ts   = front - (page * 30 + 30 - i) * 1000000;
+            m.user = w.a.me;
+            m.text = m.ts == target ? "An old result" : "older";
+            p.push_back(std::move(m));
+        }
+        older.push_back(std::move(p));
+    }
+    w.a.updateConversation(conv, [](Conversation &c) { c.hasMoreBefore = true; });
+    w.fa.searchHits    = {{conv, target, 0, "An old result"}};
+    int asked          = 0;
+    w.fa.onLoadHistory = [&](ConvRef c, Ts, model::Backend::Done done) {
+        ++asked;
+        app().platform().post([&, c, done = std::move(done)]() mutable {
+            if (!older.empty()) {
+                w.a.addPage(c, std::move(older.front()));
+                older.erase(older.begin());
+            }
+            const bool more = !older.empty();
+            w.a.updateConversation(c, [more](Conversation &x) { x.hasMoreBefore = more; });
+            if (done)
+                done(true, {});
+        });
+    };
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.runSearch("query");
+    search.activate(0);
+    auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
+    REQUIRE(until([&] { return showsJump(list, target); }));
+    CHECK_FALSE(w.sh->threadOpen()); // the chat itself scrolled, not the thread viewer
+    CHECK(w.a.indexOf(conv, target) != SIZE_MAX);
+    CHECK(asked >= 2);
+}
+
+TEST("search jumps: past five pages it asks before looking back further") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("D0MIRA");
+    REQUIRE(conv != kNoConv);
+    REQUIRE(!w.a.conversation(conv).messages.empty());
+    w.sh->open(conv);
+    pump();
+    const Ts                          front  = w.a.conversation(conv).messages.front().ts;
+    const Ts                          target = front - 210000000;
+    // Seven older pages of 30; the hit is in the seventh, past the
+    // five-page look-back.
+    std::vector<std::vector<Message>> older;
+    for (int page = 0; page < 7; ++page) {
+        std::vector<Message> p;
+        for (int i = 0; i < 30; ++i) {
+            Message m;
+            m.ts   = front - (page * 30 + 30 - i) * 1000000;
+            m.user = w.a.me;
+            m.text = m.ts == target ? "An old result" : "older";
+            p.push_back(std::move(m));
+        }
+        older.push_back(std::move(p));
+    }
+    w.a.updateConversation(conv, [](Conversation &c) { c.hasMoreBefore = true; });
+    w.fa.searchHits    = {{conv, target, 0, "An old result"}};
+    int asked          = 0;
+    w.fa.onLoadHistory = [&](ConvRef c, Ts, model::Backend::Done done) {
+        ++asked;
+        app().platform().post([&, c, done = std::move(done)]() mutable {
+            if (!older.empty()) {
+                w.a.addPage(c, std::move(older.front()));
+                older.erase(older.begin());
+            }
+            const bool more = !older.empty();
+            w.a.updateConversation(c, [more](Conversation &x) { x.hasMoreBefore = more; });
+            if (done)
+                done(true, {});
+        });
+    };
+    w.sh->openSearch();
+    auto &search = *w.sh->messageSearch();
+    search.runSearch("query");
+    search.activate(0);
+    REQUIRE(until([&] { return w.win->topPopup() != nullptr; }));
+    auto *dlg = static_cast<ui::Dialog *>(w.win->topPopup());
+    REQUIRE(dlg != nullptr);
+    dlg->accept();
+    auto &list = *static_cast<screens::MessageList *>(w.sh->messagesView());
+    REQUIRE(until([&] { return showsJump(list, target); }));
+    CHECK_FALSE(w.sh->threadOpen());
+    CHECK(w.a.indexOf(conv, target) != SIZE_MAX);
+    CHECK(asked >= 5);
 }
 
 TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {

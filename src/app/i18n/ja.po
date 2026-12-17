@@ -3821,6 +3821,14 @@ msgid "Couldn't find the thread's message in this channel."
 msgstr "このチャンネルでスレッドのメッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Message not found"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
+msgid "The message couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
 msgid "Featured"
 msgstr "おすすめ"
 

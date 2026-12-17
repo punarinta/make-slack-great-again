@@ -403,6 +403,12 @@ private:
     uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
+    // jumpToMessage's fallback once paging history gives up: a reply the
+    // Store knows opens its thread; otherwise the message is fetched by
+    // timestamp (loadMessage) and revealed — a reply in its thread, a plain
+    // old message isolated in the thread viewer. `request` is the
+    // _messageJump generation the jump started at; stale answers drop.
+    void revealMissingMessage(model::ConvRef conv, model::Ts ts, uint64_t request);
     // The open channel at a Threads card's thread root, centred and
     // flashed: the last kThreadLookBack history pages first; still missing,
     // a dialog asks before paging back further (each page a request).
