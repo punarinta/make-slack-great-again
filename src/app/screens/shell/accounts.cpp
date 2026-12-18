@@ -1021,7 +1021,13 @@ void Accounts::imageAuth() {
         std::vector<slack::TeamAuth> signedIn;
         for (const auto &r : _running)
             if (r->slack)
-                signedIn.push_back({r->slack->credentials().teamId, &r->slack->auth()});
+                signedIn.push_back(
+                    {r->slack->credentials().teamId,
+                     &r->slack->auth(),
+                     r->slack->credentials().workspaceUrl}
+                );
+        // No team or host in the URL: the main window's (the URL can't say
+        // which window asked).
         const Running             *shown = mainView().active;
         const slack::SlackBackend *open  = shown ? shown->slack : nullptr;
         if (const slack::Auth *a =
