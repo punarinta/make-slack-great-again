@@ -266,6 +266,9 @@ public:
     void                                setRealtime(std::shared_ptr<SocketMode> socket);
     // True while events are pushed: the polls slow down to a safety net.
     bool                                hasRealtimePush() const;
+    // A message event on the session presence link's socket: brings the
+    // conversation's poll forward (delivery stays with the polling).
+    void                                onSessionMessage(model::ConvRef conv);
     // The app registration a rotating OAuth token is refreshed with.
     void                                setAppConfig(AppConfig cfg);
     // Fired (UI thread) after a refresh rotated the token: persist creds.
