@@ -1,4 +1,5 @@
 #include "screens/shell/settings.h"
+#include "screens/shell/windows_model.h"
 
 #include "app/identity.h"
 #include "app/screens/common/custom_theme.h"
@@ -532,17 +533,12 @@ std::string Settings::defaultPath(plat::App &app) {
 }
 
 std::optional<bool> Settings::restoreWindowPlace(uint32_t id, plat::WindowDesc &d) const {
-    for (const std::string &g : windowGeometry) {
-        unsigned n = 0;
-        int      x = 0, y = 0, w = 0, h = 0, m = 0;
-        if (std::sscanf(g.c_str(), "%u %d %d %d %d %d", &n, &x, &y, &w, &h, &m) == 6 && n == id &&
-            w > 0 && h > 0) {
-            d.size     = {w, h};
-            d.position = plat::Point{double(x), double(y)};
-            return m != 0;
-        }
-    }
-    return std::nullopt;
+    const std::optional<WindowPlace> p = findWindowPlace(windowGeometry, id);
+    if (!p)
+        return std::nullopt;
+    d.size     = {p->w, p->h};
+    d.position = plat::Point{double(p->x), double(p->y)};
+    return p->maximized;
 }
 
 void Settings::saveWindowPlace(uint32_t id, const plat::Window &w) {
@@ -550,19 +546,9 @@ void Settings::saveWindowPlace(uint32_t id, const plat::Window &w) {
         return;
     const plat::Size s   = w.size();
     const auto       pos = w.position();
-    char             buf[96];
-    std::snprintf(
-        buf,
-        sizeof buf,
-        "%u %d %d %d %d %d",
-        id,
-        pos ? int(pos->x) : 0,
-        pos ? int(pos->y) : 0,
-        s.w,
-        s.h,
-        w.isMaximized() ? 1 : 0
-    );
-    windowGeometry.push_back(buf);
+    windowGeometry.push_back(formatWindowPlace(
+        id, {pos ? int(pos->x) : 0, pos ? int(pos->y) : 0, s.w, s.h, w.isMaximized()}
+    ));
 }
 
 } // namespace shell

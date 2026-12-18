@@ -47,6 +47,7 @@
 #include "screens/shell/standin.h"
 #include "screens/shell/status_dialog.h"
 #include "screens/shell/typing_indicator.h"
+#include "screens/shell/windows_model.h"
 #include "screens/shell/workflow_form.h"
 #ifdef MSGA_SELF_UPDATE
 #endif
@@ -4256,19 +4257,12 @@ void Shell::showAlert(const std::string &text, const std::string &action, prim::
     const plat::Window *over = in ? &in->_win.native() : nullptr;
     if (over && (in->_hidden || over->isMinimized()))
         over = nullptr;
-    std::optional<plat::Rect> area;
+    std::optional<plat::Rect> rect;
     if (const auto at = over ? over->position() : std::nullopt) {
-        const plat::Size s = over->size();
-        area               = plat::Rect{int(at->x), int(at->y), s.w, s.h};
-    } else
-        for (const plat::Monitor &m : _ctx.app.platform().monitors())
-            if (!area || m.primary)
-                area = m.workArea;
-    if (area)
-        desc.position = plat::Point{
-            double(area->x + std::max(0, (area->w - 440) / 2)),
-            double(area->y + std::max(0, (area->h - 150) / 3))
-        };
+        const plat::Size sz = over->size();
+        rect                = plat::Rect{int(at->x), int(at->y), sz.w, sz.h};
+    }
+    desc.position      = alertPosition(rect, _ctx.app.platform().monitors(), desc.size);
     _alertWin          = std::make_unique<ui::Window>(desc);
     ui::Window &w      = *_alertWin;
     w.onCloseRequested = [this] { closeAlert(); };

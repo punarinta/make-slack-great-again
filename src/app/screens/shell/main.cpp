@@ -61,6 +61,7 @@
 #include "screens/shell/desktop_entry.h"
 #include "screens/shell/settings.h"
 #include "screens/shell/shell.h"
+#include "screens/shell/windows_model.h"
 #include "screens/shell/slack_deep_link.h"
 #ifdef MSGA_LEGACY_IMPORT
 #include "app/legacy/legacy.h"
@@ -791,14 +792,13 @@ int main(int argc, char **argv) {
         // The app menu's in-window actions: the window in use, else the one
         // used last.
         sh.menuTarget     = [&sh, &win, &extraWindows]() -> shell::Shell     *{
-            shell::Shell *last = &sh;
+            std::vector<shell::WindowFocus> f{{win.isActive(), sh.focusedAt()}};
+            std::vector<shell::Shell *>     shells{&sh};
             for (const auto &[id, x] : extraWindows) {
-                if (x.win->isActive())
-                    return x.sh.get();
-                if (x.sh->focusedAt() > last->focusedAt())
-                    last = x.sh.get();
+                f.push_back({x.win->isActive(), x.sh->focusedAt()});
+                shells.push_back(x.sh.get());
             }
-            return win.isActive() ? &sh : last;
+            return shells[shell::menuTargetWindow(f)];
         };
         // The other windows' places, saved with the main window's.
         sh.beforeSave = [&settings, &extraWindows] {

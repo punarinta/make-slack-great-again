@@ -2776,10 +2776,6 @@ msgid "Report a bug"
 msgstr "バグを報告"
 
 #: src/app/screens/shell/accounts.cpp
-msgid "Window %1"
-msgstr "ウィンドウ %1"
-
-#: src/app/screens/shell/accounts.cpp
 msgid "Login failed"
 msgstr "ログインに失敗しました"
 
@@ -4781,6 +4777,10 @@ msgstr "文字起こし中…"
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cleaning up…"
 msgstr "整えています…"
+
+#: src/app/screens/shell/windows_model.cpp
+msgid "Window %1"
+msgstr "ウィンドウ %1"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Please fill in this field."

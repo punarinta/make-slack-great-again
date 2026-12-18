@@ -28,6 +28,7 @@
 #include "screens/shell/shell.h"
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
+#include "screens/shell/windows_model.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -161,12 +162,7 @@ Accounts::~Accounts() {
 
 void Accounts::start() {
     // The other windows first (made empty), then the main one's workspace.
-    std::vector<uint32_t> ids;
-    for (const auto &[key, id] : _homes)
-        if (std::find(ids.begin(), ids.end(), id) == ids.end())
-            ids.push_back(id);
-    std::sort(ids.begin(), ids.end());
-    for (uint32_t id : ids)
+    for (uint32_t id : windowsInUse(_homes))
         if (!openWindow(id)) // can't: back in the main window
             std::erase_if(_homes, [id](const auto &h) { return h.second == id; });
     std::string first = _store.active();
@@ -211,33 +207,27 @@ Accounts::View *Accounts::showing(const Running *r) {
 }
 
 std::string Accounts::firstIn(const View &v, const std::string &except) const {
-    for (const auth::WorkspaceRecord &r : _store.all()) {
-        const std::string k  = r.key();
-        const auto        it = _homes.find(k);
-        if (k != except && (it == _homes.end() ? 0u : it->second) == v.id &&
-            knownService(r.service))
-            return k;
-    }
-    return {};
+    return firstInWindow(
+        _store.all(),
+        _homes,
+        v.id,
+        [](const auth::WorkspaceRecord &r) { return knownService(r.service); },
+        except
+    );
+}
+
+std::string Accounts::namesIn(const View &v) const {
+    return namesInWindow(_store.all(), _homes, v.id);
 }
 
 void Accounts::loadHomes() {
-    _homes.clear();
-    for (const std::string &e : _settings.windowWorkspaces) {
-        const size_t sp = e.find(' ');
-        if (sp == std::string::npos || sp == 0)
-            continue;
-        const uint32_t id = uint32_t(std::strtoul(e.c_str(), nullptr, 10));
-        if (id && _store.find(e.substr(sp + 1)))
-            _homes[e.substr(sp + 1)] = id;
-    }
+    _homes = parseWindowHomes(_settings.windowWorkspaces, [this](const std::string &key) {
+        return _store.find(key) != nullptr;
+    });
 }
 
 void Accounts::saveHomes() {
-    _settings.windowWorkspaces.clear();
-    for (const auto &[key, id] : _homes)
-        _settings.windowWorkspaces.push_back(std::to_string(id) + " " + key);
-    std::sort(_settings.windowWorkspaces.begin(), _settings.windowWorkspaces.end());
+    _settings.windowWorkspaces = formatWindowHomes(_homes);
     if (_saveSettings)
         _saveSettings();
 }
@@ -291,9 +281,10 @@ void Accounts::moveWorkspace(const std::string &key, int window) {
     if (to == fromId && window >= 0)
         return;
     if (window < 0) {
-        // The lowest free window number.
-        for (to = 1; viewById(to); ++to) {
-        }
+        std::vector<uint32_t> open;
+        for (const View &v : _views)
+            open.push_back(v.id);
+        to = lowestFreeWindow(open);
         if (!openWindow(to))
             return;
     }
@@ -339,27 +330,11 @@ void Accounts::moveWorkspace(const std::string &key, int window) {
         t->shell->restore();
 }
 
-std::string Accounts::namesIn(const View &v) const {
-    std::string out;
-    for (const auth::WorkspaceRecord &r : _store.all()) {
-        const auto     it = _homes.find(r.key());
-        const uint32_t id = it == _homes.end() ? 0u : it->second;
-        if (id != v.id)
-            continue;
-        if (!out.empty())
-            out += ", ";
-        out += r.displayName.empty() ? r.key() : r.displayName;
-    }
-    return out;
-}
-
 std::vector<std::pair<uint32_t, std::string>> Accounts::windowList() {
     std::vector<std::pair<uint32_t, std::string>> out;
     for (const View &v : _views)
         if (v.id != 0)
-            out.push_back(
-                {v.id, i18n::arg(tr("Window %1"), std::to_string(v.id)) + ": " + namesIn(v)}
-            );
+            out.push_back({v.id, windowMenuLabel(v.id, namesIn(v))});
     return out;
 }
 
@@ -367,8 +342,8 @@ void Accounts::retitle() {
     // One window: "MSGA" as ever. Several: each names what it holds.
     // The native title only when it changed: this runs on every rail refresh.
     for (View &v : _views) {
-        const std::string names = _views.size() > 1 ? namesIn(v) : std::string();
-        std::string title = names.empty() ? std::string("MSGA") : "MSGA \xE2\x80\x94 " + names;
+        std::string title =
+            windowTitle(_views.size() > 1 ? namesIn(v) : std::string(), _views.size());
         if (title != v.title) {
             v.win->native().setTitle(title);
             v.title = std::move(title);
@@ -1289,11 +1264,7 @@ void Accounts::reorder(const std::vector<std::string> &keys) {
     std::vector<std::string> all;
     for (const auth::WorkspaceRecord &r : _store.all())
         all.push_back(r.key());
-    size_t next = 0;
-    for (std::string &k : all)
-        if (std::find(keys.begin(), keys.end(), k) != keys.end() && next < keys.size())
-            k = keys[next++];
-    _store.setOrder(all);
+    _store.setOrder(mergeWindowOrder(std::move(all), keys));
     refreshRail();
 }
 
