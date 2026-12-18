@@ -166,35 +166,36 @@ private:
     View                 *openWindow(uint32_t id); // a new (empty) window
     void                  dropView(uint32_t id);   // its screens let go; freed later
     std::string           firstIn(const View &v, const std::string &except = {}) const;
-    void                  showSignedOut(View &v);
-    void                  updateLoadingConnection(View &v);
-    bool                  restoreLast(Running &r, View &v);
-    void                  addSessionWorkspaces(std::vector<slack::Credentials> creds, uint32_t to);
+    void     leaveView(View &v); // it shows nothing (another, or the signed-out page, next)
+    void     showSignedOut(View &v);
+    void     updateLoadingConnection(View &v);
+    bool     restoreLast(Running &r, View &v);
+    void     addSessionWorkspaces(std::vector<slack::Credentials> creds, uint32_t to);
     // The session-import dialog, with its "Use app keys (OAuth)" link or not.
-    void                  sessionDialog(bool appKeysLink, uint32_t to);
-    void                  refreshRail(); // the store's workspaces to the shell
-    void                  activate(const std::string &key);
+    void     sessionDialog(bool appKeysLink, uint32_t to);
+    void     refreshRail(); // the store's workspaces to the shell
+    void     activate(const std::string &key);
     // The open workspace's last chat opens again, once its
     // Store lists it; false when it doesn't (yet).
-    void                  imageAuth(); // RemoteImages' per-URL workspace credentials
-    Running              *find(const std::string &key) const;
-    Running              *bySerial(uint64_t serial) const;
+    void     imageAuth(); // RemoteImages' per-URL workspace credentials
+    Running *find(const std::string &key) const;
+    Running *bySerial(uint64_t serial) const;
     // Starts `key` if it isn't running (its cache, then connect); null when
     // its record can't be opened.
-    Running              *ensure(const std::string &key);
+    Running *ensure(const std::string &key);
     // Stops one (the open one leaves the screens first) and forgets it.
-    void                  drop(Running *r, bool keepCache);
+    void     drop(Running *r, bool keepCache);
     // Detaches a running workspace and stops its work: timers, requests,
     // its cache (written first with keepCache), its backend.
-    void                  shutdown(Running &r, bool keepCache);
+    void     shutdown(Running &r, bool keepCache);
     // A newly signed-in workspace: saved, made active, (re)started, opened.
-    void                  adoptRecord(auth::WorkspaceRecord rec, uint32_t to);
-    void                  restart(const std::string &key); // new credentials: a fresh backend
-    void                  startNext();                     // the background ones, one at a time
-    void                  connect(uint64_t serial);
-    void                  updateLoadingConnection(); // every window
-    void                  authLost(uint64_t serial, const std::string &error);
-    void                  fetchIcon(Running &r);
+    void     adoptRecord(auth::WorkspaceRecord rec, uint32_t to);
+    void     restart(const std::string &key); // new credentials: a fresh backend
+    void     startNext();                     // the background ones, one at a time
+    void     connect(uint64_t serial);
+    void     updateLoadingConnection(); // every window
+    void     authLost(uint64_t serial, const std::string &error);
+    void     fetchIcon(Running &r);
     std::shared_ptr<slack::SocketMode> socketMode(); // null: session mode / no xapp
     void                               migrateNext();
     void migrateDone(std::vector<slack::Credentials> converted, const std::string &error);

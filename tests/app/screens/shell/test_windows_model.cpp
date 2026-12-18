@@ -85,24 +85,27 @@ TEST("windows model: the app menu's window") {
     CHECK(menuTargetWindow({{false, 0}}) == 0);
 }
 
-TEST("windows model: where an alert opens") {
+TEST("windows model: where the app's own windows open") {
     const std::vector<plat::Monitor> ms{
         {1, "A", {0, 0, 1920, 1080}, {0, 0, 1920, 1040}, 1.0, 0, false},
         {2, "B", {1920, 0, 1280, 720}, {1920, 0, 1280, 700}, 1.0, 0, true},
     };
     // Over the window in use.
-    auto p = alertPosition(plat::Rect{300, 200, 1000, 700}, ms, {440, 150});
+    auto p = ownWindowPosition(plat::Rect{300, 200, 1000, 700}, ms, {440, 150});
     REQUIRE(p.has_value());
     CHECK((p->x == 300 + 280 && p->y == 200 + 183));
     // No window on screen: the primary monitor's work area.
-    p = alertPosition(std::nullopt, ms, {440, 150});
+    p = ownWindowPosition(std::nullopt, ms, {440, 150});
     REQUIRE(p.has_value());
     CHECK((p->x == 1920 + 420 && p->y == (700 - 150) / 3));
     // A window smaller than the alert: its corner, not off to the left.
-    p = alertPosition(plat::Rect{50, 60, 300, 100}, ms, {440, 150});
+    p = ownWindowPosition(plat::Rect{50, 60, 300, 100}, ms, {440, 150});
     CHECK((p->x == 50 && p->y == 60));
+    // Settings: centred both ways.
+    p = ownWindowPosition(plat::Rect{0, 0, 1000, 700}, ms, {400, 300}, 2);
+    CHECK((p->x == 300 && p->y == 200));
     // Nothing known: the OS places it.
-    CHECK_FALSE(alertPosition(std::nullopt, {}, {440, 150}).has_value());
+    CHECK_FALSE(ownWindowPosition(std::nullopt, {}, {440, 150}).has_value());
 }
 
 TEST("windows model: a window's saved place") {

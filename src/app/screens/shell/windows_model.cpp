@@ -115,10 +115,11 @@ size_t menuTargetWindow(const std::vector<WindowFocus> &windows) {
     return !windows.empty() && windows[0].active ? 0 : last;
 }
 
-std::optional<plat::Point> alertPosition(
+std::optional<plat::Point> ownWindowPosition(
     const std::optional<plat::Rect>  &over,
     const std::vector<plat::Monitor> &monitors,
-    plat::Size                        size
+    plat::Size                        size,
+    int                               down
 ) {
     std::optional<plat::Rect> area = over;
     if (!area)
@@ -129,7 +130,7 @@ std::optional<plat::Point> alertPosition(
         return std::nullopt;
     return plat::Point{
         double(area->x + std::max(0, (area->w - size.w) / 2)),
-        double(area->y + std::max(0, (area->h - size.h) / 3))
+        double(area->y + std::max(0, (area->h - size.h) / std::max(1, down)))
     };
 }
 

@@ -2867,6 +2867,14 @@ msgstr "すべて確認済みです。"
 msgid "Mentions, replies, reactions and direct messages will appear here."
 msgstr "メンション、返信、リアクション、ダイレクトメッセージがここに表示されます。"
 
+#: src/app/screens/shell/alert_window.cpp
+msgid "Later"
+msgstr "後で"
+
+#: src/app/screens/shell/alert_window.cpp src/app/screens/shell/signin_dialogs.cpp
+msgid "OK"
+msgstr "OK"
+
 #: src/app/screens/shell/canvas_page.cpp
 msgid "Your canvas title"
 msgstr "canvasのタイトル"
@@ -3899,14 +3907,6 @@ msgstr "今すぐ再起動"
 #: src/app/screens/shell/shell.cpp
 msgid "Notification status: %1"
 msgstr "通知の状態: %1"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Later"
-msgstr "後で"
-
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
-msgid "OK"
-msgstr "OK"
 
 #: src/app/screens/shell/shell.cpp
 msgid "View"

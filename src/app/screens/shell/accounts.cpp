@@ -250,13 +250,7 @@ void Accounts::dropView(uint32_t id) {
     View *v = viewById(id);
     if (!v || id == 0)
         return;
-    if (v->active) {
-        v->active->lastOpen = v->shell->current();
-        v->active->backend->setActiveConversation(model::kNoConv, 0);
-    }
-    v->shell->leaveWorkspace();
-    v->ctx->backend.setTarget(_none);
-    v->ctx->store.setTarget(_blank);
+    leaveView(*v);
     for (const auto &r : _running)
         v->shell->detachWorkspace(r->key);
     std::erase_if(_views, [id](const View &x) { return x.id == id; });
@@ -291,15 +285,7 @@ void Accounts::moveWorkspace(const std::string &key, int window) {
     // The old window lets go first (another of its workspaces, or none).
     if (wasShown) {
         View &f = *viewById(fromId);
-        if (f.active) {
-            f.active->lastOpen = f.shell->current();
-            f.active->backend->setActiveConversation(model::kNoConv, 0);
-        }
-        f.shell->leaveWorkspace();
-        f.ctx->backend.setTarget(_none);
-        f.ctx->store.setTarget(_blank);
-        f.active = nullptr;
-        f.activeKey.clear();
+        leaveView(f);
     }
     if (fromId != 0)
         viewById(fromId)->shell->detachWorkspace(key);
@@ -1053,7 +1039,9 @@ void Accounts::imageAuth() {
 
 // The screens show no workspace: the rail stays,
 // nothing selected; the background workspaces keep running.
-void Accounts::showSignedOut(View &v) {
+// The window lets go of the workspace it shows: its chat remembered, no
+// foreground poll, drafts stashed, its screens on nothing.
+void Accounts::leaveView(View &v) {
     if (v.active) {
         v.active->lastOpen = v.shell->current();
         v.active->backend->setActiveConversation(model::kNoConv, 0);
@@ -1063,6 +1051,10 @@ void Accounts::showSignedOut(View &v) {
     v.ctx->store.setTarget(_blank);
     v.active = nullptr;
     v.activeKey.clear();
+}
+
+void Accounts::showSignedOut(View &v) {
+    leaveView(v);
     refreshRail();
     v.shell->setSignedIn(false);
 }

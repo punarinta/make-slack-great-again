@@ -72,7 +72,7 @@ public:
         kMoveToWindowMenu, // "Move to window" → …
         kMoveToNewWindow,
         kMoveToMainWindow,
-        kMoveToWindow = 50, // → window n (1…9): kMoveToWindow + n
+        kMoveToWindow = 50, // → window n (1…kMoveWindows): kMoveToWindow + n
         // An agent workspace's Sessions "+" / "Add sessions" (no target)
         kFindSession  = 60,
         kCreateSession,
@@ -96,6 +96,10 @@ public:
         // "Move to section" → the n-th section (target: ConvRef)
         kMoveToSection = 200,
     };
+    // "Move to window" offers windows 1…this by name (later ones only as
+    // New window or Main window); the ids stop short of kFindSession.
+    static constexpr int kMoveWindows = 9;
+    static_assert(kMoveToWindow + kMoveWindows < kFindSession);
 
     Menus(Shell &shell, screens::Context &ctx, ui::Window &win);
     Hooks hooks;

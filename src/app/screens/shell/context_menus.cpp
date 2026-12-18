@@ -183,7 +183,7 @@ std::vector<ui::MenuItem> Menus::workspaceItems(const Workspace &w) const {
         if (w.window != 0)
             add(to, kMoveToMainWindow);
         for (const auto &[id, label] : w.windows)
-            if (id != w.window && id >= 1 && id <= 9) {
+            if (id != w.window && id >= 1 && id <= uint32_t(kMoveWindows)) {
                 ui::MenuItem m;
                 m.id    = kMoveToWindow + int(id);
                 m.label = label;
@@ -407,7 +407,7 @@ void Menus::run(int id, uint32_t target) {
                 hooks.moveWorkspace(ws.key, id == kMoveToMainWindow ? 0 : -1);
             break;
         default:
-            if (id > kMoveToWindow && id < kFindSession && hooks.moveWorkspace)
+            if (id > kMoveToWindow && id <= kMoveToWindow + kMoveWindows && hooks.moveWorkspace)
                 hooks.moveWorkspace(ws.key, id - kMoveToWindow);
             break;
         }

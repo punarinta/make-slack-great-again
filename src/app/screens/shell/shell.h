@@ -9,6 +9,7 @@
 #pragma once
 
 #include "screens/common/context.h"
+#include "screens/shell/alert_window.h"
 #include "screens/shell/avatars.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/nav_history.h"
@@ -131,17 +132,9 @@ public:
     // shortcuts, Add workspace) go to: the focused one, else the one focused
     // last. Unset: this one.
     prim::Fn<Shell *()>                                       menuTarget;
-    uint64_t focusedAt() const { return _focusedAt; } // order of focusing
+    uint64_t         focusedAt() const { return _focusedAt; } // order of focusing
     // `conv` of `key`'s workspace, in this window (switching to it first).
-    void     openIn(const std::string &key, model::ConvRef conv);
-    // A notification's target, opened in this window (`token` raises it).
-    void     openTarget(
-        const std::string &key,
-        const std::string &convId,
-        model::Ts          root,
-        model::Ts          ts,
-        const std::string &token
-    );
+    void             openIn(const std::string &key, model::ConvRef conv);
     // Settings → System → Slack connection (the accounts controller's).
     prim::Fn<void()> onImportSlackSession, onConvertToSession;
     prim::Fn<int()>  oauthSlackWorkspaces;
@@ -327,7 +320,7 @@ public:
     // …on its AI assistance page (the Summarize notice's "Open settings").
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
-    ui::Window               *alertWindow() const { return _alertWin.get(); } // app-wide notices
+    ui::Window               *alertWindow() const { return _alert.window(); } // app-wide notices
     // (Multi-window) an app-wide notice in a window of its own (an update
     // ready, failed): over the window in use, else mid-screen. `act` null:
     // just OK; else Later and `action`, which runs it.
@@ -529,6 +522,8 @@ private:
     // `n` with the first of `pics` there is, timed out and silent (the
     // chosen sound is played here), its click opening `where`.
     void postNotification(plat::Notification n, std::vector<std::string> pics, Notified where);
+    // A notification's target, opened in this window (`token` raises it).
+    void openTarget(const Notified &to, const std::string &token);
     // A Meta (the read cursor) or ThreadRead from workspace `key`'s Store:
     // the message notifications it read up to leave the OS's notification
     // centre (issue #151).
@@ -772,28 +767,28 @@ private:
     plat::TimerId                            _attentionTimer = 0;
     ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
-    settings::SettingsDialog   *_settingsDlg = nullptr;
-    std::unique_ptr<ui::Window> _settingsWin;          // settingsInWindow: the dialog's own
-    plat::TimerId               _settingsWinTimer = 0; // drops it after the dialog closed
+    settings::SettingsDialog *_settingsDlg = nullptr;
+    OwnWindow                 _settingsWin{_ctx.app}; // settingsInWindow: the dialog's own
     // (Multi-window) the app-wide notices' window (an update ready, failed):
     // one for the app, the main window's shell owns it.
-    std::unique_ptr<ui::Window> _alertWin;
-    plat::TimerId               _alertWinTimer = 0; // drops it after it closed
-    void                        closeAlert();
-    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    AlertWindow               _alert{_ctx.app};
+    // The window in use while it is on screen (not in the tray, not
+    // minimised): what the app's own windows open over.
+    std::optional<plat::Rect> inUseRect();
+    void                      openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
     // Settings covers the main window (in it, not in a window of its own).
-    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
-    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
-    float                    textScale() const;     // as ui::font applies it
-    void                     styleChanged();        // theme or text size: the window's style walk
-    float                    _builtTextScale = 1;
-    plat::TimerId            _textScaleTimer = 0;
+    bool                      settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void                      rebuildMessageViews(); // the rows bake settings and text sizes in
+    float                     textScale() const;     // as ui::font applies it
+    void                      styleChanged();        // theme or text size: the window's style walk
+    float                     _builtTextScale = 1;
+    plat::TimerId             _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
-    bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
-    std::string              _builtLanguage; // the date language the rows were built in
-    bool                     _builtEmoji = true, _builtLarge = false;
-    std::string              _trayImagePath; // the custom tray picture, decoded
-    std::vector<std::string> _quickShown;    // the one-click reactions last shown
+    bool                      _builtPreviews = true, _built24h = false, _builtAnimate = true;
+    std::string               _builtLanguage; // the date language the rows were built in
+    bool                      _builtEmoji = true, _builtLarge = false;
+    std::string               _trayImagePath; // the custom tray picture, decoded
+    std::vector<std::string>  _quickShown;    // the one-click reactions last shown
     std::shared_ptr<const gfx::Bitmap> _trayImage;
     // While it decodes off the UI thread the tray keeps what it shows; the
     // last state asked for is drawn once the picture is in.

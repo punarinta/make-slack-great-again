@@ -68,13 +68,15 @@ struct WindowFocus {
 // focused last (the main one on a tie).
 size_t menuTargetWindow(const std::vector<WindowFocus> &windows);
 
-// Where an app-wide alert of `size` opens: centred across, a third down,
-// over `over` (the window in use, when it is on screen), else the primary
-// monitor's work area. nullopt: no monitors known (the OS places it).
-std::optional<plat::Point> alertPosition(
+// Where one of the app's own windows of `size` opens (the alert, Settings):
+// centred across and 1/`down` of the way down, over `over` (the window in
+// use, when it is on screen), else the primary monitor's work area.
+// nullopt: no monitors known (the OS places it).
+std::optional<plat::Point> ownWindowPosition(
     const std::optional<plat::Rect>  &over,
     const std::vector<plat::Monitor> &monitors,
-    plat::Size                        size
+    plat::Size                        size,
+    int                               down = 3
 );
 
 // Settings::windowGeometry: each other window's place, "<window> <x> <y>

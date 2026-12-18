@@ -512,14 +512,19 @@ int main(int argc, char **argv) {
     alignas(16) static char noCache[16];
     screens::ImageCache    &imageRef = *reinterpret_cast<screens::ImageCache *>(noCache);
 #endif
-    screens::Context ctx{*app, store, *backend, imageRef, {}, {}, {}, {}, {}};
-    ctx.remote = &remote;
+    screens::Context   ctx{*app, store, *backend, imageRef, {}, {}, {}, {}, {}};
     // The AI providers (Settings → AI assistance; the shell keeps them in step).
-    llm::Service ai(pa);
-    ctx.ai = &ai;
+    llm::Service       ai(pa);
     // The inline audio player: one clip at a time, across conversations.
     media::AudioPlayer audio(pa);
-    ctx.audio = &audio;
+    // What every window's screens share (multi-window: the other windows'
+    // Contexts get the same).
+    const auto         shareServices = [&](screens::Context &c) {
+        c.remote = &remote;
+        c.ai     = &ai;
+        c.audio  = &audio;
+    };
+    shareServices(ctx);
 #ifdef MSGA_DEMO
     if (demoBackend) // the fixture's canned answers stand in for an AI server
         ai.setStandIn(
@@ -530,22 +535,27 @@ int main(int argc, char **argv) {
         );
 #endif
 
-    plat::WindowDesc desc;
-    desc.title   = "MSGA";
-    desc.appId   = appId;
-    desc.wmClass = "MSGA"; // WM_CLASS res_class: the application name
+    // What every msga window is (multi-window: the other windows too).
+    const auto baseWindowDesc = [&] {
+        plat::WindowDesc d;
+        d.title   = "MSGA";
+        d.appId   = appId;
+        d.wmClass = "MSGA"; // WM_CLASS res_class: the application name
 #ifdef MSGA_FREEDESKTOP
-    // The logo for the X11 _NET_WM_ICON, at 16 to 256 px.
-    for (int n : {16, 20, 24, 32, 48, 64, 128, 256}) {
-        gfx::Bitmap  b(n, n);
-        gfx::Painter p(b.view(), 1.f);
-        gfx::drawIcon(p, gfx::Icon::Logo, {0, 0, float(n), float(n)}, 0xffffffffU);
-        desc.icon.push_back(shell::toPlatImage(b));
-    }
+        // The logo for the X11 _NET_WM_ICON, at 16 to 256 px.
+        for (int n : {16, 20, 24, 32, 48, 64, 128, 256}) {
+            gfx::Bitmap  b(n, n);
+            gfx::Painter p(b.view(), 1.f);
+            gfx::drawIcon(p, gfx::Icon::Logo, {0, 0, float(n), float(n)}, 0xffffffffU);
+            d.icon.push_back(shell::toPlatImage(b));
+        }
 #endif
-    desc.size        = {settings.width, settings.height};
-    desc.minSize     = shell::Shell::kMinWindowSize; // fitToScreen lowers it on small screens
-    desc.decorations = plat::Decorations::Custom;
+        d.minSize     = shell::Shell::kMinWindowSize; // fitToScreen lowers it on small screens
+        d.decorations = plat::Decorations::Custom;
+        return d;
+    };
+    plat::WindowDesc desc = baseWindowDesc();
+    desc.size             = {settings.width, settings.height};
     if (settings.hasPosition)
         desc.position = plat::Point{double(settings.x), double(settings.y)};
     // Hidden in the tray from the start: not for a launch that brings
@@ -755,16 +765,9 @@ int main(int argc, char **argv) {
             x.ctx.reset(
                 new screens::Context{*app, store, noWorkspace, imageRef, {}, {}, {}, {}, {}}
             );
-            x.ctx->remote = &remote;
-            x.ctx->ai     = &ai;
-            x.ctx->audio  = &audio;
-            plat::WindowDesc d;
-            d.title                             = "MSGA";
-            d.appId                             = appId;
-            d.wmClass                           = "MSGA";
+            shareServices(*x.ctx);
+            plat::WindowDesc d                  = baseWindowDesc();
             d.size                              = {1000, 700};
-            d.minSize                           = shell::Shell::kMinWindowSize;
-            d.decorations                       = plat::Decorations::Custom;
             // Where it was last (Settings::windowGeometry), else cascaded off
             // the main window.
             const std::optional<bool> maximized = settings.restoreWindowPlace(id, d);
