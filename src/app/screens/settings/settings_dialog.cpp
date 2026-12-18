@@ -115,9 +115,9 @@ bool shell::Settings::*const kNotifyBools[] = {
 };
 
 // Language names stay in their own language, readable whatever the UI is.
-const char *const kLanguageCodes[] = {"system", "en", "ja"};
+const char *const kLanguageCodes[] = {"system", "en", "ja", "pl"};
 const char *const kLanguageNames[] = {
-    N_("System default"), "English", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"
+    N_("System default"), "English", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", "Polski"
 };
 
 // The language msga started in: the "applied the next time" note compares to it.
