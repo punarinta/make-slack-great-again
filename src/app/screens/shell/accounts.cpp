@@ -270,9 +270,13 @@ void Accounts::dropView(uint32_t id) {
     for (const auto &r : _running)
         v->shell->detachWorkspace(r->key);
     std::erase_if(_views, [id](const View &x) { return x.id == id; });
-    // Often from inside its own window's callback: freed once that returns.
+    // Often from inside its own window's callback: freed once that returns
+    // (not at all once Accounts is gone: main frees what is left).
     if (destroyWindow)
-        _ctx.app.platform().post([this, id] { destroyWindow(id); });
+        _ctx.app.platform().post([this, id, alive = std::weak_ptr<char>(_life)] {
+            if (!alive.expired())
+                destroyWindow(id);
+        });
 }
 
 void Accounts::moveWorkspace(const std::string &key, int window) {
@@ -413,78 +417,77 @@ std::vector<ui::MenuItem> Accounts::addChoices() const {
     return items;
 }
 
-void Accounts::add(int id) {
-    _addTo = 0; // the app menu's: the main window (promptAdd sets its own after)
+void Accounts::add(int id, uint32_t to) {
     // After the menu has gone, before a browser opens.
-    _ctx.app.platform().post([this, id] {
+    _ctx.app.platform().post([this, id, to] {
         if (id == kAddSlack)
-            connectSlack();
+            connectSlack(to);
         else if (id == kAddClaudeCode)
-            connectClaudeCode();
+            connectClaudeCode(to);
 #ifdef MSGA_MULTIBACKEND
         else if (id == kAddMattermost)
-            connectMattermost();
+            connectMattermost(to);
 #endif
     });
 }
 
+Accounts::View *Accounts::viewOf(const Shell *s) {
+    for (View &v : _views)
+        if (s && v.shell == s)
+            return &v;
+    return nullptr;
+}
+
 void Accounts::promptAdd(ui::PointF anchor, Shell *from) {
-    View *v = nullptr;
-    for (View &x : _views)
-        if (from && x.shell == from)
-            v = &x;
+    const View *v = viewOf(from);
     ui::Menu::popupAt(v ? *v->win : _win, anchor, addChoices(), [this, from](int id) {
         addFrom(id, from);
     });
 }
 
 void Accounts::addFrom(int id, Shell *from) {
-    uint32_t to = 0;
-    for (const View &v : _views)
-        if (from && v.shell == from)
-            to = v.id;
-    add(id);
-    _addTo = to; // add() starts from the main window; this one asked
+    const View *v = viewOf(from);
+    add(id, v ? v->id : 0);
 }
 
-ui::Window &Accounts::addWindow() {
-    const View *v = viewById(_addTo);
+ui::Window &Accounts::windowFor(uint32_t to) {
+    const View *v = viewById(to);
     return v ? *v->win : _win;
 }
 
-void Accounts::placeNew(const std::string &key, bool existed) {
-    if (existed || _addTo == 0 || !viewById(_addTo) || _homes.count(key))
-        return;
-    _homes[key] = _addTo;
-    saveHomes();
+std::string Accounts::saveNew(auth::WorkspaceRecord rec, uint32_t to) {
+    std::string key     = rec.key();
+    const bool  existed = _store.find(key) != nullptr;
+    _store.save(std::move(rec));
+    if (!existed && to != 0 && viewById(to) && !_homes.count(key)) {
+        _homes[key] = to;
+        saveHomes();
+    }
+    return key;
 }
 
-void Accounts::connectClaudeCode() {
+void Accounts::connectClaudeCode(uint32_t to) {
     // Accounts lives as long as the app: the answer always finds it.
-    claude::checkSetup(_ctx.app.platform(), [this](claude::Credentials creds, std::string error) {
-        if (!error.empty()) {
-            showMessage(addWindow(), tr("Login failed"), error);
-            return;
+    claude::checkSetup(
+        _ctx.app.platform(), [this, to](claude::Credentials creds, std::string error) {
+            if (!error.empty()) {
+                showMessage(windowFor(to), tr("Login failed"), error);
+                return;
+            }
+            adoptRecord(claude::toRecord(creds), to);
         }
-        adoptRecord(claude::toRecord(creds));
-    });
+    );
 }
 
 #ifdef MSGA_MULTIBACKEND
-void Accounts::connectMattermost() {
+void Accounts::connectMattermost(uint32_t to) {
     showMattermostSignInDialog(
-        _ctx, addWindow(), _client, [this](std::vector<mattermost::Credentials> creds) {
+        _ctx, windowFor(to), _client, [this, to](std::vector<mattermost::Credentials> creds) {
             if (creds.empty())
                 return;
             std::vector<std::string> keys;
-            for (const auto &c : creds) {
-                auth::WorkspaceRecord rec     = mattermost::toRecord(c);
-                const std::string     key     = rec.key();
-                const bool            existed = _store.find(key) != nullptr;
-                keys.push_back(key);
-                _store.save(std::move(rec));
-                placeNew(key, existed);
-            }
+            for (const auto &c : creds)
+                keys.push_back(saveNew(mattermost::toRecord(c), to));
             _store.setActive(keys.front());
             for (const auto &k : keys)
                 restart(k); // signed in again: a running one starts over on its new token
@@ -496,20 +499,22 @@ void Accounts::connectMattermost() {
 }
 #endif
 
-void Accounts::connectSlack() {
+void Accounts::connectSlack(uint32_t to) {
     // A session is the default way in; the dialog's link falls back to OAuth.
-    sessionDialog(true);
+    sessionDialog(true, to);
 }
 
-void Accounts::sessionDialog(bool appKeysLink) {
+void Accounts::sessionDialog(bool appKeysLink, uint32_t to) {
     SessionImportHooks h;
-    h.imported = [this](std::vector<slack::Credentials> c) { addSessionWorkspaces(std::move(c)); };
+    h.imported = [this, to](std::vector<slack::Credentials> c) {
+        addSessionWorkspaces(std::move(c), to);
+    };
     if (appKeysLink)
-        h.useAppKeys = [this] { loginWithAppKeys(); };
-    showSessionImportDialog(_ctx, addWindow(), _client, std::move(h));
+        h.useAppKeys = [this, to] { loginWithAppKeys(to); };
+    showSessionImportDialog(_ctx, windowFor(to), _client, std::move(h));
 }
 
-void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
+void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds, uint32_t to) {
     if (creds.empty())
         return;
     // Connecting with a session puts the app in session mode (the mode
@@ -520,14 +525,8 @@ void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
             _saveSettings();
     }
     std::vector<std::string> added;
-    for (const auto &c : creds) {
-        auth::WorkspaceRecord rec     = slack::toRecord(c);
-        const std::string     key     = rec.key();
-        const bool            existed = _store.find(key) != nullptr;
-        added.push_back(key);
-        _store.save(std::move(rec));
-        placeNew(key, existed);
-    }
+    for (const auto &c : creds)
+        added.push_back(saveNew(slack::toRecord(c), to));
     const std::string first = added.front();
     _store.setActive(first);
 
@@ -565,32 +564,27 @@ void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
         cookie,
         std::move(stale),
         [this, first](std::vector<slack::Credentials> valid, std::string) {
-            for (const auto &c : valid) {
-                auth::WorkspaceRecord rec     = slack::toRecord(c);
-                const std::string     key     = rec.key();
-                const bool            existed = _store.find(key) != nullptr;
-                _store.save(std::move(rec));
-                placeNew(key, existed);
-                restart(key);
-            }
+            // Re-minted: workspaces already here, each staying where it is.
+            for (const auto &c : valid)
+                restart(saveNew(slack::toRecord(c), 0));
             releaseLater(_ctx.app.platform(), _remint);
             activate(first);
         }
     );
 }
 
-void Accounts::loginWithAppKeys() {
+void Accounts::loginWithAppKeys(uint32_t to) {
     const slack::AppConfig cfg = slack::appConfig(
         _settings.slackClientId, _settings.slackClientSecret, _settings.slackAppToken
     );
     releaseLater(_ctx.app.platform(), _oauth);
     _oauth = std::make_unique<slack::OAuthFlow>(_ctx.app.platform(), _client, cfg);
-    _oauth->start([this](slack::Credentials c, std::string error) {
+    _oauth->start([this, to](slack::Credentials c, std::string error) {
         releaseLater(_ctx.app.platform(), _oauth);
         if (!error.empty()) {
             // A user's cancel is not an error.
             if (error != "cancelled")
-                showMessage(addWindow(), tr("Login failed"), error);
+                showMessage(windowFor(to), tr("Login failed"), error);
             return;
         }
         // OAuth sign-in ⇒ app-keys mode (live push), the mode following how
@@ -600,15 +594,12 @@ void Accounts::loginWithAppKeys() {
             if (_saveSettings)
                 _saveSettings();
         }
-        adoptRecord(slack::toRecord(c));
+        adoptRecord(slack::toRecord(c), to);
     });
 }
 
-void Accounts::adoptRecord(auth::WorkspaceRecord rec) {
-    const std::string key     = rec.key();
-    const bool        existed = _store.find(key) != nullptr;
-    _store.save(std::move(rec));
-    placeNew(key, existed);
+void Accounts::adoptRecord(auth::WorkspaceRecord rec, uint32_t to) {
+    const std::string key = saveNew(std::move(rec), to);
     _store.setActive(key);
     restart(key);
     activate(key);
@@ -1099,8 +1090,7 @@ void Accounts::showSignedOut(View &v) {
 }
 
 void Accounts::importSession() {
-    _addTo = 0; // Settings': the main window
-    sessionDialog(false);
+    sessionDialog(false, 0); // Settings': the main window
 }
 
 int Accounts::oauthSlackWorkspaces() const {

@@ -634,7 +634,8 @@ int main(int argc, char **argv) {
         std::unique_ptr<shell::Shell>     sh;
     };
     std::map<uint32_t, ExtraWindow> extraWindows;
-    std::optional<shell::Accounts>  accounts;
+    bool settingsFollowing = false; // the other windows applying one window's settings
+    std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
         if (sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
@@ -727,12 +728,16 @@ int main(int argc, char **argv) {
                 return o == self ? nullptr : o;
             };
             // Settings are app-wide: a change in one window, every window.
-            s.onSettingsApplied = [&sh, &extraWindows, self = &s] {
+            s.onSettingsApplied = [&sh, &extraWindows, &settingsFollowing, self = &s] {
+                if (settingsFollowing) // one of those: not round again
+                    return;
+                settingsFollowing = true;
                 if (self != &sh)
                     sh.applySettings();
                 for (auto &[id, x] : extraWindows)
                     if (x.sh.get() != self)
                         x.sh->applySettings();
+                settingsFollowing = false;
             };
         };
         wire(sh);

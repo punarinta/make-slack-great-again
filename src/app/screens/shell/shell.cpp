@@ -1583,9 +1583,8 @@ void Shell::buildTitleBar(View *parent) {
             syncFullScreenChrome();
             syncWindowVisible(); // minimised or back
         } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut) {
-            static uint64_t focusOrder = 0; // across the app's windows
-            if (e.type == plat::EventType::FocusIn)
-                _focusedAt = ++focusOrder;
+            if (e.type == plat::EventType::FocusIn) // ordered across the app's windows
+                _focusedAt = uint64_t(base::monotonicUs());
             updateReading();
         }
         // Dragged onto another monitor: re-fit.
@@ -4904,13 +4903,10 @@ void Shell::applySettings() {
     }
     _lastTray = -1; // the tray picture may have changed
     updateAttention();
-    // The settings are the app's: the other windows follow (once, not back).
-    static bool s_following = false;
-    if (onSettingsApplied && !s_following) {
-        s_following = true;
+    // The settings are the app's: the other windows follow (main's hook
+    // keeps it from coming back here).
+    if (onSettingsApplied)
         onSettingsApplied();
-        s_following = false;
-    }
 }
 
 void Shell::showQuickSwitcher() {
