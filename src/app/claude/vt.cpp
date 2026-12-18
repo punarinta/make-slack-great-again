@@ -559,16 +559,122 @@ std::optional<PermissionQuestion> questionIn(const VtScreen &screen, int from, i
     return q;
 }
 
+// "  ❯ Exit Claude Code" / "    Change login": an option of a list without
+// numbers, its label at *column (the "❯" counts one).
+bool parseChoice(std::string_view row, int *column, std::string *label, bool *marked) {
+    size_t spaces = 0;
+    while (spaces < row.size() && row[spaces] == ' ')
+        ++spaces;
+    std::string_view s = row.substr(spaces);
+    *marked            = str::startsWith(s, kPromptMark);
+    *column            = int(spaces);
+    if (*marked) {
+        s.remove_prefix(kPromptMark.size());
+        size_t gap = 0;
+        while (gap < s.size() && s[gap] == ' ')
+            ++gap;
+        if (gap == 0)
+            return false;
+        s.remove_prefix(gap);
+        *column += 1 + int(gap);
+    }
+    if (str::trimSpace(s).empty())
+        return false;
+    label->assign(str::trimSpace(s));
+    return true;
+}
+
+bool isChoiceEdge(std::string_view row) {
+    // The account question (2.1.352) sits under "▔▔▔…", not "──".
+    return isRule(row) || str::startsWith(row, "▔▔");
+}
+
+// A list without numbers over "enter to confirm · esc to exit" — the account
+// question a session started on another account asks (2.1.352):
+//
+//   This session belongs to another account
+//
+//   Started as    a@x.com (X)
+//   Logged in as  b@y.com (Y)
+//
+//   ❯ Exit Claude Code
+//     Change login
+//     Copy to b@y.com (Y) and continue
+//     …
+//
+//   enter to confirm · esc to exit
+//
+// Its options are numbered by place, as the numbered ones are, and its text
+// keeps one line per row.
+std::optional<PermissionQuestion> choiceList(const VtScreen &screen) {
+    int footer = -1;
+    for (int r = screen.rows(); r-- > 0;) {
+        const std::string row = screen.row(r);
+        if (row.empty())
+            continue;
+        if (utf8::containsFolded(row, "enter to confirm"))
+            footer = r;
+        break; // only the lowest line written
+    }
+    if (footer < 0)
+        return std::nullopt;
+    int last = footer - 1;
+    while (last >= 0 && str::trimSpace(screen.row(last)).empty())
+        --last;
+    int                      column = -1;
+    int                      first  = last + 1;
+    std::vector<std::string> labels;
+    int                      selected = 0; // counted from the bottom, for now
+    for (int r = last; r >= 0; --r) {
+        int         at = 0;
+        std::string label;
+        bool        marked = false;
+        if (!parseChoice(screen.row(r), &at, &label, &marked) || (column >= 0 && at != column))
+            break;
+        column = at;
+        labels.push_back(std::move(label));
+        if (marked) {
+            if (selected)
+                return std::nullopt;
+            selected = int(labels.size());
+        }
+        first = r;
+    }
+    if (labels.size() < 2 || !selected)
+        return std::nullopt;
+    PermissionQuestion q;
+    for (size_t i = labels.size(); i-- > 0;)
+        q.options.push_back({int(q.options.size()) + 1, std::move(labels[i])});
+    q.selected = int(q.options.size()) + 1 - selected;
+    std::vector<std::string> lines;
+    for (int r = first - 1; r >= 0; --r) {
+        const std::string row = screen.row(r);
+        if (isChoiceEdge(row))
+            break;
+        if (!str::trimSpace(row).empty())
+            lines.push_back(str::simplified(row));
+    }
+    if (lines.empty())
+        return std::nullopt;
+    for (size_t i = lines.size(); i-- > 0;) {
+        if (!q.text.empty())
+            q.text += '\n';
+        q.text += lines[i];
+    }
+    return q;
+}
+
 } // namespace
 
 // Under the lowest rule that has one: 2.1.314 draws another rule (the
-// session's name) below the question.
+// session's name) below the question. Else a list without numbers
+// (choiceList).
 std::optional<PermissionQuestion> findPermissionQuestion(const VtScreen &screen) {
     for (int to = screen.rows(), rule = lastRule(screen, to); rule >= 0;
          to = rule, rule = lastRule(screen, rule))
         if (auto q = questionIn(screen, rule + 1, to))
             return q;
-    return std::nullopt;
+    return choiceList(screen);
 }
 
 } // namespace claude
