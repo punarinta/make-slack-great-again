@@ -108,9 +108,11 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
         shell::Shell *o = accounts.shellOf(key);
         return o == &sh ? nullptr : o;
     };
-    accounts.makeWindow = [&](uint32_t) -> shell::Accounts::Window {
+    accounts.makeWindow = [&](uint32_t id) -> shell::Accounts::Window {
         xctx.reset(new screens::Context{*app, blank, none, images, {}, {}, {}, {}, {}});
-        xwin                = std::make_unique<ui::Window>(plat::WindowDesc{});
+        plat::WindowDesc d; // where it was last, as main places it
+        settings.restoreWindowPlace(id, d);
+        xwin                = std::make_unique<ui::Window>(d);
         xsh                 = std::make_unique<shell::Shell>(*xctx, *xwin, settings, "", "", false);
         sh.settingsInWindow = true;
         xsh->settingsInWindow = true;
@@ -142,8 +144,33 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
     CHECK(sh.primary());
 
     // To a new window: it shows there, the main window's rail leaves it out.
+    // Its saved place was on a monitor since unplugged: it opens on one
+    // that is there, at its saved size.
+    settings.windowGeometry = {"1 6000 4000 900 600 0"};
     accounts.moveWorkspace(second, -1);
     REQUIRE(xsh != nullptr);
+    if (app->platform().hasWindows()) {
+        const plat::Window &n = xwin->native();
+        CHECK((n.size().w == 900 && n.size().h == 600));
+        REQUIRE(n.position().has_value());
+        bool onScreen = false;
+        for (const plat::Monitor &m : app->platform().monitors()) {
+            const plat::Rect &a = m.workArea;
+            onScreen = onScreen ||
+                       (n.position()->x >= a.x && n.position()->y >= a.y &&
+                        n.position()->x + 900 <= a.x + a.w && n.position()->y + 600 <= a.y + a.h);
+        }
+        CHECK(onScreen);
+        // And where it is now is what's saved.
+        settings.windowGeometry.clear();
+        settings.saveWindowPlace(1, n);
+        CHECK(
+            settings.windowGeometry == std::vector<std::string>{
+                                           "1 " + std::to_string(int(n.position()->x)) + " " +
+                                           std::to_string(int(n.position()->y)) + " 900 600 0"
+                                       }
+        );
+    }
     CHECK_FALSE(xsh->primary());
     CHECK_STR(xctx->store().workspaceId, ids[1]);
     CHECK_STR(ctx.store().workspaceId, ids[0]); // the main window as it was

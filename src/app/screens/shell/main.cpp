@@ -753,32 +753,21 @@ int main(int argc, char **argv) {
             x.ctx->ai     = &ai;
             x.ctx->audio  = &audio;
             plat::WindowDesc d;
-            d.title        = "MSGA";
-            d.appId        = appId;
-            d.wmClass      = "MSGA";
-            d.size         = {1000, 700};
-            d.minSize      = shell::Shell::kMinWindowSize;
-            d.decorations  = plat::Decorations::Custom;
+            d.title                             = "MSGA";
+            d.appId                             = appId;
+            d.wmClass                           = "MSGA";
+            d.size                              = {1000, 700};
+            d.minSize                           = shell::Shell::kMinWindowSize;
+            d.decorations                       = plat::Decorations::Custom;
             // Where it was last (Settings::windowGeometry), else cascaded off
             // the main window.
-            bool maximized = false, placed = false;
-            for (const std::string &g : settings.windowGeometry) {
-                unsigned n  = 0;
-                int      gx = 0, gy = 0, gw = 0, gh = 0, gm = 0;
-                if (std::sscanf(g.c_str(), "%u %d %d %d %d %d", &n, &gx, &gy, &gw, &gh, &gm) == 6 &&
-                    n == id && gw > 0 && gh > 0) {
-                    d.size     = {gw, gh};
-                    d.position = plat::Point{double(gx), double(gy)};
-                    maximized  = gm != 0;
-                    placed     = true;
-                }
-            }
-            if (!placed && settings.hasPosition)
+            const std::optional<bool> maximized = settings.restoreWindowPlace(id, d);
+            if (!maximized && settings.hasPosition)
                 d.position = plat::Point{
                     double(settings.x + 40 * int(id)), double(settings.y + 40 * int(id))
                 };
             x.win = std::make_unique<ui::Window>(d);
-            if (maximized)
+            if (maximized.value_or(false))
                 x.win->native().setMaximized(true);
             x.sh =
                 std::make_unique<shell::Shell>(*x.ctx, *x.win, settings, settingsPath, "", false);
@@ -811,26 +800,8 @@ int main(int argc, char **argv) {
         // The other windows' places, saved with the main window's.
         sh.beforeSave = [&settings, &extraWindows] {
             settings.windowGeometry.clear();
-            for (const auto &[id, x] : extraWindows) {
-                plat::Window &nat = x.win->native();
-                if (nat.isFullscreen())
-                    continue;
-                const plat::Size s   = nat.size();
-                const auto       pos = nat.position();
-                char             buf[96];
-                std::snprintf(
-                    buf,
-                    sizeof buf,
-                    "%u %d %d %d %d %d",
-                    id,
-                    pos ? int(pos->x) : 0,
-                    pos ? int(pos->y) : 0,
-                    int(s.w),
-                    int(s.h),
-                    nat.isMaximized() ? 1 : 0
-                );
-                settings.windowGeometry.push_back(buf);
-            }
+            for (const auto &[id, x] : extraWindows)
+                settings.saveWindowPlace(id, x.win->native());
         };
         acc.start();
         for (const std::string &url : urls) {

@@ -5227,6 +5227,32 @@ TEST("updates: opening chats leaves the update check and its events alone") {
 }
 #endif
 
+TEST("alerts: over the window in use; mid-screen while it is hidden in the tray") {
+    if (!app().platform().hasWindows())
+        return;
+    Harness       h;
+    plat::Window &w = h.win->native();
+    w.setSize({1000, 700});
+    w.setPosition({300, 200});
+    pump();
+    h.sh->showAlert("Something for the whole app.", {}, nullptr);
+    pump();
+    REQUIRE(h.sh->alertWindow() != nullptr);
+    auto at = h.sh->alertWindow()->native().position();
+    REQUIRE(at.has_value());
+    CHECK((at->x == 300 + (1000 - 440) / 2 && at->y == 200 + (700 - 150) / 3));
+    // Hidden (closed to the tray): the main monitor's work area, headless
+    // 1920×1040 at 0,0.
+    REQUIRE(h.sh->hideToTray());
+    pump();
+    h.sh->showAlert("Something for the whole app.", {}, nullptr);
+    pump();
+    at = h.sh->alertWindow()->native().position();
+    REQUIRE(at.has_value());
+    CHECK((at->x == (1920 - 440) / 2 && at->y == (1040 - 150) / 3));
+    h.sh->restore({});
+}
+
 TEST("thread panel: a narrow window keeps it inside, a wider one brings the saved width back") {
     if (!app().platform().hasWindows())
         return; // it resizes the window: a single surface keeps the size the OS gives

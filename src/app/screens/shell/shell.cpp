@@ -49,7 +49,6 @@
 #include "screens/shell/typing_indicator.h"
 #include "screens/shell/workflow_form.h"
 #ifdef MSGA_SELF_UPDATE
-#include "screens/shell/update_bar.h"
 #endif
 #include "app/model/jobs.h"
 #ifdef MSGA_SELF_UPDATE
@@ -952,10 +951,6 @@ Shell::Shell(
 #endif
     if (hideDecorations)
         _titleBar->setVisible(false);
-#ifdef MSGA_SELF_UPDATE
-    _updateBar            = screen->add<UpdateBar>();
-    _updateBar->onRestart = [this] { applyUpdate(); };
-#endif
     auto *body = screen->add<View>();
     body->style().row().flex(1);
     buildRail(body);
@@ -4243,15 +4238,28 @@ void Shell::showAlert(const std::string &text, const std::string &action, prim::
     _ctx.app.cancelTimer(_alertWinTimer);
     _alertWinTimer = 0;
     plat::WindowDesc desc;
-    desc.title   = "MSGA";
-    desc.size    = {440, 150};
-    desc.minSize = {360, 130};
-    if (const auto at = _win.native().position()) { // over the main window
-        const plat::Size main = _win.native().size();
-        desc.position         = plat::Point{
-            at->x + std::max(0, (main.w - 440) / 2), at->y + std::max(0, (main.h - 150) / 3)
+    desc.title               = "MSGA";
+    desc.size                = {440, 150};
+    desc.minSize             = {360, 130};
+    // Over the window in use while it is on screen; one hidden in the tray
+    // or minimised isn't anywhere, so then the middle of the main monitor.
+    Shell              *in   = menuTarget ? menuTarget() : this;
+    const plat::Window *over = in ? &in->_win.native() : nullptr;
+    if (over && (in->_hidden || over->isMinimized()))
+        over = nullptr;
+    std::optional<plat::Rect> area;
+    if (const auto at = over ? over->position() : std::nullopt) {
+        const plat::Size s = over->size();
+        area               = plat::Rect{int(at->x), int(at->y), s.w, s.h};
+    } else
+        for (const plat::Monitor &m : _ctx.app.platform().monitors())
+            if (!area || m.primary)
+                area = m.workArea;
+    if (area)
+        desc.position = plat::Point{
+            double(area->x + std::max(0, (area->w - 440) / 2)),
+            double(area->y + std::max(0, (area->h - 150) / 3))
         };
-    }
     _alertWin          = std::make_unique<ui::Window>(desc);
     ui::Window &w      = *_alertWin;
     w.onCloseRequested = [this] { closeAlert(); };

@@ -3884,19 +3884,19 @@ msgstr "ウィンドウサイズをリセット"
 msgid "Quit"
 msgstr "終了"
 
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/update_bar.cpp
+#: src/app/screens/shell/shell.cpp
 msgid "A new version of msga is ready to install."
 msgstr "msgaの新しいバージョンをインストールする準備ができました。"
 
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/update_bar.cpp
+#: src/app/screens/shell/shell.cpp
 msgid "Open installer"
 msgstr "インストーラーを開く"
 
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/update_bar.cpp
+#: src/app/screens/shell/shell.cpp
 msgid "A new version of msga has been downloaded. Restart to apply."
 msgstr "msgaの新しいバージョンをダウンロードしました。適用するには再起動してください。"
 
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/update_bar.cpp
+#: src/app/screens/shell/shell.cpp
 msgid "Restart now"
 msgstr "今すぐ再起動"
 

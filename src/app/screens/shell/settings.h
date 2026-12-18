@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -209,17 +210,24 @@ struct Settings {
     static void keepPlaces(const std::vector<std::string> &before, std::vector<std::string> &names);
 
     // Missing or broken files leave the defaults.
-    static Settings    load(const std::string &path);
-    bool               save(const std::string &path) const; // atomic, owner-only, now
+    static Settings     load(const std::string &path);
+    bool                save(const std::string &path) const; // atomic, owner-only, now
     // save() with the file written on a worker: the text is made here (the
     // secrets that changed go to the store first), and the writes to one
     // path land in call order, a later save() included: an older text never
     // replaces a newer one. A warning in the log when it fails.
-    void               saveInBackground(plat::App &app, const std::string &path) const;
+    void                saveInBackground(plat::App &app, const std::string &path) const;
     // The file's text (the secrets that changed go to the store on the way).
-    std::string        toFile() const;
+    std::string         toFile() const;
     // <configDir>/settings.json, or "" when the OS gives no config dir.
-    static std::string defaultPath(plat::App &app);
+    static std::string  defaultPath(plat::App &app);
+    // Multi-window: window `id`'s saved place (windowGeometry) into `d`'s
+    // size and position. nullopt: none saved; else whether it was
+    // maximised. A place on a monitor since gone is the shell's to pull
+    // back (Shell::fitToScreen).
+    std::optional<bool> restoreWindowPlace(uint32_t id, plat::WindowDesc &d) const;
+    // Window `id`'s place as it is now (a fullscreen one is left out).
+    void                saveWindowPlace(uint32_t id, const plat::Window &w);
 };
 
 } // namespace shell

@@ -12,6 +12,7 @@
 #include "base/time.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <unordered_map>
 
 // MSGA_GIPHY_KEY comes from credentials.cmake (screens/settings/CMakeLists.txt);
@@ -528,6 +529,40 @@ void Settings::saveInBackground(plat::App &app, const std::string &path) const {
 std::string Settings::defaultPath(plat::App &app) {
     const std::string dir = identity::configDir(app);
     return dir.empty() ? std::string() : file::join(dir, "settings.json");
+}
+
+std::optional<bool> Settings::restoreWindowPlace(uint32_t id, plat::WindowDesc &d) const {
+    for (const std::string &g : windowGeometry) {
+        unsigned n = 0;
+        int      x = 0, y = 0, w = 0, h = 0, m = 0;
+        if (std::sscanf(g.c_str(), "%u %d %d %d %d %d", &n, &x, &y, &w, &h, &m) == 6 && n == id &&
+            w > 0 && h > 0) {
+            d.size     = {w, h};
+            d.position = plat::Point{double(x), double(y)};
+            return m != 0;
+        }
+    }
+    return std::nullopt;
+}
+
+void Settings::saveWindowPlace(uint32_t id, const plat::Window &w) {
+    if (w.isFullscreen())
+        return;
+    const plat::Size s   = w.size();
+    const auto       pos = w.position();
+    char             buf[96];
+    std::snprintf(
+        buf,
+        sizeof buf,
+        "%u %d %d %d %d %d",
+        id,
+        pos ? int(pos->x) : 0,
+        pos ? int(pos->y) : 0,
+        s.w,
+        s.h,
+        w.isMaximized() ? 1 : 0
+    );
+    windowGeometry.push_back(buf);
 }
 
 } // namespace shell

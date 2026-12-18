@@ -53,7 +53,6 @@ class ProfileCards;
 class QuickSwitcher;
 class ThreadArea;
 class TypingIndicator;
-class UpdateBar;
 class WorkspaceStack;
 
 class Shell {
@@ -326,14 +325,18 @@ public:
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
     ui::Window               *alertWindow() const { return _alertWin.get(); } // app-wide notices
+    // (Multi-window) an app-wide notice in a window of its own (an update
+    // ready, failed): over the window in use, else mid-screen. `act` null:
+    // just OK; else Later and `action`, which runs it.
+    void        showAlert(const std::string &text, const std::string &action, prim::Fn<void()> act);
     // Settings opens in a window of its own (macOS: main sets it) instead
     // of over the main window, which stays in use meanwhile. Set before the
     // first openSettings().
-    bool                      settingsInWindow = false;
+    bool        settingsInWindow = false;
     // (Multi-window) another window's shell: the main one, which owns the
     // single Settings window; every way of opening Settings here goes there.
-    Shell                    *settingsOwner    = nullptr;
-    ui::Window               *settingsWindow() const { return _settingsWin.get(); } // tests
+    Shell      *settingsOwner    = nullptr;
+    ui::Window *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
     // ends the first-load state (waiting()).
@@ -430,10 +433,9 @@ public:
     void                     restart();
     std::vector<std::string> restartArgs;
 #ifdef MSGA_SELF_UPDATE
-    // The in-app updater (main's; null: none): the update bar, Settings'
+    // The in-app updater (main's; null: none): the alert window, Settings'
     // "Check for updates", a silent check 5 s in.
-    void       setUpdater(update::Updater *u);
-    UpdateBar *updateBar() const { return _updateBar; }
+    void setUpdater(update::Updater *u);
 #endif
 
 private:
@@ -772,15 +774,14 @@ private:
     // one for the app, the main window's shell owns it.
     std::unique_ptr<ui::Window> _alertWin;
     plat::TimerId               _alertWinTimer = 0; // drops it after it closed
-    void  showAlert(const std::string &text, const std::string &action, prim::Fn<void()> act);
-    void  closeAlert();
-    void  openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    void                        closeAlert();
+    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
     // Settings covers the main window (in it, not in a window of its own).
-    bool  settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
-    void  rebuildMessageViews(); // the rows bake settings and text sizes in
-    float textScale() const;     // as ui::font applies it
-    void  styleChanged();        // theme or text size: the window's style walk
-    float _builtTextScale                    = 1;
+    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
+    float                    textScale() const;     // as ui::font applies it
+    void                     styleChanged();        // theme or text size: the window's style walk
+    float                    _builtTextScale = 1;
     plat::TimerId            _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
     bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
@@ -826,7 +827,6 @@ private:
     plat::TimerId _saveTimer    = 0; // saveSettingsSoon's
 #ifdef MSGA_SELF_UPDATE
     plat::TimerId    _updateTimer    = 0;
-    UpdateBar       *_updateBar      = nullptr;
     update::Updater *_updater        = nullptr;
     int              _updateListener = 0;
 #endif
