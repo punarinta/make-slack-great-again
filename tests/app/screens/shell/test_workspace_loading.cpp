@@ -112,11 +112,10 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
         xctx.reset(new screens::Context{*app, blank, none, images, {}, {}, {}, {}, {}});
         plat::WindowDesc d; // where it was last, as main places it
         settings.restoreWindowPlace(id, d);
-        xwin                = std::make_unique<ui::Window>(d);
-        xsh                 = std::make_unique<shell::Shell>(*xctx, *xwin, settings, "", "", false);
-        sh.settingsInWindow = true;
+        xwin                  = std::make_unique<ui::Window>(d);
+        xsh                   = std::make_unique<shell::Shell>(*xctx, *xwin, settings, "", "", &sh);
+        sh.settingsInWindow   = true;
         xsh->settingsInWindow = true;
-        xsh->settingsOwner    = &sh;
         return {xsh.get(), xctx.get(), xwin.get()};
     };
     accounts.destroyWindow = [&](uint32_t) {
@@ -172,6 +171,7 @@ TEST("workspace loading: a workspace moves to a window of its own and back") {
         );
     }
     CHECK_FALSE(xsh->primary());
+    CHECK(&xsh->avatars() == &sh.avatars()); // one decoded-picture cache for the app
     CHECK_STR(xctx->store().workspaceId, ids[1]);
     CHECK_STR(ctx.store().workspaceId, ids[0]); // the main window as it was
     CHECK(sh.railOrder() == (std::vector<std::string>{first, third}));

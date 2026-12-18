@@ -774,10 +774,8 @@ int main(int argc, char **argv) {
             x.win = std::make_unique<ui::Window>(d);
             if (maximized.value_or(false))
                 x.win->native().setMaximized(true);
-            x.sh =
-                std::make_unique<shell::Shell>(*x.ctx, *x.win, settings, settingsPath, "", false);
+            x.sh = std::make_unique<shell::Shell>(*x.ctx, *x.win, settings, settingsPath, "", &sh);
             x.sh->settingsInWindow = true;
-            x.sh->settingsOwner    = &sh; // the app's one Settings window
             wire(*x.sh);
             // Its Quit (or an update's restart) is the app's: the main
             // window saves everything first.

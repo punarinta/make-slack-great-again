@@ -142,6 +142,7 @@ private:
         ui::Window       *win    = nullptr;
         Running          *active = nullptr; // the one its screens show
         std::string       activeKey;
+        std::string       title; // set on its window (retitle sets a new one only)
     };
     // A list: a View& stays valid while windows open and close around it.
     std::list<View>                           _views;

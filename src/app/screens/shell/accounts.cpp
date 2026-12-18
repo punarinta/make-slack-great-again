@@ -365,11 +365,14 @@ std::vector<std::pair<uint32_t, std::string>> Accounts::windowList() {
 
 void Accounts::retitle() {
     // One window: "MSGA" as ever. Several: each names what it holds.
+    // The native title only when it changed: this runs on every rail refresh.
     for (View &v : _views) {
         const std::string names = _views.size() > 1 ? namesIn(v) : std::string();
-        v.win->native().setTitle(
-            names.empty() ? std::string("MSGA") : "MSGA \xE2\x80\x94 " + names
-        );
+        std::string title = names.empty() ? std::string("MSGA") : "MSGA \xE2\x80\x94 " + names;
+        if (title != v.title) {
+            v.win->native().setTitle(title);
+            v.title = std::move(title);
+        }
     }
 }
 

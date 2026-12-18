@@ -63,7 +63,10 @@ public:
         Settings         &settings,
         std::string       settingsPath,
         std::string       notifyPath = {},
-        bool              primary    = true
+        // (Multi-window) another window's shell: the main window's, which
+        // keeps the app-wide work (see primary()), the one Settings window
+        // and the decoded pictures every window shares. Outlives this one.
+        Shell            *mainShell  = nullptr
     );
     ~Shell();
 
@@ -333,9 +336,6 @@ public:
     // of over the main window, which stays in use meanwhile. Set before the
     // first openSettings().
     bool        settingsInWindow = false;
-    // (Multi-window) another window's shell: the main one, which owns the
-    // single Settings window; every way of opening Settings here goes there.
-    Shell      *settingsOwner    = nullptr;
     ui::Window *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
@@ -663,8 +663,13 @@ private:
     Settings         &_settings;
     std::string       _settingsPath;
     std::string       _notifyPath; // _notified's file, empty = don't persist (tests, no app dir)
-    Avatars           _avatars;
-    DraftStash        _drafts;
+    // The main window's shell decodes for every window: one cache, not one
+    // per window. _others: the windows it repaints when pictures land.
+    std::unique_ptr<Avatars> _ownAvatars;
+    Avatars                 &_avatars;
+    Shell                   *_main = nullptr; // another window's: the main one
+    std::vector<Shell *>     _others;         // the main one's: the other windows' shells
+    DraftStash               _drafts;
 
     Sidebar               *_sidebar  = nullptr;
     Composer              *_composer = nullptr;

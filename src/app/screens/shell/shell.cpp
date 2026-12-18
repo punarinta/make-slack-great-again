@@ -882,19 +882,27 @@ Shell::Shell(
     Settings         &settings,
     std::string       settingsPath,
     std::string       notifyPath,
-    bool              primary
+    Shell            *mainShell
 )
     : _ctx(ctx), _win(win), _settings(settings), _settingsPath(std::move(settingsPath)),
-      _notifyPath(std::move(notifyPath)), _avatars(ctx.images) {
-    _primary = primary; // before applySettings below: no tray for another window
+      _notifyPath(std::move(notifyPath)),
+      _ownAvatars(mainShell ? nullptr : std::make_unique<Avatars>(ctx.images)),
+      _avatars(mainShell ? mainShell->_avatars : *_ownAvatars), _main(mainShell) {
+    _primary = !mainShell; // before applySettings below: no tray for another window
     loadNotified();
-    // Decoded avatars fill the bitmaps the views already hold: repaint.
-    _avatars.setRemote(ctx.remote);
-    // Only the views showing a picture that landed (every view drawing an
-    // Avatars bitmap answers View::showsBitmap).
-    _avatars.onLoaded = [this](const std::vector<Avatars::Picture> &landed) {
-        _win.damageShowing(landed);
-    };
+    if (_main) {
+        _main->_others.push_back(this);
+    } else {
+        // Decoded avatars fill the bitmaps the views already hold: repaint.
+        _avatars.setRemote(ctx.remote);
+        // Only the views showing a picture that landed (every view drawing an
+        // Avatars bitmap answers View::showsBitmap), in every window.
+        _avatars.onLoaded = [this](const std::vector<Avatars::Picture> &landed) {
+            _win.damageShowing(landed);
+            for (Shell *o : _others)
+                o->_win.damageShowing(landed);
+        };
+    }
     shortcuts::setCtrlEnterSends(settings.ctrlEnterSends);
     setMarkdownFormatting(settings.markdownFormatting);
     _drafts.setStoreOf([this](const std::string &key) { return storeFor(key); });
@@ -1420,6 +1428,8 @@ void Shell::runCommand(ConvRef conv, Ts thread, const std::string &name, const s
 }
 
 Shell::~Shell() {
+    if (_main)
+        std::erase(_main->_others, this);
     _ctx.app.cancelTimer(_errorTimer);
     for (plat::TimerId id : _resolveTimers)
         _ctx.app.cancelTimer(id);
@@ -4073,8 +4083,8 @@ void Shell::openSettings() {
 
 void Shell::openAiSettings() {
     // An open dialog turns to the page.
-    if (settingsOwner)
-        settingsOwner->openAiSettings();
+    if (_main)
+        _main->openAiSettings();
     else if (_settingsDlg)
         _settingsDlg->showPage(settings::SettingsDialog::Page::Ai);
     else
@@ -4082,8 +4092,8 @@ void Shell::openAiSettings() {
 }
 
 void Shell::openSettingsAt(uint8_t page) {
-    if (settingsOwner) { // one Settings window for the app
-        settingsOwner->openSettingsAt(page);
+    if (_main) { // one Settings window for the app
+        _main->openSettingsAt(page);
         return;
     }
     if (_settingsDlg) {
@@ -4509,16 +4519,21 @@ void Shell::onWorkspaceChange(const std::string &key, const model::Change &ch) {
     Running *r = findRunning(key);
     if (!r)
         return;
+    // Another window's shell counts its rail's attention and no more: the
+    // main window's decides and posts every notification.
     if (ch.kind == K::Meta || ch.kind == K::ThreadRead)
-        withdrawRead(*r->store, key, ch);
+        if (_primary)
+            withdrawRead(*r->store, key, ch);
     if (ch.kind == K::Meta || ch.kind == K::Roster) {
         r->dirty = true;
         if (r->store != &_ctx.store())
             attentionSoon(); // the open one's view observer counts at once
-        if (ch.kind == K::Meta && r->live)
+        if (ch.kind == K::Meta && r->live && _primary)
             huddleChanged(*r->store, key, ch.conv);
         return;
     }
+    if (!_primary)
+        return;
     if ((ch.kind == K::Append || ch.kind == K::Arrived) && r->live && ch.conv != kNoConv)
         messagesArrived(*r->store, key, ch);
 }
@@ -4733,8 +4748,8 @@ void Shell::showShortcutsDialog() {
 }
 
 void Shell::openSettingsPage(uint8_t page) {
-    if (settingsOwner) {
-        settingsOwner->openSettingsPage(page);
+    if (_main) {
+        _main->openSettingsPage(page);
         return;
     }
     if (_settingsDlg) {
@@ -4748,8 +4763,8 @@ void Shell::openSettingsPage(uint8_t page) {
 
 #ifdef MSGA_SELF_UPDATE
 void Shell::checkForUpdates() {
-    if (settingsOwner) {
-        settingsOwner->checkForUpdates();
+    if (_main) {
+        _main->checkForUpdates();
         return;
     }
     openSettingsPage(uint8_t(settings::SettingsDialog::Page::System));
