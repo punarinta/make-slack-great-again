@@ -1,4 +1,5 @@
 #include "screens/shell/settings.h"
+#include "screens/shell/windows_model.h"
 
 #include "app/identity.h"
 #include "app/screens/common/custom_theme.h"
@@ -12,6 +13,7 @@
 #include "base/time.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <unordered_map>
 
 // MSGA_GIPHY_KEY comes from credentials.cmake (screens/settings/CMakeLists.txt);
@@ -118,6 +120,8 @@ const struct {
     {"emojiRecent", &Settings::emojiRecent},
     {"quickReactionNames", &Settings::quickReactionNames},
     {"zenWorkspaces", &Settings::zenWorkspaces},
+    {"windowWorkspaces", &Settings::windowWorkspaces},
+    {"windowGeometry", &Settings::windowGeometry},
 };
 
 const struct {
@@ -526,6 +530,25 @@ void Settings::saveInBackground(plat::App &app, const std::string &path) const {
 std::string Settings::defaultPath(plat::App &app) {
     const std::string dir = identity::configDir(app);
     return dir.empty() ? std::string() : file::join(dir, "settings.json");
+}
+
+std::optional<bool> Settings::restoreWindowPlace(uint32_t id, plat::WindowDesc &d) const {
+    const std::optional<WindowPlace> p = findWindowPlace(windowGeometry, id);
+    if (!p)
+        return std::nullopt;
+    d.size     = {p->w, p->h};
+    d.position = plat::Point{double(p->x), double(p->y)};
+    return p->maximized;
+}
+
+void Settings::saveWindowPlace(uint32_t id, const plat::Window &w) {
+    if (w.isFullscreen())
+        return;
+    const plat::Size s   = w.size();
+    const auto       pos = w.position();
+    windowGeometry.push_back(formatWindowPlace(
+        id, {pos ? int(pos->x) : 0, pos ? int(pos->y) : 0, s.w, s.h, w.isMaximized()}
+    ));
 }
 
 } // namespace shell

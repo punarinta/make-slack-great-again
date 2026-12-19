@@ -94,6 +94,12 @@ downloadAuth(std::string_view url, const std::vector<TeamAuth> &signedIn, const 
         for (const TeamAuth &t : signedIn)
             if (t.teamId == team && t.auth)
                 return t.auth;
+    // A workspace's own host: its picture whichever window shows it.
+    for (const TeamAuth &t : signedIn) {
+        net::Url w;
+        if (t.auth && !t.workspaceUrl.empty() && w.parse(t.workspaceUrl) && w.host == u.host)
+            return t.auth;
+    }
     return onScreen;
 }
 

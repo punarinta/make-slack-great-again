@@ -41,6 +41,8 @@ add_library(msga_screens_shell STATIC
     slack_deep_link.cpp
     teammate_page.cpp
     teammate_page_model.cpp
+    windows_model.cpp
+    alert_window.cpp
     workflow_form.cpp
     pick_field.cpp
     overview_page.cpp
@@ -54,9 +56,6 @@ add_library(msga_screens_shell STATIC
     voice_strip.cpp
 )
 target_include_directories(msga_screens_shell PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-if(MSGA_SELF_UPDATE)
-    target_sources(msga_screens_shell PRIVATE update_bar.cpp)
-endif()
 # Linux and the BSDs: the logo the launcher entry names (desktop_entry.cpp),
 # gfx/icon_256.png as a byte array.
 if(MSGA_FREEDESKTOP)

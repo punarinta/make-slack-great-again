@@ -9,6 +9,7 @@
 #pragma once
 
 #include "screens/common/context.h"
+#include "screens/shell/alert_window.h"
 #include "screens/shell/avatars.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/nav_history.h"
@@ -53,7 +54,6 @@ class ProfileCards;
 class QuickSwitcher;
 class ThreadArea;
 class TypingIndicator;
-class UpdateBar;
 class WorkspaceStack;
 
 class Shell {
@@ -63,7 +63,11 @@ public:
         ui::Window       &win,
         Settings         &settings,
         std::string       settingsPath,
-        std::string       notifyPath = {}
+        std::string       notifyPath = {},
+        // (Multi-window) another window's shell: the main window's, which
+        // keeps the app-wide work (see primary()), the one Settings window
+        // and the decoded pictures every window shares. Outlives this one.
+        Shell            *mainShell  = nullptr
     );
     ~Shell();
 
@@ -90,7 +94,8 @@ public:
         std::string id;  // the record's id (its own icon file is keyed by it)
         std::string name;
         std::string icon; // a local picture ("" = the letter)
-        bool        muted = false;
+        bool        muted     = false;
+        bool        elsewhere = false; // in another window: not on this rail
     };
     void                          setWorkspaces(std::vector<Workspace> list, std::string activeKey);
     const std::vector<Workspace> &workspaces() const { return _workspaces; }
@@ -101,9 +106,38 @@ public:
     // A click on a tile or its tray item, and a drop that reordered the rail.
     prim::Fn<void(const std::string &key)>               onSwitchWorkspace;
     prim::Fn<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
+
+    // ── Multi-window (EXPERIMENTAL POC) ──
+    // The main window's shell does the app-wide work: the tray, the badge,
+    // notifications, the macOS menu bar, the saved window size. Another
+    // window's shows its own workspaces and nothing more.
+    bool                                                        primary() const { return _primary; }
+    // Another window's shell holding `key`'s workspace (null: this one's):
+    // a notification's click or a quick-switcher pick goes on there.
+    prim::Fn<Shell *(const std::string &key)>                   windowFor;
+    // Another window shows `conv` of `st` and is being read: no
+    // notification for it, as for this window's own.
+    prim::Fn<bool(const model::Store &st, model::ConvRef conv)> readingElsewhere;
+    bool readingNow(const model::Store &st, model::ConvRef conv) const; // this window
+    // The window `key`'s workspace is in (0: the main one) and every other
+    // window with its label: the rail menu's "Move to window".
+    prim::Fn<uint32_t(const std::string &key)>                windowOf;
+    prim::Fn<std::vector<std::pair<uint32_t, std::string>>()> windowList;
+    // The main window's state is about to be saved (on quit, on hiding to
+    // the tray): the other windows' places go into the settings too.
+    prim::Fn<void()>                                          beforeSave;
+    // Settings applied here: the other windows apply them too.
+    prim::Fn<void()>                                          onSettingsApplied;
+    // (Multi-window) the window the app menu's in-window actions (Keyboard
+    // shortcuts, Add workspace) go to: the focused one, else the one focused
+    // last. Unset: this one.
+    prim::Fn<Shell *()>                                       menuTarget;
+    uint64_t         focusedAt() const { return _focusedAt; } // order of focusing
+    // `conv` of `key`'s workspace, in this window (switching to it first).
+    void             openIn(const std::string &key, model::ConvRef conv);
     // Settings → System → Slack connection (the accounts controller's).
-    prim::Fn<void()>                                     onImportSlackSession, onConvertToSession;
-    prim::Fn<int()>                                      oauthSlackWorkspaces;
+    prim::Fn<void()> onImportSlackSession, onConvertToSession;
+    prim::Fn<int()>  oauthSlackWorkspaces;
     // Settings → System → Claude Code → "Runs on" (the accounts controller's;
     // see SettingsDialog::Hooks).
     prim::Fn<bool(std::string *destination, std::string *msga)>             claudeHost;
@@ -286,11 +320,16 @@ public:
     // …on its AI assistance page (the Summarize notice's "Open settings").
     void                      openAiSettings();
     settings::SettingsDialog *settingsDialog() const { return _settingsDlg; }
+    ui::Window               *alertWindow() const { return _alert.window(); } // app-wide notices
+    // (Multi-window) an app-wide notice in a window of its own (an update
+    // ready, failed): over the window in use, else mid-screen. `act` null:
+    // just OK; else Later and `action`, which runs it.
+    void        showAlert(const std::string &text, const std::string &action, prim::Fn<void()> act);
     // Settings opens in a window of its own (macOS: main sets it) instead
     // of over the main window, which stays in use meanwhile. Set before the
     // first openSettings().
-    bool                      settingsInWindow = false;
-    ui::Window               *settingsWindow() const { return _settingsWin.get(); } // tests
+    bool        settingsInWindow = false;
+    ui::Window *settingsWindow() const { return _settingsWin.get(); } // tests
 
     // Starts notifying about incoming messages (after the initial load); also
     // ends the first-load state (waiting()).
@@ -387,10 +426,9 @@ public:
     void                     restart();
     std::vector<std::string> restartArgs;
 #ifdef MSGA_SELF_UPDATE
-    // The in-app updater (main's; null: none): the update bar, Settings'
+    // The in-app updater (main's; null: none): the alert window, Settings'
     // "Check for updates", a silent check 5 s in.
-    void       setUpdater(update::Updater *u);
-    UpdateBar *updateBar() const { return _updateBar; }
+    void setUpdater(update::Updater *u);
 #endif
 
 private:
@@ -484,6 +522,8 @@ private:
     // `n` with the first of `pics` there is, timed out and silent (the
     // chosen sound is played here), its click opening `where`.
     void postNotification(plat::Notification n, std::vector<std::string> pics, Notified where);
+    // A notification's target, opened in this window (`token` raises it).
+    void openTarget(const Notified &to, const std::string &token);
     // A Meta (the read cursor) or ThreadRead from workspace `key`'s Store:
     // the message notifications it read up to leave the OS's notification
     // centre (issue #151).
@@ -618,8 +658,13 @@ private:
     Settings         &_settings;
     std::string       _settingsPath;
     std::string       _notifyPath; // _notified's file, empty = don't persist (tests, no app dir)
-    Avatars           _avatars;
-    DraftStash        _drafts;
+    // The main window's shell decodes for every window: one cache, not one
+    // per window. _others: the windows it repaints when pictures land.
+    std::unique_ptr<Avatars> _ownAvatars;
+    Avatars                 &_avatars;
+    Shell                   *_main = nullptr; // another window's: the main one
+    std::vector<Shell *>     _others;         // the main one's: the other windows' shells
+    DraftStash               _drafts;
 
     Sidebar               *_sidebar  = nullptr;
     Composer              *_composer = nullptr;
@@ -630,6 +675,8 @@ private:
     std::vector<Workspace> _workspaces;
     std::string            _activeKey;
     bool                   _haveWorkspaces = false; // setWorkspaces was called
+    bool                   _primary        = true;  // the main window's (see primary())
+    uint64_t               _focusedAt      = 0;     // when this window was last focused (focusedAt)
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
     bool                   _signedIn = true;
 
@@ -720,23 +767,28 @@ private:
     plat::TimerId                            _attentionTimer = 0;
     ui::Popup                               *_forward        = nullptr; // the open forward dialog
 
-    settings::SettingsDialog   *_settingsDlg = nullptr;
-    std::unique_ptr<ui::Window> _settingsWin;          // settingsInWindow: the dialog's own
-    plat::TimerId               _settingsWinTimer = 0; // drops it after the dialog closed
-    void                     openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
+    settings::SettingsDialog *_settingsDlg = nullptr;
+    OwnWindow                 _settingsWin{_ctx.app}; // settingsInWindow: the dialog's own
+    // (Multi-window) the app-wide notices' window (an update ready, failed):
+    // one for the app, the main window's shell owns it.
+    AlertWindow               _alert{_ctx.app};
+    // The window in use while it is on screen (not in the tray, not
+    // minimised): what the app's own windows open over.
+    std::optional<plat::Rect> inUseRect();
+    void                      openSettingsWindow(settings::SettingsDialog *dlg); // settingsInWindow
     // Settings covers the main window (in it, not in a window of its own).
-    bool                     settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
-    void                     rebuildMessageViews(); // the rows bake settings and text sizes in
-    float                    textScale() const;     // as ui::font applies it
-    void                     styleChanged();        // theme or text size: the window's style walk
-    float                    _builtTextScale = 1;
-    plat::TimerId            _textScaleTimer = 0;
+    bool                      settingsOverWindow() const { return _settingsDlg && !_settingsWin; }
+    void                      rebuildMessageViews(); // the rows bake settings and text sizes in
+    float                     textScale() const;     // as ui::font applies it
+    void                      styleChanged();        // theme or text size: the window's style walk
+    float                     _builtTextScale = 1;
+    plat::TimerId             _textScaleTimer = 0;
     // What the message views were built with (a change rebuilds them).
-    bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
-    std::string              _builtLanguage; // the date language the rows were built in
-    bool                     _builtEmoji = true, _builtLarge = false;
-    std::string              _trayImagePath; // the custom tray picture, decoded
-    std::vector<std::string> _quickShown;    // the one-click reactions last shown
+    bool                      _builtPreviews = true, _built24h = false, _builtAnimate = true;
+    std::string               _builtLanguage; // the date language the rows were built in
+    bool                      _builtEmoji = true, _builtLarge = false;
+    std::string               _trayImagePath; // the custom tray picture, decoded
+    std::vector<std::string>  _quickShown;    // the one-click reactions last shown
     std::shared_ptr<const gfx::Bitmap> _trayImage;
     // While it decodes off the UI thread the tray keeps what it shows; the
     // last state asked for is drawn once the picture is in.
@@ -775,7 +827,6 @@ private:
     plat::TimerId _saveTimer    = 0; // saveSettingsSoon's
 #ifdef MSGA_SELF_UPDATE
     plat::TimerId    _updateTimer    = 0;
-    UpdateBar       *_updateBar      = nullptr;
     update::Updater *_updater        = nullptr;
     int              _updateListener = 0;
 #endif
