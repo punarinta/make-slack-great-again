@@ -178,7 +178,8 @@ private:
 class AttachAnswer : public AttachSession {
 public:
     enum class Outcome : uint8_t {
-        Done,     // number 0: the question is passed on; else answered, the question went
+        Done,     // number 0: the question is passed on; else answered, the question
+                  // went — or asks on (its next step, passed on: "Copy this session…?")
         NotReady, // nothing answered: no such question on screen, or `attach` failed
         Failed,   // Enter was pressed but the question stayed
     };
@@ -218,7 +219,9 @@ private:
     int                               _stepsLeft = 0;
     std::string                       _key; // ↓ or ↑
     Phase                             _phase = Phase::Reading;
-    std::optional<PermissionQuestion> _seen; // the last look's, to see it twice alike
+    std::optional<PermissionQuestion> _seen;         // the last look's, to see it twice alike
+    std::optional<PermissionQuestion> _asked;        // the one answered (from Moving on)
+    bool                              _next = false; // it asked on: _seen is its next step
 };
 
 // Whether the permission question on screen is the one a background job's

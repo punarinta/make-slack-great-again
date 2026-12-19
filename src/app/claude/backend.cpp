@@ -54,6 +54,10 @@ bool awaitsApproval(const SessionInfo &s) {
     return s.kind == SessionInfo::Kind::Background && s.awaitsApproval && s.running;
 }
 
+bool isAccountQuestion(std::string_view needs) {
+    return str::startsWith(needs, "approve an account");
+}
+
 bool needsLogin(const SessionInfo &s) {
     return str::startsWith(s.needs, "login required");
 }
@@ -1397,25 +1401,39 @@ Message Backend::waitingMessage(const Tracked &t, Ts ts) {
     const bool    inTerminal = terminalWaits(t);
     const UserRef assistant  = roleUser(roleOf(t));
     Message       m;
-    m.ts                         = ts;
-    m.user                       = assistant;
-    const std::string_view needs = str::startsWith(t.info.needs, "approve ")
-                                       ? std::string_view(t.info.needs).substr(8)
-                                       : std::string_view(t.info.needs);
-    m.text = inTerminal ? std::string(tr("Waiting for you in the terminal."))
-                        : i18n::arg(tr("Waiting for your approval: %1"), escapeMrkdwn(needs));
+    m.ts                           = ts;
+    m.user                         = assistant;
+    const bool             read    = t.approvalNeeds == t.info.needs && !t.approvalOptions.empty();
+    const bool             account = !inTerminal && isAccountQuestion(t.info.needs);
+    const std::string_view needs   = str::startsWith(t.info.needs, "approve ")
+                                         ? std::string_view(t.info.needs).substr(8)
+                                         : std::string_view(t.info.needs);
+    if (inTerminal)
+        m.text = tr("Waiting for you in the terminal.");
+    else if (account && read && !t.approvalText.empty())
+        m.text = escapeMrkdwn(t.approvalText); // "This session belongs to another account …"
+    else if (account)
+        m.text = tr("This session belongs to another account. Waiting for you to choose one.");
+    else
+        m.text = i18n::arg(tr("Waiting for your approval: %1"), escapeMrkdwn(needs));
     if (!inTerminal) {
         // Its options, once read off the screen (readApproval), as
         // buttons; until then a note that msga is still at it — never a
         // terminal.
-        const bool read = t.approvalNeeds == t.info.needs && !t.approvalOptions.empty();
         if (read) {
             for (const auto &o : t.approvalOptions) {
+                // The account question's ways out that need a terminal:
+                // quitting it, or signing in anew there.
+                if (account && (str::startsWith(o.label, "Exit Claude Code") ||
+                                str::startsWith(o.label, "Change login")))
+                    continue;
                 model::Button b;
                 b.id    = "option:" + str::number(int64_t(o.number));
                 b.label = o.label;
-                // Read off the screen in English; through the hook, in msga's language.
-                if (str::startsWith(o.label, "Yes") || str::startsWith(o.label, tr("Yes")))
+                // Read off the screen in English; through the hook, in msga's
+                // language. The account question's ways on are its "Yes".
+                if ((account && !str::startsWith(o.label, "Go Back")) ||
+                    str::startsWith(o.label, "Yes") || str::startsWith(o.label, tr("Yes")))
                     b.style = model::Button::Style::Primary;
                 else if (str::startsWith(o.label, "No") || str::startsWith(o.label, tr("No")))
                     b.style = model::Button::Style::Danger;

@@ -91,13 +91,15 @@ bool readyForInput(const VtScreen &screen);
 //      3. No
 //
 // The options are the numbered rows, "❯" marking the one Enter would pick.
+// A list without numbers over "enter to confirm" (the account question)
+// counts as well: its options numbered by place, its text one line per row.
 struct PermissionQuestion {
     struct Option {
         int         number = 0;
         std::string label;
     };
-    std::string         text;         // the rows above the options, joined by spaces
-    std::vector<Option> options;      // numbered 1, 2, 3… in order
+    std::string         text;         // the rows above the options, joined by spaces (or lines)
+    std::vector<Option> options;      // numbered 1, 2, 3… in order (or by place)
     int                 selected = 0; // the number "❯" is on
 };
 std::optional<PermissionQuestion> findPermissionQuestion(const VtScreen &screen);

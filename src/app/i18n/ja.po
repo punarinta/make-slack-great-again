@@ -209,6 +209,10 @@ msgid "Waiting for you in the terminal."
 msgstr "ターミナルであなたの対応を待っています。"
 
 #: src/app/claude/backend.cpp
+msgid "This session belongs to another account. Waiting for you to choose one."
+msgstr "このセッションは別のアカウントのものです。どちらを使うか選ぶのを待っています。"
+
+#: src/app/claude/backend.cpp
 msgid "Waiting for your approval: %1"
 msgstr "あなたの承認待ち: %1"
 
