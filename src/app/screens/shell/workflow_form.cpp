@@ -1,12 +1,14 @@
 #include "screens/shell/workflow_form.h"
 
-#include "app/mrkdwn/mrkdwn.h"
+#include "app/screens/common/message_text.h"
 #include "app/screens/common/user_search.h"
+#include "app/screens/messages/rich.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
+#include "screens/shell/avatars.h"
 #include "screens/shell/pick_field.h"
 #include "screens/shell/shell_text.h"
 #include "ui/controls.h"
@@ -91,19 +93,37 @@ bool formNeedsSlack(const model::Form &form) {
     return false;
 }
 
+bool formDirty(const model::Form &form, const std::vector<model::FormAnswer> &answers) {
+    static const model::FormAnswer kNone;
+    for (size_t i = 0; i < form.fields.size(); ++i) {
+        const model::FormField  &f = form.fields[i];
+        const model::FormAnswer &a = i < answers.size() ? answers[i] : kNone;
+        if (::shell::answers(f.kind) && a != f.initial)
+            return true;
+    }
+    return false;
+}
+
 namespace {
 
 // ── People and channels ─────────────────────────────────────────────────────
 
 struct Candidate {
-    std::string id, label;
+    std::string id, label, avatar; // avatar: a person's photo path/URL, "" for a channel
 };
 
 // Chips of the people (or conversations) picked, then a search that offers
 // more under it. Single: picking replaces the chip.
 class PickField final : public View {
 public:
-    PickField(screens::Context &ctx, const model::FormField &f) : _ctx(ctx), _field(f) {
+    PickField(screens::Context &ctx, const model::FormField &f)
+        : _ctx(ctx), _field(f), _avatars(ctx.images) {
+        _avatars.setRemote(ctx.remote);
+        // A picture that lands after the dropdown is shown still needs a repaint.
+        _avatars.onLoaded = [this](const std::vector<Avatars::Picture> &) {
+            if (_list)
+                _list->update();
+        };
         style().row().padding(8, 4, 8, 4).spacing(6).items(Align::Center).noShrink();
         style().height(kFormNormalH);
         _chips = add<View>();
@@ -175,12 +195,20 @@ private:
         const model::Store &st = _ctx.store;
         if (const model::UserRef u = st.findUser(id);
             u != model::kNoUser && _field.kind == Kind::People)
-            return std::string(st.user(u).label());
+            return meSuffixed(st, u);
         if (const model::ConvRef c = st.findConversation(id); c != model::kNoConv)
             return st.conversation(c).isDirect() ? st.displayName(c) : "#" + st.displayName(c);
         if (const model::UserRef u = st.findUser(id); u != model::kNoUser)
-            return std::string(st.user(u).label());
+            return meSuffixed(st, u);
         return id;
+    }
+    // As the official client picks self out in this same list: the label,
+    // "(you)" after it when it's the signed-in user.
+    static std::string meSuffixed(const model::Store &st, model::UserRef u) {
+        std::string label(st.user(u).label());
+        if (u == st.me)
+            label += " " + std::string(tr("(you)"));
+        return label;
     }
     void addId(const std::string &id) {
         if (id.empty() || std::find(_ids.begin(), _ids.end(), id) != _ids.end())
@@ -229,7 +257,7 @@ private:
                     continue;
                 if (taken(x.id))
                     continue;
-                (first ? prefix : inside).push_back({x.id, std::string(x.label())});
+                (first ? prefix : inside).push_back({x.id, meSuffixed(st, u), x.avatar});
             }
         } else {
             auto offer = [&](std::string id, std::string label, std::string key) {
@@ -257,15 +285,32 @@ private:
             out.resize(50);
         if (out.empty())
             return;
-        std::vector<std::string> labels;
+        std::vector<std::string>      labels;
+        std::vector<Avatars::Picture> pics;   // People only: one per row, "" skipped
+        std::vector<Avatar::Presence> status; // People only: its activity dot
+        const bool                    hasPresence = _ctx.backend().capabilities().presence;
         labels.reserve(out.size());
-        for (const Candidate &c : out)
+        if (_field.kind == Kind::People) {
+            pics.reserve(out.size());
+            status.reserve(out.size());
+        }
+        for (const Candidate &c : out) {
             labels.push_back(c.label);
+            if (_field.kind == Kind::People) {
+                pics.push_back(c.avatar.empty() ? nullptr : _avatars.get(c.avatar, 40));
+                const model::UserRef u = st.findUser(c.id);
+                status.push_back(
+                    Avatar::presenceOf(u == model::kNoUser ? nullptr : &st.user(u), hasPresence)
+                );
+            }
+        }
         _items = std::move(out);
-        auto l = std::make_unique<PickerList>(std::move(labels), [this](size_t i) {
-            if (i < _items.size())
-                pick(Candidate(_items[i])); // closes this list
-        });
+        auto l = std::make_unique<PickerList>(
+            std::move(labels), std::move(pics), std::move(status), [this](size_t i) {
+                if (i < _items.size())
+                    pick(Candidate(_items[i])); // closes this list
+            }
+        );
         l->setWidth(width());
         l->setAnchor(windowRect(), Popup::Place::Below);
         _list = l.get();
@@ -279,6 +324,7 @@ private:
     PickerList              *_list  = nullptr;
     std::vector<Candidate>   _items; // the list's rows
     std::vector<std::string> _ids;
+    Avatars                  _avatars; // the dropdown's photos (People only)
     std::shared_ptr<int>     _alive = std::make_shared<int>(0);
 };
 
@@ -305,10 +351,12 @@ std::string twoDigits(int n) {
 class FormDialog final : public Dialog {
 public:
     FormDialog(screens::Context &ctx, model::Form form, prim::Fn<void(bool)> done)
-        : Dialog(form.title.empty() ? std::string(tr("Workflow")) : form.title), _ctx(ctx),
-          _backend(&ctx.backend()), _form(std::move(form)), _done(std::move(done)) {
+        : Dialog(
+              form.title.empty() ? std::string(tr("Workflow"))
+                                 : screens::plainText(ctx.store(), form.title)
+          ),
+          _ctx(ctx), _backend(&ctx.backend()), _form(std::move(form)), _done(std::move(done)) {
         const text::Style bold  = pxFont(15, text::Weight::Bold, themed(C::FormText));
-        const text::Style plain = pxFont(15, text::Weight::Regular, themed(C::FormText));
         const text::Style muted = pxFont(13, text::Weight::Regular, themed(C::FormTextMuted));
         const text::Style error = pxFont(13, text::Weight::Regular, themed(C::FormError));
 
@@ -327,18 +375,19 @@ public:
             auto                   *col = content()->add<View>();
             col->style().spacing(6);
             if (f.kind == Kind::Note) {
-                styledLabel(col, mrkdwn::parse(f.label).text, plain);
+                // A Note is Block Kit mrkdwn (quote bars, lists), not plain text.
+                screens::buildBody(_ctx, col, f.label, {.color = C::FormText}, col);
                 continue;
             }
             // "Label (optional)".
             auto *head = col->add<View>();
             head->style().row().spacing(4).items(Align::Center);
-            styledLabel(head, f.label, bold);
+            styledLabel(head, screens::plainText(_ctx.store(), f.label), bold);
             if (f.optional)
                 styledLabel(head, tr("(optional)"), muted);
             build(col, f, fv);
             if (!f.hint.empty())
-                styledLabel(col, f.hint, muted);
+                styledLabel(col, screens::plainText(_ctx.store(), f.hint), muted);
             fv.error = col->add<Label>(std::string(), Font::Small, C::FormError);
             fv.error->setVisible(false);
             watch(fv);
@@ -380,6 +429,26 @@ public:
             if (f.focus)
                 return f.focus;
         return nullptr;
+    }
+
+    // Escape, the backdrop or Close: as the official client does, a form
+    // with an answer typed in asks first (Cancel stays open).
+    void reject() override {
+        Window *w = window();
+        if (!w || !formDirty(_form, collect())) {
+            Dialog::reject();
+            return;
+        }
+        auto d = Dialog::confirm(
+            tr("Are you sure you want to leave?"),
+            tr("It looks like you're still working on this. You may lose the info you've "
+               "entered so far if you leave now."),
+            tr("Leave"),
+            Button::Kind::Danger,
+            themed(C::TextMuted)
+        );
+        d->onAccepted = [this] { Dialog::reject(); };
+        w->showPopup(std::move(d));
     }
 
 private:
@@ -431,11 +500,26 @@ private:
         }
     }
 
+    // Checkboxes, Options and Select proper (multi): one box per option, the
+    // initially-chosen ones ticked.
+    void buildCheckboxes(View *col, const model::FormField &f, Field &fv) {
+        for (size_t k = 0; k < f.options.size(); ++k) {
+            const bool on =
+                std::find(f.initial.chosen.begin(), f.initial.chosen.end(), uint32_t(k)) !=
+                f.initial.chosen.end();
+            auto *b = col->add<CheckBox>(screens::plainText(_ctx.store(), f.options[k].text), on);
+            b->style().alignSelf(Align::Start);
+            fv.boxes.push_back(b);
+        }
+    }
+
     void build(View *col, const model::FormField &f, Field &fv) {
         switch (f.kind) {
         case Kind::Text:
         case Kind::Number:
-            fv.text = col->add<TextField>(f.placeholder, TextField::Size::Normal);
+            fv.text = col->add<TextField>(
+                screens::plainText(_ctx.store(), f.placeholder), TextField::Size::Normal
+            );
             if (f.maxLength > 0)
                 fv.text->setMaxLength(f.maxLength);
             fv.text->setText(f.initial.text);
@@ -443,7 +527,7 @@ private:
             fv.focus          = &fv.text->edit();
             break;
         case Kind::Paragraph:
-            fv.text = col->add<TextField>(f.placeholder, true);
+            fv.text = col->add<TextField>(screens::plainText(_ctx.store(), f.placeholder), true);
             fv.text->style().height(96);
             if (f.maxLength > 0)
                 fv.text->setMaxLength(f.maxLength);
@@ -456,32 +540,19 @@ private:
             fv.focus = &fv.pick->edit();
             break;
         case Kind::Checkboxes:
-            for (size_t k = 0; k < f.options.size(); ++k) {
-                const bool on =
-                    std::find(f.initial.chosen.begin(), f.initial.chosen.end(), uint32_t(k)) !=
-                    f.initial.chosen.end();
-                auto *b = col->add<CheckBox>(f.options[k].text, on);
-                b->style().alignSelf(Align::Start);
-                fv.boxes.push_back(b);
-            }
+            buildCheckboxes(col, f, fv);
             break;
         case Kind::Select:
             if (f.multi) { // several of a list: check boxes too
-                for (size_t k = 0; k < f.options.size(); ++k) {
-                    const bool on =
-                        std::find(f.initial.chosen.begin(), f.initial.chosen.end(), uint32_t(k)) !=
-                        f.initial.chosen.end();
-                    auto *b = col->add<CheckBox>(f.options[k].text, on);
-                    b->style().alignSelf(Align::Start);
-                    fv.boxes.push_back(b);
-                }
+                buildCheckboxes(col, f, fv);
             } else {
                 // The first entry is "nothing chosen".
-                std::vector<std::string> names{
+                std::vector<std::string> names{screens::plainText(
+                    _ctx.store(),
                     f.placeholder.empty() ? std::string(tr("Choose an option")) : f.placeholder
-                };
+                )};
                 for (const auto &o : f.options)
-                    names.push_back(o.text);
+                    names.push_back(screens::plainText(_ctx.store(), o.text));
                 const int at = f.initial.chosen.empty() ? 0 : int(f.initial.chosen.front()) + 1;
                 fv.drop      = col->add<Dropdown>(std::move(names), at);
                 fv.drop->style().alignSelf(Align::Start);
@@ -490,7 +561,7 @@ private:
         case Kind::Radio: {
             std::vector<std::string> names;
             for (const auto &o : f.options)
-                names.push_back(o.text);
+                names.push_back(screens::plainText(_ctx.store(), o.text));
             fv.radio = col->add<RadioGroup>(
                 names, f.initial.chosen.empty() ? -1 : int(f.initial.chosen.front())
             );
