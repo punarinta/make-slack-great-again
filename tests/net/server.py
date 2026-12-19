@@ -185,6 +185,8 @@ class Handler(BaseHTTPRequestHandler):
                 'content-type': self.headers.get('Content-Type', ''),
                 'content-length': self.headers.get('Content-Length'),
             }), ctype='application/json')
+        elif path == '/count':  # an upload: only how many bytes came
+            self.send_body(str(len(body)))
         elif path == '/post-redirect':
             self.redirect('/headers', status=302)
         elif path == '/post-307':  # the body must be sent again

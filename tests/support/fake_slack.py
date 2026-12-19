@@ -13,7 +13,9 @@ it. Nothing here ever reaches the real Slack.
                             conversations.history / .replies serve, with a
                             post's metadata under include_all_metadata=true)
     POST /upload/<file_id>  the pre-signed upload URL files.getUploadURLExternal
-                            hands out
+                            hands out; scripted as method "upload": "__status"
+                            refuses the bytes, "__delay" holds the answer,
+                            "__len" picks the body of that size
     POST /_ctl/script       {"method": m, "responses": [answer, ...]} queues
                             answers; an answer is a JSON object sent as is, or
                             carries "__partial": true (send half a status line,
@@ -438,8 +440,25 @@ class Handler(BaseHTTPRequestHandler):
                                  'ctype': ctype, 'len': len(raw)})
             if method == 'upload':
                 state['log'][-1]['body'] = raw[:256].decode('latin-1')
-                body = ('OK - %d' % len(raw)).encode()
-                self.send_response(200)
+                # A scripted answer: {"__status": 413} refuses the bytes,
+                # {"__delay": s} holds the answer back (the bytes are in);
+                # with "__len" only for a body of that many bytes (uploads
+                # run side by side: their order is not known).
+                queue = state['scripts'].get('upload', [])
+                answer = {}
+                for i, a in enumerate(queue):
+                    if a.get('__len', len(raw)) == len(raw):
+                        answer = queue.pop(i)
+                        break
+                if answer.get('__delay'):
+                    lock.release()
+                    try:
+                        time.sleep(answer['__delay'])
+                    finally:
+                        lock.acquire()
+                status = answer.get('__status', 200)
+                body = ('OK - %d' % len(raw) if status == 200 else 'refused').encode()
+                self.send_response(status)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 return self.wfile.write(body)

@@ -4,6 +4,7 @@
 #include "net/posix/posix.h"
 #include "net/transport.h"
 
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 
@@ -266,13 +267,25 @@ Outcome exchange(
     Response        &resp,
     const Waiter    &w,
     std::string     *error,
-    const Progress  &progress
+    const Progress  &progress,
+    const Progress  &sent
 ) {
     // Small bodies go in the same write as the head (one TCP segment for a
-    // typical form POST); big ones are sent straight from the request.
-    const bool together = req.body.size() <= 16 * 1024;
-    bool       ok       = together ? s.writeAll(str::concat({head, req.body}), w, error)
-                                   : s.writeAll(head, w, error) && s.writeAll(req.body, w, error);
+    // typical form POST); big ones are sent straight from the request, a
+    // slice at a time when someone counts them.
+    const std::string_view out      = req.body;
+    const int64_t          size     = int64_t(out.size());
+    const bool             together = out.size() <= 16 * 1024;
+    bool                   ok =
+        together ? s.writeAll(str::concat({head, out}), w, error) : s.writeAll(head, w, error);
+    const size_t slice = sent ? size_t(64 * 1024) : out.size();
+    for (size_t off = 0; ok && !together && off < out.size(); off += slice) {
+        ok = s.writeAll(out.substr(off, slice), w, error);
+        if (ok && sent)
+            sent(int64_t(std::min(off + slice, out.size())), size);
+    }
+    if (ok && together && sent && size > 0)
+        sent(size, size);
     if (!ok)
         return *error == "timeout" || *error == "cancelled" ? Outcome::Failed : Outcome::Unsent;
 
@@ -419,7 +432,12 @@ long readHead(
 }
 
 void perform(
-    const Url &url, Request &req, Response &resp, const Cancel &cancel, const Progress &progress
+    const Url      &url,
+    Request        &req,
+    Response       &resp,
+    const Cancel   &cancel,
+    const Progress &progress,
+    const Progress &sent
 ) {
     Waiter w;
     w.cancel               = &cancel.flag();
@@ -439,7 +457,7 @@ void perform(
                 break;
         }
         resp                     = Response();
-        const Outcome o          = exchange(*s, head, req, resp, w, &error, progress);
+        const Outcome o          = exchange(*s, head, req, resp, w, &error, progress, sent);
         const bool    idempotent = req.method == "GET" || req.method == "HEAD";
         if (reused && (o == Outcome::Unsent || (o == Outcome::Retry && idempotent)))
             continue;

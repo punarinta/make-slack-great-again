@@ -11,7 +11,7 @@
 //
 // Every wait is a semaphore that whoever ends the wait signals: the
 // completion block, or the request's Cancel (it is that very semaphore), or
-// a WebSocket's abort. Only download progress wakes it in 250 ms slices.
+// a WebSocket's abort. Only progress (either way) wakes it in 250 ms slices.
 // Completion blocks only store into __block storage and signal; the blocks
 // keep that storage alive, so giving up early (cancel → [task cancel])
 // never leaves a block writing into a dead frame.
@@ -472,7 +472,12 @@ void Cancel::set() {
 }
 
 void perform(
-    const Url &url, Request &req, Response &resp, const Cancel &cancel, const Progress &progress
+    const Url      &url,
+    Request        &req,
+    Response       &resp,
+    const Cancel   &cancel,
+    const Progress &progress,
+    const Progress &sent
 ) {
     @autoreleasepool {
         const int64_t        deadline = deadlineAfter(req.timeoutMs);
@@ -486,7 +491,8 @@ void perform(
         // The body moves into the NSData instead of being copied (an upload
         // can be tens of megabytes); it comes back once the server answered
         // (a 307 sends it again). The NSData frees what is left of it.
-        std::string *held = nullptr;
+        std::string  *held = nullptr;
+        const int64_t size = int64_t(req.body.size());
         if (!req.body.empty()) {
             held       = new std::string(std::move(req.body));
             r.HTTPBody = [[NSData alloc] initWithBytesNoCopy:held->data()
@@ -511,9 +517,14 @@ void perform(
         // The task's counters (thread-safe properties) between the waits'
         // slices: the body only arrives whole, in the completion block.
         prim::Fn<void()> tick;
-        if (progress)
-            tick = [task, &progress] {
-                const int64_t got = task.countOfBytesReceived;
+        if (progress || (sent && size > 0))
+            tick = [task, &progress, &sent, size] {
+                if (sent && size > 0) {
+                    const int64_t out = task.countOfBytesSent;
+                    if (out > 0)
+                        sent(std::min(out, size), size);
+                }
+                const int64_t got = progress ? int64_t(task.countOfBytesReceived) : 0;
                 if (got > 0) {
                     const int64_t total = task.countOfBytesExpectedToReceive;
                     progress(got, total > 0 ? total : 0);
@@ -523,6 +534,8 @@ void perform(
         case Wait::Done:
             if (held) // the finished task reads it no more
                 req.body = std::move(*held);
+            if (sent && size > 0 && !error) // a quick one between the slices
+                sent(size, size);
             break;
         case Wait::Cancelled:
             [task cancel];

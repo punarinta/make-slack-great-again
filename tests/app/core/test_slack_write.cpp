@@ -3,6 +3,7 @@
 // reconcile that must never post twice, uploads, search mapping. Nothing
 // here talks to the real Slack: MSGA_SLACK_API_BASE points every call at
 // the fake before the first one is made.
+#include "app/model/jobs.h"
 #include "app/slack/slack_backend.h"
 #include "support/fake_slack_server.h"
 #include "base/file.h"
@@ -112,6 +113,14 @@ struct Env {
     const model::Message *last(ConvRef c) const {
         const auto &ms = store.conversation(c).messages;
         return ms.empty() ? nullptr : &ms.back();
+    }
+    // The newest upload job in `c` (Store::jobs), or null.
+    const model::BackgroundJob *upload(ConvRef c) const {
+        const auto &js = store.jobs(c);
+        for (auto it = js.rbegin(); it != js.rend(); ++it)
+            if (it->upload)
+                return &*it;
+        return nullptr;
     }
 };
 
@@ -530,10 +539,20 @@ TEST("slack write: an upload goes URL, bytes, complete, then replaces the pendin
     const model::Message *p = e.last(e.general);
     REQUIRE(p && p->pending && p->files().size() == 1);
     CHECK_STR(p->files()[0].name, "upload-test.txt");
-    const Ts local = p->ts;
+    const Ts                    local = p->ts;
+    // Its job, in the header and the footer, at once.
+    const model::BackgroundJob *job   = e.upload(e.general);
+    REQUIRE(job);
+    CHECK_STR(job->name, "upload-test.txt");
+    CHECK(job->state == model::BackgroundJob::State::Running);
+    CHECK(model::jobs().count() == 1);
     REQUIRE(pumpUntil([&] { return r.called; }));
     CHECK(r.ok);
     REQUIRE(pumpUntil([&] { return !e.store.findMessage(e.general, local); }));
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Done);
+    CHECK(model::jobs().count() == 0);
     Log log;
     CHECK_STR(
         log.order(),
@@ -560,7 +579,87 @@ TEST("slack write: an upload goes URL, bytes, complete, then replaces the pendin
     REQUIRE(pumpUntil([&] { return bad.called; }));
     CHECK(!bad.ok);
     REQUIRE(errors.size() == 1);
-    CHECK_STR(errors[0], "Upload failed: not_in_channel");
+    CHECK_STR(errors[0], "Upload failed: You're not a member of this channel.");
+    // Its job stays, failed, saying why.
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Failed);
+    CHECK_STR(job->error, "You're not a member of this channel.");
+    CHECK(model::jobs().count() == 0);
+}
+
+TEST("slack write: an upload's job fills its bar and says which files weren't sent") {
+    if (!haveServer())
+        return;
+    Env               e;
+    const std::string a = file::join(base::env("HOME"), "a.txt");
+    const std::string b = file::join(base::env("HOME"), "b.txt");
+    REQUIRE(file::writeAtomic(a, std::string(200 * 1024, 'a')));
+    REQUIRE(file::writeAtomic(b, "small"));
+    std::vector<std::string> errors;
+    e.be->onError = [&](const std::string &msg) { errors.push_back(msg); };
+    script("upload", R"([{"__len": 5, "__status": 413}])"); // a goes up, b is refused
+    std::vector<float> bar;
+    const auto         watch = e.store.observe(model::Store::kAnyConv, [&](const model::Change &c) {
+        if (c.kind == model::ChangeKind::Jobs)
+            if (const model::BackgroundJob *j = e.upload(e.general); j && j->progress >= 0)
+                bar.push_back(j->progress);
+    });
+    Result             r;
+    e.be->sendWithFiles(e.general, "two", 0, {a, b}, r.cb());
+    const model::BackgroundJob *job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK_STR(job->name, "2 files");
+    CHECK_STR(job->command, "a.txt, b.txt");
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    e.store.unobserve(watch);
+    CHECK(r.ok); // a was shared
+    const std::string shared(Log().get("files.completeUploadExternal")["form"]["files"].str());
+    CHECK(shared.find("\"title\":\"a.txt\"") != std::string::npos);
+    CHECK(shared.find("b.txt") == std::string::npos);
+    REQUIRE(!bar.empty());
+    bool rising = true;
+    for (size_t i = 1; i < bar.size(); ++i)
+        rising = rising && bar[i] >= bar[i - 1];
+    CHECK(rising);
+    CHECK(bar.back() > 0.99f);
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Failed);
+    CHECK_STR(job->error, "Some files weren't sent: b.txt: the file is too large");
+    REQUIRE(errors.size() == 1);
+    CHECK_STR(errors[0], job->error);
+}
+
+TEST("slack write: Stop on an upload's job stops its bytes, and nothing is shared") {
+    if (!haveServer())
+        return;
+    Env               e;
+    const std::string path = file::join(base::env("HOME"), "slow.txt");
+    REQUIRE(file::writeAtomic(path, "slow bytes"));
+    script("upload", R"([{"__delay": 2}])");
+    Result r;
+    e.be->sendWithFiles(e.general, "wait", 0, {path}, r.cb());
+    const model::Message *p = e.last(e.general);
+    REQUIRE(p && p->pending);
+    const Ts                    local = p->ts;
+    const model::BackgroundJob *job   = e.upload(e.general);
+    REQUIRE(job);
+    const std::string id = job->id;
+    CHECK(e.be->canStopJob(e.general, id));
+    CHECK_FALSE(e.be->canStopJob(e.general, "upload:999"));
+    REQUIRE(pumpUntil([&] { return Log().count("upload") == 1; })); // the bytes are going
+    e.be->stopJob(e.general, id);
+    CHECK(r.called);
+    CHECK(!r.ok);
+    CHECK(!e.store.findMessage(e.general, local));
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Stopped);
+    CHECK_FALSE(e.be->canStopJob(e.general, id));
+    CHECK(model::jobs().count() == 0);
+    pumpFor(2500); // the held answer would have come by now
+    CHECK(Log().count("files.completeUploadExternal") == 0);
 }
 
 TEST("slack write: a forwarded file is downloaded with the workspace's auth, then uploaded") {

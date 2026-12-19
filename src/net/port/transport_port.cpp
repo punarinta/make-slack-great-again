@@ -117,8 +117,14 @@ void Cancel::set() {
         port_cancel_set(c);
 }
 
+// The port contract sends the body whole: `sent` is never called.
 void perform(
-    const Url &url, Request &req, Response &resp, const Cancel &cancel, const Progress &progress
+    const Url      &url,
+    Request        &req,
+    Response       &resp,
+    const Cancel   &cancel,
+    const Progress &progress,
+    const Progress & /*sent*/
 ) {
     const std::string              target  = url.str();
     const std::vector<port_header> headers = portHeaders(req.headers);

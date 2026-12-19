@@ -791,3 +791,47 @@ TEST("header: an agent's background jobs show beside the name") {
     CHECK(jobs->visible());
     CHECK(jobs->spinning());
 }
+
+TEST("header: a failed upload says why, and others' messages don't dismiss it") {
+    using Job = model::BackgroundJob;
+    Harness h;
+    auto   *jobs = h.sh->header().jobs();
+    REQUIRE(jobs != nullptr);
+    Job up       = testJob("upload:1", "2 files", -1, Job::State::Failed);
+    up.upload    = true;
+    up.command   = "a.txt, b.txt";
+    up.error     = "Some files weren't sent: b.txt: the file is too large";
+    up.line      = up.error;
+    up.ratio     = {};
+    Job agent    = testJob("bad", "ctest", -1, Job::State::Failed);
+    agent.report = false;
+    h.store.setJobs(h.dm, {up, agent});
+    pump();
+    REQUIRE(jobs->visible());
+    CHECK_STR(
+        jobs->jobTooltip(up, base::nowMicros() / 1000),
+        "2 files \xC2\xB7 failed: Some files weren't sent: b.txt: the file is too large"
+    );
+    // Someone else posts: the agent's failure is explained, the upload's isn't.
+    Message m;
+    m.ts   = base::nowMicros() + 1000;
+    m.user = h.store.findUser("U0MIRA");
+    m.text = "hi";
+    h.store.addMessage(h.dm, std::move(m));
+    pump();
+    REQUIRE(h.store.jobs(h.dm).size() == 1);
+    CHECK_STR(h.store.jobs(h.dm)[0].id, "upload:1");
+    // The popover: its row says "failed", its files and why.
+    jobs->openPopover();
+    pump();
+    REQUIRE(jobs->popover() != nullptr);
+    ui::Popup *pop = h.win->topPopup();
+    REQUIRE(pop != nullptr);
+    CHECK(labelled(pop, "failed") != nullptr);
+    CHECK(labelled(pop, "a.txt, b.txt") != nullptr);
+    CHECK(labelled(pop, up.error) != nullptr);
+    CHECK(labelled(pop, "Stop") == nullptr); // nothing to stop once it ended
+    h.win->closeAllPopups();
+    pump();
+    CHECK(h.store.jobs(h.dm).empty()); // seen
+}

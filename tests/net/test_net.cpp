@@ -665,6 +665,51 @@ TEST("http: download progress — throttled, in order, never after done") {
     CHECK(!late);
 }
 
+TEST("http: upload progress — throttled, in order, ends at the body's size") {
+    NEED_SERVER();
+    const int64_t n = 3 * 1000 * 1000;
+    struct Tick {
+        int64_t sent, total;
+    };
+    std::vector<Tick> ticks;
+    bool              done = false, late = false, down = false;
+    net::Client       c(app());
+    net::Request      req;
+    req.method         = "POST";
+    req.url            = srv.base + "/count";
+    req.body           = std::string(size_t(n), 'x');
+    req.onSendProgress = [&](int64_t sent, int64_t total) {
+        late = late || done;
+        ticks.push_back({sent, total});
+    };
+    req.onProgress = [&](int64_t, int64_t) { down = true; }; // the answer: its own hook
+    net::Response out;
+    c.send(std::move(req), [&](net::Response r) {
+        out  = std::move(r);
+        done = true;
+    });
+    REQUIRE(pumpUntil([&] { return done; }, 40000));
+    pumpFor(50);
+    CHECK_STR(out.error, "");
+    CHECK_STR(out.body, std::to_string(n));
+    CHECK(!late);
+    CHECK(down);
+#ifdef MSGA_PORT // the port contract sends the body whole: never counted
+    CHECK(ticks.empty());
+#else
+    REQUIRE(!ticks.empty());
+    CHECK(ticks.size() <= 110); // about once a percent
+    bool ordered = true, sized = true;
+    for (size_t i = 0; i < ticks.size(); ++i) {
+        ordered = ordered && (i == 0 || ticks[i].sent > ticks[i - 1].sent);
+        sized   = sized && ticks[i].total == n;
+    }
+    CHECK(ordered);
+    CHECK(sized);
+    CHECK(ticks.back().sent == n);
+#endif
+}
+
 TEST("http: a handler hears a 2xx body as it comes, on the worker; other answers fill body") {
     NEED_SERVER();
     struct Collect final : net::Handler {
