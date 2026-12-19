@@ -2746,7 +2746,7 @@ uint64_t SlackBackend::commandsRevision(ConvRef) {
 }
 
 model::Backend::LocalResult SlackBackend::runLocalCommand(
-    ConvRef conv, Ts thread, const std::string &name, const std::string &args
+    ConvRef conv, Ts thread, const std::string &name, const std::string &args, FormDone formDone
 ) {
     LocalResult       r;
     const std::string cmd    = str::asciiLower(name);
@@ -2790,6 +2790,8 @@ model::Backend::LocalResult SlackBackend::runLocalCommand(
         }
         if (target == model::kNoUser) {
             r.error = i18n::arg(i18n::tr("No such user: %1"), who);
+            if (formDone)
+                formDone({}, {});
             return r;
         }
         openDm(target, [this, rest](ConvRef dm) {
@@ -2831,6 +2833,8 @@ model::Backend::LocalResult SlackBackend::runLocalCommand(
             r.error = i18n::tr(
                 "Usage: /dnd [duration, e.g. 30m or 2h] \xE2\x80\x94 or /dnd off to resume"
             );
+            if (formDone)
+                formDone({}, {});
             return r;
         }
         setDndSnooze(minutes, [failed](bool ok, const std::string &err) {
@@ -2840,23 +2844,11 @@ model::Backend::LocalResult SlackBackend::runLocalCommand(
                 ));
         });
     } else {
-        // A workspace or app command: chat.command, never retried (a repeat
-        // would run it twice).
-        std::string form;
-        addParam(form, "channel", convId(conv));
-        addParam(form, "command", "/" + cmd);
-        if (!args.empty())
-            addParam(form, "text", args);
-        // In a thread, as the official client sends it: the app answers there.
-        if (thread)
-            addParam(form, "thread_ts", model::formatTs(thread));
-        api("chat.command",
-            std::move(form),
-            [failed, cmd](const json::Document &, const std::string &err) {
-                if (!err.empty() && err != "cancelled")
-                    failed(i18n::arg(i18n::tr("Command /%1 failed: %2"), cmd, err));
-            });
+        runServiceCommand(conv, thread, cmd, args, std::move(formDone));
+        return r;
     }
+    if (formDone)
+        formDone({}, {});
     return r;
 }
 

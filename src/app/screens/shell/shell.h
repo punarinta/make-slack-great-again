@@ -598,6 +598,15 @@ private:
     void runCommand(
         model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
     );
+    // A workflow's or a service command's async answer, shared since both
+    // can open a modal the same way: the error banner (its "no_connection"
+    // mapped to noConnection, anything else formatted via otherFmt's "%1"),
+    // or the form (closed at once if another workspace is current by the
+    // time it arrives).
+    void showFormAnswer(
+        model::Backend *be, model::Form form, std::string error, const std::string &noConnection,
+        const std::string &otherFmt
+    );
     void                        wireAgentUi();
     // Agent thread links (shell_links.cpp).
     screens::Context::AgentLink agentLink(model::ConvRef conv, const model::Message &m) const;

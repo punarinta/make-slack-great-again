@@ -3782,6 +3782,14 @@ msgid "Log in to workspace"
 msgstr "ワークスペースにログイン"
 
 #: src/app/screens/shell/shell.cpp
+msgid "The command couldn't open its form: Slack didn't answer. Try again."
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
+msgid "The command couldn't open its form (%1)."
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
 
@@ -5045,10 +5053,6 @@ msgstr "使い方: /dnd [時間。例: 30m、2h] — 解除は /dnd off"
 msgid "Could not update notifications: %1"
 msgstr "通知設定を更新できませんでした: %1"
 
-#: src/app/slack/slack_actions.cpp
-msgid "Command /%1 failed: %2"
-msgstr "コマンド /%1 が失敗しました: %2"
-
 #: src/app/slack/slack_backend.cpp
 msgid "Slack is rate-limiting requests (%1) — retrying in %n second."
 msgid_plural "Slack is rate-limiting requests (%1) — retrying in %n seconds."
@@ -5061,6 +5065,10 @@ msgstr "サイドバーのセクションを変更できませんでした: %1"
 #: src/app/slack/slack_json.cpp
 msgid "(A %1 block msga can't show yet)"
 msgstr "（msgaではまだ表示できない%1ブロック）"
+
+#: src/app/slack/slack_workflows.cpp
+msgid "Command /%1 failed: %2"
+msgstr "コマンド /%1 が失敗しました: %2"
 
 #: src/app/update/updater.cpp
 msgid "Cannot write update to %1"
