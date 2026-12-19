@@ -60,6 +60,10 @@ std::string loginName();
 // question as needs) is answered by message. A worker that has exited took
 // its prompt with it: a message resumes the session.
 bool        awaitsApproval(const SessionInfo &s);
+// The approval is the account question: the session began on another
+// account than the one signed in now (needs "approve an account · open this
+// session", 2.1.352). It is no tool's, and comes through no hook.
+bool        isAccountQuestion(std::string_view needs);
 // A background session whose turn failed for want of a login reads "blocked"
 // + "login required — run /login" (verified 2.1.283): not a question for the user.
 bool        needsLogin(const SessionInfo &s);
@@ -244,9 +248,11 @@ struct Backend::Tracked {
     // dropped by its done, so a live handle means "typing now".
     std::weak_ptr<HostTask> typing;
     // The permission question it waits on (awaitsApproval), as read off its
-    // screen: the `needs` it was read for, and the options it offers.
+    // screen: the `needs` it was read for, the options it offers, and its
+    // text (kept for the account question: isAccountQuestion).
     std::string             approvalNeeds;
     std::vector<PermissionQuestion::Option> approvalOptions;
+    std::string                             approvalText;
     int                                     approvalReads       = 0;
     int64_t                                 approvalReadAfterMs = 0; // next try, after a failed one
     bool                                    approvalAnswered    = false;

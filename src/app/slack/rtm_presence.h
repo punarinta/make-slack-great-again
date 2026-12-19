@@ -8,9 +8,10 @@
 // rtm.connect works for a session token (not a granular OAuth one), and the
 // wss URL it returns carries no auth: the handshake MUST send the `d` cookie,
 // or Slack answers {"type":"error",…invalid_auth} and drops the socket ~5 s
-// later. Frames on the socket (every conversation's events) are ignored —
-// delivery stays with the polling; only hello, pong, error and presence_change
-// are read.
+// later. Frames on the socket (every conversation's events) are not applied —
+// delivery stays with the polling, which a message frame only brings
+// forward (onMessage); hello, pong, error and presence_change are read
+// for themselves.
 //
 // Presence of people users.getPresence won't answer for (Slack Connect: it
 // says user_not_found) comes only over a socket: `presence_sub` with the full
@@ -34,6 +35,7 @@
 #include "prim/fn.h"
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plat {
@@ -83,6 +85,13 @@ public:
     // A view_opened frame (a form a workflow or app opened) or a
     // workflow_execution_outcome_changed one (how a run stands), whole.
     prim::Fn<void(const json::Value &frame)>         onWorkflow;
+    // A user_change or user_status_changed frame, whole: a profile or
+    // status edited anywhere (the only push a session workspace gets for it).
+    prim::Fn<void(const json::Value &frame)>         onUser;
+    // A message event arrived on this channel id: not applied here — the
+    // backend polls the conversation at once instead of waiting for the
+    // next tick (delivery stays with the polling).
+    prim::Fn<void(std::string_view channel)>         onMessage;
 
     // ── Test seams ──────────────────────────────────────────────────────────
     struct Timing {

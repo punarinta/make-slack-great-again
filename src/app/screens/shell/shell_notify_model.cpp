@@ -23,4 +23,23 @@ bool shouldNotifyHuddleStart(
     return c.isDirect() || level == model::NotifyLevel::All;
 }
 
+bool isAlertCoveredByRead(model::Ts entryTs, model::Ts upTo) {
+    return entryTs <= upTo;
+}
+
+bool shouldSuppressRepeatAlert(
+    bool      hasEntry,
+    model::Ts entryTs,
+    int64_t   entryAt,
+    int64_t   nowSecs,
+    model::Ts conversationLastRead,
+    bool      isThread
+) {
+    if (!hasEntry)
+        return false; // no claim yet
+    const bool read  = !isThread && isAlertCoveredByRead(entryTs, conversationLastRead);
+    const bool stale = nowSecs - entryAt >= kNotifyOnceExpirySecs;
+    return !read && !stale;
+}
+
 } // namespace shell

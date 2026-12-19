@@ -203,14 +203,6 @@ void VoiceStrip::paint(gfx::Painter &p) {
 
 namespace {
 
-// Rows that are people talking (a bot's post, a broadcast reply) as opposed
-// to "joined the channel" style system rows.
-bool isConversational(const model::Message &m) {
-    const std::string &s = m.subtype();
-    return s.empty() || s == "bot_message" || s == "thread_broadcast" || s == "me_message" ||
-           s == "file_share";
-}
-
 void addUnique(std::vector<std::string> &v, const std::string &s, size_t cap = SIZE_MAX) {
     if (!s.empty() && v.size() < cap && std::find(v.begin(), v.end(), s) == v.end())
         v.push_back(s);
@@ -237,7 +229,7 @@ buildVoiceContext(const model::Store &st, model::ConvRef conv, model::Ts thread,
         for (auto it = list->rbegin(); it != list->rend() && int(lines.size()) < maxMessages;
              ++it) {
             const model::Message &m = *it;
-            if (m.pending || !isConversational(m))
+            if (m.pending || !screens::isConversational(m))
                 continue;
             std::string text(str::trim(screens::plainText(st, m.text)));
             if (text.empty())

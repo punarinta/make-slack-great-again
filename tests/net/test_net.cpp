@@ -73,7 +73,7 @@ __attribute__((constructor(102))) static void peosNetTestUrl() {
     // SSL_CERT_FILE is what the port's test build trusts besides the
     // system's roots (personal-os LIBNETWORK.md 2).
     char line[3][160] = {};
-    if (FILE *f = std::fopen("/apps/msganet/tls-test", "r")) {
+    if (FILE *f = std::fopen("/apps/peos-research/msganet/tls-test", "r")) {
         for (auto &l : line)
             if (std::fgets(l, sizeof l, f))
                 l[std::strcspn(l, "\r\n")] = 0;
@@ -83,7 +83,7 @@ __attribute__((constructor(102))) static void peosNetTestUrl() {
         port_env_set("NET_TEST_TLS_URL", line[0]);
         port_env_set("NET_TEST_TLS12_URL", line[1]);
         port_env_set("NET_TEST_TLS_IP_URL", line[2]);
-        port_env_set("SSL_CERT_FILE", "/apps/msganet/test-ca.pem");
+        port_env_set("SSL_CERT_FILE", "/apps/peos-research/msganet/test-ca.pem");
     }
 #ifdef MSGA_PEOS_NET_LIVE // the live cases too (a machine with a way out)
     port_env_set("MSGA_NET_LIVE", "1");

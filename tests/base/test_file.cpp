@@ -49,7 +49,9 @@ TEST("file: a part writer puts the file in place whole, or leaves nothing") {
         file::PartWriter w(path);
         REQUIRE(w.write("abc", 3));
         REQUIRE(w.write("defg", 4));
+#ifndef __PEOS__ // PEOS makes a written file at its close (LIBC.md "Whole-file buffers")
         CHECK(file::exists(path + ".part"));
+#endif
         CHECK_FALSE(file::exists(path)); // not before commit
         REQUIRE(w.commit());
         CHECK_FALSE(w.commit()); // once

@@ -4,6 +4,8 @@
 
 #include "model/store.h"
 
+#include <cstdint>
+
 namespace shell {
 
 // A huddle's start notifies once: Settings and the workspace allow it, the
@@ -20,6 +22,26 @@ bool shouldNotifyHuddleStart(
     bool                       workspaceMuted,
     bool                       huddlesCapability,
     model::UserRef             me
+);
+
+// Settings::notifyOnceUntilRead: a read that never reaches us (another
+// client, a lost event) silences a conversation for at most this long.
+constexpr int64_t kNotifyOnceExpirySecs = 3600;
+
+// A hold on repeat alerts for a spot lifts once the alerted message's ts is
+// itself covered by a read up to upTo (a conversation's lastRead, or a
+// thread's own ThreadRead cursor).
+bool isAlertCoveredByRead(model::Ts entryTs, model::Ts upTo);
+
+// Caller must filter out a same-message re-entry first (e.g. a deferred
+// re-notify) -- that's continuing the claim, not a repeat.
+bool shouldSuppressRepeatAlert(
+    bool      hasEntry,
+    model::Ts entryTs,
+    int64_t   entryAt,
+    int64_t   nowSecs,
+    model::Ts conversationLastRead,
+    bool      isThread
 );
 
 } // namespace shell

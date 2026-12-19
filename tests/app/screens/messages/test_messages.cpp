@@ -39,6 +39,7 @@
 #include "ui/controls.h"
 
 #include <algorithm>
+#include <climits>
 #include <atomic>
 #include <chrono>
 #include <new>
@@ -1110,6 +1111,16 @@ TEST(
     CHECK_FALSE(e.list->flashing(6000 * 1000000LL));
 }
 
+namespace {
+// A jump's target on screen, flashed.
+bool showsJump(MessageList &list, Ts ts) {
+    for (int i = std::max(0, list.list().firstVisible()); i <= list.list().lastVisible(); ++i)
+        if (list.items()[size_t(i)].ts == ts)
+            return list.flashing(ts);
+    return false;
+}
+} // namespace
+
 TEST("anchoring: a jump before the first layout takes priority over the saved position") {
     Env                         e(false);
     const int64_t               start = sameDayStart(3600);
@@ -1122,12 +1133,7 @@ TEST("anchoring: a jump before the first layout takes priority over the saved po
     auto *list = e.win->root().add<MessageList>(e.ctx);
     list->showConversation(conv);
     list->jumpTo(target);
-    REQUIRE(until([&] {
-        for (int i = std::max(0, list->list().firstVisible()); i <= list->list().lastVisible(); ++i)
-            if (list->items()[size_t(i)].ts == target)
-                return list->flashing(target);
-        return false;
-    }));
+    REQUIRE(until([&] { return showsJump(*list, target); }));
 }
 
 TEST("actions: a reaction pill toggles mine; the newest message on screen marks read") {
@@ -4592,6 +4598,18 @@ TEST("blocks: mentions of me, @here/@channel and my user group are the yellow ch
     CHECK(bg("@ops") == other);
 }
 
+TEST("blocks: my mention keywords take the own-mention tint, not in code") {
+    Env e(false);
+    addConv(e.store, {});
+    e.store.setMentionKeywords({"bed"}, {});
+    const text::AttributedText t = richText(e.ctx, "back to bed, not bedroom `bed`", {});
+    std::vector<std::string>   tinted;
+    for (const text::Span &sp : t.spans)
+        if (sp.style.background == ui::themed(ui::C::MentionSelfBg))
+            tinted.emplace_back(std::string_view(t.text).substr(sp.start, sp.end - sp.start));
+    CHECK(tinted == std::vector<std::string>{"bed"}); // the word; not bedroom, not the code
+}
+
 TEST("blocks: a table, a canvas card and a selection as rendered (MSGA_TEST_DUMP)") {
     struct CanvasBackend : DownloadingBackend {
         using DownloadingBackend::DownloadingBackend;
@@ -5692,4 +5710,181 @@ TEST("emoji: the add dialog names the picture from its file and uploads it") {
     picker->pick(picker->cellName(size_t(picker->selected())));
     pump(2);
     CHECK_STR(picked, "ball_three");
+}
+
+TEST(
+    "thread: a fixed list shows copies as messages, sized to fit; reacting on one the Store lacks"
+) {
+    Env                         e(false);
+    const int64_t               t0 = sameDayStart(600);
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "in the store"));
+    const ConvRef  c         = addConv(e.store, std::move(ms));
+    const Ts       inStoreTs = t0 * 1000000;
+    // A Threads card's root: far older than the loaded history, a copy only
+    // (Mira reacted :wave:).
+    const int64_t  oldSecs   = t0 - 30 * 86400;
+    model::Message old       = msg(1, oldSecs, "an old root");
+    old.reactions.push_back({"wave", 1, {1}});
+    const Ts                    oldTs = old.ts;
+    std::vector<model::Message> copies;
+    copies.push_back(std::move(old));
+    copies.push_back(e.store.findMessage(c, inStoreTs)->clone());
+    e.list->showFixed(c, std::move(copies));
+    pump(3);
+    CHECK(e.list->fixed());
+    // The copies, no day dividers between a month-old message and today's.
+    REQUIRE(e.list->items().size() == 2);
+    CHECK(e.list->items()[0].kind == Kind::Message);
+    CHECK(e.list->items()[1].kind == Kind::Message);
+    REQUIRE(e.list->message(oldTs) != nullptr);
+    CHECK_STR(e.list->message(oldTs)->text, "an old root");
+    CHECK(e.row(oldTs) != nullptr); // drawn as a message row
+    // Nothing hovered yet: no hover toolbar built (built on first hover).
+    CHECK(e.list->quickReactionBar() == nullptr);
+    CHECK(e.list->replyButton() == nullptr);
+    // As tall as its rows: a card holds it, nothing scrolls inside.
+    const float h = e.list->measure(800, ui::kInf).h;
+    CHECK(h > 0);
+    CHECK(h < 400);
+    // My reaction on the copy the Store lacks shows at once, and goes again.
+    const auto mine = [&](Ts ts, const char *name) {
+        for (const model::Reaction &r : e.list->message(ts)->reactions)
+            if (r.name == name)
+                return std::find(r.users.begin(), r.users.end(), e.store.me) != r.users.end();
+        return false;
+    };
+    e.list->react(oldTs, "wave", true);
+    CHECK(mine(oldTs, "wave"));
+    CHECK(e.list->message(oldTs)->reactions.front().count == 2);
+    e.list->react(oldTs, "wave", false);
+    CHECK_FALSE(mine(oldTs, "wave"));
+    CHECK(e.list->message(oldTs)->reactions.front().count == 1);
+    e.list->react(oldTs, "tada", true);
+    CHECK(mine(oldTs, "tada"));
+    // One the Store holds follows the Store (the backend's reaction there).
+    e.list->react(inStoreTs, "tada", true);
+    pump(2);
+    CHECK(mine(inStoreTs, "tada"));
+}
+
+namespace {
+// Older history a page at a time, one request each (newest page first).
+struct PagedBackend : DownloadingBackend {
+    using DownloadingBackend::DownloadingBackend;
+    std::vector<std::vector<model::Message>> older;
+    int                                      asked = 0;
+    void                                     loadHistory(ConvRef conv, Ts, Done done) override {
+        ++asked;
+        app().platform().post([this, conv, done = std::move(done)] {
+            if (!older.empty()) {
+                _store.addPage(conv, std::move(older.front()));
+                older.erase(older.begin());
+            }
+            const bool more = !older.empty();
+            _store.updateConversation(conv, [more](model::Conversation &c) {
+                c.hasMoreBefore = more;
+            });
+            if (done)
+                done(true, {});
+        });
+    }
+};
+} // namespace
+
+TEST("loading: a jump looks back as many history pages as it is given, then gives up") {
+    model::Store  store;
+    PagedBackend  backend{store, app().platform()};
+    ImageCache    images{app().platform()};
+    Context       ctx{app(), store, backend, images};
+    const int64_t t0   = base::nowSecs() - 3600;
+    // The loaded page: 30 messages; three older pages of 30 behind it.
+    const auto    page = [&](int from) {
+        std::vector<model::Message> p;
+        for (int i = 0; i < 30; ++i)
+            p.push_back(msg(0, t0 - 60 * (from + 30 - i), "older"));
+        return p;
+    };
+    std::vector<model::Message> latest = page(-30);
+    const ConvRef               c      = addConv(store, std::move(latest));
+    store.updateConversation(c, [](model::Conversation &x) { x.hasMoreBefore = true; });
+    for (int k = 0; k < 3; ++k)
+        backend.older.push_back(page(30 * k));
+    const Ts         target = (t0 - 60 * (60 + 30)) * 1000000; // the oldest page's first
+    plat::WindowDesc d;
+    d.size    = {800, 600};
+    auto win  = std::make_unique<ui::Window>(d);
+    auto list = win->root().add<MessageList>(ctx);
+    list->showConversation(c);
+    pump(3);
+    // Two pages allowed: both asked for, the message not among them.
+    bool missing = false;
+    list->jumpTo(target, [&] { missing = true; }, 2);
+    CHECK(until([&] { return missing; }));
+    CHECK(backend.asked == 2);
+    // No limit (the Threads page's "Keep looking"): the third page has it;
+    // no further request, it's on screen.
+    missing = false;
+    list->jumpTo(target, [&] { missing = true; }, INT_MAX);
+    pump(10);
+    CHECK(until([&] { return showsJump(*list, target); }));
+    CHECK_FALSE(missing);
+    CHECK(backend.asked == 3);
+    win.reset();
+}
+
+// A thread reply also sent to the channel says so, as in Slack: "Replied to
+// a thread:" and the root's first line, which opens the thread.
+TEST("thread: a reply also sent to the channel shows the thread it replied to") {
+    Env            e(false);
+    const int64_t  t0             = sameDayStart(600);
+    model::Message root           = msg(1, t0, "happy RCS day\nfor those who celebrate");
+    root.replyCount               = 1;
+    root.latestReply              = (t0 + 60) * 1000000; // the copy below is its newest reply
+    const Ts       rootTs         = root.ts;
+    model::Message copy           = msg(0, t0 + 60, "It works it works!");
+    copy.extras().subtype         = "thread_broadcast";
+    copy.extras().broadcastRoot   = rootTs;
+    // A copy whose root isn't loaded: the line without the root's text.
+    model::Message orphan         = msg(0, t0 + 120, "older thread");
+    orphan.extras().subtype       = "thread_broadcast";
+    orphan.extras().broadcastRoot = (t0 - 86400) * 1000000;
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(root));
+    ms.push_back(std::move(copy));
+    ms.push_back(std::move(orphan));
+    const ConvRef c = addConv(e.store, std::move(ms));
+    e.list->showConversation(c);
+    pump();
+    dump(e, "broadcast");
+    ui::View *row = e.row(rootTs + 60 * 1000000);
+    REQUIRE(row);
+    ui::View *lead = findLeaf(row, "Replied to a thread:");
+    REQUIRE(lead);
+    CHECK(findLeaf(row, "happy RCS day") != nullptr);
+    CHECK(findLeaf(row, "for those who celebrate") == nullptr); // its first line only
+    // Clicking the line opens the thread.
+    static_cast<ui::Clickable *>(lead->parent())->activate();
+    REQUIRE(e.threads.size() == 1);
+    CHECK(e.threads[0].second == rootTs);
+    // The root's own row has no such line.
+    CHECK(findLeaf(e.row(rootTs), "Replied to a thread") == nullptr);
+    // "View newer replies" once the thread goes on past the copy, live.
+    CHECK(findLeaf(e.row(rootTs + 60 * 1000000), "View newer replies") == nullptr);
+    e.store.updateMessage(c, rootTs, [&](model::Message &r) {
+        ++r.replyCount;
+        r.latestReply = (t0 + 90) * 1000000;
+    });
+    pump();
+    ui::View *more = findLeaf(e.row(rootTs + 60 * 1000000), "View newer replies");
+    REQUIRE(more);
+    static_cast<ui::Clickable *>(more->parent())->activate();
+    REQUIRE(e.threads.size() == 2);
+    CHECK(e.threads[1].second == rootTs);
+    ui::View *other = e.row(rootTs + 120 * 1000000);
+    REQUIRE(other);
+    CHECK(findLeaf(other, "Replied to a thread") != nullptr);
+    CHECK(findLeaf(other, "Replied to a thread:") == nullptr);
+    CHECK(findLeaf(other, "View newer replies") == nullptr); // its root unknown
+    dump(e, "broadcast-newer");
 }

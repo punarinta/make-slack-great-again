@@ -925,26 +925,9 @@ void Backend::react(ConvRef conv, Ts ts, std::string_view name, bool add) {
     const Tracked *t = findRef(conv);
     if (!t)
         return;
-    auto      &reactions = _reactions[t->convId][ts];
-    const auto me        = _store.me;
-    auto       r = std::find_if(reactions.begin(), reactions.end(), [&](const model::Reaction &x) {
-        return x.name == name;
-    });
-    if (add) {
-        if (r == reactions.end())
-            reactions.push_back(model::Reaction{std::string(name), 1, {me}});
-        else if (std::find(r->users.begin(), r->users.end(), me) == r->users.end()) {
-            r->users.push_back(me);
-            r->count = uint32_t(r->users.size());
-        } else
-            return;
-    } else {
-        if (r == reactions.end() || !std::erase(r->users, me))
-            return;
-        r->count = uint32_t(r->users.size());
-        if (r->count == 0)
-            reactions.erase(r);
-    }
+    const auto me = _store.me;
+    if (!model::setReaction(_reactions[t->convId][ts], name, me, add))
+        return;
     // What the Store shows takes it at once; the next sync then has no news.
     _store.setReaction(conv, ts, name, me, add);
     for (auto &[key, shown] : _shown)
@@ -1040,7 +1023,9 @@ void Backend::searchTexts(Tracked &t, std::vector<SearchText> &out) {
     }
 }
 
-void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
+void Backend::search(
+    std::string query, prim::Fn<void(std::vector<SearchHit>)> done, model::ConvRef onlyIn
+) {
     // What every session shows is gathered here, unrendered; its Markdown is
     // rendered (as the lists render it) and matched on a worker.
     struct Session {
@@ -1058,7 +1043,7 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
         for (auto &[id, tp] : _sessions) {
             Tracked       &t     = *tp;
             const Tracked *owner = asThread(t) ? find(t.forkOf) : &t;
-            if (!owner || owner->ref == kNoConv)
+            if (!owner || owner->ref == kNoConv || (onlyIn != kNoConv && owner->ref != onlyIn))
                 continue;
             job->sessions.push_back({owner->ref, {}});
             searchTexts(t, job->sessions.back().texts);

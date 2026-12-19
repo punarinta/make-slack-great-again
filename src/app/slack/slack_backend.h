@@ -173,7 +173,11 @@ public:
     void refreshScheduled() override;
     void cancelScheduled(const std::string &id, Done done) override;
     void loadMembers(model::ConvRef conv, MembersDone done) override;
-    void search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
+    void search(
+        std::string                            query,
+        prim::Fn<void(std::vector<SearchHit>)> done,
+        model::ConvRef                         onlyIn = model::kNoConv
+    ) override;
     void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     bool canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
@@ -262,6 +266,9 @@ public:
     void                                setRealtime(std::shared_ptr<SocketMode> socket);
     // True while events are pushed: the polls slow down to a safety net.
     bool                                hasRealtimePush() const;
+    // A message event on the session presence link's socket: brings the
+    // conversation's poll forward (delivery stays with the polling).
+    void                                onSessionMessage(model::ConvRef conv);
     // The app registration a rotating OAuth token is refreshed with.
     void                                setAppConfig(AppConfig cfg);
     // Fired (UI thread) after a refresh rotated the token: persist creds.

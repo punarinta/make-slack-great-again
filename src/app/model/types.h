@@ -93,6 +93,11 @@ struct Reaction {
     bool                 operator==(const Reaction &) const; // store.cpp (all equality is)
 };
 
+// Adds / removes `user`'s reaction `name` in `reactions`, the count kept in
+// step (store.cpp; the Store's messages and copies outside it alike).
+// False: nothing to change (already so).
+bool setReaction(std::vector<Reaction> &reactions, std::string_view name, UserRef user, bool on);
+
 struct File {
     std::string id;
     std::string name;
@@ -241,6 +246,9 @@ struct MessageExtras {
     std::string             botId;  // Slack: the posting app's bot id (a button press names it)
     Huddle                  huddle; // subtype "huddle_thread": its room's summary
     Call                    call;   // a call block's call
+    // A thread reply also sent to the channel (subtype "thread_broadcast"),
+    // in the channel's list: its thread's root ("Replied to a thread: …").
+    Ts                      broadcastRoot = 0;
 
     // Out of line (store.cpp): the implicit ones would inline a dozen string
     // and vector destructors into every function that drops a message.

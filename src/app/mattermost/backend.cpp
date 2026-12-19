@@ -16,6 +16,7 @@
 #include "net/net.h"
 #include "plat/plat.h"
 
+#include <optional>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -934,6 +935,27 @@ struct Backend::Impl {
             });
     }
 
+    // The words that mention me without an @ (Settings → Notifications →
+    // Keywords that trigger notifications): mention_keys, comma-separated —
+    // my username among them by default, its "@name" form a real mention
+    // already — and, when first_name is on, my first name as written.
+    void applyMentionKeys(json::Value user) {
+        const json::Value        np = user["notify_props"];
+        std::vector<std::string> anyCase, exact;
+        const std::string_view   keys = np["mention_keys"].str();
+        size_t                   at   = 0;
+        while (at <= keys.size()) {
+            const size_t           comma = std::min(keys.find(',', at), keys.size());
+            const std::string_view k     = str::trim(keys.substr(at, comma - at));
+            if (!k.empty() && k.front() != '@')
+                anyCase.emplace_back(k);
+            at = comma + 1;
+        }
+        if (np["first_name"].str() == "true" && !user["first_name"].str().empty())
+            exact.emplace_back(user["first_name"].str());
+        store.setMentionKeywords(std::move(anyCase), std::move(exact));
+    }
+
     // ── Connect ─────────────────────────────────────────────────────────────
     void connect(Done done) {
         api("GET",
@@ -944,6 +966,7 @@ struct Backend::Impl {
                     return done ? done(false, err) : void();
                 const UserRef me = mergeUser(doc.root());
                 store.me         = me;
+                applyMentionKeys(doc.root());
                 loadWorkspace(done);
             });
     }
@@ -1555,10 +1578,15 @@ struct Backend::Impl {
                         return;
                     // Mentions in threads: not in the channels' counts
                     // (mention_count_root), so counted here.
-                    store.setUnreadThreads(int(doc.root()["total_unread_threads"].integer()));
-                    store.setUnreadThreadMentions(
-                        int(doc.root()["total_unread_mentions"].integer())
-                    );
+                    const int threads  = int(doc.root()["total_unread_threads"].integer());
+                    const int mentions = int(doc.root()["total_unread_mentions"].integer());
+                    if (threads != store.unreadThreads() ||
+                        mentions != store.unreadThreadMentions())
+                        LOG_INFO(
+                            "mattermost", "threads: %d unread, %d mentions", threads, mentions
+                        );
+                    store.setUnreadThreads(threads);
+                    store.setUnreadThreadMentions(mentions);
                 });
         });
     }
@@ -1572,6 +1600,15 @@ struct Backend::Impl {
             const std::string_view id   = data["thread_id"].str();
             const Ts               root = knownTs(id);
             const int64_t          at   = data["timestamp"].integer();
+            LOG_INFO(
+                "mattermost",
+                "thread %.*s read elsewhere to %lld (%lld unread, %lld mentions)",
+                int(id.size()),
+                id.data(),
+                (long long)at,
+                (long long)data["unread_replies"].integer(),
+                (long long)data["unread_mentions"].integer()
+            );
             // The server's mark, also one moved back ("Mark unread"
             // elsewhere): a later read here is sent again.
             if (!id.empty() && at > 0)
@@ -1664,8 +1701,20 @@ struct Backend::Impl {
                 acc->pending = wanted.size();
                 for (size_t i = 0; i < wanted.size(); ++i)
                     loadLatestReplies(
-                        wanted[i].first, wanted[i].second, [this, acc, i](auto replies) {
-                            acc->page.threads[i].latestReplies = std::move(replies);
+                        wanted[i].first,
+                        wanted[i].second,
+                        [this, acc, i](auto replies, model::Message *full) {
+                            FollowedThread &f = acc->page.threads[i];
+                            f.latestReplies   = std::move(replies);
+                            // The thread call's root has its metadata (the
+                            // threads list's doesn't): link previews and
+                            // permalink chips. The list's counts stay.
+                            if (full) {
+                                full->replyCount  = f.root.replyCount;
+                                full->latestReply = f.root.latestReply;
+                                full->replyUsers  = std::move(f.root.replyUsers);
+                                f.root            = std::move(*full);
+                            }
                             if (--acc->pending)
                                 return;
                             fetchMissingUsers();
@@ -1676,13 +1725,14 @@ struct Backend::Impl {
             });
     }
 
-    // A thread's last few replies, oldest first (none if the call fails).
+    // A thread's last few replies, oldest first (none if the call fails),
+    // and its root as that call sends it (null: not among them).
     // Asked as the newest page before the last reply; a server that ignores
     // the paging sends the whole thread, cut here the same way.
     void loadLatestReplies(
-        const std::string                          &rootId,
-        int64_t                                     lastReplyMs,
-        prim::Fn<void(std::vector<model::Message>)> done
+        const std::string                                            &rootId,
+        int64_t                                                       lastReplyMs,
+        prim::Fn<void(std::vector<model::Message>, model::Message *)> done
     ) {
         api("GET",
             str::concat(
@@ -1697,13 +1747,16 @@ struct Backend::Impl {
             [this,
              rootId,
              done = std::move(done)](const json::Document &doc, const std::string &err) {
-                std::vector<model::Message> replies;
+                std::vector<model::Message>   replies;
+                std::optional<model::Message> full;
                 if (err.empty()) {
                     const Ts root = knownTs(rootId);
                     for (model::Message &m : pageOf(doc, false))
                         if (m.ts != root) {
                             m.threadTs = root;
                             replies.push_back(std::move(m));
+                        } else {
+                            full = std::move(m);
                         }
                     std::sort(replies.begin(), replies.end(), [](const auto &a, const auto &b) {
                         return a.ts < b.ts;
@@ -1711,7 +1764,7 @@ struct Backend::Impl {
                     if (replies.size() > size_t(kThreadCardReplies))
                         replies.erase(replies.begin(), replies.end() - kThreadCardReplies);
                 }
-                done(std::move(replies));
+                done(std::move(replies), full ? &*full : nullptr);
             });
     }
 
@@ -1722,16 +1775,36 @@ struct Backend::Impl {
             return;
         store.threadRead(conv, root, ts);
         const std::string &id = postId(root);
-        const int64_t      ms = ts / 1000;
-        if (!crtOn() || id.empty() || threadReadSent[id] >= ms)
+        // Just past the message read: the server counts a mention at the
+        // mark itself as still unread (replies there as read), so a mark at
+        // the last reply's own time left its mention on the badge for good.
+        // Mattermost's clients mark with the time now, always later.
+        const int64_t      ms = ts / 1000 + 1;
+        if (!crtOn() || id.empty())
             return;
+        if (threadReadSent[id] >= ms) {
+            LOG_INFO(
+                "mattermost",
+                "thread %s read to %lld: already sent (%lld)",
+                id.c_str(),
+                (long long)ms,
+                (long long)threadReadSent[id]
+            );
+            return;
+        }
         threadReadSent[id] = ms;
+        LOG_INFO("mattermost", "thread %s read to %lld", id.c_str(), (long long)ms);
         api("PUT",
             str::concat({threadPath(id), "/read/", str::number(ms)}),
             {},
-            [this](const json::Document &, const std::string &err) {
-                if (err.empty())
-                    refreshUnreadThreads();
+            [this, id = std::string(id)](const json::Document &, const std::string &err) {
+                if (!err.empty()) {
+                    // Not sent after all: a later look sends it again.
+                    LOG_WARN("mattermost", "thread %s read: %s", id.c_str(), err.c_str());
+                    threadReadSent.erase(id);
+                    return;
+                }
+                refreshUnreadThreads();
             });
     }
 
@@ -1757,15 +1830,30 @@ struct Backend::Impl {
 
     void markThreadUnread(ConvRef conv, Ts root, Ts ts) {
         const std::string &rootId = postId(root), &replyId = postId(ts);
-        if (conv >= store.conversationCount() || ts <= root || rootId.empty() || replyId.empty())
+        if (conv >= store.conversationCount() || ts <= root || rootId.empty() || replyId.empty()) {
+            LOG_WARN(
+                "mattermost",
+                "thread mark unread: not sent (root id '%s', reply id '%s')",
+                rootId.c_str(),
+                replyId.c_str()
+            );
             return;
+        }
         threadReadSent.erase(rootId);
-        api("PUT",
+        LOG_INFO("mattermost", "thread %s unread from %s", rootId.c_str(), replyId.c_str());
+        // The Threads entry at once, as Slack's does; the server's totals
+        // settle it after.
+        store.setUnreadThreads(std::max(store.unreadThreads(), 1));
+        // POST (a PUT here is a 404, which went unnoticed).
+        api("POST",
             str::concat({threadPath(rootId), "/set_unread/", replyId}),
             {},
-            [this](const json::Document &, const std::string &err) {
-                if (err.empty())
-                    refreshUnreadThreads();
+            [this, rootId = std::string(rootId)](const json::Document &, const std::string &err) {
+                if (!err.empty()) {
+                    LOG_WARN("mattermost", "thread %s unread: %s", rootId.c_str(), err.c_str());
+                    return;
+                }
+                refreshUnreadThreads();
             });
     }
 
@@ -1928,6 +2016,8 @@ struct Backend::Impl {
                 viewedElsewhere(t.key(), t.integer());
         } else if (ev == "user_updated") {
             store.usersChanged(mergeUser(data["user"]));
+            if (data["user"]["id"].str() == meId()) // my notification settings may have changed
+                applyMentionKeys(data["user"]);
         } else if (ev == "preferences_changed" || ev == "preferences_deleted") {
             json::Document p;
             if (p.parse(std::string(data["preferences"].str()), nullptr)) {
@@ -3024,7 +3114,12 @@ void Backend::loadMembers(model::ConvRef conv, MembersDone done) {
     );
 }
 
-void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) {
+void Backend::search(
+    std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn
+) {
+    // Scoped to one conversation: the hits are filtered to it below. No
+    // in: term, as the server matches that to the channel's handle (name),
+    // which the store doesn't keep: its display name would match nothing.
     json::Writer w;
     w.beginObject();
     w.key("terms").value(query);
@@ -3036,7 +3131,7 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
         "POST",
         str::concat({"/teams/", _creds.teamId, "/posts/search"}),
         w.take(),
-        [this, done](json::Document &doc, const std::string &err) {
+        [this, done, onlyIn](json::Document &doc, const std::string &err) {
             if (!err.empty()) {
                 if (done)
                     done({});
@@ -3047,14 +3142,15 @@ void Backend::search(std::string query, prim::Fn<void(std::vector<SearchHit>)> d
             auto                     kept = std::make_shared<json::Document>(std::move(doc));
             std::vector<std::string> roots;
             for (json::Value p : kept->root()["posts"])
-                roots.emplace_back(p["root_id"].str());
-            _impl->ensureRoots(std::move(roots), [this, kept, done] {
+                if (onlyIn == kNoConv || _impl->convOfPost(p) == onlyIn)
+                    roots.emplace_back(p["root_id"].str());
+            _impl->ensureRoots(std::move(roots), [this, kept, done, onlyIn] {
                 std::vector<SearchHit> hits;
                 const json::Value      posts = kept->root()["posts"];
                 for (json::Value id : kept->root()["order"]) {
                     const json::Value p = posts[id.str()];
                     const ConvRef     c = _impl->convOfPost(p);
-                    if (c == kNoConv || Impl::skipPost(p))
+                    if (c == kNoConv || Impl::skipPost(p) || (onlyIn != kNoConv && c != onlyIn))
                         continue;
                     SearchHit h;
                     h.conv   = c;

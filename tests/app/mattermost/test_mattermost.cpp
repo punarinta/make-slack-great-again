@@ -307,10 +307,11 @@ constexpr const char *kKey = "mattermost:T1";
 void scriptBoot(
     const std::string &channels = {},
     const std::string &prefs    = "[]",
-    const std::string &emoji    = R"([{"id":"e1","name":"party"}])"
+    const std::string &emoji    = R"([{"id":"e1","name":"party"}])",
+    const std::string &me       = R"({"id":"U1","username":"me"})"
 ) {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
-    answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
+    answer("/api/v4/users/me", me);
     answer("/api/v4/teams/T1", R"({"id":"T1","name":"team","display_name":"Team"})");
     answer(
         "/api/v4/users/me/teams/T1/channels",
@@ -489,7 +490,9 @@ void scriptThreads() {
     answer(
         "/api/v4/posts/r1/thread",
         R"({"order":["p3","p2","p1","r1"],"posts":{
-              "r1":{"id":"r1","channel_id":"c1","user_id":"U2","message":"root","create_at":1700000000000},
+              "r1":{"id":"r1","channel_id":"c1","user_id":"U2","message":"root","create_at":1700000000000,
+                    "metadata":{"embeds":[{"type":"opengraph","url":"https://example.com/a",
+                                           "data":{"title":"Example A","description":"About A"}}]}},
               "p1":{"id":"p1","channel_id":"c1","user_id":"U3","root_id":"r1","message":"one","create_at":1700000100000},
               "p2":{"id":"p2","channel_id":"c1","user_id":"U2","root_id":"r1","message":"two","create_at":1700000200000},
               "p3":{"id":"p3","channel_id":"c1","user_id":"U3","root_id":"r1","message":"three","create_at":1700000300000}}})"
@@ -529,6 +532,11 @@ TEST("mattermost threads: the Threads page lists followed threads with their las
     CHECK(t.root.replyCount == 3);
     CHECK(t.root.latestReply == 1700000300000000);
     CHECK(t.root.replyUsers.size() == 2);
+    // The thread call's root, with its metadata (the threads list sends the
+    // post without it): the link preview, as in the conversation.
+    REQUIRE(t.root.attachments().size() == 1);
+    CHECK(t.root.attachments()[0].linkPreview);
+    CHECK_STR(t.root.attachments()[0].title, "Example A");
     CHECK(t.lastRead == 1700000100000999);
     CHECK(page.totalUnreadReplies == 2);
     CHECK(!page.hasMore);
@@ -544,14 +552,39 @@ TEST("mattermost threads: the Threads page lists followed threads with their las
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
+TEST("mattermost: my mention keys and first name mention me without an @") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    // Mattermost's defaults: my username (and its @ form, a real mention
+    // already), plus my first name where turned on, and a word of my own.
+    scriptBoot(
+        {},
+        "[]",
+        R"([{"id":"e1","name":"party"}])",
+        R"({"id":"U1","username":"me","first_name":"Andrew",
+            "notify_props":{"mention_keys":"me,@me, deploy ","first_name":"true","channel":"true"}})"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    CHECK(e.store.hasMentionKeywords());
+    CHECK(e.store.mentionsMe("lead them back to me"));
+    CHECK(e.store.mentionsMe("Deploy is done"));
+    CHECK(e.store.mentionsMe("thanks Andrew"));
+    CHECK_FALSE(e.store.mentionsMe("thanks andrew")); // the first name as written
+    CHECK_FALSE(e.store.mentionsMe("meeting at 3"));
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
 TEST("mattermost threads: read marks and following go to the server") {
     if (!haveMmServer())
         return;
     cache::WorkspaceCache::remove(app(), kKey);
     scriptBoot();
     scriptThreads();
-    answer("/api/v4/users/me/teams/T1/threads/r1/read/1700000300000", "{}");
+    answer("/api/v4/users/me/teams/T1/threads/r1/read/1700000300001", "{}");
     answer("/api/v4/users/me/teams/T1/threads/r1/following", "{}");
+    answer("/api/v4/users/me/teams/T1/threads/r1/set_unread/p2", "{}");
     MmEnv e;
     REQUIRE(e.connect());
     const model::Backend::ThreadsView page = loadThreads(e);
@@ -560,12 +593,25 @@ TEST("mattermost threads: read marks and following go to the server") {
     const model::Ts      root = page.threads[0].root.ts;
     const model::Ts      last = page.threads[0].latestReplies.back().ts;
 
-    // Read up to the last reply: one mark, in ms; the same mark again is not sent.
+    // Read up to the last reply: one mark, in ms, just past it (the server
+    // counts a mention at the mark itself as unread); the same mark again is
+    // not sent.
     e.be->markThreadRead(c, root, last);
     e.be->markThreadRead(c, root, last);
     CHECK(pumpUntil([&] {
-        return requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1;
+        return requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300001") == 1;
     }));
+
+    // Mark unread from a reply: POST (a PUT is the server's 404), and the
+    // Threads entry lit at once.
+    const model::Ts second = page.threads[0].latestReplies.front().ts; // "two" (p2)
+    e.store.setUnreadThreads(0);
+    e.be->markThreadUnread(c, root, second);
+    CHECK(e.store.unreadThreads() == 1);
+    CHECK(pumpUntil([&] {
+        return requests("POST", "/api/v4/users/me/teams/T1/threads/r1/set_unread/p2") == 1;
+    }));
+    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/set_unread/p2") == 0);
 
     // Unfollowed at once here, then on the server.
     e.be->setThreadFollowed(c, root, false);
@@ -575,7 +621,7 @@ TEST("mattermost threads: read marks and following go to the server") {
         return requests("DELETE", "/api/v4/users/me/teams/T1/threads/r1/following") == 1;
     }));
     CHECK(!e.be->threadFollowed(c, root));
-    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300000") == 1);
+    CHECK(requests("PUT", "/api/v4/users/me/teams/T1/threads/r1/read/1700000300001") == 1);
     cache::WorkspaceCache::remove(app(), kKey);
 }
 

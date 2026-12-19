@@ -51,6 +51,8 @@ constexpr int64_t     kRosterSoonestGapMs     = 10'000;
 constexpr int64_t     kRosterFallbackGapMs    = 15 * 60'000;
 constexpr int64_t     kDirectoryGapMs         = 10 * 60'000; // the channel browser's list
 constexpr int64_t     kCountsPollGapMs        = 10'000;
+constexpr int64_t     kArrivedFgGapMs         = 1'000; // the open chat, socket-triggered
+constexpr int64_t     kArrivedCountsGapMs     = 3'000; // client.counts, socket-triggered
 constexpr int64_t     kThreadsPollGapMs       = 20'000;
 constexpr int64_t     kBackgroundPollGapMs    = 2 * 60'000;
 constexpr int64_t     kPresencePollGapMs      = 60'000;
@@ -398,6 +400,7 @@ struct SlackBackend::Read {
     // the revision of the last poll that landed.
     std::vector<Ts> pollBaseline;
     std::vector<uint64_t> completedPoll;
+    int64_t               lastArrived  = 0; // the open chat's last socket-triggered poll
     uint64_t              pollRevision = 0;
     Ts                   &baselineOf(ConvRef c);
     size_t                bgIdx             = 0;
@@ -448,6 +451,10 @@ struct SlackBackend::Read {
     // fromCounts: a client.counts snapshot (else the roster's own numbers).
     void applyActivity(const std::vector<mapjson::Counts> &snapshot, bool fromCounts);
     void pollConversation(ConvRef c, bool foreground, Ts hint = 0);
+    // A message event on the presence socket: the open chat is polled now,
+    // any other brings client.counts forward (its diff polls what moved,
+    // within its budget). The frame itself is not applied.
+    void pollArrived(ConvRef c);
     int  headPagesMapped = 0; // the open chat's, mapped (headPagesMappedForTest)
     // The open chat's last applied head page: its body's hash and the
     // conversation's messagesRevision() right after. The same answer over the
@@ -1279,6 +1286,20 @@ void SlackBackend::Read::refreshVips() {
 // messaged yet still counts. A set: up to 300 VIPs against a Grid roster
 // of many thousands.
 void SlackBackend::Read::applyPrefs(const json::Value &prefs, uint64_t epoch) {
+    // My keywords (Preferences → Notifications → "My keywords"): words that
+    // mention me without an @, comma-separated, any case, a phrase allowed.
+    {
+        std::vector<std::string> words;
+        const std::string_view   all = prefs["highlight_words"].str();
+        size_t                   at  = 0;
+        while (at <= all.size()) {
+            const size_t comma = std::min(all.find(',', at), all.size());
+            if (const std::string_view w = str::trim(all.substr(at, comma - at)); !w.empty())
+                words.emplace_back(w);
+            at = comma + 1;
+        }
+        s.setMentionKeywords(std::move(words), {});
+    }
     const std::vector<std::string>       ids = mapjson::vipUsers(prefs);
     std::unordered_set<std::string_view> vips;
     for (const std::string &id : ids)
@@ -2503,8 +2524,10 @@ SlackBackend::Read::mapPage(ConvRef c, const json::Value &arr, bool topLevel) {
         model::Message m = mapjson::toMessage(v, s);
         if (!m.ts)
             continue;
-        if (topLevel && m.isReply())
-            m.threadTs = 0;
+        if (topLevel && m.isReply()) {
+            m.extras().broadcastRoot = m.threadTs; // "Replied to a thread: …"
+            m.threadTs               = 0;
+        }
         if (const model::Message *old = s.findMessage(c, m.ts))
             m.saved = old->saved;
         else
@@ -3160,6 +3183,28 @@ Ts &SlackBackend::Read::baselineOf(ConvRef c) {
 // gap), detects deletions and refreshes an open thread whose root moved.
 int SlackBackend::headPagesMappedForTest() const {
     return _read ? _read->headPagesMapped : 0;
+}
+
+void SlackBackend::onSessionMessage(ConvRef c) {
+    if (_read)
+        _read->pollArrived(c);
+}
+
+void SlackBackend::Read::pollArrived(ConvRef c) {
+    if (b._authLost || b.hasRealtimePush())
+        return; // signed out, or the push delivers it
+    const int64_t t = now();
+    if (c == openConv) {
+        if (t - lastArrived < kArrivedFgGapMs)
+            return;               // a burst: that poll's answer (or the next tick) covers it
+        lastArrived = lastFg = t; // the tick's own poll waits its turn again
+        pollConversation(c, true);
+    } else if (!countsDisabled && t - lastCounts >= kArrivedCountsGapMs) {
+        // One call for every conversation: its diff skips the muted and polls
+        // what moved (the baseline hint included) at most kMaxDiffPolls a time.
+        lastCounts = t;
+        pollUnreadCounts();
+    }
 }
 
 void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {

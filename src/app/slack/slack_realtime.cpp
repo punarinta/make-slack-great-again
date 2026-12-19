@@ -152,12 +152,20 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
             });
         };
         rtm->onWorkflow = [this](const json::Value &frame) { this->b.workflowFrame(frame); };
+        // Profiles and statuses of people we hold (others aren't interned).
+        rtm->onUser     = [this](const json::Value &frame) { apply(frame, false); };
         rtm->onPresence = [this](const std::string &id, bool active) {
             const UserRef r = s.findUser(id);
             if (r == kNoUser || s.user(r).active == active)
                 return;
             s.user(r).active = active;
             s.usersChanged(r);
+        };
+        // A message event brings that conversation's poll forward; the
+        // frame itself is not applied (polling delivers, as before).
+        rtm->onMessage = [this](std::string_view channel) {
+            if (const ConvRef c = s.findConversation(channel); c != kNoConv)
+                this->b.onSessionMessage(c);
         };
     }
     // Proactive refresh: a periodic wall-clock check (a timer that long would
@@ -335,7 +343,7 @@ void SlackBackend::Live::apply(const json::Value &ev, bool ours) {
             fetchJoined(std::string(id));
         return;
     }
-    if (type == "user_change") {
+    if (type == "user_change" || type == "user_status_changed") {
         // The full user object (users.list's shape); presence and DND are
         // not in it and stay as they are.
         model::User u = mapjson::toUser(ev["user"]);
@@ -456,11 +464,14 @@ void SlackBackend::Live::onMessage(const json::Value &ev, bool ours) {
             return;
         s.updateMessage(c, m.ts, [&m](model::Message &x) {
             const Ts   thread = x.threadTs;
+            const Ts   root   = x.extra ? x.extra->broadcastRoot : 0;
             const bool saved = x.saved, pending = x.pending;
             x          = std::move(m);
             x.threadTs = thread;
             x.saved    = saved;
             x.pending  = pending;
+            if (root) // a channel's copy of a thread reply: "Replied to a thread: …"
+                x.extras().broadcastRoot = root;
         });
         return;
     }

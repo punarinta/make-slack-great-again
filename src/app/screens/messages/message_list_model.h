@@ -11,6 +11,9 @@
 
 namespace screens {
 
+// Signed out (me == kNoUser) must not match a kNoUser-authored message.
+bool isMine(const model::Store &store, const model::Message &m);
+
 // Thread replies in thread mode unless `ts` is the root (that one lives in
 // the conversation's own messages). Null outside a conversation or if `ts`
 // isn't loaded.
@@ -47,5 +50,9 @@ bool canDeleteFile(const model::Store &store, const model::Message &m);
 bool removesPreviewServerSide(
     const model::Store &store, const model::Message &m, bool removePreviewCapability
 );
+
+// Sent, and a person's own words: a broadcast reply, /me or a file share
+// edits like a plain message; a system row or an app's post does not.
+bool isMyEditableMessage(const model::Store &store, const model::Message &m);
 
 } // namespace screens

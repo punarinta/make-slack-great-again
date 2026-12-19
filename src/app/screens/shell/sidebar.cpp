@@ -103,11 +103,16 @@ public:
             p, icon, {kPadH - kPill + 0.5f, y, s, s}, color(ink(checked(), hovered() || unread))
         );
     }
-    Icon   icon;
-    Label *label  = nullptr;
-    // Threads: followed threads with unread replies (Store::unreadThreads);
-    // Activity: unread items in the feed (Store::unreadActivity).
-    bool   unread = false;
+    // Threads: unread mentions in followed threads, a red count at the end
+    // (made on first use; defined after CountBadge).
+    void              setMentions(int n);
+    Icon              icon;
+    Label            *label  = nullptr;
+    // Threads: followed threads with unread replies (Store::unreadThreads),
+    // or mentions in them; Activity: unread items in the feed
+    // (Store::unreadActivity).
+    bool              unread = false;
+    class CountBadge *badge  = nullptr;
 };
 
 // The "+" and the "⋮" (More actions) on a section header: shown while the
@@ -236,9 +241,20 @@ public:
         }
     }
 
+    int shown() const { return _shown; } // tests
+
 private:
     int _shown = -1; // what set() last drew: 0 the dot, 1..99, 100 "99+"
 };
+
+void NavRow::setMentions(int n) {
+    if (n > 0 && !badge) {
+        add<View>()->style().flex(1); // the badge at the far end
+        badge = add<CountBadge>();
+    }
+    if (badge)
+        badge->set(n, false);
+}
 
 // Slack's group DM tile: the number of other people in it.
 class GroupTile final : public CentredCount {
@@ -929,8 +945,12 @@ Sidebar::Sidebar(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(
             // removes it, reopening a DM adds it, and the unreads-only filter
             // may list or drop it: rebuild; else restyle.
             if (ch.conv == model::kNoConv && _threadsRow) { // the Threads entry's unread state
-                auto *r   = static_cast<NavRow *>(_threadsRow);
-                r->unread = _ctx.store().unreadThreads() > 0;
+                auto               *r  = static_cast<NavRow *>(_threadsRow);
+                const model::Store &st = _ctx.store();
+                // A mention in a thread lights it even where the server
+                // counts no unread thread (the rail's red dot points here).
+                r->unread              = st.unreadThreads() > 0 || st.unreadThreadMentions() > 0;
+                r->setMentions(st.unreadThreadMentions());
                 r->refreshLook();
             }
             if (ch.conv == model::kNoConv && _activityRow) { // the Activity entry's
@@ -1169,8 +1189,9 @@ void Sidebar::rebuild() {
         _activityRow = r;
     }
     if (caps.threadsView) {
-        auto *r     = nav(Icon::Split, tr("Threads"), &onThreads);
-        r->unread   = store.unreadThreads() > 0;
+        auto *r   = nav(Icon::Split, tr("Threads"), &onThreads);
+        r->unread = store.unreadThreads() > 0 || store.unreadThreadMentions() > 0;
+        r->setMentions(store.unreadThreadMentions());
         _threadsRow = r;
     }
     if (caps.messageReminders)
@@ -2024,6 +2045,11 @@ const ui::View *Sidebar::rowView(ConvRef conv) const {
 
 ConvRow *Sidebar::rowFor(ConvRef conv) const {
     return conv < _rowOf.size() ? _rowOf[conv] : nullptr;
+}
+
+int Sidebar::navMentions(Nav n) const {
+    const auto *r = static_cast<const NavRow *>(navRow(n));
+    return r && r->badge && r->badge->visible() ? std::max(0, r->badge->shown()) : 0;
 }
 
 View *Sidebar::navRow(Nav n) const {
