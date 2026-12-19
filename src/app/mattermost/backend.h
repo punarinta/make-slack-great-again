@@ -134,8 +134,18 @@ public:
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args,
+        FormDone formDone = nullptr
     ) override;
+    // A command's dialog (runLocalCommand's open_dialog wait): its answers,
+    // POST actions/dialogs/submit (no next-form step: dialogs are one page).
+    void submitForm(
+        const model::Form &form, std::vector<model::FormAnswer> answers,
+        prim::Fn<void(FormResult)> done
+    ) override;
+    // Only sent when the dialog asked to hear about a cancel
+    // (notify_on_cancel): actions/dialogs/submit with cancelled: true.
+    void closeForm(const model::Form &form) override;
 
     // The conversation open when the workspace was last shown (kNoConv:
     // none, or not listed yet): kept across restarts in

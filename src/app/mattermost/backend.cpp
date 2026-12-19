@@ -107,6 +107,9 @@ constexpr int     kThreadsTotalsDelayMs = 500;
 // A view arriving this soon after "Mark unread" here is our own from
 // before it, echoed back.
 constexpr int64_t kUnreadEchoMs         = 5000;
+// A command's dialog: how long its open_dialog can take to arrive (its
+// trigger_id is good for about 3s server-side) before it's given up on.
+constexpr int     kDialogWaitMs         = 5000;
 
 std::string own(json::Value v) {
     return std::string(v.str());
@@ -153,6 +156,79 @@ const char *desktopOf(model::NotifyLevel l) {
     default:
         return "default";
     }
+}
+
+// ── A dialog (actions/dialogs/open's socket event, data.dialog) into a Form
+// ── the same idea as a Slack app's view: a field per element, dialog-flat
+// (no blocks), one submit step (no next-form chain). Stays up here, ahead of
+// Backend::Impl (below), since Impl::resolveDialog calls it inline; the
+// answers-back-out half (writeDialogSubmission, dialogErrors) has no such
+// ordering need and sits by Backend::submitForm instead.
+using Field = model::FormField;
+using FKind = Field::Kind;
+
+Field readDialogElement(const json::Value &el) {
+    Field                  f;
+    const std::string_view type    = el["type"].str();
+    const std::string_view subtype = el["subtype"].str();
+    f.label                        = own(el["display_name"]);
+    f.actionId                     = own(el["name"]);
+    f.type                         = std::string(type);
+    f.hint                         = own(el["help_text"]);
+    f.placeholder                  = own(el["placeholder"]);
+    f.optional                     = el["optional"].boolean();
+    f.minLength                    = int32_t(el["min_length"].integer());
+    f.maxLength                    = int32_t(el["max_length"].integer());
+    const std::string def(el["default"].str());
+    if (type == "textarea") {
+        f.kind         = FKind::Paragraph;
+        f.initial.text = def;
+    } else if (type == "bool") {
+        f.kind = FKind::Checkboxes;
+        f.options.push_back({f.label, "true"});
+        if (def == "true")
+            f.initial.chosen = {0};
+    } else if (type == "select" || type == "radio") {
+        const std::string_view source = el["data_source"].str();
+        if (type == "select" && source == "users") {
+            f.kind = FKind::People;
+            if (!def.empty())
+                f.initial.ids = {def};
+        } else if (type == "select" && source == "channels") {
+            f.kind = FKind::Channels;
+            if (!def.empty())
+                f.initial.ids = {def};
+        } else {
+            f.kind = type == "radio" ? FKind::Radio : FKind::Select;
+            for (const json::Value o : el["options"])
+                f.options.push_back({own(o["text"]), own(o["value"])});
+            if (!def.empty())
+                for (size_t i = 0; i < f.options.size(); ++i)
+                    if (f.options[i].raw == def) {
+                        f.initial.chosen = {uint32_t(i)};
+                        break;
+                    }
+        }
+    } else { // "text", any subtype (email/tel/url/password lose their kind)
+        f.kind         = subtype == "number" ? FKind::Number : FKind::Text;
+        f.initial.text = def;
+    }
+    return f;
+}
+
+model::Form toDialogForm(const json::Value &dialog) {
+    model::Form form;
+    form.title  = own(dialog["title"]);
+    form.submit = own(dialog["submit_label"]);
+    if (const std::string intro(dialog["introduction_text"].str()); !intro.empty()) {
+        Field note;
+        note.kind  = FKind::Note;
+        note.label = intro;
+        form.fields.push_back(std::move(note));
+    }
+    for (const json::Value el : dialog["elements"])
+        form.fields.push_back(readDialogElement(el));
+    return form;
 }
 
 } // namespace
@@ -335,6 +411,12 @@ struct Backend::Impl {
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
             app.cancelTimer(m.timer);
+        for (const PendingDialog &p : pendingDialogs) {
+            if (p.timer)
+                app.cancelTimer(p.timer);
+            if (p.done)
+                p.done({}, {});
+        }
         ws.reset();
         transfers.reset();
         for (const auto &d : downloads)
@@ -1276,8 +1358,130 @@ struct Backend::Impl {
     // list is in, the built-ins people type most.
     std::vector<Command> serverCmds;
     uint64_t             cmdRev = 1;
+
+    // ── A command's dialog ───────────────────────────────────────────────
+    // commands/execute's trigger_id, until its open_dialog (or the timeout).
+    struct PendingDialog {
+        std::string              triggerId;
+        model::Backend::FormDone done;
+        plat::TimerId            timer = 0;
+        ConvRef                  conv  = kNoConv;
+    };
+    std::vector<PendingDialog> pendingDialogs;
+    // An open_dialog that raced ahead of the commands/execute answer naming
+    // its trigger_id — kept in case that answer is still in flight, as
+    // Mattermost's own web app does. Only the latest is worth keeping: two
+    // commands racing their own dialogs at once isn't a real scenario, and
+    // overwriting instead of queuing means a dialog nothing ever claims
+    // can't build up here.
+    struct EarlyDialog {
+        std::string triggerId, url, dialogJson;
+    };
+    std::optional<EarlyDialog> earlyDialog;
+    // What its submit (or close) needs, by the synthetic Form::id handed to
+    // the Shell (a dialog carries no id of its own): one entry per open
+    // dialog, erased once submitted or closed.
+    struct DialogInfo {
+        std::string url, callbackId, state, channelId, teamId;
+        bool        notifyOnCancel = false;
+    };
+    std::unordered_map<std::string, DialogInfo> openDialogs;
+    uint64_t                                    dialogSeq = 0;
+
+    // actions/dialogs/submit's shared fields: a real submit and a
+    // notify_on_cancel close both send these, only "submission" or
+    // "cancelled" differs.
+    static void writeDialogEnvelope(json::Writer &w, const DialogInfo &info) {
+        w.key("url").value(info.url);
+        w.key("channel_id").value(info.channelId);
+        w.key("team_id").value(info.teamId);
+        w.key("callback_id").value(info.callbackId);
+        w.key("state").value(info.state);
+    }
+
+    // Resolves a pending dialog wait once its open_dialog is in hand (from
+    // onOpenDialog, or an EarlyDialog that beat commands/execute's answer).
+    void resolveDialog(
+        model::Backend::FormDone done,
+        ConvRef                  conv,
+        const std::string       &url,
+        const std::string       &dialogJson
+    ) {
+        json::Document doc;
+        if (!doc.parse(dialogJson, nullptr)) {
+            LOG_WARN("mattermost", "open_dialog: its dialog didn't parse as JSON");
+            if (done)
+                done({}, {});
+            return;
+        }
+        const json::Value root = doc.root();
+        model::Form       form = toDialogForm(root);
+        form.id                = str::concat({"mm-dialog-", str::number(int64_t(++dialogSeq))});
+        DialogInfo info;
+        info.url            = url;
+        info.callbackId     = own(root["callback_id"]);
+        info.state          = own(root["state"]);
+        info.notifyOnCancel = root["notify_on_cancel"].boolean();
+        info.teamId         = creds().teamId;
+        if (conv < store.conversationCount())
+            info.channelId = store.conversation(conv).id;
+        openDialogs[form.id] = std::move(info);
+        if (done)
+            done(std::move(form), {});
+    }
+    // Finds and removes a pending wait by its trigger_id — shared by
+    // onOpenDialog and the wait's own timeout. cancelTimer: false from
+    // inside that very timer's own firing (it's already gone; cancelling
+    // it here would be a pointless self-cancel), true from onOpenDialog,
+    // which found the wait still armed and must stop it from firing late.
+    std::optional<PendingDialog>
+    takePendingDialog(const std::string &triggerId, bool cancelTimer = true) {
+        for (size_t i = 0; i < pendingDialogs.size(); ++i) {
+            if (pendingDialogs[i].triggerId != triggerId)
+                continue;
+            PendingDialog p = std::move(pendingDialogs[i]);
+            pendingDialogs.erase(pendingDialogs.begin() + long(i));
+            if (cancelTimer && p.timer)
+                app.cancelTimer(p.timer);
+            return p;
+        }
+        return std::nullopt;
+    }
+    void onOpenDialog(const json::Value &data) {
+        const std::string triggerId(data["trigger_id"].str());
+        std::string       dialogJson(data["dialog"].str());
+        const std::string url(data["url"].str());
+        if (triggerId.empty() || dialogJson.empty())
+            return;
+        if (auto p = takePendingDialog(triggerId)) {
+            resolveDialog(std::move(p->done), p->conv, url, dialogJson);
+            return;
+        }
+        earlyDialog = EarlyDialog{triggerId, url, std::move(dialogJson)};
+    }
+    // runLocalCommand's chat.command-equivalent answer names a trigger_id:
+    // waits for its dialog (already caught in earlyDialog, or still to
+    // come as open_dialog within kDialogWaitMs) and answers `done` either
+    // way, exactly once.
+    void awaitDialog(const std::string &triggerId, ConvRef conv, model::Backend::FormDone done) {
+        if (earlyDialog && earlyDialog->triggerId == triggerId) {
+            EarlyDialog e = std::move(*earlyDialog);
+            earlyDialog.reset();
+            resolveDialog(std::move(done), conv, e.url, e.dialogJson);
+            return;
+        }
+        PendingDialog p;
+        p.triggerId = triggerId;
+        p.done      = std::move(done);
+        p.conv      = conv;
+        p.timer     = app.addTimer(kDialogWaitMs, false, [this, triggerId] {
+            if (auto x = takePendingDialog(triggerId, false); x && x->done)
+                x->done({}, {});
+        });
+        pendingDialogs.push_back(std::move(p));
+    }
     // Built-ins that only the web app can do something with.
-    static bool          webOnly(std::string_view t) {
+    static bool webOnly(std::string_view t) {
         for (const char *w :
              {"settings",
               "shortcuts",
@@ -2079,6 +2283,8 @@ struct Backend::Impl {
             json::Document e;
             if (e.parse(std::string(data["post"].str()), nullptr))
                 showEphemeral(e.root());
+        } else if (ev == "open_dialog") { // a command's modal (actions/dialogs/open)
+            onOpenDialog(data);
         }
     }
 
@@ -2711,11 +2917,18 @@ uint64_t Backend::commandsRevision(model::ConvRef) {
 // posts (/shrug, /me, /msg's message), changes what it changes (/away,
 // /dnd, /join) and answers what only I should see.
 Backend::LocalResult Backend::runLocalCommand(
-    model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+    model::ConvRef     conv,
+    model::Ts          thread,
+    const std::string &name,
+    const std::string &args,
+    FormDone           formDone
 ) {
     LocalResult r;
-    if (conv >= _store.conversationCount())
+    if (conv >= _store.conversationCount()) {
+        if (formDone)
+            formDone({}, {});
         return r;
+    }
     // "/msg @bob …" goes to Bob's DM at once when it is listed (a new one
     // arrives with the server's direct_added).
     if (name == "msg") {
@@ -2747,15 +2960,141 @@ Backend::LocalResult Backend::runLocalCommand(
         w.take(),
         // Its answer only to me ("You are now away", /help) comes over the
         // socket as an ephemeral_message too: shown from there, once.
-        [this, name](const json::Document &doc, const std::string &err) {
-            if (err.empty())
+        [this, conv, name, formDone = std::move(formDone)](
+            const json::Document &doc, const std::string &err
+        ) mutable {
+            if (!err.empty()) {
+                const std::string_view why = doc.root()["message"].str();
+                if (onError)
+                    onError(
+                        str::concat({"/", name, ": ", why.empty() ? std::string_view(err) : why})
+                    );
+                if (formDone)
+                    formDone({}, {}); // the banner already said it
                 return;
-            const std::string_view why = doc.root()["message"].str();
-            if (onError)
-                onError(str::concat({"/", name, ": ", why.empty() ? std::string_view(err) : why}));
+            }
+            const std::string triggerId(doc.root()["trigger_id"].str());
+            if (triggerId.empty() || !formDone) {
+                if (formDone)
+                    formDone({}, {}); // this command never opens a dialog
+                return;
+            }
+            _impl->awaitDialog(triggerId, conv, std::move(formDone));
         }
     );
     return r;
+}
+
+namespace {
+
+// The submission object a dialog's answers write to (POST
+// actions/dialogs/submit's "submission": {name: value}, one native-typed
+// value per element — not Slack's nested block_id/action_id shape). Writes
+// straight into the envelope's own Writer: no separate string/Document to
+// build and re-walk just to nest one object.
+void writeDialogSubmission(
+    json::Writer &w, const model::Form &form, const std::vector<model::FormAnswer> &answers
+) {
+    static const model::FormAnswer kNone;
+    w.beginObject();
+    for (size_t i = 0; i < form.fields.size(); ++i) {
+        const model::FormField &f = form.fields[i];
+        if (f.kind == model::FormField::Kind::Note ||
+            f.kind == model::FormField::Kind::Unsupported || f.actionId.empty())
+            continue;
+        const model::FormAnswer &a = i < answers.size() ? answers[i] : kNone;
+        w.key(f.actionId);
+        if (f.kind == model::FormField::Kind::Checkboxes) {
+            w.value(!a.chosen.empty());
+        } else if (
+            f.kind == model::FormField::Kind::Radio || f.kind == model::FormField::Kind::Select
+        ) {
+            if (a.chosen.empty() || a.chosen.front() >= f.options.size())
+                w.value(std::string_view());
+            else
+                w.value(f.options[a.chosen.front()].raw);
+        } else if (
+            f.kind == model::FormField::Kind::People || f.kind == model::FormField::Kind::Channels
+        ) {
+            w.value(a.ids.empty() ? std::string_view() : std::string_view(a.ids.front()));
+        } else {
+            w.value(a.text);
+        }
+    }
+    w.endObject();
+}
+
+// Its validation failure answer ("errors": {name: msg}), by field index as
+// Form::fields orders them (FormResult::fieldErrors' contract).
+std::vector<std::string> dialogErrors(const model::Form &form, const json::Value &errors) {
+    std::vector<std::string> out(form.fields.size());
+    for (size_t i = 0; i < form.fields.size(); ++i)
+        if (!form.fields[i].actionId.empty())
+            out[i] = own(errors[form.fields[i].actionId]);
+    return out;
+}
+
+} // namespace
+
+void Backend::submitForm(
+    const model::Form &form, std::vector<model::FormAnswer> answers, prim::Fn<void(FormResult)> done
+) {
+    const auto it = _impl->openDialogs.find(form.id);
+    if (form.id.empty() || it == _impl->openDialogs.end()) {
+        if (done)
+            done({{}, {}, "no_form"});
+        return;
+    }
+    const Impl::DialogInfo info = std::move(it->second); // moved out: erased right after
+    _impl->openDialogs.erase(it);
+    json::Writer w;
+    w.beginObject();
+    Impl::writeDialogEnvelope(w, info);
+    w.key("submission");
+    writeDialogSubmission(w, form, answers);
+    w.endObject();
+    _impl->api(
+        "POST",
+        "/actions/dialogs/submit",
+        w.take(),
+        [form, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            FormResult r;
+            if (!err.empty() && err != "cancelled") {
+                r.error = err;
+            } else if (err.empty()) {
+                const json::Value root = doc.root();
+                r.error                = own(root["error"]);
+                if (root["errors"].isObject())
+                    r.fieldErrors = dialogErrors(form, root["errors"]);
+            }
+            if (done)
+                done(std::move(r));
+        }
+    );
+}
+
+void Backend::closeForm(const model::Form &form) {
+    const auto it = _impl->openDialogs.find(form.id);
+    if (form.id.empty() || it == _impl->openDialogs.end())
+        return;
+    const Impl::DialogInfo info = std::move(it->second);
+    _impl->openDialogs.erase(it);
+    if (!info.notifyOnCancel)
+        return;
+    json::Writer w;
+    w.beginObject();
+    Impl::writeDialogEnvelope(w, info);
+    w.key("cancelled").value(true);
+    w.endObject();
+    _impl->api(
+        "POST",
+        "/actions/dialogs/submit",
+        w.take(),
+        [](const json::Document &, const std::string &err) {
+            if (!err.empty() && err != "cancelled")
+                LOG_INFO("mattermost", "actions/dialogs/submit (cancel): %s", err.c_str());
+        }
+    );
 }
 
 void Backend::send(model::ConvRef conv, std::string text, model::Ts threadTs, Done done) {
