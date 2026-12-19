@@ -7,6 +7,7 @@
 #include "app/screens/messages/message_list.h"
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 namespace screens {
@@ -54,5 +55,10 @@ bool removesPreviewServerSide(
 // Sent, and a person's own words: a broadcast reply, /me or a file share
 // edits like a plain message; a system row or an app's post does not.
 bool isMyEditableMessage(const model::Store &store, const model::Message &m);
+
+// A System row's text, as mrkdwn so mentions hover like any message's.
+// Slack's own channel_join text omits the inviter, so msga rewrites it to
+// match the official client when one is known.
+std::string systemLineText(const model::Store &store, const model::Message &m, model::ConvRef conv);
 
 } // namespace screens

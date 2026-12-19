@@ -1029,6 +1029,8 @@ model::Message toMessage(const json::Value &in, model::Store &store) {
         o["attachments"].size() || !structure.empty()) {
         model::MessageExtras &x = m.extras();
         x.subtype               = std::string(subtype);
+        if (subtype == "channel_join" && o.has("inviter"))
+            x.inviter = store.internUser(o["inviter"].str());
         if (bot) {
             // username (a custom per-post name) > bot_profile.name; icons
             // image_72 > 48 > 36 > the post's icon_url.

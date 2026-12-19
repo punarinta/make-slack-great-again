@@ -239,3 +239,26 @@ TEST("message_list_model: isMyEditableMessage — own, sent, plain message only"
     pending.pending = true;
     CHECK_FALSE(isMyEditableMessage(p.s, pending));
 }
+
+TEST("message_list_model: systemLineText — Slack's text, an invited join, or the fallback") {
+    People  p;
+    ConvRef c = addChannel(p.s, "C1");
+
+    // As sent: shown as is (its <@id> mentions hover like any message's).
+    Message asSent          = plainMessage(100, p.me);
+    asSent.text             = "<@U1> has joined the channel";
+    asSent.extras().subtype = "channel_join";
+    CHECK_STR(systemLineText(p.s, asSent, c), "<@U1> has joined the channel");
+
+    // An invited join: the official client's wording, inviter included, over
+    // Slack's own generic text.
+    Message invited          = plainMessage(100, p.me);
+    invited.text             = "<@U1> has joined the channel";
+    invited.extras().subtype = "channel_join";
+    invited.extras().inviter = p.other;
+    CHECK_STR(systemLineText(p.s, invited, c), "<@U1> was added to C1 by <@U2>");
+
+    // No text at all (neither Slack's nor an inviter to build from).
+    Message blank = plainMessage(100, p.me);
+    CHECK_STR(systemLineText(p.s, blank, c), "<@U1> joined.");
+}

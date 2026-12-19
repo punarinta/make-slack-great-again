@@ -249,6 +249,9 @@ struct MessageExtras {
     // A thread reply also sent to the channel (subtype "thread_broadcast"),
     // in the channel's list: its thread's root ("Replied to a thread: …").
     Ts                      broadcastRoot = 0;
+    // subtype "channel_join": who added them, when it wasn't their own doing
+    // ("X was added to #channel by Y" instead of the raw join text).
+    UserRef                 inviter       = kNoUser;
 
     // Out of line (store.cpp): the implicit ones would inline a dozen string
     // and vector destructors into every function that drops a message.

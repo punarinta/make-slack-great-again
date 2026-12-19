@@ -9,6 +9,7 @@
 #include "app/screens/common/message_text.h"
 #include "app/screens/common/tag_badge.h"
 #include "app/screens/messages/audio_card.h"
+#include "app/screens/messages/message_list_model.h"
 #include "app/screens/messages/rich.h"
 #include "app/screens/messages/rows_model.h"
 #include "app/screens/messages/table_view.h"
@@ -1278,11 +1279,12 @@ void MessageRow::buildSystem(const model::Message &m) {
         ctx.images, ctx.store().user(m.user).avatar, ImageCache::Shape::Rounded, 4
     );
     av->style().size(20, 20);
-    std::string text = plainText(ctx.store(), m.text);
-    if (text.empty())
-        text = arg(tr("%1 joined."), ctx.store().user(m.user).label());
-    auto *l = add<ui::Label>(std::move(text), Font::Body, C::TextMuted);
-    l->style().flex(1);
+    auto *col = add<ui::View>();
+    col->style().flex(1);
+    // mrkdwn, not plain text, so a mentioned name gets its hover card.
+    buildBody(
+        ctx, col, systemLineText(ctx.store(), m, _list.conversation()), {.color = C::TextMuted}, col
+    );
 }
 
 void MessageRow::buildHeader(ui::View *col, const model::Message &m, bool tight) {
