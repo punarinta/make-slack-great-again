@@ -109,6 +109,9 @@ public:
     ) override;
     void edit(model::ConvRef conv, model::Ts ts, std::string text) override;
     void remove(model::ConvRef conv, model::Ts ts) override;
+    // A send's upload (its background job) stops as undo send does.
+    bool canStopJob(model::ConvRef conv, const std::string &jobId) const override;
+    void stopJob(model::ConvRef conv, const std::string &jobId) override;
     void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
     void markRead(model::ConvRef conv, model::Ts ts) override;
     void markUnread(model::ConvRef conv, model::Ts ts) override;

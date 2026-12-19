@@ -654,7 +654,7 @@ msgstr "このサーバーには音声文字起こしのエンドポイントが
 msgid "No chat endpoint at this URL (HTTP 404) — most servers expect it to end in /v1"
 msgstr "このURLにチャットエンドポイントがありません（HTTP 404）— 多くのサーバーでは末尾が /v1 である必要があります"
 
-#: src/app/llm/wire.cpp
+#: src/app/llm/wire.cpp src/app/slack/slack_actions.cpp
 msgid "HTTP %1"
 msgstr "HTTP %1"
 
@@ -705,6 +705,10 @@ msgstr "サーバーのURLが無効です"
 #: src/app/llm/wire.cpp
 msgid "network error"
 msgstr "ネットワークエラー"
+
+#: src/app/mattermost/backend.cpp src/app/slack/slack_actions.cpp
+msgid "Upload failed: %1"
+msgstr "アップロードに失敗しました: %1"
 
 #: src/app/mattermost/backend.cpp
 msgid "Couldn't open the conversation: %1"
@@ -785,6 +789,19 @@ msgstr "マイクからの録音に失敗しました"
 #: src/app/media/sounds.cpp
 msgid "msga chime"
 msgstr "msga チャイム"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%n file"
+msgid_plural "%n files"
+msgstr[0] "%n 個のファイル"
+
+#: src/app/model/upload_jobs.cpp
+msgid "Uploading %1"
+msgstr "%1 をアップロード中"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%1 of %2"
+msgstr "%2 中 %1"
 
 #: src/app/mrkdwn/emoji_categories.inc
 msgid "Smileys & people"
@@ -3507,8 +3524,16 @@ msgid_plural "%n done"
 msgstr[0] "%n件完了"
 
 #: src/app/screens/shell/header_jobs.cpp
+msgid "Stop upload"
+msgstr "アップロードを中止"
+
+#: src/app/screens/shell/header_jobs.cpp
 msgid "Stop background job"
 msgstr "バックグラウンドジョブを停止"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop uploading “%1”? Its message isn't sent."
+msgstr "“%1” のアップロードを中止しますか？メッセージは送信されません。"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid ""
@@ -3531,8 +3556,16 @@ msgid "failed · exit code %1"
 msgstr "失敗 · 終了コード %1"
 
 #: src/app/screens/shell/header_jobs.cpp
+msgid "failed"
+msgstr "失敗"
+
+#: src/app/screens/shell/header_jobs.cpp
 msgid "stopped"
 msgstr "停止"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop this upload"
+msgstr "このアップロードを中止"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid "Stop this background job"
@@ -3547,10 +3580,6 @@ msgid "done"
 msgstr "完了"
 
 #: src/app/screens/shell/header_jobs.cpp
-msgid "failed"
-msgstr "失敗"
-
-#: src/app/screens/shell/header_jobs.cpp
 msgid "running"
 msgstr "実行中"
 
@@ -3561,6 +3590,10 @@ msgstr "%1で完了"
 #: src/app/screens/shell/header_jobs.cpp
 msgid "failed, exit code %1"
 msgstr "失敗、終了コード %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed: %1"
+msgstr "失敗: %1"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid "%n background job"
@@ -4897,8 +4930,24 @@ msgid "Slack has an unsent draft in this conversation. Send or clear it first."
 msgstr "この会話にはSlackの未送信の下書きがあります。先に送信するか削除してください。"
 
 #: src/app/slack/slack_actions.cpp
-msgid "Upload failed: %1"
-msgstr "アップロードに失敗しました: %1"
+msgid "timed out"
+msgstr "タイムアウトしました"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't reach Slack"
+msgstr "Slack に接続できませんでした"
+
+#: src/app/slack/slack_actions.cpp
+msgid "the file is too large"
+msgstr "ファイルが大きすぎます"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't read it"
+msgstr "読み込めませんでした"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Some files weren't sent: %1"
+msgstr "一部のファイルは送信されませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"

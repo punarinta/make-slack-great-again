@@ -180,6 +180,7 @@ void CALLBACK callback(HINTERNET, DWORD_PTR context, DWORD status, void *info, D
         auto &op = *static_cast<Op *>(ctx);
         switch (status) {
         case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE: // a slice of a counted body
         case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
             break;
         case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
@@ -333,7 +334,9 @@ struct Exchange {
     }
     // Connects, sends the request and waits for the response headers.
     // *body (may be null) is moved into the Op, where WinHTTP reads it from
-    // until the response has begun; it is moved back once it has.
+    // until the response has begun; it is moved back once it has. With
+    // `sent` a body bigger than a slice goes after the headers, a slice per
+    // WinHttpWriteData, each counted.
     std::string start(
         const Url                 &url,
         std::string_view           method,
@@ -342,7 +345,8 @@ struct Exchange {
         int                        timeoutMs,
         bool                       upgrade,
         ULONGLONG                  deadline,
-        const std::atomic<bool>   &cancel
+        const std::atomic<bool>   &cancel,
+        const Progress            *sent = nullptr
     ) {
         const HINTERNET s = session();
         if (!s)
@@ -389,18 +393,32 @@ struct Exchange {
         }
         if (body)
             op->body = std::move(*body);
+        const DWORD size    = DWORD(op->body.size());
+        const bool  sliced  = sent && *sent && size > kChunk;
+        const DWORD inFirst = sliced ? 0 : size;
         if (!WinHttpSendRequest(
                 request,
                 op->headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : op->headers.c_str(),
                 DWORD(op->headers.size()),
-                op->body.empty() ? nullptr : op->body.data(),
-                DWORD(op->body.size()),
-                DWORD(op->body.size()),
+                inFirst ? op->body.data() : nullptr,
+                inFirst,
+                size,
                 reinterpret_cast<DWORD_PTR>(op)
             ))
             return failure(GetLastError());
         if (std::string e = await(deadline, cancel); !e.empty())
             return e;
+        for (DWORD off = 0; sliced && off < size;) {
+            const DWORD n = std::min(kChunk, size - off);
+            if (!WinHttpWriteData(request, op->body.data() + off, n, nullptr))
+                return failure(GetLastError());
+            if (std::string e = await(deadline, cancel); !e.empty())
+                return e;
+            off += n;
+            (*sent)(int64_t(off), int64_t(size));
+        }
+        if (!sliced && size && sent && *sent)
+            (*sent)(int64_t(size), int64_t(size));
         if (!WinHttpReceiveResponse(request, nullptr))
             return failure(GetLastError());
         std::string e = await(deadline, cancel);
@@ -688,13 +706,26 @@ void Cancel::set() {
 }
 
 void perform(
-    const Url &url, Request &req, Response &resp, const Cancel &cancel, const Progress &progress
+    const Url      &url,
+    Request        &req,
+    Response       &resp,
+    const Cancel   &cancel,
+    const Progress &progress,
+    const Progress &sent
 ) {
     Exchange        x;
     const ULONGLONG deadline = deadlineAfter(req.timeoutMs);
     x.wake                   = HANDLE(cancel.os()); // null: sliced waits
     std::string e            = x.start(
-        url, req.method, req.headers, &req.body, req.timeoutMs, false, deadline, cancel.flag()
+        url,
+        req.method,
+        req.headers,
+        &req.body,
+        req.timeoutMs,
+        false,
+        deadline,
+        cancel.flag(),
+        &sent
     );
     if (e.empty()) {
         resp.status = int(x.status());

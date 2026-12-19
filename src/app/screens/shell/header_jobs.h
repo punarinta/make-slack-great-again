@@ -1,5 +1,6 @@
-// An agent session's background jobs in the conversation header
-// (model::BackgroundJob, Store::jobs): one ring per job right of the title,
+// A conversation's background jobs in its header (model::BackgroundJob,
+// Store::jobs): an agent session's, or a send's files going up (UploadJobs).
+// One ring per job right of the title,
 //
 //   [avatar] Name ……………  (◔ fuzz-checkout 62%)  ☆  🔍     one job
 //   [avatar] Name ……………  (◔ ◌ ◑)  ☆  🔍                     2–3 jobs
@@ -11,8 +12,8 @@
 // square (stopped). Each has a tooltip; a click opens the jobs popover with a
 // row per job: its name, command, latest line and bar. Hidden while there are
 // no jobs. Done and stopped ones go after 5 s on screen (in an active
-// window); a failed one stays until seen: the popover opened, or the
-// session's next message.
+// window); a failed one stays until seen: the popover opened, or (not an
+// upload's) the session's next message.
 #pragma once
 
 #include "model/types.h"

@@ -7,6 +7,7 @@
 #include "app/model/image_size.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/model/jobs.h"
+#include "app/model/upload_jobs.h"
 #include "base/file.h"
 #include "base/i18n.h"
 #include "base/log.h"
@@ -277,13 +278,15 @@ struct Backend::Impl {
 
     // Sends in flight (a pending copy each).
     struct Send {
-        ConvRef     conv  = kNoConv;
-        Ts          local = 0, thread = 0;
-        std::string pendingId;
-        Done        done;
-        bool        settled = false;
+        ConvRef               conv  = kNoConv;
+        Ts                    local = 0, thread = 0;
+        std::string           pendingId;
+        Done                  done;
+        bool                  settled = false;
+        model::UploadJobs::Id job     = 0; // its files going up (the header's job)
     };
     std::vector<std::shared_ptr<Send>> sends;
+    model::UploadJobs                  uploads{store};
     int64_t                            lastPendingMs = 0;
 
     // Typing: who shows (cleared by a timer), and my last signal per conv.
@@ -2326,9 +2329,16 @@ struct Backend::Impl {
     // A multipart POST to /api/v4`path`: `build` adds the parts off the UI
     // thread (reading files there, each held once, in the body) and says
     // whether there is anything to send. `then` hears the answer, or
-    // "file_unreadable" when there was nothing.
+    // "file_unreadable" when there was nothing; `sent` (may be null) the
+    // body going up.
     using FormDone = prim::Fn<void(const json::Document &, const std::string &err)>;
-    void postForm(std::string_view path, prim::Fn<bool(net::Multipart &)> build, FormDone then) {
+    using Sent     = prim::Fn<void(int64_t sent, int64_t total)>;
+    void postForm(
+        std::string_view                 path,
+        prim::Fn<bool(net::Multipart &)> build,
+        FormDone                         then,
+        Sent                             sent = nullptr
+    ) {
         struct Form {
             std::string boundary = "msga-" + str::number(base::nowMicros()), body, type;
             bool        any      = false;
@@ -2346,7 +2356,8 @@ struct Backend::Impl {
              a   = std::weak_ptr<bool>(alive),
              url = str::concat({creds().server, "/api/v4", path}),
              form,
-             then = std::move(then)] {
+             then = std::move(then),
+             sent = std::move(sent)] {
                 if (a.expired())
                     return;
                 if (!form->any)
@@ -2357,8 +2368,9 @@ struct Backend::Impl {
                 req.headers.push_back({"Authorization", "Bearer " + creds().token});
                 req.headers.push_back({"X-Requested-With", "XMLHttpRequest"});
                 req.headers.push_back({"Content-Type", form->type});
-                req.body      = std::move(form->body);
-                req.timeoutMs = kUploadTimeoutMs;
+                req.body           = std::move(form->body);
+                req.timeoutMs      = kUploadTimeoutMs;
+                req.onSendProgress = std::move(sent);
                 transferClient().send(std::move(req), [a, then](net::Response r) {
                     if (a.expired())
                         return;
@@ -2371,6 +2383,7 @@ struct Backend::Impl {
     }
 
     void upload(std::shared_ptr<Send> s, std::string markdown, std::vector<std::string> files) {
+        s->job = uploads.begin(s->conv, files);
         postForm(
             "/files",
             [files, channel = std::string(convId(s->conv))](net::Multipart &mp) {
@@ -2393,6 +2406,9 @@ struct Backend::Impl {
                 for (json::Value f : doc.root()["file_infos"])
                     ids.push_back(own(f["id"]));
                 post(s, markdown, std::move(ids));
+            },
+            [this, job = s->job](int64_t sent, int64_t total) {
+                uploads.progress(job, sent, total);
             }
         );
     }
@@ -2434,6 +2450,7 @@ struct Backend::Impl {
         m.pending        = false;
         if (!m.threadTs)
             m.threadTs = s->thread;
+        uploads.done(s->job);
         // A reply of mine: the server follows its thread for me (until I
         // unfollow it); the socket confirms it later.
         if (m.threadTs)
@@ -2456,8 +2473,14 @@ struct Backend::Impl {
         s->settled = true;
         std::erase(sends, s);
         store.removeMessage(s->conv, s->local);
+        uploads.failed(s->job, err);
         if (b.onError)
-            b.onError(i18n::arg(i18n::tr("Couldn't send message: %1"), err));
+            b.onError(
+                i18n::arg(
+                    s->job ? i18n::tr("Upload failed: %1") : i18n::tr("Couldn't send message: %1"),
+                    err
+                )
+            );
         if (s->done)
             s->done(false, err);
     }
