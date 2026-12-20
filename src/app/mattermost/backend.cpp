@@ -212,6 +212,7 @@ Field readDialogElement(const json::Value &el) {
         }
     } else { // "text", any subtype (email/tel/url/password lose their kind)
         f.kind         = subtype == "number" ? FKind::Number : FKind::Text;
+        f.decimal      = true; // the web app takes any number, fractions too
         f.initial.text = def;
     }
     return f;
@@ -3018,6 +3019,17 @@ void writeDialogSubmission(
             f.kind == model::FormField::Kind::People || f.kind == model::FormField::Kind::Channels
         ) {
             w.value(a.ids.empty() ? std::string_view() : std::string_view(a.ids.front()));
+        } else if (f.kind == model::FormField::Kind::Number) {
+            // A JSON number, as the web app sends it (Number(value)); text
+            // that doesn't read as one goes as it is.
+            std::string_view t = str::trim(a.text);
+            if (!t.empty() && t.front() == '+')
+                t.remove_prefix(1);
+            json::Document n;
+            if (!t.empty() && n.parse(t, nullptr) && n.root().isNumber())
+                w.value(n.root());
+            else
+                w.value(a.text);
         } else {
             w.value(a.text);
         }

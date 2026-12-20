@@ -987,6 +987,16 @@ std::string dialogJson() {
         .key("type")
         .value("bool")
         .endObject();
+    dw.beginObject()
+        .key("display_name")
+        .value("Votes each")
+        .key("name")
+        .value("votes")
+        .key("type")
+        .value("text")
+        .key("subtype")
+        .value("number")
+        .endObject();
     dw.endArray();
     dw.endObject();
     return dw.take();
@@ -1046,12 +1056,13 @@ TEST("mattermost: a command's dialog opens as a Form, mapped field by field") {
     REQUIRE(!form.id.empty());
     CHECK_STR(form.title, "Create a poll");
     CHECK_STR(form.submit, "Create");
-    REQUIRE(form.fields.size() == 3); // the intro note, then the two elements
+    REQUIRE(form.fields.size() == 4); // the intro note, then the three elements
     CHECK(form.fields[0].kind == model::FormField::Kind::Note);
     REQUIRE(form.fields[1].kind == model::FormField::Kind::Text);
     CHECK_STR(form.fields[1].actionId, "question");
     REQUIRE(form.fields[2].kind == model::FormField::Kind::Checkboxes);
     CHECK_STR(form.fields[2].actionId, "anon");
+    CHECK(form.fields[3].kind == model::FormField::Kind::Number);
 }
 
 TEST("mattermost: a dialog's submit posts actions/dialogs/submit") {
@@ -1069,6 +1080,7 @@ TEST("mattermost: a dialog's submit posts actions/dialogs/submit") {
     std::vector<model::FormAnswer> answers(form.fields.size());
     answers[1].text                      = "What's for lunch?";
     answers[2].chosen                    = {0};
+    answers[3].text                      = "2.5";
     bool                       submitted = false;
     model::Backend::FormResult result;
     e.be->submitForm(form, answers, [&](model::Backend::FormResult r) {
@@ -1091,6 +1103,9 @@ TEST("mattermost: a dialog's submit posts actions/dialogs/submit") {
     CHECK_STR(sent.root()["state"].str(), "s1");
     CHECK_STR(sent.root()["submission"]["question"].str(), "What's for lunch?");
     CHECK(sent.root()["submission"]["anon"].boolean());
+    // A number field goes as a JSON number, as Mattermost's web app sends it.
+    CHECK(sent.root()["submission"]["votes"].isNumber());
+    CHECK(sent.root()["submission"]["votes"].number() == 2.5);
 }
 
 TEST("mattermost: closeForm with notify_on_cancel posts cancelled:true") {
