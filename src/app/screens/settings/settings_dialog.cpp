@@ -2,6 +2,7 @@
 
 #include "screens/settings/settings_parts.h"
 
+#include "app/i18n/languages.h"
 #include "app/screens/common/custom_theme.h"
 
 #include "app/media/sounds.h"
@@ -112,12 +113,6 @@ bool shell::Settings::*const kNotifyBools[] = {
     &shell::Settings::notifyPopups,
     &shell::Settings::notifyOnceUntilRead,
     &shell::Settings::notifyKeepInPlace,
-};
-
-// Language names stay in their own language, readable whatever the UI is.
-const char *const kLanguageCodes[] = {"system", "en", "ja", "pl"};
-const char *const kLanguageNames[] = {
-    N_("System default"), "English", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", "Polski"
 };
 
 // The language msga started in: the "applied the next time" note compares to it.
@@ -550,13 +545,16 @@ void SettingsDialog::buildAppearance() {
         auto *g = group(_content);
         auto *r = row(g);
         body(r, tr("App language"));
-        int sel = 0;
-        for (size_t i = 0; i < std::size(kLanguageCodes); ++i)
-            if (d.language == kLanguageCodes[i])
-                sel = int(i);
-        std::vector<std::string> names(std::begin(kLanguageNames), std::end(kLanguageNames));
-        names[0]   = tr(kLanguageNames[0]); // the endonyms stay as they are
-        auto *lang = r->add<Dropdown>(std::move(names), sel);
+        // "System default", English, then the downloadable ones, each in
+        // its own language (readable whatever the UI is).
+        std::vector<std::string> codes{"system", "en"};
+        std::vector<std::string> names{tr("System default"), "English"};
+        for (const app_i18n::Known &k : app_i18n::known()) {
+            codes.emplace_back(k.code);
+            names.emplace_back(k.name);
+        }
+        const int sel  = int(std::find(codes.begin(), codes.end(), d.language) - codes.begin());
+        auto     *lang = r->add<Dropdown>(std::move(names), sel < int(codes.size()) ? sel : 0);
         lang->style().width(180);
         auto *note = g->add<Label>(
             tr("The new language will be applied the next time MSGA starts.\n"
@@ -568,8 +566,8 @@ void SettingsDialog::buildAppearance() {
         note->setBorder(C::BannerBorder);
         note->style().padding(8, 6);
         note->setVisible(d.language != startupLanguage());
-        lang->onChange = [this, note](int i) {
-            _draft.language = kLanguageCodes[i];
+        lang->onChange = [this, note, codes = std::move(codes)](int i) {
+            _draft.language = codes[size_t(i)];
             note->setVisible(_draft.language != startupLanguage());
         };
     }

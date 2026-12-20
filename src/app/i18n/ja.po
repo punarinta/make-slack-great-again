@@ -2,6 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: msga\n"
 "Language: ja\n"
+"X-Language-Name: 日本語\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -598,6 +599,10 @@ msgstr "チームメイトには名前が必要です。"
 msgid "That teammate is gone."
 msgstr "そのチームメイトはもういません。"
 
+#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
+msgid "Downloading %1"
+msgstr "%1をダウンロード中"
+
 #: src/app/llm/service.cpp
 msgid "No AI provider connected — connect one in Settings → AI assistance"
 msgstr "AIプロバイダーが接続されていません — 設定→「AIアシスタンス」で接続してください"
@@ -846,10 +851,6 @@ msgstr "Slackのファイルを開けませんでした。"
 #: src/app/screens/common/downloads.cpp src/app/screens/messages/message_list.cpp
 msgid "file"
 msgstr "ファイル"
-
-#: src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
-msgid "Downloading %1"
-msgstr "%1をダウンロード中"
 
 #: src/app/screens/common/file_dialogs.cpp
 msgid "Attach files"
@@ -1721,10 +1722,6 @@ msgid "Green"
 msgstr "グリーン"
 
 #: src/app/screens/settings/settings_dialog.cpp
-msgid "System default"
-msgstr "システムのデフォルト"
-
-#: src/app/screens/settings/settings_dialog.cpp
 msgid "Dark %1"
 msgstr "ダーク %1"
 
@@ -1791,6 +1788,10 @@ msgstr "言語"
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "App language"
 msgstr "アプリの言語"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "System default"
+msgstr "システムのデフォルト"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid ""

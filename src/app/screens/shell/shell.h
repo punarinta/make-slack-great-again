@@ -103,6 +103,8 @@ public:
     prim::Fn<void(const std::vector<std::string> &keys)> onReorderWorkspaces;
     // Settings → System → Slack connection (the accounts controller's).
     prim::Fn<void()>                                     onImportSlackSession, onConvertToSession;
+    // Settings → Language changed (the setting: "system", "en", "ja", …).
+    prim::Fn<void(const std::string &language)>          onLanguageChanged;
     prim::Fn<int()>                                      oauthSlackWorkspaces;
     // Settings → System → Claude Code → "Runs on" (the accounts controller's;
     // see SettingsDialog::Hooks).
