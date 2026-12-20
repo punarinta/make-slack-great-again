@@ -256,7 +256,7 @@ TEST("message_list_model: systemLineText — Slack's text, an invited join, or t
     invited.text             = "<@U1> has joined the channel";
     invited.extras().subtype = "channel_join";
     invited.extras().inviter = p.other;
-    CHECK_STR(systemLineText(p.s, invited, c), "<@U1> was added to C1 by <@U2>");
+    CHECK_STR(systemLineText(p.s, invited, c), "<@U1> was added to <#C1> by <@U2>");
 
     // No text at all (neither Slack's nor an inviter to build from).
     Message blank = plainMessage(100, p.me);

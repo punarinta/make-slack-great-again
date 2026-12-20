@@ -108,9 +108,9 @@ std::string
 systemLineText(const model::Store &store, const model::Message &m, model::ConvRef conv) {
     if (m.extra && m.extra->subtype == "channel_join" && m.extra->inviter != model::kNoUser)
         return i18n::arg(
-            i18n::tr("<@%1> was added to %2 by <@%3>"),
+            i18n::tr("<@%1> was added to <#%2> by <@%3>"),
             store.user(m.user).id,
-            store.displayName(conv),
+            store.conversation(conv).id,
             store.user(m.extra->inviter).id
         );
     if (!m.text.empty())

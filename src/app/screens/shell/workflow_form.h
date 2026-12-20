@@ -33,9 +33,6 @@ std::vector<std::string>
 formProblems(const model::Form &form, const std::vector<model::FormAnswer> &answers);
 // True when a required field can't be filled in here (Unsupported).
 bool formNeedsSlack(const model::Form &form);
-// True when any field's answer differs from its initial one: reject() asks
-// before losing it.
-bool formDirty(const model::Form &form, const std::vector<model::FormAnswer> &answers);
 
 // Shows `form` from `ctx`'s backend. done() once it is over: submitted to
 // the end (sent = true) or dismissed (false).

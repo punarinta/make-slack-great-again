@@ -202,8 +202,11 @@ public:
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args,
-        FormDone formDone = nullptr
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           formDone = nullptr
     ) override;
     // /dnd: dnd.setSnooze for `minutes`, dnd.endSnooze for 0.
     void setDndSnooze(int minutes, Done done);
@@ -361,9 +364,12 @@ private:
     // runLocalCommand's chat.command branch (slack_workflows.cpp): the
     // workspace's own or an app's command, with the same client_token /
     // view_opened wait as a workflow trip, since it can open a modal too.
-    void runServiceCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &cmd, const std::string &args,
-        FormDone done
+    void          runServiceCommand(
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &cmd,
+        const std::string &args,
+        FormDone           done
     );
     // The presence link (null: an OAuth token), slack_realtime.cpp.
     RtmPresence  *rtmLink() const;

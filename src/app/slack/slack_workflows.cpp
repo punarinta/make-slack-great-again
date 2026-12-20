@@ -303,8 +303,10 @@ void SlackBackend::runServiceCommand(
         if (!*alive || !_flows->find(token))
             return;
         if (!up) {
+            // The command still runs; only a form it opens can't arrive.
             LOG_WARN("slack", "service command: the RTM link didn't come up");
-            _flows->finish(token, {}, "no_connection");
+            _flows->finish(token, {}, {});
+            post({}, nullptr);
             return;
         }
         post(token, nullptr);

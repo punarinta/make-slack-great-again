@@ -78,33 +78,16 @@ void PickerList::paint(gfx::Painter &p) {
             } else {
                 p.fillRoundRect(r, kAvatarPx * 0.22f, ui::color(C::FormDividerStrong));
             }
-            // Matches Avatar::paintOver's presence-dot look.
-            if (i < _presence.size() && _presence[i] != Avatar::Presence::None) {
-                const ui::PointF c{r.x + r.w - 3, r.y + r.h - 3};
-                p.fillCircle(
-                    c,
-                    5,
-                    ui::color(
-                        cur                ? C::AccentSubtle
-                        : int(i) == _hover ? C::FormHighlight
-                                           : C::FormBg
-                    )
+            if (i < _presence.size())
+                Avatar::paintPresence(
+                    p,
+                    {r.x + r.w - 3, r.y + r.h - 3},
+                    _presence[i],
+                    cur                ? C::AccentSubtle
+                    : int(i) == _hover ? C::FormHighlight
+                                       : C::FormBg,
+                    C::TextMuted
                 );
-                switch (_presence[i]) {
-                case Avatar::Presence::Active:
-                    p.fillCircle(c, 3, ui::color(C::Online));
-                    break;
-                case Avatar::Presence::Phantom:
-                    p.fillCircle(c, 3, ui::color(C::PresencePhantom));
-                    break;
-                case Avatar::Presence::Dnd:
-                    p.fillCircle(c, 3, ui::color(C::FormDivider));
-                    p.drawLine({c.x - 2, c.y}, {c.x + 2, c.y}, 1.5f, ui::color(C::PresenceAway));
-                    break;
-                default:
-                    p.strokeCircle(c, 3, 1, ui::color(C::TextMuted));
-                }
-            }
         }
         // Shaped once per row (again for another width, scale or colour),
         // not on every paint (each hover move repaints).

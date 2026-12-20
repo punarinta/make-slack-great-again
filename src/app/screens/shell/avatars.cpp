@@ -232,12 +232,21 @@ void Avatar::styleChanged() {
 void Avatar::paintOver(gfx::Painter &p) {
     if (!_initial.empty() && (!bitmap() || bitmap()->empty()))
         screens::paintInitial(p, *this, bounds(), 0, 0, _initial, _initialLayout);
-    if (_presence == Presence::None)
+    paintPresence(
+        p,
+        {width() - 3, height() - 3},
+        _presence,
+        _ring,
+        _selected ? ui::C::SidebarSelectedText : ui::C::SidebarTextMuted
+    );
+}
+
+void Avatar::paintPresence(gfx::Painter &p, ui::PointF c, Presence pr, ui::C ring, ui::C hollow) {
+    if (pr == Presence::None)
         return;
-    const ui::PointF c{width() - 3, height() - 3};
-    if (_ring != ui::C::None)
-        p.fillCircle(c, 5, ui::color(_ring));
-    switch (_presence) {
+    if (ring != ui::C::None)
+        p.fillCircle(c, 5, ui::color(ring));
+    switch (pr) {
     case Presence::Active:
         p.fillCircle(c, 3, ui::color(ui::C::Online));
         break;
@@ -249,9 +258,7 @@ void Avatar::paintOver(gfx::Painter &p) {
         p.drawLine({c.x - 2, c.y}, {c.x + 2, c.y}, 1.5f, ui::color(ui::C::PresenceAway));
         break;
     default:
-        p.strokeCircle(
-            c, 3, 1, ui::color(_selected ? ui::C::SidebarSelectedText : ui::C::SidebarTextMuted)
-        );
+        p.strokeCircle(c, 3, 1, ui::color(hollow));
     }
 }
 

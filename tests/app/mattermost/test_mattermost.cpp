@@ -1067,8 +1067,8 @@ TEST("mattermost: a dialog's submit posts actions/dialogs/submit") {
 
     answer("/api/v4/actions/dialogs/submit", "{}");
     std::vector<model::FormAnswer> answers(form.fields.size());
-    answers[1].text   = "What's for lunch?";
-    answers[2].chosen = {0};
+    answers[1].text                      = "What's for lunch?";
+    answers[2].chosen                    = {0};
     bool                       submitted = false;
     model::Backend::FormResult result;
     e.be->submitForm(form, answers, [&](model::Backend::FormResult r) {

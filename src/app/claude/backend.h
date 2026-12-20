@@ -189,8 +189,11 @@ public:
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args,
-        FormDone formDone = nullptr
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           formDone = nullptr
     ) override;
     std::vector<std::string> promptHistory(model::ConvRef conv) override;
     std::vector<std::string> folderPromptHistory(const std::string &dir) override;

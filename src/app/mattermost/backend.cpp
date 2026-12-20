@@ -185,7 +185,8 @@ Field readDialogElement(const json::Value &el) {
         f.initial.text = def;
     } else if (type == "bool") {
         f.kind = FKind::Checkboxes;
-        f.options.push_back({f.label, "true"});
+        // Its box's own text is the placeholder (the label already heads it).
+        f.options.push_back({f.placeholder, "true"});
         if (def == "true")
             f.initial.chosen = {0};
     } else if (type == "select" || type == "radio") {

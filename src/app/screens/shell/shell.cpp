@@ -1417,18 +1417,12 @@ void Shell::runCommand(ConvRef conv, Ts thread, const std::string &name, const s
         return;
     model::Backend     *be   = &_ctx.backend();
     std::weak_ptr<char> life = _life;
-    const auto           r   = be->runLocalCommand(
-        conv, thread, name, args, [this, life, be](model::Form form, std::string error) {
-            if (life.expired())
-                return;
-            // Only ever "no_connection" today (the RTM link the form would
-            // have arrived on never came up); a real chat.command failure
-            // shows its own banner from the backend, not through here.
-            showFormAnswer(
-                be, std::move(form), std::move(error),
-                tr("The command couldn't open its form: Slack didn't answer. Try again."),
-                tr("The command couldn't open its form (%1).")
-            );
+    const auto          r    = be->runLocalCommand(
+        conv, thread, name, args, [this, life, be](model::Form form, std::string) {
+            // A failure already showed its own banner (from the backend, or
+            // LocalResult::error below): only a form is left to show.
+            if (!life.expired())
+                showForm(be, std::move(form));
         }
     );
     if (!r.error.empty())
@@ -1439,19 +1433,11 @@ void Shell::runCommand(ConvRef conv, Ts thread, const std::string &name, const s
         open(r.open);
 }
 
-// Shared by startWorkflow's and runCommand's callbacks: both answer with a
-// form the same way (view_opened on the RTM link), so both show it, or an
-// error, the same way.
-void Shell::showFormAnswer(
-    model::Backend *be, model::Form form, std::string error, const std::string &noConnection,
-    const std::string &otherFmt
-) {
-    if (!error.empty()) {
-        showError(error == "no_connection" ? noConnection : i18n::arg(otherFmt, error));
-        return;
-    }
+// Shared by startWorkflow's and runCommand's callbacks: both can answer with
+// a form, shown the same way.
+void Shell::showForm(model::Backend *be, model::Form form) {
     if (form.id.empty())
-        return; // it ran without asking anything
+        return;                  // it ran without asking anything
     if (be != &_ctx.backend()) { // another workspace is shown now
         be->closeForm(form);
         return;
@@ -3459,11 +3445,17 @@ void Shell::startWorkflow(const std::string &trigger) {
             return;
         _workflowStarting = false;
         _composer->setWorkflowBusy(false);
-        showFormAnswer(
-            be, std::move(form), std::move(error),
-            tr("The workflow couldn't start: Slack didn't answer. Try again."),
-            tr("The workflow couldn't start (%1).")
-        );
+        if (!error.empty()) {
+            showError(
+                error == "no_connection"
+                    ? std::string(
+                          tr("The workflow couldn't start: Slack didn't answer. Try again.")
+                      )
+                    : i18n::arg(tr("The workflow couldn't start (%1)."), error)
+            );
+            return;
+        }
+        showForm(be, std::move(form));
     });
 }
 

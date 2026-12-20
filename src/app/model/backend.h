@@ -217,7 +217,11 @@ public:
     // it's run (or failed — LocalResult::error is still how that's shown).
     using FormDone = prim::Fn<void(Form form, std::string error)>;
     virtual LocalResult runLocalCommand(
-        ConvRef, Ts thread, const std::string &name, const std::string &args, FormDone done = nullptr
+        ConvRef,
+        Ts                 thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           done = nullptr
     ) {
         (void)thread, (void)name, (void)args;
         if (done)

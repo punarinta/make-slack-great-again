@@ -1376,12 +1376,12 @@ msgid "Couldn't remove the preview (%1)."
 msgstr "プレビューを削除できませんでした（%1）。"
 
 #: src/app/screens/messages/message_list_model.cpp
-msgid "<@%1> was added to %2 by <@%3>"
-msgstr ""
+msgid "<@%1> was added to <#%2> by <@%3>"
+msgstr "<@%1> が <@%3> によって <#%2> に追加されました"
 
 #: src/app/screens/messages/message_list_model.cpp
 msgid "<@%1> joined."
-msgstr ""
+msgstr "<@%1> が参加しました。"
 
 #: src/app/screens/messages/rich.cpp
 msgid "group message"
@@ -3786,14 +3786,6 @@ msgid "Log in to workspace"
 msgstr "ワークスペースにログイン"
 
 #: src/app/screens/shell/shell.cpp
-msgid "The command couldn't open its form: Slack didn't answer. Try again."
-msgstr ""
-
-#: src/app/screens/shell/shell.cpp
-msgid "The command couldn't open its form (%1)."
-msgstr ""
-
-#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
 
@@ -4861,15 +4853,15 @@ msgstr "送信"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Are you sure you want to leave?"
-msgstr ""
+msgstr "このまま閉じてもよろしいですか？"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
-msgstr ""
+msgstr "まだ入力の途中のようです。今閉じると、ここまでに入力した内容が失われる可能性があります。"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Leave"
-msgstr ""
+msgstr "閉じる"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Choose an option"

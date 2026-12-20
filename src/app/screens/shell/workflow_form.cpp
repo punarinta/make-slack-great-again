@@ -93,17 +93,6 @@ bool formNeedsSlack(const model::Form &form) {
     return false;
 }
 
-bool formDirty(const model::Form &form, const std::vector<model::FormAnswer> &answers) {
-    static const model::FormAnswer kNone;
-    for (size_t i = 0; i < form.fields.size(); ++i) {
-        const model::FormField  &f = form.fields[i];
-        const model::FormAnswer &a = i < answers.size() ? answers[i] : kNone;
-        if (::shell::answers(f.kind) && a != f.initial)
-            return true;
-    }
-    return false;
-}
-
 namespace {
 
 // ── People and channels ─────────────────────────────────────────────────────
@@ -401,7 +390,7 @@ public:
             primary->onClick = [this] {
                 if (!_form.fallbackUrl.empty() && _ctx.openUrl)
                     _ctx.openUrl(_form.fallbackUrl);
-                reject();
+                Dialog::reject(); // on to Slack: nothing here to lose
             };
         } else {
             primary = makeButton(
@@ -421,6 +410,7 @@ public:
                 _backend->closeForm(_form);
             finish(false);
         };
+        _pristine = collect();
     }
 
     // The first input, for the focus.
@@ -435,7 +425,7 @@ public:
     // with an answer typed in asks first (Cancel stays open).
     void reject() override {
         Window *w = window();
-        if (!w || !formDirty(_form, collect())) {
+        if (!w || collect() == _pristine) {
             Dialog::reject();
             return;
         }
@@ -447,7 +437,10 @@ public:
             Button::Kind::Danger,
             themed(C::TextMuted)
         );
-        d->onAccepted = [this] { Dialog::reject(); };
+        d->onAccepted = [this, alive = std::weak_ptr<int>(_alive)] {
+            if (!alive.expired())
+                Dialog::reject();
+        };
         w->showPopup(std::move(d));
     }
 
@@ -715,15 +708,18 @@ private:
             fn(sent);
     }
 
-    screens::Context    &_ctx;
-    model::Backend      *_backend;
-    model::Form          _form;
-    prim::Fn<void(bool)> _done;
-    std::vector<Field>   _fields;
-    Label               *_status  = nullptr;
-    Button              *_submit  = nullptr;
-    bool                 _sending = false, _over = false;
-    std::shared_ptr<int> _alive = std::make_shared<int>(0);
+    screens::Context              &_ctx;
+    model::Backend                *_backend;
+    model::Form                    _form;
+    prim::Fn<void(bool)>           _done;
+    std::vector<Field>             _fields;
+    // The answers as first shown: reject() asks first once they differ (a
+    // date field starts at today, not at its empty initial value).
+    std::vector<model::FormAnswer> _pristine;
+    Label                         *_status  = nullptr;
+    Button                        *_submit  = nullptr;
+    bool                           _sending = false, _over = false;
+    std::shared_ptr<int>           _alive = std::make_shared<int>(0);
 };
 
 } // namespace

@@ -63,7 +63,7 @@ struct AgentFake : fake::FakeBackend {
         ++asked;
         return cmds;
     }
-    uint64_t commandsRevision(ConvRef) override { return cmdsRev; }
+    uint64_t    commandsRevision(ConvRef) override { return cmdsRev; }
     LocalResult runLocalCommand(
         ConvRef c, Ts thread, const std::string &name, const std::string &, FormDone formDone
     ) override {
