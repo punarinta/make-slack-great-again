@@ -115,17 +115,19 @@ bool setLanguage(std::string_view code) {
     return false;
 }
 
+std::string primaryCode(std::string_view tag) {
+    std::string code;
+    for (char c : tag) {
+        if (c == '-' || c == '_' || c == '.' || c == '@')
+            break;
+        code += str::asciiLower(c);
+    }
+    return code == "c" || code == "posix" ? std::string("en") : code;
+}
+
 void setPreferredLanguage(const std::vector<std::string> &tags) {
     for (const std::string &t : tags) {
-        // "ja-JP", "ja_JP.UTF-8", "zh-Hant-TW": the primary subtag, lowercased.
-        std::string code;
-        for (char c : t) {
-            if (c == '-' || c == '_' || c == '.' || c == '@')
-                break;
-            code += str::asciiLower(c);
-        }
-        if (code == "c" || code == "posix")
-            code = "en";
+        const std::string code = primaryCode(t);
         if (!code.empty() && setLanguage(code))
             return;
     }

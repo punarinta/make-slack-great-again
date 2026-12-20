@@ -427,10 +427,13 @@ int main(int argc, char **argv) {
     if (demo.empty() && !identity::flatpak())
         legacy::importOldData(pa, settingsPath, auth::WorkspaceStore::defaultPath(pa));
 #endif
-    shell::Settings settings = shell::Settings::load(settingsPath);
+    shell::Settings   settings = shell::Settings::load(settingsPath);
     // Before any UI text exists: strings are translated when a view is built,
-    // so a changed language applies at the next start.
-    app_i18n::registerLanguages();
+    // so a changed language applies at the next start. Its table is one
+    // downloaded earlier (below); English until there is one.
+    const std::string i18nDir =
+        identity::dataDir(pa).empty() ? std::string() : file::join(identity::dataDir(pa), "i18n");
+    app_i18n::registerLanguages(i18nDir);
     if (settings.language == "system" || !i18n::setLanguage(settings.language))
         i18n::setPreferredLanguage(pa.preferredLanguages());
     // Dates follow the setting at once (Shell::applySettings re-applies it);
@@ -449,13 +452,15 @@ int main(int argc, char **argv) {
 
     // The demo workspace, or the signed-in one (Accounts points the screens'
     // backend at it, ctx.backend).
-    model::Store       store;
-    model::NullBackend noWorkspace(store);
-    model::Backend    *backend = &noWorkspace;
-    net::Client        client(pa);
+    model::Store         store;
+    model::NullBackend   noWorkspace(store);
+    model::Backend      *backend = &noWorkspace;
+    net::Client          client(pa);
     // Pictures and the update's download on a worker pool of their own, so
     // a screenful of avatars never holds up the workspace's API calls.
-    net::Client        transfers(pa);
+    net::Client          transfers(pa);
+    // The language's table, downloaded again by each new version.
+    app_i18n::Downloader translations(pa, transfers, i18nDir, MSGA_VERSION);
 #ifdef MSGA_SELF_UPDATE
     // The update check (msga.app's manifest; the shell drives it).
     update::Updater updater(pa, transfers, MSGA_VERSION);
@@ -577,6 +582,8 @@ int main(int argc, char **argv) {
         sh.importTheme(importTheme);
     if (startHidden)
         sh.startHidden(settings.maximized);
+    if (!demoMode)
+        sh.setTranslations(&translations);
 #ifdef MSGA_SELF_UPDATE
     // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
     // updates msga: its /app is read-only anyway.

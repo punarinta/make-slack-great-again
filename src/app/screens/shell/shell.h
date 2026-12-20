@@ -33,6 +33,9 @@ class SettingsDialog;
 namespace update {
 class Updater;
 }
+namespace app_i18n {
+class Downloader;
+}
 
 namespace shell {
 
@@ -386,6 +389,10 @@ public:
     // restartArgs (base::relaunchOnExit) — an applied update, Slack app keys.
     void                     restart();
     std::vector<std::string> restartArgs;
+    // The language tables' downloader (main's; null: none). Offers the
+    // system language when msga has it but hasn't downloaded it, fetches a
+    // language picked in Settings, then offers the restart that shows it.
+    void                     setTranslations(app_i18n::Downloader *d);
 #ifdef MSGA_SELF_UPDATE
     // The in-app updater (main's; null: none): the update bar, Settings'
     // "Check for updates", a silent check 5 s in.
@@ -776,6 +783,14 @@ private:
     // Settings' sample notification and where its outcome goes.
     plat::TimerId _visitedTimer = 0;
     plat::TimerId _saveTimer    = 0; // saveSettingsSoon's
+    // shell_language.cpp: what follows the download of _languageCode.
+    enum class LanguageThen : uint8_t { Nothing, OfferRestart, Restart };
+    void                  languageChanged();
+    void                  languageReady(const std::string &code, bool ok);
+    void                  offerLanguageRestart(const std::string &code);
+    app_i18n::Downloader *_translations = nullptr;
+    std::string           _languageCode;
+    LanguageThen          _languageThen = LanguageThen::Nothing;
 #ifdef MSGA_SELF_UPDATE
     plat::TimerId    _updateTimer    = 0;
     UpdateBar       *_updateBar      = nullptr;

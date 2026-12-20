@@ -4675,9 +4675,12 @@ void Shell::applySettings() {
         setMarkdownFormatting(md);
     }
     base::setUse24h(_settings.use24h);
-    // Dates follow a language change at once (UI text at the next start).
-    if (_settings.language != _builtLanguage)
+    // Dates follow a language change at once (UI text at the next start,
+    // its table downloaded now).
+    if (_settings.language != _builtLanguage) {
         base::setDateLanguage(_settings.language);
+        languageChanged();
+    }
     _ctx.linkPreviews   = _settings.linkPreviews;
     _ctx.threadsInline  = _settings.threadsInline;
     _ctx.smileyToEmoji  = _settings.smileyToEmoji;
