@@ -247,10 +247,15 @@ private:
         for (const Target &t : out)
             labels.push_back(t.label);
         _items = std::move(out);
-        auto l = std::make_unique<PickerList>(std::move(labels), [this](size_t i) {
-            if (i < _items.size())
-                pick(Target(_items[i])); // closes this list (deferred)
-        });
+        auto l = std::make_unique<PickerList>(
+            std::move(labels),
+            std::vector<Avatars::Picture>{},
+            std::vector<Avatar::Presence>{},
+            [this](size_t i) {
+                if (i < _items.size())
+                    pick(Target(_items[i])); // closes this list (deferred)
+            }
+        );
         l->setWidth(width());
         l->setAnchor(windowRect(), Popup::Place::Below);
         _list = l.get();

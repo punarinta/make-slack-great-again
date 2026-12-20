@@ -210,9 +210,22 @@ public:
         ConvRef                                          open = kNoConv;
         std::string                                      error;
     };
-    virtual LocalResult
-    runLocalCommand(ConvRef, Ts thread, const std::string &name, const std::string &args) {
+    // Called exactly once, always, even though most commands have nothing
+    // to answer with: done(form, "") when it opens a form to fill in (show
+    // it; then submitForm or closeForm) — a workspace or app command, not
+    // only msga's own, can answer this way; done({}, "") otherwise, once
+    // it's run (or failed — LocalResult::error is still how that's shown).
+    using FormDone = prim::Fn<void(Form form, std::string error)>;
+    virtual LocalResult runLocalCommand(
+        ConvRef,
+        Ts                 thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           done = nullptr
+    ) {
         (void)thread, (void)name, (void)args;
+        if (done)
+            done({}, {});
         return {};
     }
     // The prompts ↑ steps through (newest first): the conversation's, or a
@@ -653,7 +666,6 @@ public:
     // fill in (show it; then submitForm or closeForm); done({}, "") when it
     // runs without one; done({}, error) when it didn't start (error says
     // why, for the banner).
-    using FormDone = prim::Fn<void(Form form, std::string error)>;
     virtual void startWorkflow(ConvRef conv, const std::string &trigger, FormDone done) {
         (void)conv, (void)trigger;
         if (done)

@@ -11,8 +11,18 @@ using namespace ui;
 
 namespace shell {
 
-PickerList::PickerList(std::vector<std::string> labels, prim::Fn<void(size_t)> onPick)
-    : _labels(std::move(labels)), _onPick(std::move(onPick)) {
+namespace {
+constexpr float kAvatarPx = 20, kAvatarGap = 8;
+}
+
+PickerList::PickerList(
+    std::vector<std::string>      labels,
+    std::vector<Avatars::Picture> avatars,
+    std::vector<Avatar::Presence> presence,
+    prim::Fn<void(size_t)>        onPick
+)
+    : _labels(std::move(labels)), _avatars(std::move(avatars)), _presence(std::move(presence)),
+      _onPick(std::move(onPick)) {
     setModal(false);
     setCard(false);
     setPaintOutset(0);
@@ -47,6 +57,8 @@ void PickerList::paint(gfx::Painter &p) {
         _linesW     = b.w;
         _linesScale = k;
     }
+    const bool  hasAvatars = _avatars.size() == _labels.size();
+    const float textX      = hasAvatars ? 12 + kAvatarPx + kAvatarGap : 12;
     for (size_t i = 0; i < _labels.size(); ++i) {
         const float y = 2 + rowH() * float(i) - _scroll;
         if (y + rowH() < 0 || y > b.h)
@@ -56,16 +68,38 @@ void PickerList::paint(gfx::Painter &p) {
             p.fillRect({1, y, b.w - 2, rowH()}, ui::color(C::AccentSubtle));
         else if (int(i) == _hover)
             p.fillRect({1, y, b.w - 2, rowH()}, ui::color(C::FormHighlight));
+        if (hasAvatars) {
+            const RectF r{8, y + std::floor((rowH() - kAvatarPx) / 2), kAvatarPx, kAvatarPx};
+            if (_avatars[i] && !_avatars[i]->empty()) {
+                p.save();
+                p.clipRoundRect(r, kAvatarPx * 0.22f);
+                p.drawBitmap(_avatars[i]->view(), r, gfx::Sampling::Smooth);
+                p.restore();
+            } else {
+                p.fillRoundRect(r, kAvatarPx * 0.22f, ui::color(C::FormDividerStrong));
+            }
+            if (i < _presence.size())
+                Avatar::paintPresence(
+                    p,
+                    {r.x + r.w - 3, r.y + r.h - 3},
+                    _presence[i],
+                    cur                ? C::AccentSubtle
+                    : int(i) == _hover ? C::FormHighlight
+                                       : C::FormBg,
+                    C::TextMuted
+                );
+        }
         // Shaped once per row (again for another width, scale or colour),
         // not on every paint (each hover move repaints).
         const gfx::Color fg = ui::color(cur ? C::ReplyLink : C::FormText);
         if (!_lines[i] || _lineFg[i] != fg) {
-            _lines[i] =
-                oneLineLayout(_labels[i], ui::pxFont(15, text::Weight::Regular, fg), b.w - 24, k);
+            _lines[i] = oneLineLayout(
+                _labels[i], ui::pxFont(15, text::Weight::Regular, fg), b.w - textX - 12, k
+            );
             _lineFg[i] = fg;
         }
         const text::Layout *l = _lines[i].get();
-        l->paint(p, snapPx({12, y + std::floor((rowH() - l->height()) / 2)}));
+        l->paint(p, snapPx({textX, y + std::floor((rowH() - l->height()) / 2)}));
     }
     p.restore();
     p.strokeRoundRect(b, 4, 1, ui::color(C::FormDividerStrong));

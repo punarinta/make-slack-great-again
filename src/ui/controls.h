@@ -296,7 +296,7 @@ public:
     );
 
     void             accept(); // closes, then onAccepted
-    void             reject(); // closes, then onRejected
+    virtual void     reject(); // closes, then onRejected; virtual so a subclass can intercept first
     // The panel fills the window, square, with no backdrop or shadow: the
     // dialog is the whole content of a window of its own (Escape still
     // rejects). The fixed-size form (Dialog(w, h)) only.

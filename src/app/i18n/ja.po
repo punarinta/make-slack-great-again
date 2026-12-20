@@ -1375,6 +1375,14 @@ msgstr "%1をコピー中"
 msgid "Couldn't remove the preview (%1)."
 msgstr "プレビューを削除できませんでした（%1）。"
 
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> was added to <#%2> by <@%3>"
+msgstr "<@%1> が <@%3> によって <#%2> に追加されました"
+
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> joined."
+msgstr "<@%1> が参加しました。"
+
 #: src/app/screens/messages/rich.cpp
 msgid "group message"
 msgstr "グループメッセージ"
@@ -1503,10 +1511,6 @@ msgstr "スレッドを閉じる"
 #: src/app/screens/messages/rows.cpp
 msgid "View thread"
 msgstr "スレッドを表示"
-
-#: src/app/screens/messages/rows.cpp
-msgid "%1 joined."
-msgstr "%1 が参加しました。"
 
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
@@ -3165,7 +3169,7 @@ msgstr "ここにいるオンラインの全メンバーに通知します"
 msgid "Disabled in threads"
 msgstr "スレッドでは無効"
 
-#: src/app/screens/shell/composer.cpp
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/workflow_form.cpp
 msgid "(you)"
 msgstr "(あなた)"
 
@@ -4848,6 +4852,18 @@ msgid "Submit"
 msgstr "送信"
 
 #: src/app/screens/shell/workflow_form.cpp
+msgid "Are you sure you want to leave?"
+msgstr "このまま閉じてもよろしいですか？"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
+msgstr "まだ入力の途中のようです。今閉じると、ここまでに入力した内容が失われる可能性があります。"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "閉じる"
+
+#: src/app/screens/shell/workflow_form.cpp
 msgid "Choose an option"
 msgstr "オプションを選択"
 
@@ -5045,10 +5061,6 @@ msgstr "使い方: /dnd [時間。例: 30m、2h] — 解除は /dnd off"
 msgid "Could not update notifications: %1"
 msgstr "通知設定を更新できませんでした: %1"
 
-#: src/app/slack/slack_actions.cpp
-msgid "Command /%1 failed: %2"
-msgstr "コマンド /%1 が失敗しました: %2"
-
 #: src/app/slack/slack_backend.cpp
 msgid "Slack is rate-limiting requests (%1) — retrying in %n second."
 msgid_plural "Slack is rate-limiting requests (%1) — retrying in %n seconds."
@@ -5061,6 +5073,10 @@ msgstr "サイドバーのセクションを変更できませんでした: %1"
 #: src/app/slack/slack_json.cpp
 msgid "(A %1 block msga can't show yet)"
 msgstr "（msgaではまだ表示できない%1ブロック）"
+
+#: src/app/slack/slack_workflows.cpp
+msgid "Command /%1 failed: %2"
+msgstr "コマンド /%1 が失敗しました: %2"
 
 #: src/app/update/updater.cpp
 msgid "Cannot write update to %1"
@@ -5093,6 +5109,9 @@ msgstr "ダウンロードに失敗しました: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "ダウンロードした更新ファイルが破損しています（チェックサム不一致）。"
+
+#~ msgid "%1 joined."
+#~ msgstr "%1 が参加しました。"
 
 #~ msgid "That picture is too big for an emoji."
 #~ msgstr "その画像は絵文字には大きすぎます。"

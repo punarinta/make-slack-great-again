@@ -1408,18 +1408,41 @@ void Shell::applyComposerAccess() {
     _composer->setLockReason(reason);
 }
 
-// A command msga runs itself (an agent session's
-// /status, /clear) — nothing is sent.
+// A command msga runs itself (an agent session's /status, /clear), or hands
+// to the service (a workspace/app command) — nothing is sent as text either
+// way. A service command can still answer with a modal to show, exactly like
+// a workflow's.
 void Shell::runCommand(ConvRef conv, Ts thread, const std::string &name, const std::string &args) {
     if (conv == kNoConv)
         return;
-    const auto r = _ctx.backend().runLocalCommand(conv, thread, name, args);
+    model::Backend     *be   = &_ctx.backend();
+    std::weak_ptr<char> life = _life;
+    const auto          r    = be->runLocalCommand(
+        conv, thread, name, args, [this, life, be](model::Form form, std::string) {
+            // A failure already showed its own banner (from the backend, or
+            // LocalResult::error below): only a form is left to show.
+            if (!life.expired())
+                showForm(be, std::move(form));
+        }
+    );
     if (!r.error.empty())
         showError(r.error);
     if (!r.status.empty())
         SessionStatusDialog::show(_win, r.status);
     if (r.open != kNoConv)
         open(r.open);
+}
+
+// Shared by startWorkflow's and runCommand's callbacks: both can answer with
+// a form, shown the same way.
+void Shell::showForm(model::Backend *be, model::Form form) {
+    if (form.id.empty())
+        return;                  // it ran without asking anything
+    if (be != &_ctx.backend()) { // another workspace is shown now
+        be->closeForm(form);
+        return;
+    }
+    showWorkflowForm(_ctx, _win, std::move(form), nullptr);
 }
 
 Shell::~Shell() {
@@ -3432,13 +3455,7 @@ void Shell::startWorkflow(const std::string &trigger) {
             );
             return;
         }
-        if (form.id.empty())
-            return;                  // it ran without asking anything
-        if (be != &_ctx.backend()) { // another workspace is shown now
-            be->closeForm(form);
-            return;
-        }
-        showWorkflowForm(_ctx, _win, std::move(form), nullptr);
+        showForm(be, std::move(form));
     });
 }
 

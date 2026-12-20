@@ -598,6 +598,9 @@ private:
     void runCommand(
         model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
     );
+    // A workflow's or a service command's form, if it opened one (closed at
+    // once if another workspace is current by the time it arrives).
+    void                        showForm(model::Backend *be, model::Form form);
     void                        wireAgentUi();
     // Agent thread links (shell_links.cpp).
     screens::Context::AgentLink agentLink(model::ConvRef conv, const model::Message &m) const;
