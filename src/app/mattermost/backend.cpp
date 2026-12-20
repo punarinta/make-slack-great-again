@@ -1150,6 +1150,7 @@ struct Backend::Impl {
         addChannels(boot.channels.root(), boot.members.root(), false);
         dropUnlisted(boot.channels.root());
         connected = true;
+        statusAt  = base::nowMicros(); // its statuses come now or once the users page in
         armStatusPoll();
         if (done)
             done(true, {});
@@ -1277,16 +1278,15 @@ struct Backend::Impl {
         for (UserRef u = 0; u < store.userCount(); ++u)
             if (!store.user(u).id.empty())
                 all.push_back(u);
-        statusAt = base::nowMicros();
-        fetchStatuses(all);
+        fetchStatuses(all, all.size()); // the server takes any number: one round trip
     }
-    // Statuses of `users`, kStatusBatch to a request; one Users emit for a
-    // reply that changed any.
-    void fetchStatuses(const std::vector<UserRef> &users) {
-        for (size_t i = 0; i < users.size(); i += kStatusBatch) {
+    // Statuses of `users`, `batch` to a request; one Users emit for a reply
+    // that changed any.
+    void fetchStatuses(const std::vector<UserRef> &users, size_t batch = kStatusBatch) {
+        for (size_t i = 0; i < users.size(); i += batch) {
             json::Writer w;
             w.beginArray();
-            for (size_t j = i, n = std::min(users.size(), i + kStatusBatch); j < n; ++j)
+            for (size_t j = i, n = std::min(users.size(), i + batch); j < n; ++j)
                 w.value(store.user(users[j]).id);
             w.endArray();
             api("POST",

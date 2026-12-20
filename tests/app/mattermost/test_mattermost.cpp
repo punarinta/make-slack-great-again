@@ -348,7 +348,8 @@ void scriptBoot(
     const std::string &channels = {},
     const std::string &prefs    = "[]",
     const std::string &emoji    = R"([{"id":"e1","name":"party"}])",
-    const std::string &me       = R"({"id":"U1","username":"me"})"
+    const std::string &me       = R"({"id":"U1","username":"me"})",
+    const std::string &users    = {}
 ) {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
     answer("/api/v4/users/me", me);
@@ -370,7 +371,8 @@ void scriptBoot(
     answer("/api/v4/users/me/preferences", prefs);
     answer(
         "/api/v4/users",
-        R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
+        !users.empty() ? users
+                       : R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
             {"id":"U2","username":"alice","first_name":"Alice","last_name":"Doe"},
             {"id":"U3","username":"bob","first_name":"Bob","last_name":"Roe"}])"
     );
@@ -499,6 +501,28 @@ TEST("mattermost statuses: others' come by the minute's poll, not the socket") {
     REQUIRE(pumpUntil([&] { return requests("POST", "/api/v4/users/status/ids") == before + 1; }));
     app().pump(50);
     CHECK(emits == 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost statuses: a connect asks for everyone's in one request") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    // More users than a poll's batch (kStatusBatch), in one page.
+    std::string users = R"([{"id":"U1","username":"me"})";
+    for (int i = 0; i < 250; ++i)
+        users += str::concat(
+            {R"(,{"id":"X)", str::number(i), R"(","username":"u)", str::number(i), "\"}"}
+        );
+    scriptBoot(
+        {}, "[]", R"([{"id":"e1","name":"party"}])", R"({"id":"U1","username":"me"})", users + "]"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return requests("POST", "/api/v4/users/status/ids") >= 1; }));
+    app().pump(100);
+    CHECK(requests("POST", "/api/v4/users/status/ids") == 1);
+    CHECK(lastStatusIds().size() == 252); // and alice, the DM's peer
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
