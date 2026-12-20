@@ -1000,7 +1000,7 @@ msgstr "Pauza"
 msgid "Play"
 msgstr "Odtwórz"
 
-#: src/app/screens/messages/audio_card.cpp
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/shell_language.cpp
 msgid "Download failed"
 msgstr "Pobieranie nie powiodło się"
 
@@ -4129,6 +4129,38 @@ msgstr "Usuń sekcję"
 msgid "Delete \"%1\"? Its conversations go back to where they were listed before."
 msgstr "Usunąć „%1”? Jej rozmowy wrócą tam, gdzie były wcześniej."
 
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 is available"
+msgstr "Dostępny jest język: %1"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Your system language is %1, and MSGA is available in it. Download it and restart MSGA in %1?"
+msgstr "Językiem systemu jest %1, a MSGA jest dostępna w tym języku. Pobrać tłumaczenie i uruchomić ponownie MSGA w języku: %1?"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Download and restart"
+msgstr "Pobierz i uruchom ponownie"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 could not be downloaded. Check the connection and try again."
+msgstr "Nie udało się pobrać: %1. Sprawdź połączenie i spróbuj ponownie."
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Try again"
+msgstr "Spróbuj ponownie"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Restart MSGA?"
+msgstr "Uruchomić ponownie MSGA?"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "MSGA switches to %1 when it starts again."
+msgstr "Po ponownym uruchomieniu MSGA przełączy się na język: %1."
+
+#: src/app/screens/shell/shell_language.cpp src/app/screens/shell/update_bar.cpp
+msgid "Restart now"
+msgstr "Zrestartuj teraz"
+
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "Sesja zniknęła."
@@ -4823,10 +4855,6 @@ msgstr "Otwórz instalator"
 #: src/app/screens/shell/update_bar.cpp
 msgid "A new version of msga has been downloaded. Restart to apply."
 msgstr "Pobrano nową wersję msga. Zrestartuj, aby zastosować."
-
-#: src/app/screens/shell/update_bar.cpp
-msgid "Restart now"
-msgstr "Zrestartuj teraz"
 
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cancel voice input (Esc)"

@@ -3,6 +3,7 @@
 // leave path, the quick switcher filters, the first load waits for the
 // conversations, and URL avatars fill in when they land.
 #include "app/fake/fake_backend.h"
+#include "app/i18n/languages.h"
 #include "app/llm/service.h"
 #include "support/fake_llm_server.h"
 #include "app/llm/voice_input.h"
@@ -7081,4 +7082,80 @@ TEST("title bar: controls take their presses, empty space drags the window") {
     CHECK(at(search) == H::Client);
     CHECK(at({400, 11}) == H::Caption);
 #endif
+}
+
+// ── the app language (shell_language.cpp) ───────────────────────────────────
+
+namespace {
+
+void labelTexts(ui::View *v, std::string *out) {
+    if (std::string name = v->accessibleName(); !name.empty())
+        *out += name + "|";
+    for (size_t i = 0; i < v->childCount(); ++i)
+        labelTexts(v->child(i), out);
+}
+
+// The top dialog's text ("" = none), pumped until one shows.
+std::string dialogText(ui::Window &w) {
+    for (int i = 0; i < 200 && !w.topPopup(); ++i)
+        app().pump(5);
+    std::string out;
+    if (ui::Popup *p = w.topPopup())
+        labelTexts(p, &out);
+    return out;
+}
+
+} // namespace
+
+TEST("language: the system's is offered once, a picked one offers the restart") {
+    // Both tables there already, this version's: nothing goes to the network.
+    const std::string dir = base::test::makeTempDir("msga_lang_");
+    for (const char *c : {"ja", "pl"}) {
+        std::string bytes;
+        REQUIRE(file::readAll(std::string(MSGA_SOURCE_DIR "/src/app/i18n/") + c + ".bin", &bytes));
+        REQUIRE(file::writeAtomic(dir + "/" + c + ".bin", bytes));
+        REQUIRE(file::writeAtomic(dir + "/" + c + ".version", "7"));
+    }
+    base::test::unsetEnv("LC_ALL");
+    base::test::unsetEnv("LC_MESSAGES");
+    base::test::unsetEnv("LANGUAGE");
+    base::test::setEnv("LANG", "pl_PL.UTF-8"); // the system speaks Polish
+    {
+        Harness              h; // "System default", shown in English
+        net::Client          client(app().platform());
+        app_i18n::Downloader d(app().platform(), client, dir, 7);
+        d.setBaseUrl("http://127.0.0.1:9/"); // never asked
+
+        h.sh->setTranslations(&d);
+        std::string text = dialogText(*h.win);
+        CHECK(text.find("Polski is available") != std::string::npos);
+        CHECK(text.find("Download and restart") != std::string::npos);
+        static_cast<ui::Dialog *>(h.win->topPopup())->reject();
+        pump();
+        CHECK_STR(h.settings.declinedLanguage, "pl");
+        // Turned down: the next start asks no more.
+        h.sh->setTranslations(&d);
+        pump(50);
+        CHECK(h.win->topPopup() == nullptr);
+
+        // Settings → Language → 日本語: its table is there, so the restart is
+        // offered at once.
+        h.settings.language = "ja";
+        h.sh->applySettings();
+        text = dialogText(*h.win);
+        CHECK(text.find("Restart MSGA?") != std::string::npos);
+        CHECK(
+            text.find("MSGA switches to \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") != std::string::npos
+        );
+        static_cast<ui::Dialog *>(h.win->topPopup())->reject();
+        pump();
+        // …and back to English, the language shown: no restart needed.
+        h.settings.language = "en";
+        h.sh->applySettings();
+        pump(50);
+        CHECK(h.win->topPopup() == nullptr);
+        h.sh->setTranslations(nullptr);
+    }
+    base::test::unsetEnv("LANG");
+    base::test::removeTree(dir);
 }

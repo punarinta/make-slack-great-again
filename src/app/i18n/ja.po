@@ -984,7 +984,7 @@ msgstr "一時停止"
 msgid "Play"
 msgstr "再生"
 
-#: src/app/screens/messages/audio_card.cpp
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/shell_language.cpp
 msgid "Download failed"
 msgstr "ダウンロードに失敗しました"
 
@@ -4091,6 +4091,38 @@ msgstr "セクションを削除"
 msgid "Delete \"%1\"? Its conversations go back to where they were listed before."
 msgstr "「%1」を削除しますか？ 中の会話は元の場所に戻ります。"
 
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 is available"
+msgstr "%1 を利用できます"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Your system language is %1, and MSGA is available in it. Download it and restart MSGA in %1?"
+msgstr "システムの言語は %1 で、MSGA は %1 に対応しています。ダウンロードして、%1 で MSGA を再起動しますか？"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Download and restart"
+msgstr "ダウンロードして再起動"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 could not be downloaded. Check the connection and try again."
+msgstr "%1 をダウンロードできませんでした。接続を確認して、もう一度お試しください。"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Try again"
+msgstr "もう一度試す"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Restart MSGA?"
+msgstr "MSGA を再起動しますか？"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "MSGA switches to %1 when it starts again."
+msgstr "次回の起動時に MSGA は %1 に切り替わります。"
+
+#: src/app/screens/shell/shell_language.cpp src/app/screens/shell/update_bar.cpp
+msgid "Restart now"
+msgstr "今すぐ再起動"
+
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "セッションはもうありません。"
@@ -4779,10 +4811,6 @@ msgstr "インストーラーを開く"
 #: src/app/screens/shell/update_bar.cpp
 msgid "A new version of msga has been downloaded. Restart to apply."
 msgstr "msgaの新しいバージョンをダウンロードしました。適用するには再起動してください。"
-
-#: src/app/screens/shell/update_bar.cpp
-msgid "Restart now"
-msgstr "今すぐ再起動"
 
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cancel voice input (Esc)"

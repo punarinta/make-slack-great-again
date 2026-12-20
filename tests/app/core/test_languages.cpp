@@ -148,12 +148,14 @@ TEST("languages: a table is downloaded once per version") {
         CHECK(done.back() == std::make_pair(std::string("pl"), true));
         CHECK((file::readAll(dir + "/pl.bin", &have) && have == treeTable("pl")));
         CHECK((file::readAll(dir + "/pl.version", &have) && have == "7"));
-        // Already this version's: nothing more to do.
+        // Already this version's: said at once, nothing fetched.
         d.ensure("pl");
+        CHECK(done.size() == 2);
+        CHECK(done.back() == std::make_pair(std::string("pl"), true));
         d.ensure("");   // English
         d.ensure("xx"); // unknown
         fakeslack::pumpFor(200);
-        CHECK(done.size() == 1);
+        CHECK(done.size() == 2);
     }
     {
         // The next start of the same version: its version file says so, so

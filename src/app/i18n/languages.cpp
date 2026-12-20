@@ -113,8 +113,13 @@ Downloader::~Downloader() = default;
 
 void Downloader::ensure(const std::string &code) {
     const Known *k = findKnown(code);
-    if (!k || _dir.empty() || contains(_busy, code) || contains(_current, code))
+    if (!k || _dir.empty() || contains(_busy, code))
         return;
+    if (contains(_current, code)) {
+        if (onDone)
+            onDone(code, true);
+        return;
+    }
     _busy.push_back(code);
     // Its table and version file on a worker: no disk on the UI thread. A
     // table that does not unpack is downloaded again, whatever its version.

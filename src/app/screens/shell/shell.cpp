@@ -4679,8 +4679,7 @@ void Shell::applySettings() {
     // its table downloaded now).
     if (_settings.language != _builtLanguage) {
         base::setDateLanguage(_settings.language);
-        if (onLanguageChanged)
-            onLanguageChanged(_settings.language);
+        languageChanged();
     }
     _ctx.linkPreviews   = _settings.linkPreviews;
     _ctx.threadsInline  = _settings.threadsInline;

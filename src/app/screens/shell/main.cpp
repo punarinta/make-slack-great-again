@@ -582,12 +582,8 @@ int main(int argc, char **argv) {
         sh.importTheme(importTheme);
     if (startHidden)
         sh.startHidden(settings.maximized);
-    if (!demoMode) {
-        translations.ensure(app_i18n::wanted(settings.language, pa.preferredLanguages()));
-        sh.onLanguageChanged = [&](const std::string &language) {
-            translations.ensure(app_i18n::wanted(language, pa.preferredLanguages()));
-        };
-    }
+    if (!demoMode)
+        sh.setTranslations(&translations);
 #ifdef MSGA_SELF_UPDATE
     // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
     // updates msga: its /app is read-only anyway.

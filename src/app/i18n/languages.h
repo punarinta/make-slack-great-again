@@ -69,10 +69,11 @@ public:
     // Where <code>.bin is fetched from (tests point it at their server).
     void setBaseUrl(std::string url) { _base = std::move(url); }
     // Makes sure `code`'s table is there and was downloaded by this version:
-    // fetches it in the background when not. "" and unknown codes: nothing.
+    // fetches it in the background when not. "" and unknown codes: nothing;
+    // one already being fetched: its answer is still to come.
     void ensure(const std::string &code);
-    // After each ensure() that had to look at the disk or the network: whether
-    // the table is now this version's.
+    // The outcome of ensure(): whether `code`'s table is now this version's
+    // (at once when this Downloader already knows it is).
     prim::Fn<void(const std::string &code, bool ok)> onDone;
 
 private:
