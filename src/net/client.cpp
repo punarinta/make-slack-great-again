@@ -134,7 +134,8 @@ struct Job {
     RequestId                       id = 0;
     Request                         req;
     std::shared_ptr<detail::Cancel> cancel;
-    bool                            progress = false; // the caller set onProgress
+    bool                            progress     = false; // the caller set onProgress
+    bool                            sendProgress = false; // the caller set onSendProgress
 };
 
 // Every worker may park: a burst's threads wait for the next one.
@@ -157,7 +158,8 @@ struct Client::Impl : std::enable_shared_from_this<Client::Impl> {
         RequestId                        id = 0;
         prim::Fn<void(Response)>         done;
         std::shared_ptr<detail::Cancel>  flag;
-        prim::Fn<void(int64_t, int64_t)> progress; // null: the caller set none
+        prim::Fn<void(int64_t, int64_t)> progress;     // null: the caller set none
+        prim::Fn<void(int64_t, int64_t)> sendProgress; // the same, for the upload
     };
 
     plat::App           &app;
@@ -172,12 +174,17 @@ struct Client::Impl : std::enable_shared_from_this<Client::Impl> {
     bool             stopping = false;
     base::WorkerPool pool;
 
-    Pending *find(RequestId id);
-    void     forget(Pending *p);
-    void     runNext();
-    void     run(Job &job);
-    void     deliver(RequestId id, Response resp);
-    void     report(RequestId id, int64_t received, int64_t total);
+    Pending         *find(RequestId id);
+    void             forget(Pending *p);
+    void             runNext();
+    void             run(Job &job);
+    void             deliver(RequestId id, Response resp);
+    // A progress hook for the transport that posts about once a percent
+    // (every 256 KiB when the size is unknown) to the request's onProgress,
+    // or onSendProgress when `sent`: a hundred UI-thread hops for a whole
+    // transfer, whatever the transport.
+    detail::Progress throttled(RequestId id, bool sent);
+    void             report(RequestId id, int64_t done, int64_t total, bool sent);
 };
 
 namespace detail {
@@ -280,21 +287,10 @@ void Client::Impl::run(Job &job) {
         deliver(job.id, std::move(resp));
         return;
     }
-    Request         &req = job.req;
-    Jar              jar;
-    // Posted about once a percent (every 256 KiB when the size is unknown):
-    // a hundred UI-thread hops for a whole download, whatever the transport.
-    detail::Progress progress;
-    if (job.progress)
-        progress = [this, id = job.id, posted = int64_t(-1)](int64_t got, int64_t total) mutable {
-            const int64_t step = total > 0 ? std::max<int64_t>(total / 100, 16 * 1024) : 256 * 1024;
-            if (posted >= 0 && got - posted < step && got != total)
-                return;
-            if (got == posted)
-                return;
-            posted = got;
-            report(id, got, total);
-        };
+    Request               &req = job.req;
+    Jar                    jar;
+    const detail::Progress progress = job.progress ? throttled(job.id, false) : nullptr;
+    const detail::Progress sent     = job.sendProgress ? throttled(job.id, true) : nullptr;
     for (size_t i = 0; i < req.headers.size();)
         if (iequals(req.headers[i].name, "cookie")) {
             jar.seed(req.headers[i].value, url.host);
@@ -325,7 +321,7 @@ void Client::Impl::run(Job &job) {
         if (!cookie.empty())
             req.headers.push_back({"Cookie", cookie});
         resp = Response();
-        detail::perform(url, req, resp, *job.cancel, progress);
+        detail::perform(url, req, resp, *job.cancel, progress, sent);
         if (!cookie.empty())
             req.headers.pop_back();
         resp.url = url.str();
@@ -363,7 +359,19 @@ void Client::Impl::run(Job &job) {
     deliver(job.id, std::move(resp));
 }
 
-void Client::Impl::report(RequestId id, int64_t received, int64_t total) {
+detail::Progress Client::Impl::throttled(RequestId id, bool sent) {
+    return [this, id, sent, posted = int64_t(-1)](int64_t got, int64_t total) mutable {
+        const int64_t step = total > 0 ? std::max<int64_t>(total / 100, 16 * 1024) : 256 * 1024;
+        if (posted >= 0 && got - posted < step && got != total)
+            return;
+        if (got == posted)
+            return;
+        posted = got;
+        report(id, got, total, sent);
+    };
+}
+
+void Client::Impl::report(RequestId id, int64_t done, int64_t total, bool sent) {
     std::weak_ptr<Impl> weak = weak_from_this();
     {
         base::Lock lock(mutex);
@@ -371,15 +379,16 @@ void Client::Impl::report(RequestId id, int64_t received, int64_t total) {
             return;
     }
     // Posted before deliver()'s, so it runs first: never after done.
-    app.post([weak, id, received, total] {
+    app.post([weak, id, done, total, sent] {
         auto self = weak.lock();
         if (!self)
             return;
         Pending *p = self->find(id);
-        if (!p || !p->progress)
-            return;            // cancelled or answered
-        auto fn = p->progress; // it may cancel itself
-        fn(received, total);
+        if (!p)
+            return;                                     // cancelled or answered
+        auto fn = sent ? p->sendProgress : p->progress; // it may cancel itself
+        if (fn)
+            fn(done, total);
     });
 }
 
@@ -436,13 +445,16 @@ RequestId Client::send(Request req, prim::Fn<void(Response)> done) {
     const RequestId id       = d.nextId++;
     auto            flag     = std::make_shared<detail::Cancel>();
     // The callbacks stay on the UI thread; the worker only knows whether
-    // there is a progress one.
-    const bool      progress = bool(req.onProgress);
-    d.pending.push_back({id, std::move(done), flag, std::move(req.onProgress)});
-    req.onProgress = nullptr;
+    // there are progress ones.
+    const bool      progress = bool(req.onProgress), sendProgress = bool(req.onSendProgress);
+    d.pending.push_back(
+        {id, std::move(done), flag, std::move(req.onProgress), std::move(req.onSendProgress)}
+    );
+    req.onProgress     = nullptr;
+    req.onSendProgress = nullptr;
     {
         base::Lock lock(d.mutex);
-        d.queue.push_back({id, std::move(req), flag, progress});
+        d.queue.push_back({id, std::move(req), flag, progress, sendProgress});
     }
     Impl *raw = &d; // the destructor joins every worker before Impl goes
     d.pool.post([raw] { raw->runNext(); });

@@ -1217,6 +1217,13 @@ void MessageList::onChange(const model::Change &ch) {
         }
         if (i >= 0)
             _list->itemsChanged(i, 1);
+        // A root's replies changed: its replies also sent here may now say
+        // "View newer replies".
+        if (const model::Message *m = message(ch.ts); m && m->replyCount > 0)
+            for (const model::Message &x : _ctx.store().conversation(_conv).messages)
+                if (x.extra && x.extra->broadcastRoot == ch.ts)
+                    if (const int j = itemIndex(x.ts); j >= 0)
+                        _list->itemsChanged(j, 1);
     } else {
         rebuild(true);
     }

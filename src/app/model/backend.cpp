@@ -56,7 +56,7 @@ std::string Backend::selfName() const {
     return std::string(_store.user(_store.me).label());
 }
 
-void Backend::search(std::string, prim::Fn<void(std::vector<SearchHit>)> done) {
+void Backend::search(std::string, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef) {
     if (done)
         done({});
 }

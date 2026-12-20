@@ -161,6 +161,12 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
             s.user(r).active = active;
             s.usersChanged(r);
         };
+        // A message event brings that conversation's poll forward; the
+        // frame itself is not applied (polling delivers, as before).
+        rtm->onMessage = [this](std::string_view channel) {
+            if (const ConvRef c = s.findConversation(channel); c != kNoConv)
+                this->b.onSessionMessage(c);
+        };
     }
     // Proactive refresh: a periodic wall-clock check (a timer that long would
     // sleep through a suspend), retrying transient failures by itself. The
@@ -458,11 +464,14 @@ void SlackBackend::Live::onMessage(const json::Value &ev, bool ours) {
             return;
         s.updateMessage(c, m.ts, [&m](model::Message &x) {
             const Ts   thread = x.threadTs;
+            const Ts   root   = x.extra ? x.extra->broadcastRoot : 0;
             const bool saved = x.saved, pending = x.pending;
             x          = std::move(m);
             x.threadTs = thread;
             x.saved    = saved;
             x.pending  = pending;
+            if (root) // a channel's copy of a thread reply: "Replied to a thread: …"
+                x.extras().broadcastRoot = root;
         });
         return;
     }

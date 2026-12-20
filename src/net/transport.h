@@ -74,6 +74,9 @@ private:
 // `progress`, when set, hears the body as it arrives (bytes so far, the
 // Content-Length or 0) on the calling worker thread, as often as the
 // transport likes: client.cpp throttles it. req.onProgress is never set.
+// `sent`, when set, hears req.body go out the same way (bytes handed to the
+// OS so far, its size); a transport that cannot tell never calls it. A
+// retried exchange starts again from 0. req.onSendProgress is never set.
 //
 // A 2xx answer's body goes to bodySink(req, status) instead of resp.body
 // when that is not null (Handler::streamBody): in order, on this thread; its
@@ -85,7 +88,12 @@ inline Handler *bodySink(const Request &req, int status) {
                : nullptr;
 }
 void perform(
-    const Url &url, Request &req, Response &resp, const Cancel &cancel, const Progress &progress
+    const Url      &url,
+    Request        &req,
+    Response       &resp,
+    const Cancel   &cancel,
+    const Progress &progress,
+    const Progress &sent = {}
 );
 // The Content-Length header's value; 0 when absent or not a number.
 int64_t          contentLength(const std::vector<Header> &headers);

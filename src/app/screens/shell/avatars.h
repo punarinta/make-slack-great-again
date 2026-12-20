@@ -119,12 +119,15 @@ public:
     // with no official client connected, or a peer that can't be reached,
     // User::unavailable), else away. Null u: none.
     static Presence presenceOf(const model::User *u, bool hasPresence, bool phantom = false);
-    Presence        presence() const { return _presence; }
+    // The dot alone, centred at `c` on a disc of `ring` (C::None: no disc);
+    // `hollow` strokes the away ring.
+    static void paintPresence(gfx::Painter &p, ui::PointF c, Presence pr, ui::C ring, ui::C hollow);
+    Presence    presence() const { return _presence; }
     // The initial-letter placeholder: the first letter of `name` over the
     // placeholder until the photo is there.
-    void            setInitial(std::string_view name);
-    void            paintOver(gfx::Painter &p) override;
-    void            styleChanged() override;
+    void        setInitial(std::string_view name);
+    void        paintOver(gfx::Painter &p) override;
+    void        styleChanged() override;
 
 private:
     std::string                   _initial;

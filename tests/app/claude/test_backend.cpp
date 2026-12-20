@@ -3823,6 +3823,104 @@ TEST("backend: a live background session is typed to, not stopped, even while it
     CHECK_FALSE(live.stopped());
     CHECK(rig.errors.empty());
 
+    // The account question (a session begun on another account, 2.1.352): no
+    // tool's, its options unnumbered on screen. Its text is the message, its
+    // ways on are buttons — not quitting or signing in anew, which need a
+    // terminal — and a press picks that option there.
+    const std::string answeredBefore = home.text("answered.log");
+    file::remove(home.dir + "/answered.log");
+    writeFile(home.dir + "/attach-mode", "account");
+    {
+        std::string job = jobDone;
+        job.replace(job.find("\"done\""), 6, "\"working\"");
+        job.insert(job.rfind('}'), R"(,"needs":"approve an account · open this session")");
+        writeFile(jobPath, job);
+    }
+    const model::Message *chooser = nullptr;
+    REQUIRE(rig.wait(
+        [&] {
+            for (const auto &m : rig.messages(conv))
+                if (m.extra && m.extra->buttons.size() == 2)
+                    chooser = &m;
+            return chooser != nullptr;
+        },
+        10000
+    ));
+    CHECK_STR(
+        chooser->text,
+        "This session belongs to another account\nStarted as a@one.example (One)\n"
+        "Logged in as b@two.example (Two)"
+    );
+    const auto ways = chooser->extra->buttons;
+    CHECK_STR(ways[0].label, "Copy to b@two.example (Two) and continue");
+    CHECK_STR(ways[0].id, "option:3");
+    CHECK(ways[0].style == model::Button::Style::Primary); // as "Yes" is
+    CHECK(ways[1].style == model::Button::Style::Primary);
+    CHECK(str::startsWith(ways[1].label, "Continue, and don't ask again"));
+    // A press, and what the message's buttons are once it's done.
+    const auto press = [&](const std::string &id, std::string *why = nullptr) -> bool {
+        bool pressedOne = false, pressedOk = false;
+        rig.backend->pressButton(conv, chooser->ts, id, [&](bool o, const std::string &w) {
+            pressedOne = true;
+            pressedOk  = o;
+            if (why)
+                *why = w;
+        });
+        if (!rig.wait([&] { return pressedOne; }, 10000))
+            return false;
+        return pressedOk;
+    };
+    const auto buttonsNow = [&](const std::string &first) -> std::vector<model::Button> {
+        std::vector<model::Button> now;
+        rig.wait(
+            [&] {
+                for (const auto &m : rig.messages(conv))
+                    if (m.ts == chooser->ts && m.extra && !m.extra->buttons.empty() &&
+                        m.extra->buttons[0].label == first) {
+                        now = m.extra->buttons;
+                        return true;
+                    }
+                return false;
+            },
+            10000
+        );
+        return now;
+    };
+    // "Copy to …" asks on: "Copy this session to …? Continue / Go Back" are
+    // the buttons then, Go Back not styled as a way on.
+    CHECK(press(ways[0].id));
+    CHECK_STR(home.text("answered.log"), "3\n"); // moved to with ↓↓ before Enter
+    auto confirm = buttonsNow("Continue");
+    REQUIRE(confirm.size() == 2);
+    CHECK_STR(confirm[0].label, "Continue");
+    CHECK(confirm[0].style == model::Button::Style::Primary);
+    CHECK_STR(confirm[1].label, "Go Back");
+    CHECK(confirm[1].style == model::Button::Style::Default);
+    for (const auto &m : rig.messages(conv))
+        if (m.ts == chooser->ts)
+            CHECK(str::startsWith(m.text, "Copy this session to b@two.example (Two)?\n"));
+    // Go Back: the account question's ways on again.
+    CHECK(press(confirm[1].id));
+    CHECK_STR(home.text("answered.log"), "3\nback\n");
+    auto again = buttonsNow("Copy to b@two.example (Two) and continue");
+    REQUIRE(again.size() == 2);
+    CHECK_STR(again[0].label, "Copy to b@two.example (Two) and continue");
+    // The question moved on without msga (its buttons out of date): the press
+    // fails and the question is read again — then Continue answers it.
+    writeFile(home.dir + "/attach-mode", "account-copy");
+    std::string why;
+    CHECK_FALSE(press(again[0].id, &why));
+    CHECK_STR(why, "the question has other options now");
+    confirm = buttonsNow("Continue");
+    REQUIRE(confirm.size() == 2);
+    REQUIRE(confirm[0].label == "Continue");
+    CHECK(press(confirm[0].id));
+    CHECK_STR(home.text("answered.log"), "3\nback\ncontinue\n");
+    rig.errors.clear();                                    // the failed press's
+    writeFile(home.dir + "/answered.log", answeredBefore); // as what follows expects
+    writeFile(jobPath, jobDone);
+    CHECK(rig.errors.empty());
+
     // Started with msga's permission hook (approvals.h): the question comes
     // through it, options and all, and a press is left there as the hook's
     // answer — the screen isn't read (it shows no question here at all).

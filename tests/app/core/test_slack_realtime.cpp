@@ -300,6 +300,36 @@ TEST("slack realtime: a reply to a thread I started is followed, its root unload
     CHECK(!e.be->threadFollowed(c, model::parseTs("1800000000.000060")));
 }
 
+// The channel's copy of a thread reply keeps its root ("Replied to a thread:
+// …") through an edit, which replaces the rest of it.
+TEST("slack realtime: an edit keeps a reply also sent to the channel on its root") {
+    if (!haveServer())
+        return;
+    Env e;
+    REQUIRE(e.connect());
+    REQUIRE(e.live());
+    const ConvRef  c    = e.conv("C1");
+    const Ts       root = model::parseTs("1800000000.000100");
+    const Ts       ts   = model::parseTs("1800000000.000800");
+    model::Message copy;
+    copy.ts                     = ts;
+    copy.text                   = "v1";
+    copy.extras().subtype       = "thread_broadcast";
+    copy.extras().broadcastRoot = root;
+    e.store.addMessage(c, std::move(copy));
+    REQUIRE(push(envelope(
+        "bc-1",
+        R"({"type":"message","subtype":"message_changed","channel":"C1","message":{"type":"message",)"
+        R"("subtype":"thread_broadcast","user":"UMIRA","text":"v2","ts":"1800000000.000800",)"
+        R"("thread_ts":"1800000000.000100","edited":{"ts":"1"}}})"
+    )));
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(c, ts)->text == "v2"; }));
+    const model::Message *m = e.store.findMessage(c, ts);
+    CHECK(m->threadTs == 0); // still in the channel's list
+    REQUIRE(m->extra);
+    CHECK(m->extra->broadcastRoot == root);
+}
+
 TEST("slack realtime: edits, deletions, reactions, presence, users and marks") {
     if (!haveServer())
         return;
@@ -958,6 +988,54 @@ TEST("slack realtime: the presence link streams Slack Connect partners' presence
     // A new socket subscribes to nobody: the set goes again after its hello.
     ctl("POST", "/_ctl/ws/close", R"({"conn":")" + openRtm() + R"(","code":1001})");
     REQUIRE(pumpUntil([&] { return rtmFrames(R"("presence_sub")") == 2; }, 5000));
+}
+
+TEST("slack realtime: a message frame on the presence link polls its conversation at once") {
+    if (!haveServer())
+        return;
+    // A session workspace: message delivery is polling, but the presence
+    // socket already receives every message event — it brings the poll
+    // forward instead of waiting out the cadence.
+    Env e(true, false);
+    REQUIRE(e.connect());
+    e.be->setPresenceMode(Mode::WhileRunning);
+    REQUIRE(pumpUntil([&] { return e.be->presenceLink() == Link::Active; }));
+    const ConvRef c = e.conv("C1");
+    REQUIRE(c != kNoConv);
+    e.be->setActiveConversation(c, 0);
+    // Hidden window: the tick's own poll of the open chat is a minute out
+    // (600 ms at this suite's speed), so a poll inside that window is the
+    // frame's doing.
+    e.be->setWindowVisible(false);
+    auto histCount = [](const char *channel) {
+        const Log l;
+        int       n = 0;
+        for (json::Value r : l.doc.root())
+            n += r["method"].str() == "conversations.history" &&
+                 r["form"]["channel"].str() == channel;
+        return n;
+    };
+    // Prime: one poll lands, so the next tick poll is a full gap away.
+    const int primed = histCount("C1");
+    REQUIRE(pumpUntil([&] { return histCount("C1") > primed; }, 3000));
+    set(R"({"conversations.history?channel=C1": {"ok": true, "has_more": false, "messages": [
+              {"type": "message", "ts": "1700000400.000000", "user": "UMIRA",
+               "text": "over the socket"}]}})");
+    const int before = histCount("C1");
+    sendRtm(
+        R"({"type":"message","channel":"C1","user":"UMIRA","ts":"1700000400.000000","text":"over the socket"})"
+    );
+    REQUIRE(pumpUntil([&] { return histCount("C1") > before; }, 300));
+    REQUIRE(pumpUntil(
+        [&] { return e.store.findMessage(c, model::parseTs("1700000400.000000")) != nullptr; }, 3000
+    ));
+    // A frame for a conversation we don't have polls nothing.
+    const int known = histCount("C1");
+    sendRtm(
+        R"({"type":"message","channel":"C404","user":"UMIRA","ts":"1700000500.000000","text":"boo"})"
+    );
+    pumpFor(250);
+    CHECK(histCount("C1") == known);
 }
 
 TEST("slack realtime: the presence link keeps teammates' statuses current (issue #272)") {

@@ -366,13 +366,18 @@ namespace {
 constexpr int kMoveMs = 5'000;
 constexpr int kStepMs = 50; // between arrow keys
 
-bool sameOptions(const PermissionQuestion &a, const PermissionQuestion &b) {
-    if (a.selected != b.selected || a.options.size() != b.options.size())
+// The same options, wherever "❯" is.
+bool sameLabels(const PermissionQuestion &a, const PermissionQuestion &b) {
+    if (a.options.size() != b.options.size())
         return false;
     for (size_t i = 0; i < a.options.size(); ++i)
         if (a.options[i].label != b.options[i].label)
             return false;
     return true;
+}
+
+bool sameOptions(const PermissionQuestion &a, const PermissionQuestion &b) {
+    return a.selected == b.selected && sameLabels(a, b);
 }
 
 } // namespace
@@ -459,6 +464,7 @@ void AttachAnswer::settle() {
             return;
         }
         _phase = Phase::Moving;
+        _asked = q;
         armLimit(kMoveMs);
         const int steps = _number - q->selected;
         _key            = steps > 0 ? "\x1b[B" : "\x1b[A"; // ↓ / ↑
@@ -484,10 +490,29 @@ void AttachAnswer::settle() {
         submit();
         break;
     }
-    case Phase::Submitting:
-        if (!q)
+    case Phase::Submitting: {
+        if (!q) {
             finish(Outcome::Done, {});
+            break;
+        }
+        // Still the one answered ("❯" on it or moved): not yet.
+        if (sameLabels(*q, *_asked) && q->text == _asked->text) {
+            _seen.reset();
+            break;
+        }
+        // Another one for the same needs: its next step (the account
+        // question asks "Copy this session…? Continue / Go Back"), passed on
+        // once seen twice alike.
+        const bool twice = _seen && sameOptions(*q, *_seen) && q->text == _seen->text;
+        _seen            = q;
+        if (!twice) {
+            look();
+            break;
+        }
+        _next = true;
+        finish(Outcome::Done, {});
         break;
+    }
     default:
         break;
     }
@@ -503,7 +528,7 @@ void AttachAnswer::finish(Outcome outcome, std::string_view detail) {
         if (auto done = std::exchange(_done, {}))
             done(
                 outcome,
-                read && outcome == Outcome::Done ? _seen : std::nullopt,
+                (read || _next) && outcome == Outcome::Done ? _seen : std::nullopt,
                 std::string(detail)
             );
     });

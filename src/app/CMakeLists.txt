@@ -8,6 +8,7 @@ add_library(msga_app_core STATIC
     model/backend.cpp
     model/jobs.cpp
     model/download.cpp
+    model/upload_jobs.cpp
     model/timers.cpp
     cache/workspace_cache.cpp
     auth/workspaces.cpp

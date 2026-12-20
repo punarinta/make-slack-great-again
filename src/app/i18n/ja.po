@@ -209,6 +209,10 @@ msgid "Waiting for you in the terminal."
 msgstr "ターミナルであなたの対応を待っています。"
 
 #: src/app/claude/backend.cpp
+msgid "This session belongs to another account. Waiting for you to choose one."
+msgstr "このセッションは別のアカウントのものです。どちらを使うか選ぶのを待っています。"
+
+#: src/app/claude/backend.cpp
 msgid "Waiting for your approval: %1"
 msgstr "あなたの承認待ち: %1"
 
@@ -650,7 +654,7 @@ msgstr "このサーバーには音声文字起こしのエンドポイントが
 msgid "No chat endpoint at this URL (HTTP 404) — most servers expect it to end in /v1"
 msgstr "このURLにチャットエンドポイントがありません（HTTP 404）— 多くのサーバーでは末尾が /v1 である必要があります"
 
-#: src/app/llm/wire.cpp
+#: src/app/llm/wire.cpp src/app/slack/slack_actions.cpp
 msgid "HTTP %1"
 msgstr "HTTP %1"
 
@@ -701,6 +705,10 @@ msgstr "サーバーのURLが無効です"
 #: src/app/llm/wire.cpp
 msgid "network error"
 msgstr "ネットワークエラー"
+
+#: src/app/mattermost/backend.cpp src/app/slack/slack_actions.cpp
+msgid "Upload failed: %1"
+msgstr "アップロードに失敗しました: %1"
 
 #: src/app/mattermost/backend.cpp
 msgid "Couldn't open the conversation: %1"
@@ -781,6 +789,19 @@ msgstr "マイクからの録音に失敗しました"
 #: src/app/media/sounds.cpp
 msgid "msga chime"
 msgstr "msga チャイム"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%n file"
+msgid_plural "%n files"
+msgstr[0] "%n 個のファイル"
+
+#: src/app/model/upload_jobs.cpp
+msgid "Uploading %1"
+msgstr "%1 をアップロード中"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%1 of %2"
+msgstr "%2 中 %1"
 
 #: src/app/mrkdwn/emoji_categories.inc
 msgid "Smileys & people"
@@ -1354,6 +1375,14 @@ msgstr "%1をコピー中"
 msgid "Couldn't remove the preview (%1)."
 msgstr "プレビューを削除できませんでした（%1）。"
 
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> was added to <#%2> by <@%3>"
+msgstr "<@%1> が <@%3> によって <#%2> に追加されました"
+
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> joined."
+msgstr "<@%1> が参加しました。"
+
 #: src/app/screens/messages/rich.cpp
 msgid "group message"
 msgstr "グループメッセージ"
@@ -1483,10 +1512,6 @@ msgstr "スレッドを閉じる"
 msgid "View thread"
 msgstr "スレッドを表示"
 
-#: src/app/screens/messages/rows.cpp
-msgid "%1 joined."
-msgstr "%1 が参加しました。"
-
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
 msgstr "ハドルが行われました"
@@ -1514,6 +1539,18 @@ msgstr "リマインダー — %1"
 #: src/app/screens/messages/rows.cpp src/app/screens/shell/saved_page.cpp
 msgid "Saved for later"
 msgstr "後で見るために保存済み"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Replied to a thread"
+msgstr "スレッドに返信しました"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Replied to a thread:"
+msgstr "スレッドに返信しました："
+
+#: src/app/screens/messages/rows.cpp
+msgid "View newer replies"
+msgstr "新しい返信を表示"
 
 #: src/app/screens/messages/rows.cpp
 msgid "Call"
@@ -3132,7 +3169,7 @@ msgstr "ここにいるオンラインの全メンバーに通知します"
 msgid "Disabled in threads"
 msgstr "スレッドでは無効"
 
-#: src/app/screens/shell/composer.cpp
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/workflow_form.cpp
 msgid "(you)"
 msgstr "(あなた)"
 
@@ -3491,8 +3528,16 @@ msgid_plural "%n done"
 msgstr[0] "%n件完了"
 
 #: src/app/screens/shell/header_jobs.cpp
+msgid "Stop upload"
+msgstr "アップロードを中止"
+
+#: src/app/screens/shell/header_jobs.cpp
 msgid "Stop background job"
 msgstr "バックグラウンドジョブを停止"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop uploading “%1”? Its message isn't sent."
+msgstr "“%1” のアップロードを中止しますか？メッセージは送信されません。"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid ""
@@ -3515,8 +3560,16 @@ msgid "failed · exit code %1"
 msgstr "失敗 · 終了コード %1"
 
 #: src/app/screens/shell/header_jobs.cpp
+msgid "failed"
+msgstr "失敗"
+
+#: src/app/screens/shell/header_jobs.cpp
 msgid "stopped"
 msgstr "停止"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop this upload"
+msgstr "このアップロードを中止"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid "Stop this background job"
@@ -3531,10 +3584,6 @@ msgid "done"
 msgstr "完了"
 
 #: src/app/screens/shell/header_jobs.cpp
-msgid "failed"
-msgstr "失敗"
-
-#: src/app/screens/shell/header_jobs.cpp
 msgid "running"
 msgstr "実行中"
 
@@ -3545,6 +3594,10 @@ msgstr "%1で完了"
 #: src/app/screens/shell/header_jobs.cpp
 msgid "failed, exit code %1"
 msgstr "失敗、終了コード %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed: %1"
+msgstr "失敗: %1"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid "%n background job"
@@ -3571,6 +3624,10 @@ msgstr "メッセージを検索…"
 #: src/app/screens/shell/message_search.cpp
 msgid "Close search"
 msgstr "検索を閉じる"
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Only in this chat"
+msgstr "このチャットのみ"
 
 #: src/app/screens/shell/message_search.cpp
 msgid "No results found."
@@ -3805,6 +3862,10 @@ msgid "Couldn't find the message."
 msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Keep looking"
+msgstr "さらに探す"
+
+#: src/app/screens/shell/shell.cpp
 msgid "Thread not found"
 msgstr "スレッドが見つかりません"
 
@@ -3813,12 +3874,16 @@ msgid "The thread couldn't be found in the previous %1 messages. Keep looking ba
 msgstr "直近の%1件のメッセージにスレッドが見つかりませんでした。さらにさかのぼって探しますか？時間がかかる場合があります。"
 
 #: src/app/screens/shell/shell.cpp
-msgid "Keep looking"
-msgstr "さらに探す"
-
-#: src/app/screens/shell/shell.cpp
 msgid "Couldn't find the thread's message in this channel."
 msgstr "このチャンネルでスレッドのメッセージが見つかりませんでした。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Message not found"
+msgstr "メッセージが見つかりません"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The message couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr "直近の%1件のメッセージの中に見つかりませんでした。さらにさかのぼって探しますか？時間がかかる場合があります。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Featured"
@@ -4787,6 +4852,18 @@ msgid "Submit"
 msgstr "送信"
 
 #: src/app/screens/shell/workflow_form.cpp
+msgid "Are you sure you want to leave?"
+msgstr "このまま閉じてもよろしいですか？"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
+msgstr "まだ入力の途中のようです。今閉じると、ここまでに入力した内容が失われる可能性があります。"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "閉じる"
+
+#: src/app/screens/shell/workflow_form.cpp
 msgid "Choose an option"
 msgstr "オプションを選択"
 
@@ -4869,8 +4946,24 @@ msgid "Slack has an unsent draft in this conversation. Send or clear it first."
 msgstr "この会話にはSlackの未送信の下書きがあります。先に送信するか削除してください。"
 
 #: src/app/slack/slack_actions.cpp
-msgid "Upload failed: %1"
-msgstr "アップロードに失敗しました: %1"
+msgid "timed out"
+msgstr "タイムアウトしました"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't reach Slack"
+msgstr "Slack に接続できませんでした"
+
+#: src/app/slack/slack_actions.cpp
+msgid "the file is too large"
+msgstr "ファイルが大きすぎます"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't read it"
+msgstr "読み込めませんでした"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Some files weren't sent: %1"
+msgstr "一部のファイルは送信されませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"
@@ -4968,10 +5061,6 @@ msgstr "使い方: /dnd [時間。例: 30m、2h] — 解除は /dnd off"
 msgid "Could not update notifications: %1"
 msgstr "通知設定を更新できませんでした: %1"
 
-#: src/app/slack/slack_actions.cpp
-msgid "Command /%1 failed: %2"
-msgstr "コマンド /%1 が失敗しました: %2"
-
 #: src/app/slack/slack_backend.cpp
 msgid "Slack is rate-limiting requests (%1) — retrying in %n second."
 msgid_plural "Slack is rate-limiting requests (%1) — retrying in %n seconds."
@@ -4984,6 +5073,10 @@ msgstr "サイドバーのセクションを変更できませんでした: %1"
 #: src/app/slack/slack_json.cpp
 msgid "(A %1 block msga can't show yet)"
 msgstr "（msgaではまだ表示できない%1ブロック）"
+
+#: src/app/slack/slack_workflows.cpp
+msgid "Command /%1 failed: %2"
+msgstr "コマンド /%1 が失敗しました: %2"
 
 #: src/app/update/updater.cpp
 msgid "Cannot write update to %1"
@@ -5016,6 +5109,9 @@ msgstr "ダウンロードに失敗しました: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "ダウンロードした更新ファイルが破損しています（チェックサム不一致）。"
+
+#~ msgid "%1 joined."
+#~ msgstr "%1 が参加しました。"
 
 #~ msgid "That picture is too big for an emoji."
 #~ msgstr "その画像は絵文字には大きすぎます。"

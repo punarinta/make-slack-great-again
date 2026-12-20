@@ -98,17 +98,21 @@ public:
     void openDmGroup(
         const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
-    void         setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
-    void         deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
-    void         downloadFile(const std::string &url, std::string toPath, Done done) override;
-    void         joinChannel(model::ConvRef conv, ConvDone done) override;
-    void         createChannel(std::string name, bool isPrivate, ConvDone done) override;
-    void         loadChannelDirectory() override;
-    void         userTyping(model::ConvRef conv, model::Ts threadTs) override;
-    void         setPresence(bool away, Done done) override;
-    void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
-    void         loadMembers(model::ConvRef conv, MembersDone done) override;
-    void         search(std::string query, prim::Fn<void(std::vector<SearchHit>)> done) override;
+    void setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
+    void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
+    void downloadFile(const std::string &url, std::string toPath, Done done) override;
+    void joinChannel(model::ConvRef conv, ConvDone done) override;
+    void createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    void loadChannelDirectory() override;
+    void userTyping(model::ConvRef conv, model::Ts threadTs) override;
+    void setPresence(bool away, Done done) override;
+    void setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
+    void loadMembers(model::ConvRef conv, MembersDone done) override;
+    void search(
+        std::string                            query,
+        prim::Fn<void(std::vector<SearchHit>)> done,
+        model::ConvRef                         onlyIn = model::kNoConv
+    ) override;
     void         loadMessage(model::ConvRef conv, model::Ts ts, MessageDone done) override;
     // <server>/<team>/pl/<post id>, as Mattermost's own apps open it.
     std::string  messageLink(model::ConvRef conv, model::Ts ts, model::Ts thread) const override;
@@ -130,8 +134,22 @@ public:
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           formDone = nullptr
     ) override;
+    // A command's dialog (runLocalCommand's open_dialog wait): its answers,
+    // POST actions/dialogs/submit (no next-form step: dialogs are one page).
+    void submitForm(
+        const model::Form             &form,
+        std::vector<model::FormAnswer> answers,
+        prim::Fn<void(FormResult)>     done
+    ) override;
+    // Only sent when the dialog asked to hear about a cancel
+    // (notify_on_cancel): actions/dialogs/submit with cancelled: true.
+    void closeForm(const model::Form &form) override;
 
     // The conversation open when the workspace was last shown (kNoConv:
     // none, or not listed yet): kept across restarts in

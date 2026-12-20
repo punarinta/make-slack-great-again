@@ -211,18 +211,20 @@ public:
             label->setText(TypingIndicator::formatElapsed(now - startedMs));
     }
     // Stop job `id` ("name"), once the user confirms.
-    void confirmStop(const std::string &id, const std::string &name) {
+    void confirmStop(const std::string &id, const std::string &name, bool upload) {
         Window *w = window();
         if (!w)
             return;
         auto d = Dialog::confirm(
-            tr("Stop background job"),
+            upload ? tr("Stop upload") : tr("Stop background job"),
             i18n::arg(
-                tr("Stop \xE2\x80\x9C%1\xE2\x80\x9D? The session is told that it was stopped.\nA "
-                   "job that writes files (a build, a migration) may leave them half-done."),
+                upload ? tr("Stop uploading \xE2\x80\x9C%1\xE2\x80\x9D? Its message isn't sent.")
+                       : tr("Stop \xE2\x80\x9C%1\xE2\x80\x9D? The session is told that it was "
+                            "stopped.\nA job that writes files (a build, a migration) may leave "
+                            "them half-done."),
                 name
             ),
-            tr("Stop job"),
+            upload ? tr("Stop upload") : tr("Stop job"),
             Button::Kind::Danger,
             themed(C::TextMuted)
         );
@@ -272,7 +274,12 @@ private:
             );
             break;
         case State::Failed:
-            end = i18n::arg(tr("failed \xC2\xB7 exit code %1"), str::number(int64_t(j.exitCode)));
+            // An upload's reason is its line below.
+            end = j.error.empty()
+                      ? i18n::arg(
+                            tr("failed \xC2\xB7 exit code %1"), str::number(int64_t(j.exitCode))
+                        )
+                      : std::string(tr("failed"));
             endColor = C::Danger;
             endFont  = Font::SmallSemibold;
             break;
@@ -287,18 +294,23 @@ private:
         // A running command can be stopped from here (asked first).
         if (j.state == State::Running && !j.report && _ctx.backend().canStopJob(_conv, j.id)) {
             auto *stop = line1->add<Button>(tr("Stop"), Button::Kind::Ghost, Button::Form::Small);
-            stop->setTooltip(tr("Stop this background job"));
+            stop->setTooltip(j.upload ? tr("Stop this upload") : tr("Stop this background job"));
             stop->style().noShrink();
-            stop->onClick = [this, id = j.id, name = j.name] { confirmStop(id, name); };
+            stop->onClick = [this, id = j.id, name = j.name, upload = j.upload] {
+                confirmStop(id, name, upload);
+            };
             _stops.push_back(stop);
         }
-        auto *cmd = col->add<Label>(
-            j.report ? i18n::arg(tr("Reported by %1"), sessionName()) : j.command,
-            j.report ? Font::Small : Font::Mono,
-            C::TextFaint
-        );
-        // The whole command, wrapped: up to five lines, then cut.
-        cmd->setMaxLines(5);
+        // The whole command, wrapped: up to five lines, then cut. An upload's
+        // files, when there are several.
+        if (!j.upload || !j.command.empty()) {
+            auto *cmd = col->add<Label>(
+                j.report ? i18n::arg(tr("Reported by %1"), sessionName()) : j.command,
+                j.report || j.upload ? Font::Small : Font::Mono,
+                C::TextFaint
+            );
+            cmd->setMaxLines(5);
+        }
         if (!j.line.empty()) {
             auto *text = col->add<Label>(j.line, Font::Small, C::TextMuted);
             text->setMaxLines(2);
@@ -449,8 +461,8 @@ void JobsButton::messageArrived() {
         return;
     const int64_t            at = msgs.back().ts / 1000;
     std::vector<std::string> seen;
-    for (const BackgroundJob &j : _jobs)
-        if (j.state == State::Failed && at >= j.endedMs)
+    for (const BackgroundJob &j : _jobs) // not an upload's: anyone may post meanwhile
+        if (j.state == State::Failed && !j.upload && at >= j.endedMs)
             seen.push_back(j.id);
     for (const std::string &id : seen)
         _ctx.store().dismissJob(_conv, id);
@@ -706,7 +718,9 @@ std::string JobsButton::jobTooltip(const BackgroundJob &j, int64_t now) {
         return str::concat(
             {j.name,
              " \xC2\xB7 ",
-             i18n::arg(tr("failed, exit code %1"), str::number(int64_t(j.exitCode)))}
+             j.error.empty()
+                 ? i18n::arg(tr("failed, exit code %1"), str::number(int64_t(j.exitCode)))
+                 : i18n::arg(tr("failed: %1"), j.error)}
         );
     case State::Stopped:
         return str::concat({j.name, " \xC2\xB7 ", tr("stopped")});

@@ -956,6 +956,183 @@ TEST("mattermost: an ephemeral post from a bot shows as the bot; an empty one do
     CHECK_STR(msgs.back().text, "You are now *away*");
 }
 
+// ── A command's dialog ──────────────────────────────────────────────────────
+namespace {
+
+// A dialog with a text field and a checkbox, as a scripted commands/execute
+// answer naming `triggerId` would produce via actions/dialogs/open.
+std::string dialogJson() {
+    json::Writer dw;
+    dw.beginObject();
+    dw.key("callback_id").value("cb1");
+    dw.key("title").value("Create a poll");
+    dw.key("introduction_text").value("Ask your team something");
+    dw.key("submit_label").value("Create");
+    dw.key("state").value("s1");
+    dw.key("notify_on_cancel").value(true);
+    dw.key("elements").beginArray();
+    dw.beginObject()
+        .key("display_name")
+        .value("Question")
+        .key("name")
+        .value("question")
+        .key("type")
+        .value("text")
+        .endObject();
+    dw.beginObject()
+        .key("display_name")
+        .value("Anonymous?")
+        .key("name")
+        .value("anon")
+        .key("type")
+        .value("bool")
+        .endObject();
+    dw.beginObject()
+        .key("display_name")
+        .value("Votes each")
+        .key("name")
+        .value("votes")
+        .key("type")
+        .value("text")
+        .key("subtype")
+        .value("number")
+        .endObject();
+    dw.endArray();
+    dw.endObject();
+    return dw.take();
+}
+
+// Its open_dialog socket frame.
+std::string openDialogFrame(const std::string &triggerId, const std::string &dialog) {
+    json::Writer fw;
+    fw.beginObject().key("event").value("open_dialog");
+    fw.key("data")
+        .beginObject()
+        .key("trigger_id")
+        .value(triggerId)
+        .key("url")
+        .value("https://plugins.example/dialog")
+        .key("dialog")
+        .value(dialog)
+        .endObject();
+    fw.key("broadcast").beginObject().key("user_id").value("U1").endObject();
+    fw.endObject();
+    return fw.take();
+}
+
+// Starts "/poll" in c1 and waits for its dialog to arrive as a Form.
+model::Form startPoll(MmEnv &e, model::ConvRef c1) {
+    answer("/api/v4/commands/execute", R"({"trigger_id":"tid1"})");
+    model::Form form;
+    std::string error;
+    bool        called = false;
+    e.be->runLocalCommand(c1, 0, "poll", "", [&](model::Form f, std::string err) {
+        called = true;
+        form   = std::move(f);
+        error  = std::move(err);
+    });
+    if (!pumpUntil([&] { return requests("POST", "/api/v4/commands/execute") >= 1; }))
+        return {};
+    CHECK_FALSE(called); // its dialog hasn't come yet
+    e.be->socketFrameForTest(openDialogFrame("tid1", dialogJson()));
+    if (!pumpUntil([&] { return called; }))
+        return {};
+    CHECK(error.empty());
+    return form;
+}
+
+} // namespace
+
+TEST("mattermost: a command's dialog opens as a Form, mapped field by field") {
+    if (!haveMmServer())
+        return;
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    REQUIRE(c1 != model::kNoConv);
+
+    const model::Form form = startPoll(e, c1);
+    REQUIRE(!form.id.empty());
+    CHECK_STR(form.title, "Create a poll");
+    CHECK_STR(form.submit, "Create");
+    REQUIRE(form.fields.size() == 4); // the intro note, then the three elements
+    CHECK(form.fields[0].kind == model::FormField::Kind::Note);
+    REQUIRE(form.fields[1].kind == model::FormField::Kind::Text);
+    CHECK_STR(form.fields[1].actionId, "question");
+    REQUIRE(form.fields[2].kind == model::FormField::Kind::Checkboxes);
+    CHECK_STR(form.fields[2].actionId, "anon");
+    CHECK(form.fields[3].kind == model::FormField::Kind::Number);
+}
+
+TEST("mattermost: a dialog's submit posts actions/dialogs/submit") {
+    if (!haveMmServer())
+        return;
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    REQUIRE(c1 != model::kNoConv);
+    const model::Form form = startPoll(e, c1);
+    REQUIRE(!form.id.empty());
+
+    answer("/api/v4/actions/dialogs/submit", "{}");
+    std::vector<model::FormAnswer> answers(form.fields.size());
+    answers[1].text                      = "What's for lunch?";
+    answers[2].chosen                    = {0};
+    answers[3].text                      = "2.5";
+    bool                       submitted = false;
+    model::Backend::FormResult result;
+    e.be->submitForm(form, answers, [&](model::Backend::FormResult r) {
+        submitted = true;
+        result    = std::move(r);
+    });
+    REQUIRE(pumpUntil([&] { return submitted; }));
+    CHECK(result.error.empty());
+    CHECK(result.fieldErrors.empty());
+
+    json::Document log;
+    log.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    std::string body;
+    for (json::Value r : log.root())
+        if (r["path"].str() == "/api/v4/actions/dialogs/submit" && r["method"].str() == "POST")
+            body = r["body"].str();
+    json::Document sent;
+    REQUIRE(sent.parse(body, nullptr));
+    CHECK_STR(sent.root()["callback_id"].str(), "cb1");
+    CHECK_STR(sent.root()["state"].str(), "s1");
+    CHECK_STR(sent.root()["submission"]["question"].str(), "What's for lunch?");
+    CHECK(sent.root()["submission"]["anon"].boolean());
+    // A number field goes as a JSON number, as Mattermost's web app sends it.
+    CHECK(sent.root()["submission"]["votes"].isNumber());
+    CHECK(sent.root()["submission"]["votes"].number() == 2.5);
+}
+
+TEST("mattermost: closeForm with notify_on_cancel posts cancelled:true") {
+    if (!haveMmServer())
+        return;
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    REQUIRE(c1 != model::kNoConv);
+    const model::Form form = startPoll(e, c1);
+    REQUIRE(!form.id.empty());
+
+    answer("/api/v4/actions/dialogs/submit", "{}");
+    e.be->closeForm(form);
+    REQUIRE(pumpUntil([&] { return requests("POST", "/api/v4/actions/dialogs/submit") >= 1; }));
+    json::Document log;
+    log.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    std::string body;
+    for (json::Value r : log.root())
+        if (r["path"].str() == "/api/v4/actions/dialogs/submit" && r["method"].str() == "POST")
+            body = r["body"].str();
+    json::Document sent;
+    REQUIRE(sent.parse(body, nullptr));
+    CHECK(sent.root()["cancelled"].boolean());
+}
+
 TEST("mattermost: this team's links open in msga; Copy link gives Mattermost's own") {
     // Mattermost ids are 26 letters and digits.
     const std::string chan(26, 'c'), post = std::string(25, 'p') + "1",

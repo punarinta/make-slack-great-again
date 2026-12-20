@@ -463,6 +463,7 @@ void Backend::typeLive(Tracked &t) {
 void Backend::readApproval(Tracked &t) {
     const auto reset = [&t] {
         t.approvalOptions.clear();
+        t.approvalText.clear();
         t.approvalReads       = 0;
         t.approvalReadAfterMs = 0;
         t.approvalAnswered    = false;
@@ -512,6 +513,7 @@ void Backend::readApproval(Tracked &t) {
                 return;
             if (outcome == AttachAnswer::Outcome::Done && q) {
                 t->approvalOptions = q->options;
+                t->approvalText    = q->text;
             } else {
                 LOG_INFO(
                     "claude", "couldn't read %s's question (%s)", convId.c_str(), detail.c_str()
@@ -617,7 +619,9 @@ void Backend::pressButton(ConvRef conv, Ts, const std::string &buttonId, Done do
         number,
         label,
         [this, alive = _alive, ran, convId, done](
-            AttachAnswer::Outcome outcome, std::optional<PermissionQuestion>, std::string detail
+            AttachAnswer::Outcome             outcome,
+            std::optional<PermissionQuestion> next,
+            std::string                       detail
         ) {
             *ran = true;
             if (!*alive)
@@ -629,7 +633,13 @@ void Backend::pressButton(ConvRef conv, Ts, const std::string &buttonId, Done do
             if (t)
                 t->answering.reset();
             if (outcome == AttachAnswer::Outcome::Done) {
-                if (t) {
+                if (t && next) {
+                    // It asks on ("Copy this session…?"): its next step's
+                    // options are the buttons now.
+                    t->approvalOptions = next->options;
+                    t->approvalText    = next->text;
+                    sync(*t);
+                } else if (t) {
                     // Answered: no buttons for it any more, whatever the job's
                     // state still says until Claude Code rewrites it.
                     t->approvalOptions.clear();
@@ -639,6 +649,15 @@ void Backend::pressButton(ConvRef conv, Ts, const std::string &buttonId, Done do
                 scheduleRefresh();
                 reply(true, {});
                 return;
+            }
+            if (t && outcome == AttachAnswer::Outcome::NotReady) {
+                // Nothing pressed: the buttons may be out of date (the
+                // question moved on without msga): read it again.
+                t->approvalOptions.clear();
+                t->approvalReads       = 0;
+                t->approvalReadAfterMs = 0;
+                sync(*t);
+                scheduleRefresh();
             }
             LOG_WARN(
                 "claude", "answering %s's question failed: %s", convId.c_str(), detail.c_str()

@@ -4,6 +4,7 @@
 // click or Enter picks.
 #pragma once
 
+#include "screens/shell/avatars.h"
 #include "ui/ui.h"
 
 #include "prim/fn.h"
@@ -22,9 +23,14 @@ namespace shell {
 // row accent.subtleBg with replyLink text; at most 6 rows (200 px) tall.
 class PickerList final : public ui::Popup {
 public:
-    // `labels`: one per row. `onPick(i)` runs on a click on row i (the
-    // owner closes the list).
-    PickerList(std::vector<std::string> labels, prim::Fn<void(size_t)> onPick);
+    // `avatars`/`presence`: empty, or one per `label` (channels pass empty —
+    // no leading picture).
+    PickerList(
+        std::vector<std::string>      labels,
+        std::vector<Avatars::Picture> avatars,
+        std::vector<Avatar::Presence> presence,
+        prim::Fn<void(size_t)>        onPick
+    );
     ~PickerList() override;
 
     ui::SizeF measureContent(float, float) override;
@@ -49,6 +55,8 @@ private:
     int   rowAt(float y) const;
 
     std::vector<std::string>                   _labels;
+    std::vector<Avatars::Picture>              _avatars;  // empty, or one per label
+    std::vector<Avatar::Presence>              _presence; // empty, or one per label
     prim::Fn<void(size_t)>                     _onPick;
     std::vector<std::unique_ptr<text::Layout>> _lines; // by row, shaped as last painted
     std::vector<gfx::Color>                    _lineFg;

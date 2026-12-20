@@ -246,6 +246,12 @@ struct MessageExtras {
     std::string             botId;  // Slack: the posting app's bot id (a button press names it)
     Huddle                  huddle; // subtype "huddle_thread": its room's summary
     Call                    call;   // a call block's call
+    // A thread reply also sent to the channel (subtype "thread_broadcast"),
+    // in the channel's list: its thread's root ("Replied to a thread: …").
+    Ts                      broadcastRoot = 0;
+    // subtype "channel_join": who added them, when it wasn't their own doing
+    // ("X was added to #channel by Y" instead of the raw join text).
+    UserRef                 inviter       = kNoUser;
 
     // Out of line (store.cpp): the implicit ones would inline a dozen string
     // and vector destructors into every function that drops a message.
@@ -444,21 +450,24 @@ struct SharedFile {
 };
 
 // A long job an agent session runs on the side: a command it started in the
-// background, or a job it reports on itself (`msga --claude-status`). Shown
-// in the conversation header while it runs, and briefly once it ended.
+// background, or a job it reports on itself (`msga --claude-status`); or a
+// send with files going up (UploadJobs). Shown in the conversation header
+// while it runs, and briefly once it ended.
 struct BackgroundJob {
     enum class State : uint8_t { Running, Done, Failed, Stopped };
     std::string id;             // stable for its life (a task id, or "report:<name>")
     std::string name;           // short: "fuzz-checkout", "npm test"
-    std::string command;        // its command line; "" for a report
+    std::string command;        // its command line; "" for a report; an upload's files
     std::string line;           // its latest output line, or the report's text
     std::string ratio;          // "6200/10000" when the line or report said so
     float       progress  = -1; // 0…1; < 0 = not known
     int64_t     startedMs = 0;  // epoch ms
     int64_t     endedMs   = 0;  // epoch ms, once it ended
     State       state     = State::Running;
-    int         exitCode  = 0;     // Failed: what it exited with
-    bool        report    = false; // the agent's own report, not a command
+    int         exitCode  = 0;  // Failed: what it exited with
+    std::string error;          // Failed: why, in words (instead of the exit code)
+    bool        report = false; // the agent's own report, not a command
+    bool        upload = false; // a send's files going up, not an agent's job
     bool        operator==(const BackgroundJob &) const = default;
 };
 

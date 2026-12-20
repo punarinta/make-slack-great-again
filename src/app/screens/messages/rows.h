@@ -97,6 +97,7 @@ private:
     void      applyBanners(const model::Message &m, bool grouped);
     // What follows the body: reactions, the reply bar, an inline thread.
     void      buildTail(ui::View *col, const model::Message &m);
+    void      buildBroadcastLine(ui::View *col, Ts root); // "Replied to a thread: …"
     // The author's avatar (the profile card on hover) or, for a bot, its
     // picture over its name's letter.
     ui::View *addAvatar(ui::View *parent, const model::Message &m);
