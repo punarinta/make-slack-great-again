@@ -3,18 +3,18 @@
 //
 //   Appearance     color mode, color theme (palettes + custom), font size,
 //                  language, date/time, threads, link previews, composer,
-//                  conversations, visual effects, tray icon — then Save
-//   Notifications  on/off, level, huddles, highlight, sound, samples — Save
+//                  conversations, visual effects, tray icon
+//   Notifications  on/off, level, huddles, highlight, sound, samples
 //   AI assistance  providers (inline editor), your language, voice input
 //   Storage        cache (size, limit, clear), state
 //   System         version/updates, window, presence, Slack connection,
 //                  GIF picker key, memory
 //   About          license, contact, bug reports
 //
-// The color mode, the theme cards, the font size and the tray icon apply
-// and persist at once, as do the AI, Storage and System pages; the rest of
-// Appearance and Notifications is kept in a draft until that page's Save
-// (which also closes the dialog). Hooks::changed fires after every write to
+// Every choice applies and persists at once (no Save): a text box half a
+// second after typing stops, or when its page is left or the dialog closes.
+// The editors for keys and servers (AI providers, the GIPHY key, the Slack
+// app's keys) keep their own Save. Hooks::changed fires after every write to
 // shell::Settings: the shell saves the file and applies what it owns.
 #pragma once
 
@@ -80,22 +80,20 @@ public:
     );
     ~SettingsDialog() override;
 
-    void                   showPage(Page p);
-    Page                   page() const { return _page; }
+    void             showPage(Page p);
+    Page             page() const { return _page; }
     // The whole of a window of its own (Settings in a window, macOS): the
     // panel fills it, and the window's title bar stands in for the title row.
-    void                   fillWindow();
+    void             fillWindow();
     // The font size changed elsewhere (the menu bar): the page shows it.
-    void                   fontSizeChanged();
+    void             fontSizeChanged();
     // The size of the panel (and so of such a window), logical.
-    static ui::SizeF       panelSize();
-    ui::SectionList       &sections() { return *_sections; }
-    ui::ScrollView        &scroll() { return *_scroll; }
+    static ui::SizeF panelSize();
+    ui::SectionList &sections() { return *_sections; }
+    ui::ScrollView  &scroll() { return *_scroll; }
     // The first visible view on the current page whose accessible name is
     // `name` (a checkbox's label, a button's text, a heading) — for tests.
-    ui::View              *find(std::string_view name) const;
-    // The unsaved Appearance/Notifications choices (tests).
-    const shell::Settings &draft() const { return _draft; }
+    ui::View        *find(std::string_view name) const;
 
     void styleChanged() override; // the OS theme flipped: "currently dark"
     // The theme cards and the custom theme's controls follow _s's palettes
@@ -111,13 +109,16 @@ private:
     ui::View     *group(ui::View *parent, float gap = 8);
     ui::View     *row(ui::View *parent, float gap = 8);
     ui::Button   *button(ui::View *parent, const char *label, ui::Button::Kind kind);
-    ui::CheckBox *check(ui::View *parent, const char *label, bool *field, bool draft);
+    ui::CheckBox *check(ui::View *parent, const char *label, bool *field);
     ui::RadioGroup *
     radios(ui::View *parent, std::initializer_list<const char *> options, int *field);
     ui::RadioGroup *
     boolRadios(ui::View *parent, std::initializer_list<const char *> options, bool *field);
     ui::TextField *fieldRow(ui::View *parent, const char *label, std::string placeholder);
-    void           saveButton(void (SettingsDialog::*save)());
+    // A text box's save, half a second after typing stops; flushTextSave
+    // runs a pending one now (leaving the page, closing).
+    void           saveTextSoon(void (SettingsDialog::*save)());
+    void           flushTextSave();
     void           changed();
 
     // Pages.
@@ -135,10 +136,9 @@ private:
     void refreshCustomSection();
     void pickTrayIcon();
     void refreshSpellLanguages();
-    void saveAppearance();
+    void saveSmileys();
     // Notifications.
     void syncNotifyEnabled();
-    void saveNotifications();
     // AI.
     void refreshAiList();
     void showAiEditor(const std::string &id); // "" = a new custom server
@@ -155,14 +155,14 @@ private:
 
     screens::Context      &_ctx;
     shell::Settings       &_s;
-    shell::Settings        _draft; // Appearance + Notifications until Save
     Hooks                  _hooks;
     ui::View              *_head     = nullptr; // the title row with its ×
     ui::SectionList       *_sections = nullptr;
     ui::ScrollView        *_scroll   = nullptr;
     ui::View              *_content  = nullptr;
     std::unique_ptr<Parts> _p;
-    plat::TimerId          _ramTimer = 0, _glossaryTimer = 0;
+    plat::TimerId          _ramTimer = 0, _textTimer = 0;
+    void (SettingsDialog::*_textSave)() = nullptr; // saveTextSoon's
 #ifdef MSGA_SELF_UPDATE
     int _updListener = 0; // on _hooks.updater (the System page)
 #endif

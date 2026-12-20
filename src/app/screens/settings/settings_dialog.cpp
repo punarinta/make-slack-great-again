@@ -79,42 +79,6 @@ const char *const kPaletteNames[] = {
 };
 static_assert(std::size(kPaletteNames) == size_t(Palette::Count));
 
-// The Appearance / Notifications values a Save copies from the draft.
-bool shell::Settings::*const kAppearanceBools[] = {
-    &shell::Settings::use24h,
-    &shell::Settings::threadsInline,
-    &shell::Settings::linkPreviews,
-    &shell::Settings::ctrlEnterSends,
-    &shell::Settings::spellCheck,
-    &shell::Settings::markdownFormatting,
-    &shell::Settings::smileyToEmoji,
-    &shell::Settings::showAgentsApps,
-    &shell::Settings::externalSection,
-    &shell::Settings::unreadsOnly,
-    &shell::Settings::unreadsOnlyAppliesToCustomSections,
-    &shell::Settings::unreadsOnlyAppliesToStarred,
-    &shell::Settings::directAndExternalFirst,
-    &shell::Settings::animateEmoji,
-    &shell::Settings::animateMedia,
-    &shell::Settings::playLargeGifs,
-};
-// (The font size is not among them: it applies at once, like the menu bar's
-// View → Font size.)
-int shell::Settings::*const kAppearanceInts[] = {
-    &shell::Settings::relevantDays,
-    &shell::Settings::names,
-    &shell::Settings::quickReactions,
-};
-bool shell::Settings::*const kNotifyBools[] = {
-    &shell::Settings::notifications,
-    &shell::Settings::notifyHuddles,
-    &shell::Settings::boldMentionsOnly,
-    &shell::Settings::notifySound,
-    &shell::Settings::notifyPopups,
-    &shell::Settings::notifyOnceUntilRead,
-    &shell::Settings::notifyKeepInPlace,
-};
-
 // The language msga started in: the "applied the next time" note compares to it.
 std::string &startupLanguage() {
     static std::string s = "\x01"; // unset
@@ -265,7 +229,7 @@ std::vector<std::string> strs(std::initializer_list<const char *> l) {
 // ── Frame ───────────────────────────────────────────────────────────────────
 
 SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks hooks, Page first)
-    : Dialog(kPanelW, kPanelH), _ctx(ctx), _s(s), _draft(s), _hooks(std::move(hooks)),
+    : Dialog(kPanelW, kPanelH), _ctx(ctx), _s(s), _hooks(std::move(hooks)),
       _p(std::make_unique<Parts>()) {
     if (startupLanguage() == "\x01")
         startupLanguage() = s.language;
@@ -310,10 +274,7 @@ ui::SizeF SettingsDialog::panelSize() {
 }
 
 SettingsDialog::~SettingsDialog() {
-    if (_glossaryTimer) {
-        _ctx.app.cancelTimer(_glossaryTimer);
-        saveGlossary();
-    }
+    flushTextSave();
     _ctx.app.cancelTimer(_ramTimer);
 #ifdef MSGA_SELF_UPDATE
     if (_hooks.updater)
@@ -324,11 +285,7 @@ SettingsDialog::~SettingsDialog() {
 void SettingsDialog::showPage(Page p) {
     if (p >= Page::Count || p == _page)
         return;
-    if (_glossaryTimer) { // leaving the AI page with an edit pending
-        _ctx.app.cancelTimer(_glossaryTimer);
-        _glossaryTimer = 0;
-        saveGlossary();
-    }
+    flushTextSave(); // leaving a page with a text edit pending
     _ctx.app.cancelTimer(_ramTimer);
     _ramTimer = 0;
     _page     = p;
@@ -352,8 +309,6 @@ View *SettingsDialog::find(std::string_view name) const {
 }
 
 void SettingsDialog::fontSizeChanged() {
-    _draft.fontSize    = _s.fontSize;
-    _draft.fontPercent = _s.fontPercent;
     if (!_p || !_p->fontSizes) // not on Appearance
         return;
     _p->fontSizes->setSelected(_s.fontSize);
@@ -419,13 +374,12 @@ Button *SettingsDialog::button(View *parent, const char *label, Button::Kind k) 
     return b;
 }
 
-CheckBox *SettingsDialog::check(View *parent, const char *label, bool *field, bool draft) {
+CheckBox *SettingsDialog::check(View *parent, const char *label, bool *field) {
     auto *c = parent->add<CheckBox>(label, *field);
     c->style().alignSelf(Align::Start);
-    c->onChange = [this, field, draft](bool on) {
+    c->onChange = [this, field](bool on) {
         *field = on;
-        if (!draft)
-            changed();
+        changed();
     };
     return c;
 }
@@ -433,14 +387,20 @@ CheckBox *SettingsDialog::check(View *parent, const char *label, bool *field, bo
 RadioGroup *
 SettingsDialog::radios(View *parent, std::initializer_list<const char *> options, int *field) {
     auto *g     = parent->add<RadioGroup>(strs(options), *field);
-    g->onChange = [field](int i) { *field = i; };
+    g->onChange = [this, field](int i) {
+        *field = i;
+        changed();
+    };
     return g;
 }
 
 RadioGroup *
 SettingsDialog::boolRadios(View *parent, std::initializer_list<const char *> options, bool *field) {
     auto *g     = parent->add<RadioGroup>(strs(options), *field ? 1 : 0);
-    g->onChange = [field](int i) { *field = i == 1; };
+    g->onChange = [this, field](int i) {
+        *field = i == 1;
+        changed();
+    };
     return g;
 }
 
@@ -450,19 +410,28 @@ TextField *SettingsDialog::fieldRow(View *parent, const char *label, std::string
     return col->add<TextField>(std::move(placeholder));
 }
 
-void SettingsDialog::saveButton(void (SettingsDialog::*save)()) {
-    _content->add<View>()->style().flex(1); // pinned to the bottom of short pages
-    auto *r = row(_content);
-    r->style().justifyContent(Justify::End);
-    auto *b         = r->add<Button>(tr("Save"), Button::Kind::Primary, Button::Form::Normal);
-    b->style().minW = 80;
-    b->onClick      = [this, save] { (this->*save)(); };
+void SettingsDialog::saveTextSoon(void (SettingsDialog::*save)()) {
+    // Half a second after typing stops (and on leaving the page or closing).
+    _ctx.app.cancelTimer(_textTimer);
+    _textSave  = save;
+    _textTimer = _ctx.app.addTimer(500, false, [this] {
+        _textTimer = 0;
+        (this->*_textSave)();
+    });
+}
+
+void SettingsDialog::flushTextSave() {
+    if (!_textTimer)
+        return;
+    _ctx.app.cancelTimer(_textTimer);
+    _textTimer = 0;
+    (this->*_textSave)();
 }
 
 // ── Appearance ──────────────────────────────────────────────────────────────
 
 void SettingsDialog::buildAppearance() {
-    shell::Settings &d = _draft;
+    shell::Settings &d = _s;
 
     heading(_content, tr("Color mode"));
     {
@@ -477,7 +446,7 @@ void SettingsDialog::buildAppearance() {
                                 : i == 1 ? ThemeMode::Dark
                                          : ThemeMode::System;
             _ctx.app.setThemeMode(t);
-            _s.theme = _draft.theme = t;
+            _s.theme = t;
             styleChanged();
             changed();
         };
@@ -508,9 +477,8 @@ void SettingsDialog::buildAppearance() {
         names.insert(names.begin(), i18n::arg(tr("Default (%1)"), text::defaultUiFamily()));
         auto *font = r->add<Dropdown>(std::move(names), sel);
         font->style().width(240);
-        // Applied at once (no Save), like the font size.
         font->onChange = [this, font](int i) {
-            _draft.uiFont = _s.uiFont = i > 0 ? font->options()[size_t(i)] : std::string();
+            _s.uiFont = i > 0 ? font->options()[size_t(i)] : std::string();
             changed();
         };
     }
@@ -524,17 +492,12 @@ void SettingsDialog::buildAppearance() {
         custom->style().padding(24, 0, 0, 0); // under its radio
         auto *pct = custom->add<SpinBox>(d.fontPercent, 50, 200, "%");
         pct->style().width(90);
-        // Applied at once (no Save), like the menu bar's View → Font size.
         pct->onChange = [this](int v) {
-            _draft.fontPercent = _s.fontPercent = v;
+            _s.fontPercent = v;
             changed();
         };
         custom->setVisible(d.fontSize == 3);
-        andThen(sizes, [this, custom](int i) {
-            custom->setVisible(i == 3);
-            _s.fontSize = i;
-            changed();
-        });
+        andThen(sizes, [custom](int i) { custom->setVisible(i == 3); });
         _p->fontSizes  = sizes;
         _p->fontPct    = pct;
         _p->fontCustom = custom;
@@ -567,8 +530,9 @@ void SettingsDialog::buildAppearance() {
         note->style().padding(8, 6);
         note->setVisible(d.language != startupLanguage());
         lang->onChange = [this, note, codes = std::move(codes)](int i) {
-            _draft.language = codes[size_t(i)];
-            note->setVisible(_draft.language != startupLanguage());
+            _s.language = codes[size_t(i)];
+            note->setVisible(_s.language != startupLanguage());
+            changed();
         };
     }
 
@@ -595,13 +559,13 @@ void SettingsDialog::buildAppearance() {
         // as what the toolbar would show with nothing picked yet.
         shell::Settings custom = d;
         custom.quickReactions  = 2;
-        d.quickReactionNames   = custom.oneClickReactions();
+        _p->quickNames         = custom.oneClickReactions();
 
         auto *slots = row(_content, 8);
         slots->style().padding(24, 0, 0, 0); // under its radio
-        for (size_t i = 0; i < d.quickReactionNames.size(); ++i) {
+        for (size_t i = 0; i < _p->quickNames.size(); ++i) {
             auto *slot = slots->add<EmojiSlot>();
-            screens::EmojiPicker::addGlyph(slot, _ctx, d.quickReactionNames[i], 20);
+            screens::EmojiPicker::addGlyph(slot, _ctx, _p->quickNames[i], 20);
             _p->quickSlots.push_back(slot);
             slot->onClick = [this, slot, i] {
                 Window *w = window();
@@ -615,10 +579,12 @@ void SettingsDialog::buildAppearance() {
                     _ctx,
                     [this, i, alive = std::weak_ptr<char>(_p->alive)](const std::string &n) {
                         if (alive.expired() || i >= _p->quickSlots.size() ||
-                            i >= _draft.quickReactionNames.size())
+                            i >= _p->quickNames.size())
                             return;
-                        _draft.quickReactionNames[i] = n;
-                        Clickable *slotView          = _p->quickSlots[i];
+                        _p->quickNames[i]     = n;
+                        _s.quickReactionNames = _p->quickNames;
+                        changed();
+                        Clickable *slotView = _p->quickSlots[i];
                         slotView->clearChildren();
                         screens::EmojiPicker::addGlyph(slotView, _ctx, n, 20);
                     }
@@ -627,7 +593,14 @@ void SettingsDialog::buildAppearance() {
             };
         }
         slots->setVisible(d.quickReactions == 2);
-        andThen(modes, [slots](int i) { slots->setVisible(i == 2); });
+        andThen(modes, [this, slots](int i) {
+            slots->setVisible(i == 2);
+            // Custom keeps the three shown, not whatever is frequent later.
+            if (i == 2 && _s.quickReactionNames != _p->quickNames) {
+                _s.quickReactionNames = _p->quickNames;
+                changed();
+            }
+        });
         caption(
             _content,
             tr("Shown on a message's toolbar: a click adds the reaction, another takes it back.")
@@ -640,7 +613,7 @@ void SettingsDialog::buildAppearance() {
     caption(_content, tr("Where a person has no display name, their full name is shown."));
 
     heading(_content, tr("Link previews"));
-    check(_content, tr("Show link previews"), &d.linkPreviews, true);
+    check(_content, tr("Show link previews"), &d.linkPreviews);
     caption(
         _content,
         tr("Show web, app, and shared-message link previews and load their images automatically.\n"
@@ -654,12 +627,12 @@ void SettingsDialog::buildAppearance() {
 #else
     const char *sendKey = "Ctrl+Enter";
 #endif
-    check(_content, i18n::arg(tr("Send with %1"), sendKey).c_str(), &d.ctrlEnterSends, true);
+    check(_content, i18n::arg(tr("Send with %1"), sendKey).c_str(), &d.ctrlEnterSends);
     {
         // Spell checking: off by default. Its languages are listed only while
         // it is on — listing them is the first thing that asks the OS about
         // spelling.
-        auto *spell = check(_content, tr("Check spelling"), &d.spellCheck, true);
+        auto *spell = check(_content, tr("Check spelling"), &d.spellCheck);
         auto *sec   = group(_content);
         sec->style().padding(24, 0, 0, 0); // indented under its checkbox
         caption(sec, tr("A word is underlined when none of the checked languages knows it."));
@@ -691,7 +664,7 @@ void SettingsDialog::buildAppearance() {
 
     heading(_content, tr("Smileys"));
     {
-        auto *sm  = check(_content, tr("Turn text smileys into emoji"), &d.smileyToEmoji, true);
+        auto *sm  = check(_content, tr("Turn text smileys into emoji"), &d.smileyToEmoji);
         auto *sec = group(_content);
         sec->style().padding(24, 0, 0, 0); // indented under its checkbox
         caption(
@@ -704,6 +677,7 @@ void SettingsDialog::buildAppearance() {
         _p->smileys->style().h = 250;
         _p->smileys->setText(smileyFieldText(_s.smileyMap));
         _p->smileys->edit().setSelection(0, 0);
+        _p->smileys->edit().onChange = [this] { saveTextSoon(&SettingsDialog::saveSmileys); };
         caption(
             sec,
             tr("One to a line: the smiley, then the emoji — its shortcode or the character "
@@ -720,27 +694,29 @@ void SettingsDialog::buildAppearance() {
         _p->daysLabel = body(r, tr("Show conversations active in the last"));
         auto *days    = r->add<SpinBox>(d.relevantDays, 1, 365, tr(" days"));
         days->style().width(90);
-        days->onChange = [this](int v) { _draft.relevantDays = v; };
-        _p->days       = days;
-        _p->daysDesc   = caption(
+        days->onChange = [this](int v) {
+            _s.relevantDays = v;
+            changed();
+        };
+        _p->days     = days;
+        _p->daysDesc = caption(
             g,
             tr("Conversations with no activity in this period are hidden\n"
                "under an \"N more...\" row at the bottom of each section.")
         );
-        check(g, tr("Show the Agents & apps section"), &d.showAgentsApps, true);
-        check(g, tr("Show the External connections section"), &d.externalSection, true);
+        check(g, tr("Show the Agents & apps section"), &d.showAgentsApps);
+        check(g, tr("Show the External connections section"), &d.externalSection);
         check(
             g,
             tr("Show direct messages and External connections at the top"),
-            &d.directAndExternalFirst,
-            true
+            &d.directAndExternalFirst
         );
         caption(
             g,
             tr("External connections moves up only while its section is shown.\n"
                "In a Claude Code workspace, Sessions moves up.")
         );
-        auto *unread = check(g, tr("Show only unread conversations"), &d.unreadsOnly, true);
+        auto *unread = check(g, tr("Show only unread conversations"), &d.unreadsOnly);
         caption(
             g,
             tr("The conversation you are reading stays listed until you move on.\n"
@@ -750,12 +726,10 @@ void SettingsDialog::buildAppearance() {
         auto *applyCustom = check(
             g,
             tr("Hide read conversations in your sections too"),
-            &d.unreadsOnlyAppliesToCustomSections,
-            true
+            &d.unreadsOnlyAppliesToCustomSections
         );
-        auto *applyStarred = check(
-            g, tr("Hide read starred conversations too"), &d.unreadsOnlyAppliesToStarred, true
-        );
+        auto *applyStarred =
+            check(g, tr("Hide read starred conversations too"), &d.unreadsOnlyAppliesToStarred);
         // The activity window has nothing to decide while only unread chats
         // are listed: grey it out so the two don't read as competing.
         auto sync = [this, applyCustom, applyStarred](bool unreadsOnly) {
@@ -772,9 +746,9 @@ void SettingsDialog::buildAppearance() {
     heading(_content, tr("Visual effects"));
     {
         auto *g = group(_content);
-        check(g, tr("Animate emoji"), &d.animateEmoji, true);
-        auto *media = check(g, tr("Animate GIFs and images in messages"), &d.animateMedia, true);
-        auto *large = check(g, tr("Play large GIFs"), &d.playLargeGifs, true);
+        check(g, tr("Animate emoji"), &d.animateEmoji);
+        auto *media = check(g, tr("Animate GIFs and images in messages"), &d.animateMedia);
+        auto *large = check(g, tr("Play large GIFs"), &d.playLargeGifs);
         large->setEnabled(d.animateMedia);
         andThen(media, [large](bool on) { large->setEnabled(on); });
         caption(
@@ -804,15 +778,13 @@ void SettingsDialog::buildAppearance() {
                 pickTrayIcon(); // turns it on once a picture is chosen
                 return;
             }
-            _s.customTrayIcon = _draft.customTrayIcon = on;
+            _s.customTrayIcon = on;
             changed();
         };
         // Nothing to draw it in with System → Use tray off.
         custom->setEnabled(_s.useTray);
         _p->trayChange->setEnabled(_s.useTray);
     }
-
-    saveButton(&SettingsDialog::saveAppearance);
 }
 
 void SettingsDialog::buildThemeRow(bool dark) {
@@ -828,8 +800,7 @@ void SettingsDialog::buildThemeRow(bool dark) {
             // Applies and persists at once: cheap and
             // trivially reversible. A pick for the other mode changes
             // nothing on screen until the mode flips.
-            (dark ? _s.paletteDark : _s.paletteLight)         = int(i);
-            (dark ? _draft.paletteDark : _draft.paletteLight) = int(i);
+            (dark ? _s.paletteDark : _s.paletteLight) = int(i);
             for (Clickable *c : _p->cards)
                 if (static_cast<ThemeCard *>(c)->dark() == dark)
                     c->setChecked(c == card);
@@ -868,9 +839,7 @@ void SettingsDialog::pickTrayIcon() {
     const auto          sync  = [this, alive] {
         if (alive.expired() || !_p->trayCheck)
             return;
-        _draft.customTrayIcon = _s.customTrayIcon;
-        _draft.trayIconPath   = _s.trayIconPath;
-        const bool on         = _s.customTrayIcon && !_s.trayIconPath.empty();
+        const bool on = _s.customTrayIcon && !_s.trayIconPath.empty();
         _p->trayCheck->setChecked(on);
         _p->trayChange->setVisible(on);
     };
@@ -889,25 +858,31 @@ void SettingsDialog::refreshSpellLanguages() {
     spell::listLanguages(_ctx.app.platform(), [this, alive](spell::Available a) {
         if (alive.expired())
             return;
-        if (!_p->spellFilled && _draft.spellLanguages.empty())
-            _draft.spellLanguages = spell::Checker::defaultLanguages(
-                a.languages, _ctx.app.platform().preferredLanguages()
-            );
+        // Ticked: the saved choice, or what the checker picks with none (a
+        // choice saved only once a box is clicked).
+        if (!_p->spellFilled)
+            _p->spellPicked = !_s.spellLanguages.empty()
+                                  ? _s.spellLanguages
+                                  : spell::Checker::defaultLanguages(
+                                        a.languages, _ctx.app.platform().preferredLanguages()
+                                    );
         _p->spellFilled = true;
         _p->spellGrid->clearChildren();
         View *cols[2] = {group(_p->spellGrid), group(_p->spellGrid)};
         for (size_t i = 0; i < a.languages.size(); ++i) {
             const std::string &code   = a.languages[i].code;
-            const auto        &picked = _draft.spellLanguages;
+            const auto        &picked = _p->spellPicked;
             auto              *box    = cols[i % 2]->add<CheckBox>(
                 a.languages[i].name, std::find(picked.begin(), picked.end(), code) != picked.end()
             );
             box->style().alignSelf(Align::Start);
             box->onChange = [this, code](bool on) {
-                auto &l = _draft.spellLanguages;
+                auto &l = _p->spellPicked;
                 l.erase(std::remove(l.begin(), l.end(), code), l.end());
                 if (on)
                     l.push_back(code);
+                _s.spellLanguages = l;
+                changed();
             };
         }
         _p->spellGrid->setVisible(!a.languages.empty());
@@ -925,18 +900,11 @@ void SettingsDialog::refreshSpellLanguages() {
     });
 }
 
-void SettingsDialog::saveAppearance() {
-    for (bool shell::Settings::*f : kAppearanceBools)
-        _s.*f = _draft.*f;
-    for (int shell::Settings::*f : kAppearanceInts)
-        _s.*f = _draft.*f;
-    _s.language           = _draft.language;
-    _s.spellLanguages     = _draft.spellLanguages;
-    _s.quickReactionNames = _draft.quickReactionNames;
-    if (_p && _p->smileys)
-        _s.smileyMap = smileyMapText(_p->smileys->text());
+void SettingsDialog::saveSmileys() {
+    if (!_p || !_p->smileys)
+        return;
+    _s.smileyMap = smileyMapText(_p->smileys->text());
     changed();
-    close();
 }
 
 // ── Custom theme ────────────────────────────────────────────────────────────
@@ -1019,9 +987,6 @@ bool parseSlackTheme(std::string_view text, CustomPalette *out) {
 }
 
 void SettingsDialog::syncThemeControls() {
-    _draft.custom       = _s.custom;
-    _draft.paletteLight = _s.paletteLight;
-    _draft.paletteDark  = _s.paletteDark;
     if (!_p)
         return;
     for (Clickable *c : _p->cards) {
@@ -1186,24 +1151,19 @@ void fillSounds(
 } // namespace
 
 void SettingsDialog::buildNotifications() {
-    shell::Settings &d = _draft;
-    auto *master    = check(_content, tr("Enable desktop notifications"), &d.notifications, true);
-    _p->notifyLevel = radios(
+    shell::Settings &d      = _s;
+    auto            *master = check(_content, tr("Enable desktop notifications"), &d.notifications);
+    _p->notifyLevel         = radios(
         _content, {tr("All new messages"), tr("Direct messages and mentions only")}, &d.notifyLevel
     );
-    _p->notifyHuddles =
-        check(_content, tr("Notify me when a huddle starts"), &d.notifyHuddles, true);
-    _p->notifyOnce = check(
-        _content, tr("Notify once per conversation until it's read"), &d.notifyOnceUntilRead, true
-    );
+    _p->notifyHuddles = check(_content, tr("Notify me when a huddle starts"), &d.notifyHuddles);
+    _p->notifyOnce =
+        check(_content, tr("Notify once per conversation until it's read"), &d.notifyOnceUntilRead);
     // Shapes the conversation list, not alerts: independent of the master switch.
     check(
-        _content,
-        tr("Highlight mentions-only channels for any new message"),
-        &d.boldMentionsOnly,
-        true
+        _content, tr("Highlight mentions-only channels for any new message"), &d.boldMentionsOnly
     );
-    _p->notifyPopups = check(_content, tr("Show notification pop-ups"), &d.notifyPopups, true);
+    _p->notifyPopups = check(_content, tr("Show notification pop-ups"), &d.notifyPopups);
     // Wayland only: activate() recreates the toplevel to recover a minimised
     // window, and the compositor opens that "new" window on the current
     // workspace, so a click drags msga over (Window::activateInPlace).
@@ -1211,15 +1171,14 @@ void SettingsDialog::buildNotifications() {
         _p->notifyInPlace = check(
             _content,
             tr("Keep the window in place when a notification is clicked"),
-            &d.notifyKeepInPlace,
-            true
+            &d.notifyKeepInPlace
         );
         caption(
             _content,
             tr("Switch to msga on its own workspace instead of moving it to the current one.")
         );
     }
-    _p->notifySound = check(_content, tr("Play a sound for notifications"), &d.notifySound, true);
+    _p->notifySound = check(_content, tr("Play a sound for notifications"), &d.notifySound);
 
     // The sound chooser: the bundled chime, then the OS's own sounds (listed
     // off the UI thread, afresh each time the page opens), and a preview.
@@ -1229,15 +1188,17 @@ void SettingsDialog::buildNotifications() {
     _p->sound->style().flex(1);
     _p->sound->style().minW = 220;
     _p->sound->onChange     = [this](int i) {
-        if (size_t(i) < _p->soundIds.size())
-            _draft.soundId = _p->soundIds[size_t(i)];
+        if (size_t(i) < _p->soundIds.size()) {
+            _s.soundId = _p->soundIds[size_t(i)];
+            changed();
+        }
     };
-    fillSounds(_p->sound, _p->soundIds, _draft.soundId, {}, false);
+    fillSounds(_p->sound, _p->soundIds, _s.soundId, {}, false);
     sounds::systemSounds(
         _ctx.app.platform(),
         [this, alive = std::weak_ptr<char>(_p->alive)](std::vector<sounds::Entry> sys) {
             if (!alive.expired())
-                fillSounds(_p->sound, _p->soundIds, _draft.soundId, std::move(sys), true);
+                fillSounds(_p->sound, _p->soundIds, _s.soundId, std::move(sys), true);
         }
     );
     _p->soundRow->add<Button>(tr("Test"), Button::Kind::Secondary, Button::Form::Small)->onClick =
@@ -1307,33 +1268,21 @@ void SettingsDialog::buildNotifications() {
     andThen(_p->notifySound, [this](bool) { syncNotifyEnabled(); });
     andThen(_p->notifyPopups, [this](bool) { syncNotifyEnabled(); });
     syncNotifyEnabled();
-    saveButton(&SettingsDialog::saveNotifications);
 }
 
 void SettingsDialog::syncNotifyEnabled() {
-    const bool on = _draft.notifications;
+    const bool on = _s.notifications;
     _p->notifyLevel->setEnabled(on);
     _p->notifyHuddles->setEnabled(on);
     _p->notifyOnce->setEnabled(on);
     _p->notifyPopups->setEnabled(on);
     if (_p->notifyInPlace)
-        _p->notifyInPlace->setEnabled(on && _draft.notifyPopups);
+        _p->notifyInPlace->setEnabled(on && _s.notifyPopups);
     _p->notifySound->setEnabled(on);
-    _p->soundRow->setEnabled(on && _draft.notifySound);
+    _p->soundRow->setEnabled(on && _s.notifySound);
     // The samples are pop-ups: nothing to try with those off.
-    _p->sample->setEnabled(on && _draft.notifyPopups);
-    _p->sampleTest->setEnabled(on && _draft.notifyPopups);
-}
-
-void SettingsDialog::saveNotifications() {
-    for (bool shell::Settings::*f : kNotifyBools)
-        _s.*f = _draft.*f;
-    _s.notifyLevel  = _draft.notifyLevel;
-    _s.badgeLevel   = _draft.badgeLevel;
-    _s.railDotLevel = _draft.railDotLevel;
-    _s.soundId      = _draft.soundId;
-    changed();
-    close();
+    _p->sample->setEnabled(on && _s.notifyPopups);
+    _p->sampleTest->setEnabled(on && _s.notifyPopups);
 }
 
 } // namespace settings
