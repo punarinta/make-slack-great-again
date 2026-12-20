@@ -25,6 +25,7 @@ add_library(msga_screens_shell STATIC
     session_dialogs.cpp
     session_status_dialog.cpp
     shell_dialogs.cpp
+    shell_language.cpp
     signin_dialogs.cpp
     message_search.cpp
     quick_switcher.cpp

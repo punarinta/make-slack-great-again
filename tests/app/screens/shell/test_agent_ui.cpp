@@ -63,12 +63,15 @@ struct AgentFake : fake::FakeBackend {
         ++asked;
         return cmds;
     }
-    uint64_t commandsRevision(ConvRef) override { return cmdsRev; }
-    LocalResult
-    runLocalCommand(ConvRef c, Ts thread, const std::string &name, const std::string &) override {
+    uint64_t    commandsRevision(ConvRef) override { return cmdsRev; }
+    LocalResult runLocalCommand(
+        ConvRef c, Ts thread, const std::string &name, const std::string &, FormDone formDone
+    ) override {
         ran.push_back(name);
         ranIn       = c;
         ranInThread = thread;
+        if (formDone)
+            formDone({}, {}); // this fake never opens a form
         LocalResult r;
         if (name == "status")
             r.status = {{"Version", "2.1.0"}, {"Folder", "~/src/msga"}};

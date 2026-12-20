@@ -712,8 +712,11 @@ std::vector<Backend::Command> Backend::commands(ConvRef conv) {
     return out;
 }
 
-model::Backend::LocalResult
-Backend::runLocalCommand(ConvRef conv, Ts, const std::string &name, const std::string &) {
+model::Backend::LocalResult Backend::runLocalCommand(
+    ConvRef conv, Ts, const std::string &name, const std::string &, FormDone formDone
+) {
+    if (formDone)
+        formDone({}, {}); // an agent session's /status, /clear: never a form
     LocalResult r;
     Tracked    *t = findRef(conv);
     if (!t)

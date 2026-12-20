@@ -127,14 +127,15 @@ endif()
 set_source_files_properties(slack/credentials.cpp PROPERTIES COMPILE_DEFINITIONS
     "MSGA_CLIENT_ID=\"${MSGA_CLIENT_ID}\";MSGA_CLIENT_SECRET=\"${MSGA_CLIENT_SECRET}\";MSGA_XAPP=\"${MSGA_XAPP}\"")
 
-# Translations: i18n/<code>.po -> i18n/languages_generated.cpp (checked in, so
-# normal builds need no Python). After changing UI strings or a .po:
+# Translations: i18n/<code>.po -> the downloadable tables i18n/<code>.bin and
+# the known-language list i18n/languages_generated.cpp (checked in, so normal
+# builds need no Python). After changing UI strings or a .po:
 #   cmake --build <dir> --target translations      (== tools/i18n.py update)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
     add_custom_target(translations
         COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/../tools/i18n.py update
-        COMMENT "Updating the .po files and the compiled-in translation tables"
+        COMMENT "Updating the .po files and the translation tables"
         VERBATIM)
 endif()
 

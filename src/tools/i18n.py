@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""msga's translations: source strings -> .po files -> compiled-in tables.
+"""msga's translations: source strings -> .po files -> downloadable tables.
 
     tools/i18n.py update    extract the strings, merge them into every
-                            app/i18n/<code>.po, regenerate languages_generated.cpp
-    tools/i18n.py check     fail if a .po or the generated table is out of date
-                            (ctest i18n_up_to_date runs this)
+                            app/i18n/<code>.po, regenerate the tables
+                            (app/i18n/<code>.bin) and languages_generated.cpp
+    tools/i18n.py check     fail if a .po, a table or the generated list is out
+                            of date (ctest i18n_up_to_date runs this)
     tools/i18n.py missing [file…]
                             list the strings (of those files) that no .po has a
                             translation for, live or obsolete; changes nothing
@@ -22,14 +23,21 @@ The .po files are ordinary gettext catalogues (edit them with any PO editor;
 Poedit, Lokalize, a text editor). `update` keeps every translation whose
 msgid still exists, adds new msgids untranslated, and moves the rest to the
 end as obsolete (#~) entries, so nothing translated is ever lost. Fuzzy
-entries are not compiled in. The header's Plural-Forms becomes C code.
+entries are not compiled in. The header names the language in its own
+language (X-Language-Name, what Settings lists) and its Plural-Forms, which
+becomes C code.
 
-The generated table is one raw-deflate blob per language (the PNG decoder's
-inflate unpacks it on first use); the format is described in base/i18n.h.
-Every msgid's FNV-1a hash must be unique — `update` refuses otherwise.
+Only English is built into msga. Every other language is its <code>.bin,
+downloaded from the public repository's release branch when msga first runs
+in it (app/i18n/languages.h): a 12-byte header, then the table (format in
+base/i18n.h) as raw deflate, unpacked by the PNG decoder's inflate.
+Obsolete translations are kept in the table too, so an older msga still finds
+the strings a newer release dropped. Every live msgid's FNV-1a hash must be
+unique — `update` refuses otherwise; an obsolete one that collides is left out.
 """
 import os
 import re
+import string
 import struct
 import sys
 import zlib
@@ -38,8 +46,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
 I18N_DIR = os.path.join(SRC, 'app', 'i18n')
 GENERATED = os.path.join(I18N_DIR, 'languages_generated.cpp')
+# A table file: magic, format, plural form count, reserved, unpacked size.
+TABLE_MAGIC = b'MSGT'
+TABLE_FORMAT = 1
+TABLE_HEAD = struct.Struct('<4sBBHI')
 SCAN_DIRS = ['base', 'ui', 'app']
-SKIP_PARTS = {'tests', 'demo', 'fake', 'gallery', 'probe', 'third_party', 'i18n'}
+SKIP_PARTS = {'tests', 'demo', 'fake', 'gallery', 'probe', 'third_party'}
 
 
 # ── C++ source scanning ─────────────────────────────────────────────────────
@@ -297,18 +309,43 @@ def fnv1a(s):
 
 
 def table_blob(entries, forms):
-    rows = []
-    for e in entries:
-        if e.obsolete or 'fuzzy' in e.flags or not any(e.msgstr.values()):
+    rows, seen = [], set()
+    # Live entries first: an obsolete one whose hash a live one has is left out.
+    for e in sorted(entries, key=lambda e: e.obsolete):
+        if 'fuzzy' in e.flags or not any(e.msgstr.values()):
             continue
+        h = fnv1a(e.msgid)
+        if h in seen:
+            continue
+        seen.add(h)
         texts = [e.msgstr.get(k, '') for k in range(forms if e.plural is not None else 1)]
-        rows.append((fnv1a(e.msgid), texts + [''] * (forms - len(texts))))
+        rows.append((h, texts + [''] * (forms - len(texts))))
     rows.sort()
     blob = struct.pack('<I', len(rows)) + b''.join(struct.pack('<I', h) for h, _ in rows)
     for _, texts in rows:
         for t in texts:
             blob += t.encode('utf-8') + b'\0'
-    return blob, len(rows)
+    return blob
+
+
+def table_file(blob, forms):
+    z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+    return TABLE_HEAD.pack(TABLE_MAGIC, TABLE_FORMAT, forms, 0, len(blob)) + z.compress(blob) + z.flush()
+
+
+def table_content(data):
+    """A table file -> (forms, unpacked table), or None: what `check` compares,
+    so another zlib's equally valid deflate is not "out of date"."""
+    if len(data) < TABLE_HEAD.size:
+        return None
+    magic, fmt, forms, _, size = TABLE_HEAD.unpack_from(data)
+    if magic != TABLE_MAGIC or fmt != TABLE_FORMAT:
+        return None
+    try:
+        blob = zlib.decompress(data[TABLE_HEAD.size:], -15)
+    except zlib.error:
+        return None
+    return (forms, blob) if len(blob) == size else None
 
 
 def plural_expr(header):
@@ -319,34 +356,44 @@ def plural_expr(header):
     return expr
 
 
+def c_string(s):
+    """A C literal of s, non-ASCII as \\x escapes (split where a hex digit follows one)."""
+    out, escaped = '', False
+    for c in s:
+        if 32 <= ord(c) < 127 and c not in '"\\':
+            out += ('" "' if escaped and c in string.hexdigits else '') + c
+            escaped = False
+        else:
+            out += ''.join(f'\\x{b:02X}' for b in c.encode('utf-8'))
+            escaped = True
+    return f'"{out}"'
+
+
 def generated_cpp(pos):
     out = ['// Generated by src/tools/i18n.py from src/app/i18n/*.po — do not edit.',
            '#include "app/i18n/languages.h"', '', '#include "base/i18n.h"', '',
            'namespace app_i18n {', '', 'namespace {', '']
-    names = []
+    known, names = [], []
     for code, (header, entries) in pos:
         forms = nplurals(header)
-        blob, count = table_blob(entries, forms)
-        z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
-        packed = z.compress(blob) + z.flush()
+        name = header_field(header, 'X-Language-Name')
+        if not name:
+            sys.exit(f'{code}.po: the header needs X-Language-Name (the language in itself)')
         ident = re.sub(r'\W', '_', code)
-        out.append(f'// {count} translations: {len(blob)} bytes, {len(packed)} deflated.')
-        out.append(f'const unsigned char k_{ident}[{len(packed)}] = {{')
-        for i in range(0, len(packed), 24):
-            out.append('    ' + ', '.join(str(b) for b in packed[i:i + 24]) + ',')
-        out.append('};')
         out.append(f'int {ident}Plural(int64_t n) {{')
         out.append(f'    return int({plural_expr(header)});')
         out.append('}')
-        out.append(f'std::string {ident}Load() {{')
-        out.append(f'    return inflate(k_{ident}, sizeof k_{ident}, {len(blob)});')
-        out.append('}')
-        out.append(f'const i18n::Language k_{ident}Lang{{"{code}", {ident}Plural, {forms}, '
-                   f'{ident}Load}};')
+        out.append(f'const i18n::Language k_{ident}{{"{code}", {ident}Plural, {forms}, [] {{')
+        out.append(f'    return loadTable("{code}", {forms});')
+        out.append('}};')
         out.append('')
+        known.append(f'    {{"{code}", {c_string(name)}, {forms}}},')
         names.append(ident)
-    out += ['} // namespace', '', 'void registerLanguages() {']
-    out += [f'    i18n::registerLanguage(&k_{n}Lang);' for n in names]
+    out += ['} // namespace', '', 'std::span<const Known> known() {',
+            '    static constexpr Known kKnown[] = {']
+    out += ['    ' + k for k in known]
+    out += ['    };', '    return kKnown;', '}', '', 'void registerKnown() {']
+    out += [f'    i18n::registerLanguage(&k_{n});' for n in names]
     out += ['}', '', '} // namespace app_i18n', '']
     return '\n'.join(out)
 
@@ -375,9 +422,23 @@ def build():
         # Parsed in memory: `check` must not write (the release builds mount
         # the source tree read-only).
         header, entries = read_po(path, text)
-        pos.append((os.path.basename(path)[:-3], (header, entries)))
+        code = os.path.basename(path)[:-3]
+        if not re.fullmatch(r'[a-z]{2,3}(_[A-Z]{2})?', code):
+            sys.exit(f'{code}.po: name it by its language code (ja, pt_BR, …)')
+        pos.append((code, (header, entries)))
+        forms = nplurals(header)
+        want[path[:-3] + '.bin'] = table_file(table_blob(entries, forms), forms)
     want[GENERATED] = generated_cpp(pos)
     return want, found, pos
+
+
+def up_to_date(path, want):
+    if not os.path.exists(path):
+        return False
+    if not isinstance(want, bytes):
+        return open(path, encoding='utf-8').read() == want
+    have = open(path, 'rb').read()
+    return have == want or table_content(have) == table_content(want)
 
 
 def main():
@@ -394,8 +455,7 @@ def main():
                     print(f'{os.path.basename(path)}: {msgid!r}  ({", ".join(info["refs"])})')
         return
     want, found, pos = build()
-    stale = [p for p, t in want.items()
-             if not os.path.exists(p) or open(p, encoding='utf-8').read() != t]
+    stale = [p for p, t in want.items() if not up_to_date(p, t)]
     if cmd == 'check':
         for p in stale:
             print(f'out of date: {os.path.relpath(p, SRC)}', file=sys.stderr)
@@ -403,7 +463,10 @@ def main():
             sys.exit('run: src/tools/i18n.py update   (or cmake --build <dir> --target translations)')
         return
     for p in stale:
-        open(p, 'w', encoding='utf-8').write(want[p])
+        if isinstance(want[p], bytes):
+            open(p, 'wb').write(want[p])
+        else:
+            open(p, 'w', encoding='utf-8').write(want[p])
     for code, (header, entries) in pos:
         live = [e for e in entries if not e.obsolete]
         done = sum(1 for e in live if 'fuzzy' not in e.flags and any(e.msgstr.values()))

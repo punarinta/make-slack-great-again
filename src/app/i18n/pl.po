@@ -1,0 +1,5209 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: msga\n"
+"Language: pl\n"
+"X-Language-Name: Polski\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4 && (n%100<12 || n%100>14)) ? 1 : 2);\n"
+
+#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Today"
+msgstr "Dzisiaj"
+
+#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp
+msgid "Yesterday"
+msgstr "Wczoraj"
+
+#: src/base/time.cpp
+msgid "today at %1"
+msgstr "dzisiaj o %1"
+
+#: src/base/time.cpp
+msgid "yesterday at %1"
+msgstr "wczoraj o %1"
+
+#: src/base/time.cpp src/app/screens/messages/audio_card.cpp
+msgid "%1 at %2"
+msgstr "%1 o %2"
+
+#: src/base/time.cpp
+msgid "just now"
+msgstr "przed chwilą"
+
+#: src/base/time.cpp
+msgid "%n minute ago"
+msgid_plural "%n minutes ago"
+msgstr[0] "%n minutę temu"
+msgstr[1] "%n minuty temu"
+msgstr[2] "%n minut temu"
+
+#: src/base/time.cpp
+msgid "%n hour ago"
+msgid_plural "%n hours ago"
+msgstr[0] "%n godzinę temu"
+msgstr[1] "%n godziny temu"
+msgstr[2] "%n godzin temu"
+
+#: src/base/time.cpp
+msgid "%n day ago"
+msgid_plural "%n days ago"
+msgstr[0] "%n dzień temu"
+msgstr[1] "%n dni temu"
+msgstr[2] "%n dni temu"
+
+#: src/base/time.cpp
+msgid "%n month ago"
+msgid_plural "%n months ago"
+msgstr[0] "%n miesiąc temu"
+msgstr[1] "%n miesiące temu"
+msgstr[2] "%n miesięcy temu"
+
+#: src/base/time.cpp
+msgid "%n year ago"
+msgid_plural "%n years ago"
+msgstr[0] "%n rok temu"
+msgstr[1] "%n lata temu"
+msgstr[2] "%n lat temu"
+
+#: src/ui/controls.cpp
+msgid "Show"
+msgstr "Pokaż"
+
+#: src/ui/controls.cpp
+msgid "Hide"
+msgstr "Ukryj"
+
+#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/add_emoji.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Cancel"
+msgstr "Anuluj"
+
+#: src/ui/filebrowser.cpp
+msgid "Open file"
+msgstr "Otwórz plik"
+
+#: src/ui/filebrowser.cpp
+msgid "Open"
+msgstr "Otwórz"
+
+#: src/ui/filebrowser.cpp
+msgid "Open files"
+msgstr "Otwórz pliki"
+
+#: src/ui/filebrowser.cpp src/app/screens/common/file_dialogs.cpp
+msgid "Save file"
+msgstr "Zapisz plik"
+
+#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Save"
+msgstr "Zapisz"
+
+#: src/ui/filebrowser.cpp src/app/screens/common/file_dialogs.cpp
+msgid "Choose folder"
+msgstr "Wybierz folder"
+
+#: src/ui/filebrowser.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Choose"
+msgstr "Wybierz"
+
+#: src/ui/filebrowser.cpp
+msgid "No folders here"
+msgstr "Brak folderów"
+
+#: src/ui/filebrowser.cpp
+msgid "This folder is empty"
+msgstr "Ten folder jest pusty"
+
+#: src/ui/filebrowser.cpp
+msgid "Show hidden files (Ctrl+H)"
+msgstr "Pokaż ukryte pliki (Ctrl+H)"
+
+#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Name"
+msgstr "Nazwa"
+
+#: src/ui/filebrowser.cpp
+msgid "This folder can’t be opened."
+msgstr "Nie można otworzyć tego folderu."
+
+#: src/ui/filebrowser.cpp
+msgid "Replace"
+msgstr "Zamień"
+
+#: src/ui/filebrowser.cpp
+msgid "That folder doesn’t exist."
+msgstr "Ten folder nie istnieje."
+
+#: src/ui/filebrowser.cpp
+msgid "“%1” already exists. Replace it?"
+msgstr "„%1” już istnieje. Zamienić?"
+
+#: src/ui/textedit.cpp
+msgid "Cut"
+msgstr "Wytnij"
+
+#: src/ui/textedit.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/rich.cpp src/app/screens/messages/summary.cpp
+msgid "Copy"
+msgstr "Kopiuj"
+
+#: src/ui/textedit.cpp
+msgid "Paste"
+msgstr "Wklej"
+
+#: src/ui/textedit.cpp
+msgid "Select all"
+msgstr "Zaznacz wszystko"
+
+#: src/app/claude/approvals.cpp
+msgid "Yes, and don't ask again for %1 commands in %2"
+msgstr "Tak i nie pytaj ponownie o polecenia %1 w %2"
+
+#: src/app/claude/approvals.cpp
+msgid "Yes, and don't ask again for %1"
+msgstr "Tak i nie pytaj ponownie o %1"
+
+#: src/app/claude/approvals.cpp
+msgid "Yes, and always allow access to %1 from this project"
+msgstr "Tak i zawsze zezwalaj na dostęp do %1 z tego projektu"
+
+#: src/app/claude/approvals.cpp
+msgid "Yes, allow all edits during this session"
+msgstr "Tak, zezwól na wszystkie edycje w tej sesji"
+
+#: src/app/claude/approvals.cpp src/app/claude/backend.cpp
+msgid "Yes"
+msgstr "Tak"
+
+#: src/app/claude/approvals.cpp src/app/claude/backend.cpp
+msgid "No"
+msgstr "Nie"
+
+#: src/app/claude/backend.cpp src/app/screens/messages/rows.cpp src/app/screens/shell/typing_indicator.cpp
+msgid "You"
+msgstr "Ty"
+
+#: src/app/claude/backend.cpp
+msgid "This session is running in a terminal — reply there. Once it ends, you can continue it here."
+msgstr "Ta sesja działa w terminalu — odpowiedz tam. Gdy się zakończy, możesz kontynuować ją tutaj."
+
+#: src/app/claude/backend.cpp
+msgid "Another program is driving this session. Once it ends, you can continue it here."
+msgstr "Inny program obsługuje tę sesję. Gdy się zakończy, możesz kontynuować ją tutaj."
+
+#: src/app/claude/backend.cpp
+msgid "Waiting for you"
+msgstr "Czeka na Ciebie"
+
+#: src/app/claude/backend.cpp
+msgid "Not logged in"
+msgstr "Niezalogowany"
+
+#: src/app/claude/backend.cpp
+msgid "Working"
+msgstr "Pracuje"
+
+#: src/app/claude/backend.cpp
+msgid "Running a background command"
+msgstr "Uruchamia polecenie w tle"
+
+#: src/app/claude/backend.cpp
+msgid "its thread"
+msgstr "jego wątek"
+
+#: src/app/claude/backend.cpp
+msgid "Subagent “%1” reported back in %2."
+msgstr "Subagent „%1” odpowiedział w %2."
+
+#: src/app/claude/backend.cpp
+msgid "Waiting for you in the terminal."
+msgstr "Czeka na Ciebie w terminalu."
+
+#: src/app/claude/backend.cpp
+msgid "This session belongs to another account. Waiting for you to choose one."
+msgstr "Ta sesja należy do innego konta. Czekam, aż wybierzesz jedno z nich."
+
+#: src/app/claude/backend.cpp
+msgid "Waiting for your approval: %1"
+msgstr "Czeka na Twoją zgodę: %1"
+
+#: src/app/claude/backend.cpp
+msgid "Its options couldn't be read yet; trying again."
+msgstr "Nie udało się jeszcze odczytać jego opcji; ponawiam próbę."
+
+#: src/app/claude/backend.cpp
+msgid " · no permission checks"
+msgstr " · bez kontroli uprawnień"
+
+#: src/app/claude/backend.cpp src/app/claude/backend_branch.cpp src/app/claude/backend_manage.cpp src/app/claude/backend_send.cpp
+msgid "The session was removed from msga."
+msgstr "Sesja została usunięta z msga."
+
+#: src/app/claude/backend.cpp
+msgid "status"
+msgstr "status"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Thinking…"
+msgstr "Myślenie…"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Reading files…"
+msgstr "Czytanie plików…"
+
+#: src/app/claude/backend_branch.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/message_search.cpp
+msgid "Searching…"
+msgstr "Wyszukiwanie…"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Looking things up online…"
+msgstr "Szukanie w internecie…"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Running a command…"
+msgstr "Uruchamianie polecenia…"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Asking a subagent…"
+msgstr "Pytanie subagenta…"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Working…"
+msgstr "Pracowanie…"
+
+#: src/app/claude/backend_branch.cpp
+msgid "Waiting for approval…"
+msgstr "Oczekiwanie na zgodę…"
+
+#: src/app/claude/backend_branch.cpp src/app/claude/backend_send.cpp
+msgid "Send the session its first message before asking on the side."
+msgstr "Wyślij sesji pierwszą wiadomość, zanim zapytasz na boku."
+
+#: src/app/claude/backend_branch.cpp src/app/claude/backend_send.cpp
+msgid "Couldn't read %1."
+msgstr "Nie udało się odczytać %1."
+
+#: src/app/claude/backend_branch.cpp src/app/claude/backend_send.cpp
+msgid "Claude Code didn't pick up the message."
+msgstr "Claude Code nie odebrał wiadomości."
+
+#: src/app/claude/backend_branch.cpp
+msgid "Claude Code stopped before it answered."
+msgstr "Claude Code zatrzymał się przed udzieleniem odpowiedzi."
+
+#: src/app/claude/backend_manage.cpp src/app/claude/backend_send.cpp src/app/mattermost/backend.cpp src/app/slack/slack_actions.cpp
+msgid "Couldn't send message: %1"
+msgstr "Nie udało się wysłać wiadomości: %1"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Couldn't delete the session's worktree: %1"
+msgstr "Nie udało się usunąć worktree sesji: %1"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Couldn't copy the picture."
+msgstr "Nie udało się skopiować obrazka."
+
+#: src/app/claude/backend_manage.cpp
+msgid "Ask a side question in a thread; the session itself isn't touched"
+msgstr "Zadaj pytanie poboczne w wątku; sama sesja pozostaje nietknięta"
+
+#: src/app/claude/backend_manage.cpp
+msgid "<question>"
+msgstr "<pytanie>"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Show the session's Claude Code version, model, account and folder"
+msgstr "Pokaż wersję Claude Code sesji, model, konto i folder"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Start a new session in the same folder; this one stays as it is"
+msgstr "Zacznij nową sesję w tym samym folderze; ta pozostaje bez zmian"
+
+#: src/app/claude/backend_manage.cpp src/app/screens/settings/settings_pages.cpp
+msgid "Version"
+msgstr "Wersja"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Session name"
+msgstr "Nazwa sesji"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Teammate"
+msgstr "Członek zespołu"
+
+#: src/app/claude/backend_manage.cpp
+msgid "%1 (no longer on the team)"
+msgstr "%1 (już nie w zespole)"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Session ID"
+msgstr "ID sesji"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Background"
+msgstr "W tle"
+
+#: src/app/claude/backend_manage.cpp src/app/screens/messages/rows.cpp
+msgid "Ended"
+msgstr "Zakończona"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Interactive, in a terminal"
+msgstr "Interaktywna, w terminalu"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Driven by another program"
+msgstr "Obsługiwana przez inny program"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Session kind"
+msgstr "Rodzaj sesji"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Peer address"
+msgstr "Adres równorzędny"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Folder"
+msgstr "Folder"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Login method"
+msgstr "Metoda logowania"
+
+#: src/app/claude/backend_manage.cpp
+msgid "%1 account"
+msgstr "Konto %1"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Organization"
+msgstr "Organizacja"
+
+#: src/app/claude/backend_manage.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Email"
+msgstr "E-mail"
+
+#: src/app/claude/backend_manage.cpp src/app/screens/settings/settings_pages.cpp
+msgid "Model"
+msgstr "Model"
+
+#: src/app/claude/backend_manage.cpp
+msgid "Permission mode"
+msgstr "Tryb uprawnień"
+
+#: src/app/claude/backend_send.cpp
+msgid "This session no longer exists."
+msgstr "Ta sesja już nie istnieje."
+
+#: src/app/claude/backend_send.cpp
+msgid "This subagent can't be written to until it has started."
+msgstr "Nie można pisać do tego subagenta, dopóki nie wystartuje."
+
+#: src/app/claude/backend_send.cpp
+msgid "Type your question after /btw."
+msgstr "Wpisz pytanie po /btw."
+
+#: src/app/claude/backend_send.cpp
+msgid "Claude Code's session didn't take the message: %1"
+msgstr "Sesja Claude Code nie przyjęła wiadomości: %1"
+
+#: src/app/claude/backend_send.cpp
+msgid "Claude isn't waiting for that approval any more."
+msgstr "Claude nie oczekuje już tej zgody."
+
+#: src/app/claude/backend_send.cpp
+msgid "The answer is on its way."
+msgstr "Odpowiedź jest w drodze."
+
+#: src/app/claude/backend_send.cpp
+msgid "Couldn't stop “%1”: its process wasn't found."
+msgstr "Nie udało się zatrzymać „%1”: nie znaleziono jego procesu."
+
+#: src/app/claude/cli.cpp
+msgid "Claude Code runs on your computer, outside msga's sandbox, and this Flatpak's access to it is turned off. Allow \"org.freedesktop.Flatpak\" and \"All system files\" for msga in Flatseal (or run `flatpak override --user --talk-name=org.freedesktop.Flatpak --filesystem=host com.nisdos.msga`), then restart msga."
+msgstr "Claude Code działa na Twoim komputerze, poza sandboxem msga, a dostęp tego Flatpaka do niego jest wyłączony. Zezwól msga na „org.freedesktop.Flatpak” i „Wszystkie pliki systemowe” w Flatseal (albo uruchom `flatpak override --user --talk-name=org.freedesktop.Flatpak --filesystem=host com.nisdos.msga`), a potem uruchom msga ponownie."
+
+#: src/app/claude/cli.cpp
+msgid "Claude Code isn't installed on this computer (msga can't find the claude command). Install it (https://code.claude.com/docs/en/setup), run `claude` once in a terminal to log in, then try again."
+msgstr "Claude Code nie jest zainstalowany na tym komputerze (msga nie znajduje polecenia claude). Zainstaluj go (https://code.claude.com/docs/en/setup), uruchom raz `claude` w terminalu, żeby się zalogować, i spróbuj ponownie."
+
+#: src/app/claude/cli.cpp
+msgid "Claude Code isn't logged in on this computer. Run `claude` in a terminal and log in with /login, then try again."
+msgstr "Claude Code nie jest zalogowany na tym komputerze. Uruchom `claude` w terminalu i zaloguj się poleceniem /login, potem spróbuj ponownie."
+
+#: src/app/claude/cli.cpp
+msgid "Claude Code doesn't seem to be set up on this computer: %1 doesn't exist. Run `claude` once in a terminal, then add the workspace again."
+msgstr "Wygląda na to, że Claude Code nie jest skonfigurowany na tym komputerze: %1 nie istnieje. Uruchom raz `claude` w terminalu, a potem dodaj workspace ponownie."
+
+#: src/app/claude/host_local.cpp src/app/claude/host_remote.cpp
+msgid "%1 isn't a folder."
+msgstr "%1 nie jest folderem."
+
+#: src/app/claude/host_local.cpp
+msgid "Claude Code doesn't run background sessions in the home folder. Pick a project folder."
+msgstr "Claude Code nie uruchamia sesji w tle w folderze domowym. Wybierz folder projektu."
+
+#: src/app/claude/host_remote.cpp
+msgid "The connection was closed."
+msgstr "Połączenie zostało zamknięte."
+
+#: src/app/claude/host_remote.cpp
+msgid "ssh isn't installed on this computer."
+msgstr "ssh nie jest zainstalowany na tym komputerze."
+
+#: src/app/claude/host_remote.cpp
+msgid "msga on %1 is a version this one can't work with. Install the same msga version there."
+msgstr "msga na %1 to wersja, z którą ta nie potrafi współpracować. Zainstaluj tam tę samą wersję msga."
+
+#: src/app/claude/host_remote.cpp
+msgid "Couldn't connect to %1: %2"
+msgstr "Nie udało się połączyć z %1: %2"
+
+#: src/app/claude/host_remote.cpp
+msgid "It stopped answering."
+msgstr "Przestał odpowiadać."
+
+#: src/app/claude/host_remote.cpp
+msgid "Lost the connection to %1."
+msgstr "Utracono połączenie z %1."
+
+#: src/app/claude/launcher.cpp
+msgid "Claude Code exited (code %1)."
+msgstr "Claude Code zakończył działanie (kod %1)."
+
+#: src/app/claude/launcher.cpp src/app/screens/settings/settings_pages.cpp
+msgid "Claude Code"
+msgstr "Claude Code"
+
+#: src/app/claude/launcher.cpp
+msgid "Project skill"
+msgstr "Umiejętność projektu"
+
+#: src/app/claude/launcher.cpp
+msgid "Skill"
+msgstr "Umiejętność"
+
+#: src/app/claude/launcher.cpp
+msgid "Couldn't start %1: %2"
+msgstr "Nie udało się uruchomić %1: %2"
+
+#: src/app/claude/launcher.cpp
+msgid "Claude Code started a copy of this session instead of continuing it."
+msgstr "Claude Code uruchomił kopię tej sesji zamiast ją kontynuować."
+
+#: src/app/claude/links.cpp
+msgid "Couldn't find the message's thread."
+msgstr "Nie znaleziono wątku wiadomości."
+
+#: src/app/claude/links.cpp
+msgid "Can't read the linked thread in %1: %2"
+msgstr "Nie można odczytać powiązanego wątku w %1: %2"
+
+#: src/app/claude/links.cpp
+msgid "Picked up late — looking into it now…"
+msgstr "Podjęte z opóźnieniem — sprawdzam teraz…"
+
+#: src/app/claude/links.cpp
+msgid "Looking into it…"
+msgstr "Sprawdzanie…"
+
+#: src/app/claude/links.cpp
+msgid "%1 in %2: %3"
+msgstr "%1 w %2: %3"
+
+#: src/app/claude/links.cpp
+msgid "There is no Claude Code workspace to ask."
+msgstr "Nie ma workspace Claude Code, o który można zapytać."
+
+#: src/app/claude/links.cpp
+msgid "%1-marked replies are generated by AI."
+msgstr "Odpowiedzi oznaczone %1 są generowane przez AI."
+
+#: src/app/claude/links.cpp
+msgid "The agent couldn't answer in %1: %2"
+msgstr "Agent nie odpowiedział w %1: %2"
+
+#: src/app/claude/links.cpp
+msgid "Couldn't answer: %1"
+msgstr "Nie udało się odpowiedzieć: %1"
+
+#: src/app/claude/links.cpp
+msgid "Answered below"
+msgstr "Odpowiedziano poniżej"
+
+#: src/app/claude/links.cpp src/app/screens/messages/rich.cpp src/app/screens/shell/shell_links.cpp
+msgid "%1 in %2"
+msgstr "%1 w %2"
+
+#: src/app/claude/render.cpp
+msgid "%n tool call"
+msgid_plural "%n tool calls"
+msgstr[0] "%n wywołanie narzędzia"
+msgstr[1] "%n wywołania narzędzi"
+msgstr[2] "%n wywołań narzędzi"
+
+#: src/app/claude/render.cpp
+msgid "… %n earlier"
+msgid_plural "… %n earlier"
+msgstr[0] "… %n wcześniej"
+msgstr[1] "… %n wcześniej"
+msgstr[2] "… %n wcześniej"
+
+#: src/app/claude/render.cpp
+msgid "Subagent: %1"
+msgstr "Subagent: %1"
+
+#: src/app/claude/render.cpp
+msgid "Subagent report"
+msgstr "Raport subagenta"
+
+#: src/app/claude/render.cpp
+msgid "Message from session “%1”"
+msgstr "Wiadomość z sesji „%1”"
+
+#: src/app/claude/render.cpp
+msgid "Message from another session"
+msgstr "Wiadomość z innej sesji"
+
+#: src/app/claude/roles.cpp
+msgid "Generalist"
+msgstr "Uniwersalny"
+
+#: src/app/claude/roles.cpp
+msgid "Claude Code as it comes: any task."
+msgstr "Claude Code taki, jaki jest: każde zadanie."
+
+#: src/app/claude/roles.cpp
+msgid "Engineer"
+msgstr "Inżynier"
+
+#: src/app/claude/roles.cpp
+msgid "Writes, debugs and reviews code, and proves it works."
+msgstr "Pisze, debuguje i przegląda kod oraz dowodzi, że działa."
+
+#: src/app/claude/roles.cpp
+msgid "Designer"
+msgstr "Projektant"
+
+#: src/app/claude/roles.cpp
+msgid "Shapes flows, screens and interface copy; builds mockups."
+msgstr "Projektuje przepływy, ekrany i teksty interfejsu; buduje makiety."
+
+#: src/app/claude/roles.cpp
+msgid "Marketer"
+msgstr "Marketer"
+
+#: src/app/claude/roles.cpp
+msgid "Positioning, messaging, launch plans and copy."
+msgstr "Pozycjonowanie, komunikacja, plany premier i teksty."
+
+#: src/app/claude/roles.cpp
+msgid "Researcher"
+msgstr "Badacz"
+
+#: src/app/claude/roles.cpp
+msgid "Digs into questions and reports findings with sources."
+msgstr "Dogłębnie bada zagadnienia i raportuje ustalenia wraz ze źródłami."
+
+#: src/app/claude/roles.cpp
+msgid "A teammate needs a name."
+msgstr "Członek zespołu potrzebuje nazwy."
+
+#: src/app/claude/roles.cpp
+msgid "That teammate is gone."
+msgstr "Ten członek zespołu zniknął."
+
+#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
+msgid "Downloading %1"
+msgstr "Pobieranie %1"
+
+#: src/app/llm/service.cpp
+msgid "No AI provider connected — connect one in Settings → AI assistance"
+msgstr "Nie podłączono dostawcy AI — podłącz go w Ustawieniach → Pomoc AI"
+
+#: src/app/llm/service.cpp
+msgid "%1 is not connected"
+msgstr "%1 nie jest podłączony"
+
+#: src/app/llm/service.cpp
+msgid "%1 does not support speech-to-text — connect an OpenAI-compatible provider in Settings → AI assistance"
+msgstr "%1 nie obsługuje zamiany mowy na tekst — podłącz dostawcę zgodnego z OpenAI w Ustawieniach → Pomoc AI"
+
+#: src/app/llm/service.cpp
+msgid "%1 does not support speech-to-text"
+msgstr "%1 nie obsługuje zamiany mowy na tekst"
+
+#: src/app/llm/voice_input.cpp
+msgid "Voice input needs a speech-to-text provider. Connect OpenAI or an OpenAI-compatible server in Settings → AI assistance."
+msgstr "Wprowadzanie głosowe potrzebuje dostawcy zamiany mowy na tekst. Podłącz OpenAI lub serwer zgodny z OpenAI w Ustawieniach → Pomoc AI."
+
+#: src/app/llm/voice_input.cpp
+msgid "No microphone recording is available on this system"
+msgstr "Na tym systemie nie ma nagrywania z mikrofonu"
+
+#: src/app/llm/voice_input.cpp
+msgid "Couldn't record: %1"
+msgstr "Nie udało się nagrać: %1"
+
+#: src/app/llm/voice_input.cpp
+msgid "No speech was recorded"
+msgstr "Nie nagrano żadnej mowy"
+
+#: src/app/llm/voice_input.cpp
+msgid "Voice input needs a speech-to-text provider"
+msgstr "Wprowadzanie głosowe potrzebuje dostawcy zamiany mowy na tekst"
+
+#: src/app/llm/voice_input.cpp src/app/screens/messages/audio_card.cpp
+msgid "Couldn't transcribe: %1"
+msgstr "Nie udało się rozpoznać mowy: %1"
+
+#: src/app/llm/voice_input.cpp src/app/screens/messages/audio_card.cpp
+msgid "No speech was recognised"
+msgstr "Nie rozpoznano mowy"
+
+#: src/app/llm/wire.cpp
+msgid "unknown error"
+msgstr "nieznany błąd"
+
+#: src/app/llm/wire.cpp
+msgid "This server has no speech-to-text endpoint (HTTP 404)"
+msgstr "Ten serwer nie ma endpointu zamiany mowy na tekst (HTTP 404)"
+
+#: src/app/llm/wire.cpp
+msgid "No chat endpoint at this URL (HTTP 404) — most servers expect it to end in /v1"
+msgstr "Brak endpointu czatu pod tym adresem (HTTP 404) — większość serwerów oczekuje, że kończy się na /v1"
+
+#: src/app/llm/wire.cpp src/app/slack/slack_actions.cpp
+msgid "HTTP %1"
+msgstr "HTTP %1"
+
+#: src/app/llm/wire.cpp
+msgid "HTTP %1: %2"
+msgstr "HTTP %1: %2"
+
+#: src/app/llm/wire.cpp
+msgid "Unexpected response from server (not JSON)"
+msgstr "Nieoczekiwana odpowiedź serwera (nie JSON)"
+
+#: src/app/llm/wire.cpp
+msgid "Unexpected response from server (no choices)"
+msgstr "Nieoczekiwana odpowiedź serwera (brak wyborów)"
+
+#: src/app/llm/wire.cpp
+msgid "Unexpected response from server (no text)"
+msgstr "Nieoczekiwana odpowiedź serwera (brak tekstu)"
+
+#: src/app/llm/wire.cpp
+msgid "Server not found"
+msgstr "Nie znaleziono serwera"
+
+#: src/app/llm/wire.cpp
+msgid "Couldn't connect to the server"
+msgstr "Nie udało się połączyć z serwerem"
+
+#: src/app/llm/wire.cpp
+msgid "The secure connection to the server failed"
+msgstr "Bezpieczne połączenie z serwerem nie powiodło się"
+
+#: src/app/llm/wire.cpp
+msgid "The server didn't answer in time"
+msgstr "Serwer nie odpowiedział na czas"
+
+#: src/app/llm/wire.cpp
+msgid "The server's answer couldn't be read"
+msgstr "Nie udało się odczytać odpowiedzi serwera"
+
+#: src/app/llm/wire.cpp
+msgid "Too many redirects"
+msgstr "Zbyt wiele przekierowań"
+
+#: src/app/llm/wire.cpp
+msgid "Invalid server URL"
+msgstr "Nieprawidłowy adres URL serwera"
+
+#: src/app/llm/wire.cpp
+msgid "network error"
+msgstr "błąd sieci"
+
+#: src/app/mattermost/backend.cpp src/app/slack/slack_actions.cpp
+msgid "Upload failed: %1"
+msgstr "Wysyłanie nieudane: %1"
+
+#: src/app/mattermost/backend.cpp
+msgid "Couldn't open the conversation: %1"
+msgstr "Nie udało się otworzyć rozmowy: %1"
+
+#: src/app/mattermost/backend.cpp src/app/screens/messages/add_emoji.cpp
+msgid "Custom emoji are turned off on this server."
+msgstr "Niestandardowe emotikony są wyłączone na tym serwerze."
+
+#: src/app/media/audio_errors.cpp
+msgid "Audio playback failed"
+msgstr "Odtwarzanie dźwięku nie powiodło się"
+
+#: src/app/media/audio_errors.cpp
+msgid "Audio playback is unavailable"
+msgstr "Odtwarzanie dźwięku jest niedostępne"
+
+#: src/app/media/audio_errors.cpp
+msgid "This audio format can't be played here"
+msgstr "Tego formatu audio nie można tu odtworzyć"
+
+#: src/app/media/audio_errors.cpp
+msgid "This audio format needs ffmpeg installed to play"
+msgstr "Ten format audio wymaga zainstalowanego ffmpeg, aby go odtworzyć"
+
+#: src/app/media/audio_errors.cpp
+msgid "No audio output found (needs pw-cat, paplay or aplay)"
+msgstr "Nie znaleziono wyjścia audio (wymaga pw-cat, paplay lub aplay)"
+
+#: src/app/media/audio_errors.cpp
+msgid "Audio output failed"
+msgstr "Wyjście audio nie powiodło się"
+
+#: src/app/media/audio_errors.cpp
+msgid "No audio capture tool found (install PipeWire, PulseAudio or ALSA utilities)"
+msgstr "Nie znaleziono narzędzia przechwytywania dźwięku (zainstaluj PipeWire, PulseAudio lub narzędzia ALSA)"
+
+#: src/app/media/audio_errors.cpp
+msgid "No microphone found"
+msgstr "Nie znaleziono mikrofonu"
+
+#: src/app/media/audio_errors.cpp
+msgid "The microphone is in use by another app"
+msgstr "Mikrofon jest używany przez inną aplikację"
+
+#: src/app/media/audio_errors.cpp
+msgid "Microphone access is blocked. Allow msga in System Settings → Privacy & Security → Microphone."
+msgstr "Dostęp do mikrofonu jest zablokowany. Zezwól msga w Ustawieniach systemowych → Prywatność i bezpieczeństwo → Mikrofon."
+
+#: src/app/media/audio_errors.cpp
+msgid "Couldn't open the microphone. Check that microphone access is allowed in Windows Settings → Privacy & security → Microphone."
+msgstr "Nie udało się otworzyć mikrofonu. Sprawdź, czy dostęp do mikrofonu jest dozwolony w Ustawieniach Windows → Prywatność i zabezpieczenia → Mikrofon."
+
+#: src/app/media/audio_errors.cpp
+msgid "Couldn't open the microphone"
+msgstr "Nie udało się otworzyć mikrofonu"
+
+#: src/app/media/audio_errors.cpp
+msgid "Couldn't start recording from the microphone"
+msgstr "Nie udało się rozpocząć nagrywania z mikrofonu"
+
+#: src/app/media/audio_errors.cpp
+msgid "The microphone isn't delivering any audio"
+msgstr "Mikrofon nie dostarcza dźwięku"
+
+#: src/app/media/audio_errors.cpp
+msgid "Recording stopped unexpectedly"
+msgstr "Nagrywanie zatrzymało się niespodziewanie"
+
+#: src/app/media/audio_errors.cpp
+msgid "Couldn't read the recording"
+msgstr "Nie udało się odczytać nagrania"
+
+#: src/app/media/audio_errors.cpp
+msgid "Recording from the microphone failed"
+msgstr "Nagrywanie z mikrofonu nie powiodło się"
+
+#: src/app/media/sounds.cpp
+msgid "msga chime"
+msgstr "dźwięk msga"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%n file"
+msgid_plural "%n files"
+msgstr[0] "%n plik"
+msgstr[1] "%n pliki"
+msgstr[2] "%n plików"
+
+#: src/app/model/upload_jobs.cpp
+msgid "Uploading %1"
+msgstr "Wysyłanie %1"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%1 of %2"
+msgstr "%1 z %2"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Smileys & people"
+msgstr "Buźki i ludzie"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Animals & nature"
+msgstr "Zwierzęta i przyroda"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Food & drink"
+msgstr "Jedzenie i picie"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Travel & places"
+msgstr "Podróże i miejsca"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Activities"
+msgstr "Aktywności"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Objects"
+msgstr "Obiekty"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Symbols"
+msgstr "Symbole"
+
+#: src/app/mrkdwn/emoji_categories.inc
+msgid "Flags"
+msgstr "Flagi"
+
+#: src/app/mrkdwn/mrkdwn.cpp src/app/screens/messages/message_list.cpp
+msgid "Tomorrow"
+msgstr "Jutro"
+
+#: src/app/screens/common/downloads.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't open the Slack file."
+msgstr "Nie udało się otworzyć pliku Slacka."
+
+#: src/app/screens/common/downloads.cpp src/app/screens/messages/message_list.cpp
+msgid "file"
+msgstr "plik"
+
+#: src/app/screens/common/file_dialogs.cpp
+msgid "Attach files"
+msgstr "Załącz pliki"
+
+#: src/app/screens/common/file_dialogs.cpp
+msgid "Attach a file"
+msgstr "Załącz plik"
+
+#: src/app/screens/common/message_text.cpp
+msgid "1 reply"
+msgstr "1 odpowiedź"
+
+#: src/app/screens/common/message_text.cpp
+msgid "%1 replies"
+msgstr "%1 odpowiedzi"
+
+#: src/app/screens/common/tag_badge.cpp src/app/screens/shell/composer_popups.cpp
+msgid "APP"
+msgstr "APLIKACJA"
+
+#: src/app/screens/common/tag_badge.cpp
+msgid "EXT"
+msgstr "ZEWN."
+
+#: src/app/screens/common/tag_badge.cpp
+msgid "VIP"
+msgstr "VIP"
+
+#: src/app/screens/messages/add_emoji.cpp src/app/screens/messages/emoji_picker.cpp
+msgid "Add emoji"
+msgstr "Dodaj emotikon"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "How it will look in messages and reactions."
+msgstr "Jak będzie wyglądać w wiadomościach i reakcjach."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid ":name:"
+msgstr ":nazwa:"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Upload"
+msgstr "Prześlij"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Uploading…"
+msgstr "Przesyłanie…"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Give it a name."
+msgstr "Nadaj mu nazwę."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That name is too long (64 characters at most)."
+msgstr "Ta nazwa jest za długa (maks. 64 znaki)."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Use lowercase letters, numbers, \"-\" and \"_\" only."
+msgstr "Używaj tylko małych liter, cyfr, „-” i „_”."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That name is already taken."
+msgstr "Ta nazwa jest już zajęta."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Choose a PNG, JPEG, GIF or WebP picture."
+msgstr "Wybierz obraz PNG, JPEG, GIF lub WebP."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Choose a PNG, JPEG or GIF picture."
+msgstr "Wybierz obraz PNG, JPEG lub GIF."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That picture is too big for an emoji. Try a smaller one."
+msgstr "Ten obraz jest za duży na emotikon. Spróbuj mniejszego."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That file can't be read."
+msgstr "Nie można odczytać tego pliku."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That file isn't the picture its name says it is."
+msgstr "Ten plik nie jest obrazem, za jaki się podaje."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "You don't have permission to add emoji in this workspace."
+msgstr "Nie masz uprawnień do dodawania emotikonów w tym workspace."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "That picture can't be used as an emoji. Try a PNG, JPEG or GIF."
+msgstr "Tego obrazu nie można użyć jako emotikonu. Spróbuj PNG, JPEG lub GIF."
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Could not add the emoji: %1"
+msgstr "Nie udało się dodać emotikonu: %1"
+
+#: src/app/screens/messages/add_emoji.cpp
+msgid "Choose a picture for the emoji"
+msgstr "Wybierz obraz dla emotikonu"
+
+#: src/app/screens/messages/add_emoji.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Images"
+msgstr "Obrazy"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "%1 · transcribed by %2"
+msgstr "%1 · przepisane przez %2"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "Transcript (auto-generated)"
+msgstr "Transkrypcja (automatyczna)"
+
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/files_page.cpp
+msgid "Loading…"
+msgstr "Ładowanie…"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "Transcribe with AI"
+msgstr "Przepisz z AI"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "View transcript"
+msgstr "Pokaż transkrypcję"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "Pause"
+msgstr "Pauza"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "Play"
+msgstr "Odtwórz"
+
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/shell_language.cpp
+msgid "Download failed"
+msgstr "Pobieranie nie powiodło się"
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "%1 does not support speech-to-text. Pick an OpenAI-compatible provider in Settings → AI assistance."
+msgstr "%1 nie obsługuje zamiany mowy na tekst. Wybierz dostawcę zgodnego z OpenAI w Ustawieniach → Pomoc AI."
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "Transcription needs an AI provider. Connect one in Settings → AI assistance."
+msgstr "Przepisywanie wymaga dostawcy AI. Podłącz go w Ustawieniach → Pomoc AI."
+
+#: src/app/screens/messages/audio_card.cpp
+msgid "Could not read the file"
+msgstr "Nie udało się odczytać pliku"
+
+#: src/app/screens/messages/emoji_picker.cpp
+msgid "Search all emoji"
+msgstr "Przeszukaj wszystkie emotikony"
+
+#: src/app/screens/messages/emoji_picker.cpp
+msgid "Add a custom emoji"
+msgstr "Dodaj niestandardowy emotikon"
+
+#: src/app/screens/messages/emoji_picker.cpp
+msgid "Skin tone"
+msgstr "Ton skóry"
+
+#: src/app/screens/messages/emoji_picker.cpp
+msgid "Search results"
+msgstr "Wyniki wyszukiwania"
+
+#: src/app/screens/messages/emoji_picker.cpp
+msgid "Frequently used"
+msgstr "Często używane"
+
+#: src/app/screens/messages/emoji_picker.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
+msgid "Custom"
+msgstr "Niestandardowe"
+
+#: src/app/screens/messages/image_cache.cpp
+msgid "Couldn't play this GIF"
+msgstr "Nie udało się odtworzyć tego GIF-a"
+
+#: src/app/screens/messages/image_cache.cpp
+msgid "Large GIF: turn on Play large GIFs to play it"
+msgstr "Duży GIF: włącz „Odtwarzaj duże GIF-y”, aby go odtworzyć"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Delete message"
+msgstr "Usuń wiadomość"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "This action cannot be undone."
+msgstr "Tej czynności nie można cofnąć."
+
+#: src/app/screens/messages/message_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Delete"
+msgstr "Usuń"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Moved from the channel · originally posted by %1 on %2 at %3"
+msgstr "Przeniesiono z kanału · pierwotnie wysłane przez %1 dnia %2 o %3"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "(no text)"
+msgstr "(brak tekstu)"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Move to thread"
+msgstr "Przenieś do wątku"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Pick a thread in this channel. The message is posted there again by you, and the original is deleted."
+msgstr "Wybierz wątek w tym kanale. Wyślesz tam wiadomość ponownie jako Ty, a oryginał zostanie usunięty."
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Filter threads…"
+msgstr "Filtruj wątki…"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "No threads in this channel's loaded history yet."
+msgstr "W załadowanej historii tego kanału nie ma jeszcze wątków."
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "No threads match."
+msgstr "Żaden wątek nie pasuje."
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Add a note with the original author and time"
+msgstr "Dodaj notatkę z oryginalnym autorem i czasem"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Move"
+msgstr "Przenieś"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Couldn't move the message — the original is still in place."
+msgstr "Nie udało się przenieść wiadomości — oryginał nadal jest na miejscu."
+
+#: src/app/screens/messages/message_dialogs.cpp src/app/screens/shell/shell_notify.cpp
+msgid "Reminder"
+msgstr "Przypomnienie"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "When"
+msgstr "Kiedy"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Time"
+msgstr "Czas"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "This file is empty"
+msgstr "Ten plik jest pusty"
+
+#: src/app/screens/messages/message_dialogs.cpp
+msgid "Showing the first %1 of %2 rows"
+msgstr "Wyświetlanie pierwszych %1 z %2 wierszy"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/messages/rows.cpp
+msgid "Loading image…"
+msgstr "Ładowanie obrazu…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Download"
+msgstr "Pobierz"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Forward"
+msgstr "Przekaż dalej"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/canvas_viewer.cpp
+msgid "Open in browser"
+msgstr "Otwórz w przeglądarce"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/sidebar.cpp
+msgid "More actions"
+msgstr "Więcej działań"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/canvas_viewer.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/session_status_dialog.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Close"
+msgstr "Zamknij"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Previous"
+msgstr "Poprzedni"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/channel_dialogs.cpp
+msgid "Next"
+msgstr "Następny"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "No messages yet"
+msgstr "Brak wiadomości"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Lost connection to the servers, attempting to reconnect..."
+msgstr "Utracono połączenie z serwerami, ponawianie łączenia…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Oh my gosh, I really apologize, but your company is a reaaaly active Slack user. Still loading..."
+msgstr "Ojej, naprawdę przepraszam, ale Twoja firma jest naprawdę bardzo aktywnym użytkownikiem Slacka. Nadal ładuję…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Oh, you must have a lot of co-workers and messages! Still loading..."
+msgstr "Och, musisz mieć dużo współpracowników i wiadomości! Nadal ładuję…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Loading your stuff..."
+msgstr "Ładowanie Twoich rzeczy…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "React with :%1:"
+msgstr "Zareaguj :%1:"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Add reaction"
+msgstr "Dodaj reakcję"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Reply in thread"
+msgstr "Odpowiedz w wątku"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Forward message"
+msgstr "Przekaż wiadomość"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Save for later"
+msgstr "Zapisz na później"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Ask agent"
+msgstr "Zapytaj agenta"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Share"
+msgstr "Udostępnij"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/typing_indicator.cpp
+msgid "%1 is typing…"
+msgstr "%1 pisze…"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/typing_indicator.cpp
+msgid "%1 are typing…"
+msgstr "%1 pisze…"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/messages/rows.cpp
+msgid "%1 and %2"
+msgstr "%1 i %2"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Several people are typing…"
+msgstr "Kilka osób pisze…"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/threads_page.cpp
+msgid "Open thread"
+msgstr "Otwórz wątek"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Remove from saved"
+msgstr "Usuń z zapisanych"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Open agent thread"
+msgstr "Otwórz wątek agenta"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Sent to the app"
+msgstr "Wysłano do aplikacji"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Slack doesn't let third-party apps press this kind of bot button"
+msgstr "Slack nie pozwala aplikacjom zewnętrznym naciskać tego typu przycisków botów"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Couldn't press the button: %1"
+msgstr "Nie udało się nacisnąć przycisku: %1"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/messages/thread_panel.cpp
+msgid "Mute thread"
+msgstr "Wycisz wątek"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/messages/thread_panel.cpp
+msgid "Unmute thread"
+msgstr "Cofnij wyciszenie wątku"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Hide thread"
+msgstr "Ukryj wątek"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Show thread"
+msgstr "Pokaż wątek"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Get notified about new replies"
+msgstr "Otrzymuj powiadomienia o nowych odpowiedziach"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Turn off notifications for replies"
+msgstr "Wyłącz powiadomienia o odpowiedziach"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Edit message"
+msgstr "Edytuj wiadomość"
+
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/canvas_page.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Copy link"
+msgstr "Kopiuj link"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy link from message"
+msgstr "Kopiuj link z wiadomości"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy selected text"
+msgstr "Kopiuj zaznaczony tekst"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy message"
+msgstr "Kopiuj wiadomość"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Mark unread"
+msgstr "Oznacz jako nieprzeczytane"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Pin to channel"
+msgstr "Przypnij do kanału"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Unpin from channel"
+msgstr "Odepnij z kanału"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Remind me"
+msgstr "Przypomnij mi"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Remove reminder"
+msgstr "Usuń przypomnienie"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Move to thread…"
+msgstr "Przenieś do wątku…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Summarize down"
+msgstr "Podsumuj od końca"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Delete message…"
+msgstr "Usuń wiadomość…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Open link"
+msgstr "Otwórz link"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy link to image"
+msgstr "Kopiuj link do obrazu"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy link to file"
+msgstr "Kopiuj link do pliku"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy full image"
+msgstr "Kopiuj cały obraz"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Preview"
+msgstr "Podgląd"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Delete file…"
+msgstr "Usuń plik…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Allow %1 to ask agent"
+msgstr "Zezwól %1 na zapytanie agenta"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Unlink agent"
+msgstr "Odłącz agenta"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "In 20 minutes"
+msgstr "Za 20 minut"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "In 1 hour"
+msgstr "Za 1 godzinę"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "In 3 hours"
+msgstr "Za 3 godziny"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Next week"
+msgstr "W przyszłym tygodniu"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Delete image…"
+msgstr "Usuń obraz…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Remind me about this…"
+msgstr "Przypomnij mi o tym…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Custom…"
+msgstr "Niestandardowy…"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copy link address"
+msgstr "Kopiuj adres linku"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "image"
+msgstr "obraz"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Copying %1"
+msgstr "Kopiowanie %1"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Couldn't remove the preview (%1)."
+msgstr "Nie udało się usunąć podglądu (%1)."
+
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> was added to <#%2> by <@%3>"
+msgstr "<@%3> dodał(a) <@%1> do <#%2>"
+
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> joined."
+msgstr "<@%1> dołączył(a)."
+
+#: src/app/screens/messages/rich.cpp
+msgid "group message"
+msgstr "wiadomość grupowa"
+
+#: src/app/screens/messages/rich.cpp
+msgid "message"
+msgstr "wiadomość"
+
+#: src/app/screens/messages/rich.cpp src/app/screens/shell/composer.cpp
+msgid "GIF"
+msgstr "GIF"
+
+#: src/app/screens/messages/rich.cpp src/app/screens/messages/thread_export.cpp
+msgid "(edited)"
+msgstr "(edytowano)"
+
+#: src/app/screens/messages/rich.cpp src/app/screens/shell/profile_card.cpp
+msgid "Copied"
+msgstr "Skopiowano"
+
+#: src/app/screens/messages/rich.cpp
+msgid "No email app — address copied"
+msgstr "Brak aplikacji pocztowej — adres skopiowany"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/header_jobs.cpp
+msgid "%1m"
+msgstr "%1 min"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/header_jobs.cpp src/app/screens/shell/typing_indicator.cpp
+msgid "%1h %2m"
+msgstr "%1 godz. %2 min"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1h"
+msgstr "%1 godz."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%n other"
+msgid_plural "%n others"
+msgstr[0] "%n inna osoba"
+msgstr[1] "%n inne osoby"
+msgstr[2] "%n innych osób"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Nobody joined the huddle."
+msgstr "Nikt nie dołączył do narady."
+
+#: src/app/screens/messages/rows.cpp
+msgid "The huddle is waiting for people to join."
+msgstr "Narada czeka, aż ktoś dołączy."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 are in the huddle."
+msgstr "%1 są w naradzie."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 is in the huddle."
+msgstr "%1 jest w naradzie."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 were in the huddle."
+msgstr "%1 byli w naradzie."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 was in the huddle."
+msgstr "%1 był w naradzie."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 were in the huddle for %2."
+msgstr "%1 byli w naradzie przez %2."
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 was in the huddle for %2."
+msgstr "%1 był w naradzie przez %2."
+
+#: src/app/screens/messages/rows.cpp
+msgid "Ended · lasted %1"
+msgstr "Zakończono · trwało %1"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Started %1"
+msgstr "Rozpoczęto %1"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 were in the call"
+msgstr "%1 było w rozmowie"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 was in the call"
+msgstr "%1 było w rozmowie"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 are in the call"
+msgstr "%1 jest w rozmowie"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 is in the call"
+msgstr "%1 jest w rozmowie"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Waiting for people to join"
+msgstr "Oczekiwanie na dołączających"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/canvas_viewer.cpp src/app/screens/shell/files_page.cpp
+msgid "Canvas"
+msgstr "Canvas"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Preview unavailable"
+msgstr "Podgląd niedostępny"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Loading preview…"
+msgstr "Ładowanie podglądu…"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Last reply"
+msgstr "Ostatnia odpowiedź"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Last reply %1"
+msgstr "Ostatnia odpowiedź %1"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/messages/thread_panel.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Close thread"
+msgstr "Zamknij wątek"
+
+#: src/app/screens/messages/rows.cpp
+msgid "View thread"
+msgstr "Pokaż wątek"
+
+#: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
+msgid "A huddle happened"
+msgstr "Odbyła się narada"
+
+#: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
+msgid "A huddle started"
+msgstr "Rozpoczęła się narada"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Pinned by %1"
+msgstr "Przypięte przez %1"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Pinned"
+msgstr "Przypięte"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Reminder — past due"
+msgstr "Przypomnienie — przeterminowane"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/shell_notify.cpp
+msgid "Reminder — %1"
+msgstr "Przypomnienie — %1"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/saved_page.cpp
+msgid "Saved for later"
+msgstr "Zapisano na później"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Replied to a thread"
+msgstr "Odpowiedź w wątku"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Replied to a thread:"
+msgstr "Odpowiedź w wątku:"
+
+#: src/app/screens/messages/rows.cpp
+msgid "View newer replies"
+msgstr "Pokaż nowsze odpowiedzi"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Call"
+msgstr "Rozmowa"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Meeting ID: %1"
+msgstr "ID spotkania: %1"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Show less"
+msgstr "Pokaż mniej"
+
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/activity_page.cpp
+msgid "Show more"
+msgstr "Pokaż więcej"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Unknown user"
+msgstr "Nieznany użytkownik"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Posted in %1"
+msgstr "Wysłano w %1"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1, %2"
+msgstr "%1, %2"
+
+#: src/app/screens/messages/rows.cpp
+msgid "%1 reacted with :%2:"
+msgstr "%1 zareagował :%2:"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Loading replies…"
+msgstr "Ładowanie odpowiedzi…"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Reply to thread"
+msgstr "Odpowiedz w wątku"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Remove preview"
+msgstr "Usuń podgląd"
+
+#: src/app/screens/messages/rows.cpp
+msgid "Hide preview"
+msgstr "Ukryj podgląd"
+
+#: src/app/screens/messages/summary.cpp
+msgid "[shared a file]"
+msgstr "[udostępnił plik]"
+
+#: src/app/screens/messages/summary.cpp
+msgid "[shared a file: %1]"
+msgstr "[udostępnił plik: %1]"
+
+#: src/app/screens/messages/summary.cpp
+msgid "Nothing to summarize — no text messages in the selected range."
+msgstr "Nie ma czego podsumować — w wybranym zakresie nie ma wiadomości tekstowych."
+
+#: src/app/screens/messages/summary.cpp
+msgid "Couldn't summarize: %1"
+msgstr "Nie udało się podsumować: %1"
+
+#: src/app/screens/messages/summary.cpp
+msgid "Summaries need an AI provider. Connect one in Settings → AI assistance."
+msgstr "Podsumowania wymagają dostawcy AI. Podłącz go w Ustawieniach → Pomoc AI."
+
+#: src/app/screens/messages/summary.cpp
+msgid "Summarizing discussion…"
+msgstr "Podsumowywanie dyskusji…"
+
+#: src/app/screens/messages/summary.cpp
+msgid "Discussion summary"
+msgstr "Podsumowanie dyskusji"
+
+#: src/app/screens/messages/summary.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Open settings"
+msgstr "Otwórz ustawienia"
+
+#: src/app/screens/messages/table_view.cpp
+msgid "Open full table"
+msgstr "Otwórz pełną tabelę"
+
+#: src/app/screens/messages/thread_export.cpp
+msgid "[file: %1]"
+msgstr "[plik: %1]"
+
+#: src/app/screens/messages/thread_export.cpp
+msgid "untitled"
+msgstr "bez tytułu"
+
+#: src/app/screens/messages/thread_export.cpp src/app/screens/shell/activity_page.cpp
+msgid "Thread in %1"
+msgstr "Wątek w %1"
+
+#: src/app/screens/messages/thread_export.cpp
+msgid "Messages: %1"
+msgstr "Wiadomości: %1"
+
+#: src/app/screens/messages/thread_export.cpp
+msgid "Downloading thread…"
+msgstr "Pobieranie wątku…"
+
+#: src/app/screens/messages/thread_panel.cpp src/app/screens/shell/shell.cpp
+msgid "Thread"
+msgstr "Wątek"
+
+#: src/app/screens/messages/thread_panel.cpp
+msgid "Download thread as text"
+msgstr "Pobierz wątek jako tekst"
+
+#: src/app/screens/messages/thread_panel.cpp
+msgid "Open as session"
+msgstr "Otwórz jako sesję"
+
+#: src/app/screens/messages/thread_panel.cpp
+msgid "Also send to channel"
+msgstr "Wyślij też na kanał"
+
+#: src/app/screens/messages/thread_panel.cpp
+msgid "Open the Slack thread: %1"
+msgstr "Otwórz wątek Slacka: %1"
+
+#: src/app/screens/messages/thread_panel.cpp
+msgid "Save thread"
+msgstr "Zapisz wątek"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Appearance"
+msgstr "Wygląd"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Notifications"
+msgstr "Powiadomienia"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "AI assistance"
+msgstr "Pomoc AI"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Storage"
+msgstr "Pamięć"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "System"
+msgstr "System"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "About"
+msgstr "Informacje"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Purple"
+msgstr "Fioletowy"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Charcoal"
+msgstr "Grafitowy"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Blue"
+msgstr "Niebieski"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Green"
+msgstr "Zielony"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Dark %1"
+msgstr "Ciemny %1"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Light %1"
+msgstr "Jasny %1"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Choose emoji"
+msgstr "Wybierz emotikon"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
+msgid "Settings"
+msgstr "Ustawienia"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Color mode"
+msgstr "Tryb kolorów"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Light"
+msgstr "Jasny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Dark"
+msgstr "Ciemny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Color theme"
+msgstr "Motyw kolorystyczny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Font"
+msgstr "Czcionka"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "App font"
+msgstr "Czcionka aplikacji"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Default (%1)"
+msgstr "Domyślna (%1)"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
+msgid "Font size"
+msgstr "Rozmiar czcionki"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
+msgid "Small"
+msgstr "Mały"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
+msgid "Medium (default)"
+msgstr "Średni (domyślny)"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell.cpp
+msgid "Large"
+msgstr "Duży"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Language"
+msgstr "Język"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "App language"
+msgstr "Język aplikacji"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "System default"
+msgstr "Domyślny systemowy"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"The new language will be applied the next time MSGA starts.\n"
+"Time and date formats update immediately."
+msgstr ""
+"Nowy język zostanie zastosowany przy następnym uruchomieniu MSGA.\n"
+"Formaty czasu i daty aktualizują się natychmiast."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Date/Time"
+msgstr "Data/Godzina"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "12-hour clock (2:34 PM)"
+msgstr "Zegar 12-godzinny (2:34 PM)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "24-hour clock (14:34)"
+msgstr "Zegar 24-godzinny (14:34)"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
+msgid "Threads"
+msgstr "Wątki"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Standalone (open replies in a side panel)"
+msgstr "Oddzielne (odpowiedzi w panelu bocznym)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Inline (expand replies under the message)"
+msgstr "W linii (rozwijanie odpowiedzi pod wiadomością)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "One-click reactions"
+msgstr "Reakcje jednym kliknięciem"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Off"
+msgstr "Wyłączone"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "My most frequently used emoji"
+msgstr "Moje najczęściej używane emotikony"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Shown on a message's toolbar: a click adds the reaction, another takes it back."
+msgstr "Widoczne na pasku narzędzi wiadomości: kliknięcie dodaje reakcję, kolejne ją cofa."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Names"
+msgstr "Nazwy"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "As set in Slack"
+msgstr "Jak ustawione w Slacku"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Full names"
+msgstr "Pełne imiona"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Display names"
+msgstr "Nazwy wyświetlane"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Where a person has no display name, their full name is shown."
+msgstr "Gdy osoba nie ma nazwy wyświetlanej, pokazywane jest jej pełne imię."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Link previews"
+msgstr "Podglądy linków"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show link previews"
+msgstr "Pokazuj podglądy linków"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"Show web, app, and shared-message link previews and load their images automatically.\n"
+"When off, links stay clickable. This setting only affects your client."
+msgstr ""
+"Pokazuj podglądy linków internetowych, aplikacji i udostępnionych wiadomości oraz automatycznie ładuj ich obrazy.\n"
+"Gdy wyłączone, linki pozostają klikalne. To ustawienie dotyczy tylko Twojego klienta."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Composer"
+msgstr "Pole wiadomości"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Send with %1"
+msgstr "Wyślij przez %1"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Check spelling"
+msgstr "Sprawdzaj pisownię"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "A word is underlined when none of the checked languages knows it."
+msgstr "Słowo jest podkreślane, gdy żaden ze sprawdzanych języków go nie zna."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Formatting"
+msgstr "Formatowanie"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Slack (*bold*, _italic_)"
+msgstr "Slack (*pogrubienie*, _kursywa_)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Markdown (**bold**, *italic*)"
+msgstr "Markdown (**pogrubienie**, *kursywa*)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"How the message box reads what you type.\n"
+"Messages are sent in Slack's format either way."
+msgstr ""
+"Jak pole wiadomości interpretuje to, co piszesz.\n"
+"Wiadomości są i tak wysyłane w formacie Slacka."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Smileys"
+msgstr "Buźki"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Turn text smileys into emoji"
+msgstr "Zamieniaj tekstowe buźki na emotikony"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "\":)\" becomes 🙂 as you type, once a space or the end of the message closes it."
+msgstr "„:)” staje się 🙂 podczas pisania, gdy zamknie je spacja lub koniec wiadomości."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "One to a line: the smiley, then the emoji — its shortcode or the character itself. Empty keeps the usual set."
+msgstr "Jedna w linii: buźka, potem emotikon — jego shortcode lub sam znak. Pusty tekst zachowuje zwykły zestaw."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Conversations"
+msgstr "Rozmowy"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show conversations active in the last"
+msgstr "Pokazuj rozmowy aktywne w ostatnich"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid " days"
+msgstr " dniach"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"Conversations with no activity in this period are hidden\n"
+"under an \"N more...\" row at the bottom of each section."
+msgstr ""
+"Rozmowy bez aktywności w tym okresie są ukryte\n"
+"pod wierszem „Jeszcze N…” na dole każdej sekcji."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show the Agents & apps section"
+msgstr "Pokazuj sekcję Agentów i aplikacji"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show the External connections section"
+msgstr "Pokazuj sekcję Połączeń zewnętrznych"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show direct messages and External connections at the top"
+msgstr "Pokazuj wiadomości bezpośrednie i Połączenia zewnętrzne na górze"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"External connections moves up only while its section is shown.\n"
+"In a Claude Code workspace, Sessions moves up."
+msgstr ""
+"Połączenia zewnętrzne przesuwają się w górę tylko, gdy ich sekcja jest widoczna.\n"
+"W workspace Claude Code Sesje przesuwają się w górę."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show only unread conversations"
+msgstr "Pokazuj tylko nieprzeczytane rozmowy"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"The conversation you are reading stays listed until you move on.\n"
+"Drafts are always shown, and so are starred conversations and your\n"
+"sections unless you hide their read ones below."
+msgstr ""
+"Rozmowa, którą czytasz, pozostaje na liście, dopóki nie przejdziesz dalej.\n"
+"Szkice są zawsze pokazywane, podobnie oznaczone gwiazdką rozmowy i Twoje\n"
+"sekcje, chyba że ukryjesz ich przeczytane elementy poniżej."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Hide read conversations in your sections too"
+msgstr "Ukrywaj też przeczytane rozmowy w Twoich sekcjach"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Hide read starred conversations too"
+msgstr "Ukrywaj też przeczytane rozmowy oznaczone gwiazdką"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Visual effects"
+msgstr "Efekty wizualne"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Animate emoji"
+msgstr "Animuj emotikony"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Animate GIFs and images in messages"
+msgstr "Animuj GIF-y i obrazy w wiadomościach"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Play large GIFs"
+msgstr "Odtwarzaj duże GIF-y"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Turning an effect off shows a still image instead and saves memory and CPU."
+msgstr "Wyłączenie efektu pokazuje nieruchomy obraz i oszczędza pamięć oraz CPU."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid ""
+"Large GIFs play by drawing each frame as it comes, which uses a little more\n"
+"CPU while they're on screen. Off, they show as a still image."
+msgstr ""
+"Duże GIF-y odtwarzają się, rysując każdą klatkę na bieżąco, co używa trochę więcej\n"
+"CPU, gdy są na ekranie. Gdy wyłączone, pokazują się jako nieruchomy obraz."
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Tray icon"
+msgstr "Ikona zasobnika"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Use custom tray icon"
+msgstr "Używaj własnej ikony zasobnika"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/context_menus.cpp
+msgid "Change icon…"
+msgstr "Zmień ikonę…"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Dark theme"
+msgstr "Motyw ciemny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Light theme"
+msgstr "Motyw jasny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Follows the system setting (currently dark)"
+msgstr "Podąża za ustawieniem systemowym (obecnie ciemne)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Follows the system setting (currently light)"
+msgstr "Podąża za ustawieniem systemowym (obecnie jasne)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "No spelling languages are available on this system."
+msgstr "Na tym systemie nie ma dostępnych języków sprawdzania pisowni."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "No spelling dictionaries were found. Install the one for your language (for example the %1 package) and open Settings again."
+msgstr "Nie znaleziono słowników pisowni. Zainstaluj słownik dla swojego języka (na przykład pakiet %1) i otwórz Ustawienia ponownie."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Custom theme"
+msgstr "Motyw własny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Paste a Slack theme (colour list or JSON)"
+msgstr "Wklej motyw Slacka (listę kolorów lub JSON)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Import"
+msgstr "Importuj"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Not a Slack theme. Paste 8 or 10 colours separated by commas, or theme JSON."
+msgstr "To nie jest motyw Slacka. Wklej 8 lub 10 kolorów oddzielonych przecinkami albo JSON motywu."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Theme imported"
+msgstr "Zaimportowano motyw"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Darker sidebar"
+msgstr "Ciemniejszy pasek boczny"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Window gradient"
+msgstr "Gradient okna"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Low contrast: sidebar text may be hard to read"
+msgstr "Niski kontrast: tekst paska bocznego może być trudny do odczytania"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Copy theme"
+msgstr "Kopiuj motyw"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Use my Slack theme"
+msgstr "Użyj mojego motywu Slacka"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Reading your Slack theme…"
+msgstr "Odczytywanie motywu Slacka…"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Could not read your Slack theme (%1)"
+msgstr "Nie udało się odczytać motywu Slacka (%1)"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Your Slack account has no custom theme"
+msgstr "Twoje konto Slacka nie ma własnego motywu"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Slack theme applied"
+msgstr "Zastosowano motyw Slacka"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Theme copied: paste it into Slack's Import theme field"
+msgstr "Skopiowano motyw: wklej go w pole Importuj motyw w Slacku"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Enable desktop notifications"
+msgstr "Włącz powiadomienia pulpitu"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "All new messages"
+msgstr "Wszystkie nowe wiadomości"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Direct messages and mentions only"
+msgstr "Tylko wiadomości bezpośrednie i wzmianki"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Notify me when a huddle starts"
+msgstr "Powiadom mnie, gdy rozpocznie się narada"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Notify once per conversation until it's read"
+msgstr "Powiadom raz na rozmowę, dopóki nie zostanie przeczytana"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Highlight mentions-only channels for any new message"
+msgstr "Wyróżniaj kanały tylko-wzmianki przy każdej nowej wiadomości"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show notification pop-ups"
+msgstr "Pokazuj wyskakujące powiadomienia"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Keep the window in place when a notification is clicked"
+msgstr "Pozostaw okno na miejscu po kliknięciu powiadomienia"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Switch to msga on its own workspace instead of moving it to the current one."
+msgstr "Przełącz do msga w jego własnym workspace zamiast przenosić go do bieżącego."
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Play a sound for notifications"
+msgstr "Odtwarzaj dźwięk dla powiadomień"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Sound:"
+msgstr "Dźwięk:"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Test"
+msgstr "Test"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "App icon badge"
+msgstr "Odznaka na ikonie aplikacji"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "All unread messages"
+msgstr "Wszystkie nieprzeczytane wiadomości"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Workspace icon dots"
+msgstr "Kropki na ikonach workspace’ów"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Follow each channel's notification level"
+msgstr "Podążaj za poziomem powiadomień każdego kanału"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Sample notifications"
+msgstr "Przykładowe powiadomienia"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "New DM"
+msgstr "Nowa wiadomość bezpośrednia"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "New channel message"
+msgstr "Nowa wiadomość na kanale"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "New huddle"
+msgstr "Nowa narada"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Sample User"
+msgstr "Przykładowy użytkownik"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Hey — do you have a minute?"
+msgstr "Hej — masz chwilkę?"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "%1: Heads up, the deploy is going out at 3pm"
+msgstr "%1: Uwaga, wdrożenie idzie o 15:00"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell_notify.cpp
+msgid "%1 started a huddle"
+msgstr "%1 rozpoczął naradę"
+
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/huddle_banner.cpp src/app/screens/shell/shell_notify.cpp src/app/slack/slack_json.cpp
+msgid "Join"
+msgstr "Dołącz"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "key"
+msgstr "klucz"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "AI provider"
+msgstr "Dostawca AI"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"Connect an AI provider to enable assistant features.\n"
+"API keys are stored on this computer and sent only to the provider you configure."
+msgstr ""
+"Podłącz dostawcę AI, aby włączyć funkcje asystenta.\n"
+"Klucze API są przechowywane na tym komputerze i wysyłane tylko do skonfigurowanego dostawcy."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Add OpenAI-compatible server…"
+msgstr "Dodaj serwer zgodny z OpenAI…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Company vLLM"
+msgstr "Firmowy vLLM"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Server URL"
+msgstr "Adres URL serwera"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Works with vLLM, Ollama, LM Studio, LiteLLM, OpenRouter and other OpenAI-compatible servers."
+msgstr "Działa z vLLM, Ollama, LM Studio, LiteLLM, OpenRouter i innymi serwerami zgodnymi z OpenAI."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Unencrypted connection — the API key is sent in plain text."
+msgstr "Połączenie nieszyfrowane — klucz API jest wysyłany jawnym tekstem."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "API key"
+msgstr "Klucz API"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Model name"
+msgstr "Nazwa modelu"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Fetch models"
+msgstr "Pobierz modele"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Speech model"
+msgstr "Model mowy"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Speech-to-text model for voice input and audio transcripts. Leave empty for the default."
+msgstr "Model zamiany mowy na tekst do wprowadzania głosowego i transkrypcji audio. Zostaw puste dla domyślnego."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Test connection"
+msgstr "Testuj połączenie"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Your language"
+msgstr "Twój język"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"AI features address you in this language.\n"
+"It follows the app language until you pick one here."
+msgstr ""
+"Funkcje AI zwracają się do Ciebie w tym języku.\n"
+"Podąża za językiem aplikacji, dopóki nie wybierzesz tutaj."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Native language:"
+msgstr "Język ojczysty:"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Voice input"
+msgstr "Wprowadzanie głosowe"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"Dictate messages with the microphone button in the message box. When you dictate, the recording and the conversation's recent messages are sent to your AI provider.\n"
+"The speech-to-text model is set in each provider's settings above."
+msgstr ""
+"Dyktuj wiadomości przyciskiem mikrofonu w polu wiadomości. Podczas dyktowania nagranie i ostatnie wiadomości rozmowy są wysyłane do Twojego dostawcy AI.\n"
+"Model zamiany mowy na tekst ustawisz w ustawieniach każdego dostawcy powyżej."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Voice input needs an OpenAI or OpenAI-compatible provider with speech-to-text."
+msgstr "Wprowadzanie głosowe wymaga dostawcy OpenAI lub zgodnego z OpenAI z zamianą mowy na tekst."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Glossary"
+msgstr "Słowniczek"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Names, product terms and jargon to spell correctly, one per line."
+msgstr "Nazwy, terminy produktowe i żargon do poprawnej pisowni, jeden w linii."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Clean up with AI"
+msgstr "Porządkuj z AI"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Removes filler words and false starts using your AI provider."
+msgstr "Usuwa wypełniacze i urwane początki przy użyciu Twojego dostawcy AI."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Connect"
+msgstr "Podłącz"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp
+msgid "Edit"
+msgstr "Edytuj"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Disconnect"
+msgstr "Rozłącz"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/saved_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Remove"
+msgstr "Usuń"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Connected (%1)"
+msgstr "Podłączono (%1)"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Not connected"
+msgstr "Nie podłączono"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Add OpenAI-compatible server"
+msgstr "Dodaj serwer zgodny z OpenAI"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Optional"
+msgstr "Opcjonalne"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Leave empty if the server doesn't need one."
+msgstr "Zostaw puste, jeśli serwer go nie wymaga."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Connect %1"
+msgstr "Podłącz %1"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Key saved (%1) — leave empty to keep it"
+msgstr "Zapisano klucz (%1) — zostaw puste, aby go zachować"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Paste your API key"
+msgstr "Wklej swój klucz API"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Get an API key from %1…"
+msgstr "Pobierz klucz API z %1…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Enter the server URL first"
+msgstr "Najpierw wpisz adres URL serwera"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Connecting…"
+msgstr "Łączenie…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Reached the server — %n model available"
+msgid_plural "Reached the server — %n models available"
+msgstr[0] "Dotarto do serwera — dostępny %n model"
+msgstr[1] "Dotarto do serwera — dostępne %n modele"
+msgstr[2] "Dotarto do serwera — dostępnych %n modeli"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Enter the server URL (for example http://localhost:8000/v1)"
+msgstr "Wpisz adres URL serwera (na przykład http://localhost:8000/v1)"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Enter a model name, or fetch the list from the server"
+msgstr "Wpisz nazwę modelu albo pobierz listę z serwera"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Cache"
+msgstr "Pamięć podręczna"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Cache size:"
+msgstr "Rozmiar pamięci podręcznej:"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"Conversations, user names, message history, and image thumbnails\n"
+"stored locally to speed up startup."
+msgstr ""
+"Rozmowy, nazwy użytkowników, historia wiadomości i miniatury obrazów\n"
+"przechowywane lokalnie dla szybszego startu."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Limit cache to"
+msgstr "Ogranicz pamięć podręczną do"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid " MB"
+msgstr " MB"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"When the cache grows past this limit, the least recently\n"
+"viewed images are deleted first."
+msgstr ""
+"Gdy pamięć podręczna przekroczy limit, najpierw usuwane są najdawniej\n"
+"wyświetlane obrazy."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Clear cache"
+msgstr "Wyczyść pamięć podręczną"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "State"
+msgstr "Stan"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"Sidebar visit history used to decide which conversations are shown.\n"
+"Clear this to let the app re-analyse activity from scratch on next load."
+msgstr ""
+"Historia odwiedzin paska bocznego używana do decydowania, które rozmowy pokazać.\n"
+"Wyczyść ją, aby aplikacja przeanalizowała aktywność od nowa przy następnym ładowaniu."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Clear state"
+msgstr "Wyczyść stan"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Downloads"
+msgstr "Pobieranie"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Save dialogs open in this folder."
+msgstr "Okna zapisywania otwierają się w tym folderze."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Change…"
+msgstr "Zmień…"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Use default"
+msgstr "Użyj domyślnego"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Chosen by the system"
+msgstr "Wybrany przez system"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Version %1, built %2"
+msgstr "Wersja %1, zbudowano %2"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Check for updates automatically"
+msgstr "Automatycznie sprawdzaj aktualizacje"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"When off, msga never contacts the update server on its own — use the\n"
+"button below to look for a new version."
+msgstr ""
+"Gdy wyłączone, msga nigdy samo nie kontaktuje się z serwerem aktualizacji — użyj\n"
+"przycisku poniżej, aby sprawdzić nową wersję."
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
+msgid "Check for updates"
+msgstr "Sprawdź aktualizacje"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Last checked: %1"
+msgstr "Ostatnio sprawdzono: %1"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Never checked"
+msgstr "Nigdy nie sprawdzano"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Update checks not available."
+msgstr "Sprawdzanie aktualizacji niedostępne."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Checking for updates…"
+msgstr "Sprawdzanie aktualizacji…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Update downloaded — restart the app to apply."
+msgstr "Pobrano aktualizację — uruchom aplikację ponownie, aby ją zastosować."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "msga is up to date."
+msgstr "msga jest aktualne."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Version %1 available — downloading…"
+msgstr "Dostępna wersja %1 — pobieranie…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Downloading update… %1%"
+msgstr "Pobieranie aktualizacji… %1%"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Check failed: %1"
+msgstr "Sprawdzanie nie powiodło się: %1"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Menu bar"
+msgstr "Pasek menu"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell.cpp
+msgid "Window"
+msgstr "Okno"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Keep msga in the menu bar"
+msgstr "Trzymaj msga na pasku menu"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Use tray"
+msgstr "Używaj zasobnika"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Minimize to tray"
+msgstr "Minimalizuj do zasobnika"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"When on, minimizing hides the window to the tray instead of the taskbar.\n"
+"Click the tray icon to bring it back."
+msgstr ""
+"Gdy włączone, minimalizacja ukrywa okno do zasobnika zamiast paska zadań.\n"
+"Kliknij ikonę zasobnika, aby je przywrócić."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Start in tray"
+msgstr "Startuj w zasobniku"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "When on, MSGA starts with its window hidden in the tray, as with the --start-minimized option."
+msgstr "Gdy włączone, MSGA startuje z oknem ukrytym w zasobniku, jak przy opcji --start-minimized."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Start in the menu bar"
+msgstr "Startuj na pasku menu"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "When on, MSGA starts without its window, as with the --start-minimized option. Click its menu bar icon to show it."
+msgstr "Gdy włączone, MSGA startuje bez okna, jak przy opcji --start-minimized. Kliknij jego ikonę na pasku menu, aby je pokazać."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Presence"
+msgstr "Obecność"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Show me as active while MSGA is running"
+msgstr "Pokazuj mnie jako aktywnego, gdy MSGA działa"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Show me as active while I use MSGA (away after 30 minutes without input)"
+msgstr "Pokazuj mnie jako aktywnego, gdy używam MSGA (nieobecny po 30 minutach bezczynności)"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Leave my presence to the official Slack apps"
+msgstr "Pozostaw moją obecność oficjalnym aplikacjom Slacka"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Slack only shows you as active while a Slack app is connected. MSGA can hold that connection itself, so you no longer need the official app open to look online. The Hide button still makes you appear away. Works for workspaces added with a Slack session."
+msgstr "Slack pokazuje Cię jako aktywnego tylko, gdy aplikacja Slacka jest połączona. MSGA potrafi samo utrzymać to połączenie, więc nie musisz mieć otwartej oficjalnej aplikacji, żeby wyglądać na dostępnego. Przycisk Ukryj nadal pokazuje Cię jako nieobecnego. Działa dla workspace’ów dodanych sesją Slacka."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Slack links"
+msgstr "Linki Slacka"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Open slack:// links in msga"
+msgstr "Otwieraj linki slack:// w msga"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Registered msga for Slack links."
+msgstr "Zarejestrowano msga dla linków Slacka."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Couldn't register msga for Slack links."
+msgstr "Nie udało się zarejestrować msga dla linków Slacka."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Slack connection"
+msgstr "Połączenie ze Slackiem"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Choose how msga connects to Slack."
+msgstr "Wybierz, jak msga łączy się ze Slackiem."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Slack session — no app keys, uses your own account's limits"
+msgstr "Sesja Slacka — bez kluczy aplikacji, używa limitów Twojego konta"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Slack app keys — OAuth sign-in with live message push"
+msgstr "Klucze aplikacji Slacka — logowanie OAuth z powiadomieniami na żywo"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Restart msga to apply this change."
+msgstr "Uruchom msga ponownie, aby zastosować tę zmianę."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Add a workspace using your existing Slack session. New messages arrive by polling — there's no live push in this mode."
+msgstr "Dodaj workspace przy użyciu istniejącej sesji Slacka. Nowe wiadomości przychodzą przez odpytywanie — w tym trybie nie ma powiadomień na żywo."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Import Slack session…"
+msgstr "Importuj sesję Slacka…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "You still have %n Slack workspace on app keys. Convert them to session so no workspace uses Socket Mode."
+msgid_plural "You still have %n Slack workspaces on app keys. Convert them to session so no workspace uses Socket Mode."
+msgstr[0] "Masz jeszcze %n workspace Slacka na kluczach aplikacji. Przekonwertuj je na sesję, aby żaden workspace nie używał Socket Mode."
+msgstr[1] "Masz jeszcze %n workspace Slacka na kluczach aplikacji. Przekonwertuj je na sesję, aby żaden workspace nie używał Socket Mode."
+msgstr[2] "Masz jeszcze %n workspace’ów Slacka na kluczach aplikacji. Przekonwertuj je na sesję, aby żaden workspace nie używał Socket Mode."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Convert them to session"
+msgstr "Przekonwertuj je na sesję"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Run your own Slack app so you don't share connection keys with other devices and users. Leave a field empty to use the built-in default."
+msgstr "Uruchom własną aplikację Slacka, aby nie współdzielić kluczy połączenia z innymi urządzeniami i użytkownikami. Zostaw pole puste, aby użyć wbudowanej wartości domyślnej."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "How to create your Slack app…"
+msgstr "Jak utworzyć swoją aplikację Slacka…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Client ID"
+msgstr "ID klienta"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "e.g. 1234567890.1234567890"
+msgstr "np. 1234567890.1234567890"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Client secret"
+msgstr "Sekret klienta"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Paste your client secret"
+msgstr "Wklej sekret klienta"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "App-level token"
+msgstr "Token poziomu aplikacji"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Paste your xapp- token"
+msgstr "Wklej token xapp-"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Save and restart"
+msgstr "Zapisz i uruchom ponownie"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "No changes to save."
+msgstr "Brak zmian do zapisania."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Saved. Restarting…"
+msgstr "Zapisano. Ponowne uruchamianie…"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "GIF picker"
+msgstr "Wybór GIF-ów"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Searching GIFs from the message box needs a GIPHY API key. Free keys allow 100 searches an hour, which is plenty for personal use."
+msgstr "Wyszukiwanie GIF-ów z pola wiadomości wymaga klucza API GIPHY. Darmowe klucze pozwalają na 100 wyszukiwań na godzinę, co w zupełności wystarcza do użytku osobistego."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Get a GIPHY API key…"
+msgstr "Uzyskaj klucz API GIPHY…"
+
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp
+msgid "Paste your GIPHY API key"
+msgstr "Wklej swój klucz API GIPHY"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Using this build's key — paste one here to override it"
+msgstr "Używany jest klucz tej wersji — wklej własny, aby go nadpisać"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Key cleared."
+msgstr "Klucz usunięty."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Key saved."
+msgstr "Klucz zapisany."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Memory"
+msgstr "Pamięć"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Runs on"
+msgstr "Uruchomiony na"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "This computer"
+msgstr "Tym komputerze"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Another computer over SSH"
+msgstr "Innym komputerze przez SSH"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "SSH destination"
+msgstr "Cel SSH"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "user@server"
+msgstr "user@server"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "msga on the server"
+msgstr "msga na serwerze"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Optional: its path there"
+msgstr "Opcjonalnie: jego ścieżka na serwerze"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "msga runs there as a relay over ssh, which must log in without a password (a key or an agent). Install the same msga version on the server."
+msgstr "msga działa tam jako przekaźnik przez ssh, które musi logować się bez hasła (klucz lub agent). Zainstaluj tę samą wersję msga na serwerze."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Apply"
+msgstr "Zastosuj"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Enter the SSH destination first."
+msgstr "Najpierw podaj cel SSH."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "RAM used: %1"
+msgstr "Zużycie RAM: %1"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "License"
+msgstr "Licencja"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid ""
+"MSGA — Make Slack Great Again\n"
+"Copyright © 2026 Vladimir Osipov\n"
+"\n"
+"This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (GPL-3.0-or-later)."
+msgstr ""
+"MSGA — Make Slack Great Again\n"
+"Copyright © 2026 Vladimir Osipov\n"
+"\n"
+"Ten program jest wolnym oprogramowaniem: możesz go rozpowszechniać i/lub modyfikować na warunkach Powszechnej Licencji Publicznej GNU opublikowanej przez Free Software Foundation, w wersji 3 lub późniejszej (GPL-3.0-or-later)."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "View full license"
+msgstr "Zobacz pełną licencję"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Contact"
+msgstr "Kontakt"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Questions or feedback: %1"
+msgstr "Pytania lub uwagi: %1"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Found a bug?"
+msgstr "Znalazłeś błąd?"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Report it on GitHub so it can be tracked and fixed."
+msgstr "Zgłoś go na GitHubie, aby można go było śledzić i naprawić."
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Report a bug"
+msgstr "Zgłoś błąd"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Login failed"
+msgstr "Logowanie nieudane"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "This workspace needs msga Multibackend, the build with more services. Download it from msga.app to open it."
+msgstr "Ten workspace wymaga msga Multibackend, wersji z większą liczbą usług. Pobierz ją z msga.app, aby go otworzyć."
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Convert to session"
+msgstr "Konwertuj na sesję"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Add one workspace with your Slack session first — its cookie is reused for the rest."
+msgstr "Najpierw dodaj jeden workspace ze swoją sesją Slack — jej ciasteczko zostanie użyte dla pozostałych."
+
+#: src/app/screens/shell/accounts.cpp
+msgid "All Slack workspaces already use your session."
+msgstr "Wszystkie workspace’y Slack już używają Twojej sesji."
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Couldn't convert your workspaces: %1"
+msgstr "Nie udało się skonwertować workspace’ów: %1"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Mention in %1"
+msgstr "Wzmianka w %1"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Reacted %1 to your message in %2"
+msgstr "Wyrażono reakcję %1 na Twoją wiadomość w %2"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Group message"
+msgstr "Wiadomość grupowa"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Direct message"
+msgstr "Wiadomość bezpośrednia"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "New messages in %1"
+msgstr "Nowe wiadomości w %1"
+
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/saved_page.cpp src/app/screens/shell/scheduled_page.cpp
+msgid "No preview available"
+msgstr "Brak dostępnego podglądu"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Mark as read"
+msgstr "Oznacz jako przeczytane"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Mark as unread"
+msgstr "Oznacz jako nieprzeczytane"
+
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/sidebar.cpp
+msgid "Activity"
+msgstr "Aktywność"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "All"
+msgstr "Wszystko"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "DMs"
+msgstr "DM-y"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Mentions"
+msgstr "Wzmianki"
+
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
+msgid "Unread only"
+msgstr "Tylko nieprzeczytane"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Loading activity…"
+msgstr "Ładowanie aktywności…"
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Couldn't load activity. Try again later."
+msgstr "Nie udało się załadować aktywności. Spróbuj ponownie później."
+
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
+msgid "You're all caught up."
+msgstr "Wszystko nadrobione."
+
+#: src/app/screens/shell/activity_page.cpp
+msgid "Mentions, replies, reactions and direct messages will appear here."
+msgstr "Wzmianki, odpowiedzi, reakcje i wiadomości bezpośrednie pojawią się tutaj."
+
+#: src/app/screens/shell/alert_window.cpp
+msgid "Later"
+msgstr "Później"
+
+#: src/app/screens/shell/alert_window.cpp src/app/screens/shell/signin_dialogs.cpp
+msgid "OK"
+msgstr "OK"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Your canvas title"
+msgstr "Tytuł Twojego canvasu"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Go ahead, start writing!"
+msgstr "Śmiało, zacznij pisać!"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Could not create canvas: %1"
+msgstr "Nie udało się utworzyć canvasu: %1"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Canvas edit failed: %1"
+msgstr "Edycja canvasu nieudana: %1"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "This canvas was created with Slack's built-in editor and is not editable through the Slack API — it is read-only here."
+msgstr "Ten canvas utworzono wbudowanym edytorem Slacka i nie można go edytować przez API Slacka — tutaj jest tylko do odczytu."
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "You don't have access to this canvas."
+msgstr "Nie masz dostępu do tego canvasu."
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Slack doesn't let this sign-in edit canvases, so changes here can't be saved — it is read-only here."
+msgstr "Slack nie pozwala temu logowaniu edytować canvasów, więc zmian tutaj nie da się zapisać — jest tylko do odczytu."
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Delete canvas"
+msgstr "Usuń canvas"
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid ""
+"The canvas will be deleted for everyone in the conversation.\n"
+"This action cannot be undone."
+msgstr ""
+"Canvas zostanie usunięty dla wszystkich w tej rozmowie.\n"
+"Tej czynności nie można cofnąć."
+
+#: src/app/screens/shell/canvas_page.cpp
+msgid "Canvas deletion failed: %1"
+msgstr "Usunięcie canvasu nieudane: %1"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "New group DM"
+msgstr "Nowy grupowy DM"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Search for people"
+msgstr "Szukaj osób"
+
+#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/profile_card.cpp src/app/screens/shell/saved_page.cpp
+msgid "Message"
+msgstr "Wiadomość"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "%n person"
+msgid_plural "%n people"
+msgstr[0] "%n osoba"
+msgstr[1] "%n osoby"
+msgstr[2] "%n osób"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Search for channels"
+msgstr "Szukaj kanałów"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Create Channel"
+msgstr "Utwórz kanał"
+
+#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
+msgid "Channels"
+msgstr "Kanały"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "People"
+msgstr "Osoby"
+
+#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
+msgid "Create a channel"
+msgstr "Utwórz kanał"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "e.g. plan-budget"
+msgstr "np. plan-budżet"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Channels are where conversations happen around a topic. Use a name that is easy to find and understand."
+msgstr "Kanały to miejsca rozmów wokół danego tematu. Użyj nazwy łatwej do znalezienia i zrozumienia."
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Visibility"
+msgstr "Widoczność"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Private — only specific people"
+msgstr "Prywatny — tylko wybrane osoby"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Can only be viewed or joined by invitation"
+msgstr "Można go oglądać i do niego dołączać wyłącznie za zaproszeniem"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Step 2 of 2"
+msgstr "Krok 2 z 2"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Back"
+msgstr "Wstecz"
+
+#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Create"
+msgstr "Utwórz"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Public — anyone in %1"
+msgstr "Publiczny — każdy w %1"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "this workspace"
+msgstr "tym workspace"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "%1 %2"
+msgstr "%1 %2"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "member"
+msgstr "członek"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "members"
+msgstr "członkowie"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Joined"
+msgstr "Dołączono"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Message sent"
+msgstr "Wiadomość wysłana"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Undo"
+msgstr "Cofnij"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Send a message"
+msgstr "Wyślij wiadomość"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Bold"
+msgstr "Pogrubienie"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Italic"
+msgstr "Kursywa"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Underline"
+msgstr "Podkreślenie"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Strikethrough"
+msgstr "Przekreślenie"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Link"
+msgstr "Link"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Ordered list"
+msgstr "Lista numerowana"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Bullet list"
+msgstr "Lista punktowana"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Blockquote"
+msgstr "Cytat blokowy"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Inline code"
+msgstr "Kod w linii"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Code block"
+msgstr "Blok kodu"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Editing message"
+msgstr "Edytowanie wiadomości"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Attach file"
+msgstr "Załącz plik"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Emoji"
+msgstr "Emoji"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp
+msgid "Search GIFs"
+msgstr "Szukaj GIF-ów"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Mention"
+msgstr "Wzmianka"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Schedule send"
+msgstr "Zaplanuj wysyłkę"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Send message"
+msgstr "Wyślij wiadomość"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Search GIFs — needs a GIPHY API key"
+msgstr "Szukanie GIF-ów — wymaga klucza API GIPHY"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Stop and transcribe"
+msgstr "Zatrzymaj i transkrybuj"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shell_agents.cpp
+msgid "Message %1"
+msgstr "Wiadomość %1"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Workflow"
+msgstr "Przepływ pracy"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/threads_page.cpp
+msgid "Reply in thread…"
+msgstr "Odpowiedz w wątku…"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Remove attachment"
+msgstr "Usuń załącznik"
+
+#: src/app/screens/shell/composer.cpp
+msgid "No spelling suggestions"
+msgstr "Brak sugestii pisowni"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Add to dictionary"
+msgstr "Dodaj do słownika"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Ignore"
+msgstr "Ignoruj"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Files can't be scheduled. Send them now or remove them first."
+msgstr "Plików nie można zaplanować. Wyślij je teraz lub najpierw je usuń."
+
+#: src/app/screens/shell/composer.cpp
+msgid "GIF · %1"
+msgstr "GIF · %1"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Notify everyone in this channel"
+msgstr "Powiadom wszystkich w tym kanale"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Notify everyone in your workspace"
+msgstr "Powiadom wszystkich w Twoim workspace"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Notify every online member here"
+msgstr "Powiadom każdego obecnego tu członka"
+
+#: src/app/screens/shell/composer.cpp
+msgid "Disabled in threads"
+msgstr "Wyłączone w wątkach"
+
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/workflow_form.cpp
+msgid "(you)"
+msgstr "(Ty)"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Enter"
+msgstr "Enter"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "URL"
+msgstr "URL"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Display text"
+msgstr "Tekst wyświetlany"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Insert"
+msgstr "Wstaw"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Unlink"
+msgstr "Usuń link"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Send at"
+msgstr "Wyślij o"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Schedule"
+msgstr "Zaplanuj"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid ""
+"Searching GIFs needs a GIPHY API key.\n"
+"\n"
+"Create a free one — it takes a minute — then paste it below. You can change it later in Settings → System."
+msgstr ""
+"Wyszukiwanie GIF-ów wymaga klucza API GIPHY.\n"
+"\n"
+"Utwórz darmowy — zajmie to minutę — a potem wklej go poniżej. Możesz go zmienić później w Ustawienia → System."
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Get a free GIPHY key…"
+msgstr "Uzyskaj darmowy klucz GIPHY…"
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "No GIFs found."
+msgstr "Nie znaleziono GIF-ów."
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "Paste a key first."
+msgstr "Najpierw wklej klucz."
+
+#: src/app/screens/shell/composer_popups.cpp
+msgid "No earlier prompt matches"
+msgstr "Brak pasujących wcześniejszych zapytań"
+
+#: src/app/screens/shell/composer_popups.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Search earlier prompts"
+msgstr "Szukaj wcześniejszych zapytań"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Star channel"
+msgstr "Oznacz kanał gwiazdką"
+
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/header.cpp
+msgid "Star conversation"
+msgstr "Oznacz rozmowę gwiazdką"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Unstar channel"
+msgstr "Usuń gwiazdkę z kanału"
+
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/header.cpp
+msgid "Unstar conversation"
+msgstr "Usuń gwiazdkę z rozmowy"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "All new posts"
+msgstr "Wszystkie nowe posty"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Just mentions"
+msgstr "Tylko wzmianki"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Mute and hide"
+msgstr "Wycisz i ukryj"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Mute"
+msgstr "Wycisz"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Unmute"
+msgstr "Wyłącz wyciszenie"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Name conversation…"
+msgstr "Nazwij rozmowę…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Leave channel"
+msgstr "Opuść kanał"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Leave conversation"
+msgstr "Opuść rozmowę"
+
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/header_jobs.cpp
+msgid "Stop"
+msgstr "Stop"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "New section…"
+msgstr "Nowa sekcja…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Remove from %1"
+msgstr "Usuń z %1"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Workspace admin"
+msgstr "Administrator workspace’a"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Log out"
+msgstr "Wyloguj się"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move to window"
+msgstr "Przenieś do okna"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "New window"
+msgstr "Nowe okno"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Main window"
+msgstr "Główne okno"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Find a session"
+msgstr "Znajdź sesję"
+
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/session_dialogs.cpp
+msgid "Create a session"
+msgstr "Utwórz sesję"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Create an unsafe session"
+msgstr "Utwórz niebezpieczną sesję"
+
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/teammate_page.cpp
+msgid "Edit teammate…"
+msgstr "Edytuj członka zespołu…"
+
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/session_dialogs.cpp
+msgid "Restore default"
+msgstr "Przywróć domyślne"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Remove teammate…"
+msgstr "Usuń członka zespołu…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Create a section…"
+msgstr "Utwórz sekcję…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Rename section…"
+msgstr "Zmień nazwę sekcji…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Delete section…"
+msgstr "Usuń sekcję…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move section up"
+msgstr "Przenieś sekcję w górę"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move section down"
+msgstr "Przenieś sekcję w dół"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Default"
+msgstr "Domyślnie"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Alphabetically"
+msgstr "Alfabetycznie"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "By most recent"
+msgstr "Według najnowszych"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Unreads on top"
+msgstr "Nieprzeczytane na górze"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Mentions on top"
+msgstr "Wzmianki na górze"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Notify you about…"
+msgstr "Powiadom mnie o…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move to section"
+msgstr "Przenieś do sekcji"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Rename conversation…"
+msgstr "Zmień nazwę rozmowy…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Rename session…"
+msgstr "Zmień nazwę sesji…"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Remove from msga"
+msgstr "Usuń z msga"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Close conversation"
+msgstr "Zamknij rozmowę"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Log out from %1"
+msgstr "Wyloguj z %1"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Sort"
+msgstr "Sortuj"
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't load the files."
+msgstr "Nie udało się załadować plików."
+
+#: src/app/screens/shell/files_page.cpp
+msgid "No files have been shared here yet."
+msgstr "Nie udostępniono tu jeszcze żadnych plików."
+
+#: src/app/screens/shell/gif_search.cpp
+msgid "GIPHY rate limit reached. Try again shortly."
+msgstr "Osiągnięto limit zapytań GIPHY. Spróbuj ponownie za chwilę."
+
+#: src/app/screens/shell/gif_search.cpp
+msgid "GIPHY request failed (HTTP %1)."
+msgstr "Żądanie GIPHY nieudane (HTTP %1)."
+
+#: src/app/screens/shell/gif_search.cpp
+msgid "Could not reach GIPHY — check your connection."
+msgstr "Nie udało się połączyć z GIPHY — sprawdź połączenie."
+
+#: src/app/screens/shell/gif_search.cpp
+msgid "No GIPHY API key configured."
+msgstr "Nie skonfigurowano klucza API GIPHY."
+
+#: src/app/screens/shell/gif_search.cpp
+msgid "GIPHY rejected this API key."
+msgstr "GIPHY odrzuciło ten klucz API."
+
+#: src/app/screens/shell/header.cpp
+msgid "View members"
+msgstr "Zobacz członków"
+
+#: src/app/screens/shell/header.cpp
+msgid "Members"
+msgstr "Członkowie"
+
+#: src/app/screens/shell/header.cpp
+msgid "Find members"
+msgstr "Znajdź członków"
+
+#: src/app/screens/shell/header.cpp
+msgid "Loading members…"
+msgstr "Ładowanie członków…"
+
+#: src/app/screens/shell/header.cpp
+msgid "%1 (you)"
+msgstr "%1 (Ty)"
+
+#: src/app/screens/shell/header.cpp
+msgid "%n member"
+msgid_plural "%n members"
+msgstr[0] "%n członek"
+msgstr[1] "%n członkowie"
+msgstr[2] "%n członków"
+
+#: src/app/screens/shell/header.cpp
+msgid "Couldn't load the members (%1)."
+msgstr "Nie udało się załadować członków (%1)."
+
+#: src/app/screens/shell/header.cpp
+msgid "No members to show."
+msgstr "Brak członków do pokazania."
+
+#: src/app/screens/shell/header.cpp
+msgid "No one here matches “%1”."
+msgstr "Nikt tutaj nie pasuje do „%1”."
+
+#: src/app/screens/shell/header.cpp src/app/screens/shell/huddle_banner.cpp
+msgid "Opens the huddle in Slack for web"
+msgstr "Otwiera huddle w Slacku w przeglądarce"
+
+#: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Search messages"
+msgstr "Szukaj wiadomości"
+
+#: src/app/screens/shell/header.cpp
+msgid "You appear away to others — no official Slack client is connected"
+msgstr "Dla innych wyglądasz na nieobecnego — nie połączono oficjalnego klienta Slack"
+
+#: src/app/screens/shell/header.cpp
+msgid "Active"
+msgstr "Aktywny"
+
+#: src/app/screens/shell/header.cpp
+msgid "Away"
+msgstr "Nieobecny"
+
+#: src/app/screens/shell/header.cpp
+msgid "Messages"
+msgstr "Wiadomości"
+
+#: src/app/screens/shell/header.cpp
+msgid "Add canvas"
+msgstr "Dodaj canvas"
+
+#: src/app/screens/shell/header.cpp
+msgid "Files"
+msgstr "Pliki"
+
+#: src/app/screens/shell/header.cpp
+msgid "Bookmarks"
+msgstr "Zakładki"
+
+#: src/app/screens/shell/header.cpp
+msgid "Workflows"
+msgstr "Przepływy pracy"
+
+#: src/app/screens/shell/header.cpp
+msgid "Untitled"
+msgstr "Bez tytułu"
+
+#: src/app/screens/shell/header_jobs.cpp src/app/screens/shell/typing_indicator.cpp
+msgid "%1s"
+msgstr "%1s"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Background jobs"
+msgstr "Zadania w tle"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "%n running"
+msgid_plural "%n running"
+msgstr[0] "%n uruchomione"
+msgstr[1] "%n uruchomione"
+msgstr[2] "%n uruchomionych"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "%n failed"
+msgid_plural "%n failed"
+msgstr[0] "%n nieudane"
+msgstr[1] "%n nieudane"
+msgstr[2] "%n nieudanych"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "%n done"
+msgid_plural "%n done"
+msgstr[0] "%n ukończone"
+msgstr[1] "%n ukończone"
+msgstr[2] "%n ukończonych"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop upload"
+msgstr "Zatrzymaj wysyłanie"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop background job"
+msgstr "Zatrzymaj zadanie w tle"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop uploading “%1”? Its message isn't sent."
+msgstr "Zatrzymać wysyłanie „%1”? Wiadomość nie zostanie wysłana."
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid ""
+"Stop “%1”? The session is told that it was stopped.\n"
+"A job that writes files (a build, a migration) may leave them half-done."
+msgstr ""
+"Zatrzymać „%1”? Sesja otrzyma informację, że ją zatrzymano.\n"
+"Zadanie zapisujące pliki (build, migracja) może pozostawić je w połowie ukończone."
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop job"
+msgstr "Zatrzymaj zadanie"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "done · %1"
+msgstr "ukończone · %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed · exit code %1"
+msgstr "nieudane · kod wyjścia %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed"
+msgstr "nieudane"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "stopped"
+msgstr "zatrzymane"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop this upload"
+msgstr "Zatrzymaj to wysyłanie"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop this background job"
+msgstr "Zatrzymaj to zadanie w tle"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Reported by %1"
+msgstr "Zgłoszone przez %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "done"
+msgstr "ukończone"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "running"
+msgstr "uruchomione"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "done in %1"
+msgstr "ukończone w %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed, exit code %1"
+msgstr "nieudane, kod wyjścia %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed: %1"
+msgstr "nieudane: %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "%n background job"
+msgid_plural "%n background jobs"
+msgstr[0] "%n zadanie w tle"
+msgstr[1] "%n zadania w tle"
+msgstr[2] "%n zadań w tle"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "%n more background job"
+msgid_plural "%n more background jobs"
+msgstr[0] "jeszcze %n zadanie w tle"
+msgstr[1] "jeszcze %n zadania w tle"
+msgstr[2] "jeszcze %n zadań w tle"
+
+#: src/app/screens/shell/huddle_banner.cpp
+msgid "A huddle is happening"
+msgstr "Trwa huddle"
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Unknown channel"
+msgstr "Nieznany kanał"
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Search messages…"
+msgstr "Szukaj wiadomości…"
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Close search"
+msgstr "Zamknij wyszukiwanie"
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Only in this chat"
+msgstr "Tylko w tym czacie"
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No results found."
+msgstr "Nie znaleziono wyników."
+
+#: src/app/screens/shell/profile_card.cpp
+msgid "Workspace Owner"
+msgstr "Właściciel workspace’a"
+
+#: src/app/screens/shell/profile_card.cpp
+msgid "Workspace Admin"
+msgstr "Administrator workspace’a"
+
+#: src/app/screens/shell/profile_card.cpp src/app/slack/slack_backend.cpp
+msgid "App"
+msgstr "Aplikacja"
+
+#: src/app/screens/shell/profile_card.cpp
+msgid "%1 local time"
+msgstr "%1 czas lokalny"
+
+#: src/app/screens/shell/quick_switcher.cpp
+msgid "Jump to a conversation…"
+msgstr "Przejdź do rozmowy…"
+
+#: src/app/screens/shell/quick_switcher.cpp
+msgid "No conversations match."
+msgstr "Żadna rozmowa nie pasuje."
+
+#: src/app/screens/shell/quick_switcher.cpp
+msgid "%1 to move · %2 to switch workspace · %3 to open"
+msgstr "%1 — przesuń · %2 — zmień workspace · %3 — otwórz"
+
+#: src/app/screens/shell/quick_switcher.cpp
+msgid "%1 to move · %2 to open"
+msgstr "%1 — przesuń · %2 — otwórz"
+
+#: src/app/screens/shell/quick_switcher.cpp
+msgid "No matches in %1. Other workspaces have some."
+msgstr "Brak wyników w %1. Inne workspace’y mają pasujące."
+
+#: src/app/screens/shell/saved_page.cpp
+msgid "Reminder set for %1"
+msgstr "Ustawiono przypomnienie na %1"
+
+#: src/app/screens/shell/saved_page.cpp src/app/screens/shell/sidebar.cpp
+msgid "Saved messages"
+msgstr "Zapisane wiadomości"
+
+#: src/app/screens/shell/saved_page.cpp
+msgid "Messages you save for later or set reminders on will appear here."
+msgstr "Zapisane na później wiadomości i te z przypomnieniami pojawią się tutaj."
+
+#: src/app/screens/shell/scheduled_page.cpp
+msgid "Sends %1"
+msgstr "Wyśle %1"
+
+#: src/app/screens/shell/scheduled_page.cpp
+msgid "in a thread"
+msgstr "w wątku"
+
+#: src/app/screens/shell/scheduled_page.cpp
+msgid "Send now"
+msgstr "Wyślij teraz"
+
+#: src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/sidebar.cpp
+msgid "Scheduled messages"
+msgstr "Zaplanowane wiadomości"
+
+#: src/app/screens/shell/scheduled_page.cpp
+msgid "Messages you schedule will appear here until they're sent."
+msgstr "Zaplanowane wiadomości pozostaną tutaj, aż zostaną wysłane."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Search for sessions"
+msgstr "Szukaj sesji"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Looking for sessions…"
+msgstr "Szukanie sesji…"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "There are no sessions yet."
+msgstr "Nie ma jeszcze żadnych sesji."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "No sessions match."
+msgstr "Żadna sesja nie pasuje."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Add a teammate"
+msgstr "Dodaj członka zespołu"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Edit teammate"
+msgstr "Edytuj członka zespołu"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Copywriter"
+msgstr "Copywriter"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Description"
+msgstr "Opis"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Writes clear, friendly product copy."
+msgstr "Pisze przejrzyste, przyjazne teksty produktowe."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Picture"
+msgstr "Zdjęcie"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Instructions"
+msgstr "Instrukcje"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "You are the team's copywriter. You write short, friendly copy in the product's voice…"
+msgstr "Jesteś copywriterem zespołu. Piszesz krótkie, przyjazne teksty w głosie produktu…"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Added to Claude Code's own instructions: what the teammate focuses on, how it works, what to avoid."
+msgstr "Dodane do własnych instrukcji Claude Code: na czym skupia się członek zespołu, jak działa, czego unikać."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sessions already started keep the instructions they began with; new sessions get these."
+msgstr "Sesje już rozpoczęte zachowują swoje początkowe instrukcje; nowe otrzymają te."
+
+#: src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/sidebar.cpp
+msgid "Add teammate"
+msgstr "Dodaj członka zespołu"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "In the list"
+msgstr "Na liście"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Remove teammate"
+msgstr "Usuń członka zespołu"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Remove the %1 from the team? Its sessions stay in the list, with its name and picture."
+msgstr "Usunąć %1 z zespołu? Jego sesje pozostaną na liście wraz z nazwą i zdjęciem."
+
+#: src/app/screens/shell/session_status_dialog.cpp
+msgid "Session status"
+msgstr "Status sesji"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Keyboard shortcuts"
+msgstr "Skróty klawiaturowe"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Log in to workspace"
+msgstr "Zaloguj się do workspace’a"
+
+#: src/app/screens/shell/shell.cpp
+msgid "msga"
+msgstr "msga"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Pin window on top"
+msgstr "Przypnij okno na wierzchu"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Minimize"
+msgstr "Minimalizuj"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Maximize"
+msgstr "Maksymalizuj"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Unpin window"
+msgstr "Odepnij okno"
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
+msgid "Add workspace"
+msgstr "Dodaj workspace"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The same app keys are running on another device and keep interrupting your Slack connection."
+msgstr "Te same klucze aplikacji działają na innym urządzeniu i ciągle przerywają Twoje połączenie ze Slackiem."
+
+#: src/app/screens/shell/shell.cpp
+msgid "How to solve this?"
+msgstr "Jak to rozwiązać?"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Submitting notification to macOS…"
+msgstr "Wysyłanie powiadomienia do macOS…"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Accepted by macOS. If no banner appears, check Focus and notification settings."
+msgstr "Zaakceptowane przez macOS. Jeśli nie pojawia się baner, sprawdź ustawienia Trybu skupienia i powiadomień."
+
+#: src/app/screens/shell/shell.cpp
+msgid "The macOS notification service is unavailable."
+msgstr "Usługa powiadomień macOS jest niedostępna."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Session expired"
+msgstr "Sesja wygasła"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Your session has expired. Click to sign in again."
+msgstr "Twoja sesja wygasła. Kliknij, aby zalogować się ponownie."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Your %1 session has expired. Click to sign in again."
+msgstr "Twoja sesja %1 wygasła. Kliknij, aby zalogować się ponownie."
+
+#: src/app/screens/shell/shell.cpp
+msgid "That message or channel isn't available here."
+msgstr "Ta wiadomość lub kanał nie jest tutaj dostępny."
+
+#: src/app/screens/shell/shell.cpp
+msgid "This Slack link needs an available workspace or conversation."
+msgstr "Ten link Slack wymaga dostępnego workspace’a lub rozmowy."
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/shell_dialogs.cpp
+msgid "Couldn't open the chat."
+msgstr "Nie udało się otworzyć czatu."
+
+#: src/app/screens/shell/shell.cpp
+msgid "This Slack file has no shareable link."
+msgstr "Ten plik Slack nie ma linku do udostępnienia."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "Nie udało się znaleźć wiadomości."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Keep looking"
+msgstr "Szukaj dalej"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Thread not found"
+msgstr "Nie znaleziono wątku"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The thread couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr "Nie udało się znaleźć wątku w poprzednich %1 wiadomościach. Szukać dalej wstecz? Może to potrwać."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Couldn't find the thread's message in this channel."
+msgstr "Nie udało się znaleźć wiadomości wątku w tym kanale."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Message not found"
+msgstr "Nie znaleziono wiadomości"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The message couldn't be found in the previous %1 messages. Keep looking back? It might take a while."
+msgstr "Nie znaleziono wiadomości wśród ostatnich %1 wiadomości. Szukać dalej wstecz? To może chwilę potrwać."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Featured"
+msgstr "Wyróżnione"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Bookmarked"
+msgstr "Zakładkowane"
+
+#: src/app/screens/shell/shell.cpp
+msgid "The workflow couldn't start: Slack didn't answer. Try again."
+msgstr "Nie udało się uruchomić przepływu: Slack nie odpowiada. Spróbuj ponownie."
+
+#: src/app/screens/shell/shell.cpp
+msgid "The workflow couldn't start (%1)."
+msgstr "Nie udało się uruchomić przepływu (%1)."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reset window size"
+msgstr "Resetuj rozmiar okna"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Quit"
+msgstr "Zakończ"
+
+#: src/app/screens/shell/shell.cpp
+msgid "A new version of msga is ready to install."
+msgstr "Nowa wersja msga jest gotowa do zainstalowania."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Open installer"
+msgstr "Otwórz instalator"
+
+#: src/app/screens/shell/shell.cpp
+msgid "A new version of msga has been downloaded. Restart to apply."
+msgstr "Pobrano nową wersję msga. Zrestartuj, aby zastosować."
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/shell_language.cpp
+msgid "Restart now"
+msgstr "Zrestartuj teraz"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Notification status: %1"
+msgstr "Status powiadomień: %1"
+
+#: src/app/screens/shell/shell.cpp
+msgid "View"
+msgstr "Widok"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Help"
+msgstr "Pomoc"
+
+#: src/app/screens/shell/shell.cpp
+msgid "msga website"
+msgstr "Strona msga"
+
+#: src/app/screens/shell/shell.cpp
+msgid "About %1"
+msgstr "Informacje o %1"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Hide %1"
+msgstr "Ukryj %1"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Hide others"
+msgstr "Ukryj inne"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Show all"
+msgstr "Pokaż wszystko"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Quit %1"
+msgstr "Zakończ %1"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Zoom"
+msgstr "Powiększenie"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Toggle full screen"
+msgstr "Przełącz pełny ekran"
+
+#: src/app/screens/shell/shell_agents.cpp
+msgid "That session is gone: Claude Code no longer has it."
+msgstr "Ta sesja zniknęła: Claude Code jej już nie ma."
+
+#: src/app/screens/shell/shell_agents.cpp
+msgid "Start session in a directory without permission checks…"
+msgstr "Rozpocznij sesję w katalogu bez sprawdzania uprawnień…"
+
+#: src/app/screens/shell/shell_agents.cpp
+msgid "Start session in a directory…"
+msgstr "Rozpocznij sesję w katalogu…"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Search channels and people…"
+msgstr "Szukaj kanałów i osób…"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "%1 wrote:"
+msgstr "%1 napisał:"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "%1 wrote in #%2:"
+msgstr "%1 napisał w #%2:"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Share Slack file"
+msgstr "Udostępnij plik Slack"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Forward this message"
+msgstr "Przekaż tę wiadomość"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Forward this file"
+msgstr "Przekaż ten plik"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Add a message, if you'd like."
+msgstr "Dodaj wiadomość, jeśli chcesz."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Forwarding %1"
+msgstr "Przekazywanie %1"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Forwarding %n files"
+msgid_plural "Forwarding %n files"
+msgstr[0] "Przekazywanie %n pliku"
+msgstr[1] "Przekazywanie %n plików"
+msgstr[2] "Przekazywanie %n plików"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Couldn't forward the file."
+msgstr "Nie udało się przekazać pliku."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Choose image…"
+msgstr "Wybierz obraz…"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "That file could not be read as an image."
+msgstr "Nie udało się odczytać tego pliku jako obrazu."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "The icon could not be saved."
+msgstr "Nie udało się zapisać ikony."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Only you see this icon. The picture is cropped to a square. You can also drop an image file onto this window."
+msgstr "Tę ikonę widzisz tylko Ty. Obraz jest przycinany do kwadratu. Możesz też upuścić plik obrazu na to okno."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Workspace icon"
+msgstr "Ikona workspace’a"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Choose workspace icon"
+msgstr "Wybierz ikonę workspace’a"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Choose tray icon"
+msgstr "Wybierz ikonę zasobnika"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Convert to monochrome"
+msgstr "Konwertuj na monochromatyczną"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "The picture is fitted into a square, and the unread dot is drawn over its corner. You can also drop an image file onto this window."
+msgstr "Obraz jest dopasowywany do kwadratu, a kropka nieprzeczytanych rysowana jest w jego rogu. Możesz też upuścić plik obrazu na to okno."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Rename session"
+msgstr "Zmień nazwę sesji"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Name conversation"
+msgstr "Nazwij rozmowę"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Only msga shows this name; Claude Code keeps its own. Leave it empty to use Claude Code's name again."
+msgstr "Tę nazwę pokazuje tylko msga; Claude Code zachowuje własną. Zostaw puste, aby znów użyć nazwy z Claude Code."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Only you see this name. Leave it empty to show the members' names again."
+msgstr "Tę nazwę widzisz tylko Ty. Zostaw puste, aby znów pokazywać nazwy członków."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Folder on %1"
+msgstr "Folder na %1"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "/home/you/project"
+msgstr "/home/ty/projekt"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Rename section"
+msgstr "Zmień nazwę sekcji"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Create a section"
+msgstr "Utwórz sekcję"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "e.g. Projects"
+msgstr "np. Projekty"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Only you see your sections."
+msgstr "Swoje sekcje widzisz tylko Ty."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Delete section"
+msgstr "Usuń sekcję"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "Delete \"%1\"? Its conversations go back to where they were listed before."
+msgstr "Usunąć „%1”? Jej rozmowy wrócą tam, gdzie były wcześniej."
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 is available"
+msgstr "Dostępny jest język: %1"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Your system language is %1, and MSGA is available in it. Download it and restart MSGA in %1?"
+msgstr "Językiem systemu jest %1, a MSGA jest dostępna w tym języku. Pobrać tłumaczenie i uruchomić ponownie MSGA w języku: %1?"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Download and restart"
+msgstr "Pobierz i uruchom ponownie"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 could not be downloaded. Check the connection and try again."
+msgstr "Nie udało się pobrać: %1. Sprawdź połączenie i spróbuj ponownie."
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Try again"
+msgstr "Spróbuj ponownie"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Restart MSGA?"
+msgstr "Uruchomić ponownie MSGA?"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "MSGA switches to %1 when it starts again."
+msgstr "Po ponownym uruchomieniu MSGA przełączy się na język: %1."
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "The session is gone."
+msgstr "Sesja zniknęła."
+
+#: src/app/screens/shell/shell_notify.cpp
+msgid "Someone"
+msgstr "Ktoś"
+
+#: src/app/screens/shell/shell_notify.cpp
+msgid "Started a huddle"
+msgstr "Rozpoczął huddle"
+
+#: src/app/screens/shell/shell_notify.cpp
+msgid "You asked to be reminded about a message."
+msgstr "Poprosiłeś o przypomnienie o wiadomości."
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Jump to a conversation"
+msgstr "Przejdź do rozmowy"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous channel or DM"
+msgstr "Poprzedni kanał lub DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next channel or DM"
+msgstr "Następny kanał lub DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous unread channel or DM"
+msgstr "Poprzedni nieprzeczytany kanał lub DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next unread channel or DM"
+msgstr "Następny nieprzeczytany kanał lub DM"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Close right panel"
+msgstr "Zamknij prawy panel"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 1st workspace"
+msgstr "Przełącz na 1. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 2nd workspace"
+msgstr "Przełącz na 2. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 3rd workspace"
+msgstr "Przełącz na 3. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 4th workspace"
+msgstr "Przełącz na 4. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 5th workspace"
+msgstr "Przełącz na 5. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 6th workspace"
+msgstr "Przełącz na 6. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 7th workspace"
+msgstr "Przełącz na 7. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 8th workspace"
+msgstr "Przełącz na 8. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Switch to 9th workspace"
+msgstr "Przełącz na 9. workspace"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "New line in message"
+msgstr "Nowy wiersz w wiadomości"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Edit last message"
+msgstr "Edytuj ostatnią wiadomość"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Insert link"
+msgstr "Wstaw link"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Emoji picker"
+msgstr "Wybór emoji"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Cancel / exit edit"
+msgstr "Anuluj / zakończ edycję"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Undo send"
+msgstr "Cofnij wysyłkę"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Bulleted list"
+msgstr "Lista punktowana"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Previous conversation"
+msgstr "Poprzednia rozmowa"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Next conversation"
+msgstr "Następna rozmowa"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Close dialog or window"
+msgstr "Zamknij dialog lub okno"
+
+#: src/app/screens/shell/shortcuts.cpp
+msgid "Remove idle session from msga"
+msgstr "Usuń nieaktywną sesję z msga"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Add channels"
+msgstr "Dodaj kanały"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Add sessions"
+msgstr "Dodaj sesje"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Open a direct message"
+msgstr "Otwórz wiadomość bezpośrednią"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Until %1"
+msgstr "Do %1"
+
+#: src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
+msgid "you"
+msgstr "Ty"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Draft"
+msgstr "Szkic"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Starred"
+msgstr "Oznaczone gwiazdką"
+
+#: src/app/screens/shell/sidebar.cpp src/app/screens/shell/teammate_page.cpp
+msgid "Sessions"
+msgstr "Sesje"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Direct messages"
+msgstr "Wiadomości bezpośrednie"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Agents & apps"
+msgstr "Agenci i aplikacje"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "VIP unreads"
+msgstr "Nieprzeczytane od VIP-ów"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Drafts"
+msgstr "Szkice"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "External connections"
+msgstr "Połączenia zewnętrzne"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "%1 more %2"
+msgstr "%1 więcej %2"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "channel"
+msgstr "kanał"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "channels"
+msgstr "kanały"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Team"
+msgstr "Zespół"
+
+#: src/app/screens/shell/sidebar.cpp
+msgid "Find a channel"
+msgstr "Znajdź kanał"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "%n background task running"
+msgid_plural "%n background tasks running"
+msgstr[0] "%n zadanie w tle działa"
+msgstr[1] "%n zadania w tle działają"
+msgstr[2] "%n zadań w tle działa"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Zen mode is on: tool calls are hidden. Click to show everything."
+msgstr "Tryb zen włączony: wywołania narzędzi są ukryte. Kliknij, aby pokazać wszystko."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Zen mode is off. Click to hide tool calls for easier reading."
+msgstr "Tryb zen wyłączony. Kliknij, aby ukryć wywołania narzędzi dla łatwiejszego czytania."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Profile & status"
+msgstr "Profil i status"
+
+#: src/app/screens/shell/sidebar_footer.cpp src/app/screens/shell/status_dialog.cpp
+msgid "Profile"
+msgstr "Profil"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Hidden — you appear away to everyone. Click to use automatic presence."
+msgstr "Ukryty — dla wszystkich wyglądasz na nieobecnego. Kliknij, aby użyć automatycznej obecności."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Away — you haven't used MSGA for a while. Any click or keystroke makes you active again (Settings → System → Presence)."
+msgstr "Nieobecny — dawno nie używałeś MSGA. Każde kliknięcie lub naciśnięcie klawisza znów Cię aktywuje (Ustawienia → System → Obecność)."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Visible — connecting so you appear active without the official Slack app…"
+msgstr "Widoczny — łączenie, abyś wyglądał na aktywnego bez oficjalnej aplikacji Slack…"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Visible — but you appear away while no official Slack app is connected. MSGA can't hold your presence on this workspace."
+msgstr "Widoczny — ale wyglądasz na nieobecnego, gdy nie połączono oficjalnej aplikacji Slack. MSGA nie może utrzymać Twojej obecności w tym workspace."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Visible — but you appear away while no official Slack app is connected. MSGA can keep you active: Settings → System → Presence."
+msgstr "Widoczny — ale wyglądasz na nieobecnego, gdy nie połączono oficjalnej aplikacji Slack. MSGA może utrzymać Twoją aktywność: Ustawienia → System → Obecność."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Visible — MSGA keeps you active. Click to appear hidden."
+msgstr "Widoczny — MSGA utrzymuje Twoją aktywność. Kliknij, aby wyglądać na ukrytego."
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Visible — using automatic presence. Click to appear hidden."
+msgstr "Widoczny — z automatyczną obecnością. Kliknij, aby wyglądać na ukrytego."
+
+#: src/app/screens/shell/sidebar_footer.cpp src/app/slack/slack_actions.cpp
+msgid "Could not change presence: %1"
+msgstr "Nie udało się zmienić obecności: %1"
+
+#: src/app/screens/shell/sidebar_footer.cpp src/app/screens/shell/status_dialog.cpp src/app/slack/slack_actions.cpp
+msgid " — sign in to this workspace again to grant the new permission"
+msgstr " — zaloguj się ponownie do tego workspace’a, aby udzielić nowego uprawnienia"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Manage profile"
+msgstr "Zarządzaj profilem"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Manage status"
+msgstr "Zarządzaj statusem"
+
+#: src/app/screens/shell/sidebar_footer.cpp
+msgid "Show workspaces"
+msgstr "Pokaż workspace’y"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "The Slack desktop app wasn't found on this computer."
+msgstr "Nie znaleziono aplikacji Slack na tym komputerze."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't read Slack's data — try quitting the Slack app first."
+msgstr "Nie udało się odczytać danych Slacka — spróbuj najpierw zamknąć aplikację Slack."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't read Slack's saved session automatically."
+msgstr "Nie udało się automatycznie odczytać zapisanej sesji Slacka."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Automatic import isn't available in this build."
+msgstr "Automatyczny import nie jest dostępny w tej wersji."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Automatic import didn't work."
+msgstr "Automatyczny import nie zadziałał."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "No supported browser was found — browser sign-in needs Chrome, Chromium, Brave, Edge or Vivaldi."
+msgstr "Nie znaleziono obsługiwanej przeglądarki — logowanie przez przeglądarkę wymaga Chrome, Chromium, Brave, Edge lub Vivaldi."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't start your browser."
+msgstr "Nie udało się uruchomić przeglądarki."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't read the session back from the browser window."
+msgstr "Nie udało się odczytać sesji z okna przeglądarki."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Browser sign-in was cancelled."
+msgstr "Logowanie przez przeglądarkę zostało anulowane."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Browser sign-in timed out."
+msgstr "Logowanie przez przeglądarkę przekroczyło limit czasu."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Browser sign-in didn't work."
+msgstr "Logowanie przez przeglądarkę nie zadziałało."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Add Slack workspace with a session token"
+msgstr "Dodaj workspace Slack z tokenem sesji"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Log in to Slack in a browser window and msga uses that session instead of app keys — so it runs on your account's own rate limits and avoids the shared-key timeouts. New messages arrive by polling (there's no live push this way)."
+msgstr "Zaloguj się do Slacka w oknie przeglądarki, a msga użyje tej sesji zamiast kluczy aplikacji — dzięki temu działa na limitach Twojego konta i unika timeoutów współdzielonego klucza. Nowe wiadomości przychodzą przez polling (bez powiadomień push na żywo)."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Sign in with your existing Slack session instead of app keys — it uses your account's own rate limits, so it avoids the shared-key timeouts. New messages arrive by polling (there's no live push this way)."
+msgstr "Zaloguj się istniejącą sesją Slack zamiast kluczy aplikacji — używa limitów Twojego konta, więc unika timeoutów współdzielonego klucza. Nowe wiadomości przychodzą przez polling (bez powiadomień push na żywo)."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Sign in with %1"
+msgstr "Zaloguj przez %1"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Import from local Slack"
+msgstr "Importuj z lokalnego Slacka"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Paste a session cookie instead"
+msgstr "Wklej zamiast tego ciasteczko sesji"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid ""
+"1. Sign in to the workspace in your browser.\n"
+"2. Open developer tools (F12) → Application → Cookies → https://app.slack.com, and copy the value of the cookie named “d” (it starts with xoxd-) into Cookie. Browsers hide this cookie from scripts, so it has to be copied by hand.\n"
+"3. Enter your workspace address."
+msgstr ""
+"1. Zaloguj się do workspace’a w przeglądarce.\n"
+"2. Otwórz narzędzia deweloperskie (F12) → Aplikacja → Ciasteczka → https://app.slack.com i skopiuj wartość ciasteczka „d” (zaczyna się od xoxd-) do pola Ciasteczko. Przeglądarki ukrywają je przed skryptami, więc trzeba skopiować je ręcznie.\n"
+"3. Podaj adres swojego workspace’a."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Cookie"
+msgstr "Ciasteczko"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Workspace"
+msgstr "Workspace"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Use app keys (OAuth) instead"
+msgstr "Użyj zamiast tego kluczy aplikacji (OAuth)"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Opening a browser window…"
+msgstr "Otwieranie okna przeglądarki…"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Signed in — enter your workspace address."
+msgstr "Zalogowano — podaj adres swojego workspace’a."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Importing from local Slack…"
+msgstr "Importowanie z lokalnego Slacka…"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Found your Slack session — enter your workspace address."
+msgstr "Znaleziono sesję Slack — podaj adres swojego workspace’a."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Paste the “d” cookie value."
+msgstr "Wklej wartość ciasteczka „d”."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter your workspace address (e.g. myteam.slack.com)."
+msgstr "Podaj adres swojego workspace’a (np. mojzespol.slack.com)."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Verifying your session…"
+msgstr "Weryfikowanie sesji…"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't verify that session. Check the cookie and workspace address and try again."
+msgstr "Nie udało się zweryfikować tej sesji. Sprawdź ciasteczko i adres workspace’a i spróbuj ponownie."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "That session was rejected — the cookie may have expired. Sign in to Slack again and copy a fresh cookie."
+msgstr "Ta sesja została odrzucona — ciasteczko mogło wygasnąć. Zaloguj się ponownie do Slacka i skopiuj świeże ciasteczko."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "That workspace loaded but Slack didn't hand out a session token — the cookie has probably expired, or it belongs to an account without access to that workspace. Sign in to Slack again and copy a fresh cookie."
+msgstr "Ten workspace się załadował, ale Slack nie wydał tokena sesji — ciasteczko prawdopodobnie wygasło albo należy do konta bez dostępu do tego workspace’a. Zaloguj się ponownie do Slacka i skopiuj świeże ciasteczko."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Add Mattermost server"
+msgstr "Dodaj serwer Mattermost"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Sign in with your Mattermost account. Every team you're in is added as a workspace."
+msgstr "Zaloguj się kontem Mattermost. Każdy zespół, do którego należysz, zostanie dodany jako workspace."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Server"
+msgstr "Serwer"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Email or username"
+msgstr "E-mail lub nazwa użytkownika"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Login"
+msgstr "Login"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Password"
+msgstr "Hasło"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "MFA code"
+msgstr "Kod MFA"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Token"
+msgstr "Token"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Use an access token instead"
+msgstr "Użyj zamiast tego tokena dostępu"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter your server's address (e.g. chat.example.com)."
+msgstr "Podaj adres serwera (np. czat.przyklad.pl)."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Paste a personal access token."
+msgstr "Wklej osobisty token dostępu."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter your login and password."
+msgstr "Podaj login i hasło."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Signing in…"
+msgstr "Logowanie…"
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Enter the code from your authenticator app."
+msgstr "Podaj kod z aplikacji uwierzytelniającej."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "No Mattermost server answered at that address."
+msgstr "Żaden serwer Mattermost nie odpowiedział pod tym adresem."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "That login or password was rejected."
+msgstr "Ten login lub hasło zostało odrzucone."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "That token was rejected."
+msgstr "Ten token został odrzucony."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "This account isn't in any team on that server."
+msgstr "To konto nie należy do żadnego zespołu na tym serwerze."
+
+#: src/app/screens/shell/signin_dialogs.cpp
+msgid "Couldn't sign in: %1"
+msgstr "Nie udało się zalogować: %1"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Don't clear"
+msgstr "Nie czyść"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "30 minutes"
+msgstr "30 minut"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "1 hour"
+msgstr "1 godzina"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "4 hours"
+msgstr "4 godziny"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "This week"
+msgstr "W tym tygodniu"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "In a meeting"
+msgstr "Na spotkaniu"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Commuting"
+msgstr "W drodze"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Out sick"
+msgstr "Na zwolnieniu lekarskim"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Vacationing"
+msgstr "Na urlopie"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Working remotely"
+msgstr "Praca zdalna"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Set a status"
+msgstr "Ustaw status"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "What's your status?"
+msgstr "Jaki jest Twój status?"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Clear after"
+msgstr "Wyczyść po"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Suggestions"
+msgstr "Sugestie"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "For %1"
+msgstr "Dla %1"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Clear status"
+msgstr "Wyczyść status"
+
+#: src/app/screens/shell/status_dialog.cpp src/app/slack/slack_actions.cpp
+msgid "Could not set status: %1"
+msgstr "Nie udało się ustawić statusu: %1"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Change photo"
+msgstr "Zmień zdjęcie"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Your display name"
+msgstr "Twoja nazwa wyświetlana"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "name@example.com"
+msgstr "nazwa@przyklad.pl"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Phone"
+msgstr "Telefon"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Save changes"
+msgstr "Zapisz zmiany"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Choose a profile photo"
+msgstr "Wybierz zdjęcie profilowe"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Uploading photo…"
+msgstr "Wysyłanie zdjęcia…"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Could not upload photo: %1"
+msgstr "Nie udało się wysłać zdjęcia: %1"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Photo updated."
+msgstr "Zdjęcie zaktualizowane."
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Saving…"
+msgstr "Zapisywanie…"
+
+#: src/app/screens/shell/status_dialog.cpp
+msgid "Could not save: %1"
+msgstr "Nie udało się zapisać: %1"
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "No sessions yet. Write below to start one."
+msgstr "Brak sesji. Napisz poniżej, aby rozpocząć."
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "Change folder"
+msgstr "Zmień folder"
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "%n new"
+msgid_plural "%n new"
+msgstr[0] "%n nowa"
+msgstr[1] "%n nowe"
+msgstr[2] "%n nowych"
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "Start new session in %1"
+msgstr "Rozpocznij nową sesję w %1"
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "%n session"
+msgid_plural "%n sessions"
+msgstr[0] "%n sesja"
+msgstr[1] "%n sesje"
+msgstr[2] "%n sesji"
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "Browse…"
+msgstr "Przeglądaj…"
+
+#: src/app/screens/shell/teammate_page.cpp
+msgid "Folder for new sessions with the %1"
+msgstr "Folder dla nowych sesji z %1"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "%1 files"
+msgstr "%1 plików"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "%1 and %2 others"
+msgstr "%1 i %2 innych"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "%1 and you"
+msgstr "%1 i Ty"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "New"
+msgstr "Nowe"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Show 1 more reply"
+msgstr "Pokaż jeszcze 1 odpowiedź"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Show %1 more replies"
+msgstr "Pokaż jeszcze %1 odpowiedzi"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Mark all as read"
+msgstr "Oznacz wszystko jako przeczytane"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Show more threads"
+msgstr "Pokaż więcej wątków"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Threads you're following will appear here."
+msgstr "Obserwowane wątki pojawią się tutaj."
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Couldn't mark threads as read. Try again later."
+msgstr "Nie udało się oznaczyć wątków jako przeczytanych. Spróbuj ponownie później."
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Loading threads…"
+msgstr "Ładowanie wątków…"
+
+#: src/app/screens/shell/threads_page.cpp
+msgid "Couldn't load threads. Try again later."
+msgstr "Nie udało się załadować wątków. Spróbuj ponownie później."
+
+#: src/app/screens/shell/typing_indicator.cpp
+msgid "%1m %2s"
+msgstr "%1m %2s"
+
+#: src/app/screens/shell/typing_indicator.cpp
+msgid "<b>You</b> are typing on another device…"
+msgstr "<b>Ty</b> piszesz na innym urządzeniu…"
+
+#: src/app/screens/shell/typing_indicator.cpp
+msgid "%1 is thinking (%2)…"
+msgstr "%1 myśli (%2)…"
+
+#: src/app/screens/shell/typing_indicator.cpp
+msgid "%1 are thinking…"
+msgstr "%1 myślą…"
+
+#: src/app/screens/shell/voice_strip.cpp
+msgid "Cancel voice input (Esc)"
+msgstr "Anuluj wejście głosowe (Esc)"
+
+#: src/app/screens/shell/voice_strip.cpp
+msgid "Dismiss"
+msgstr "Odrzuć"
+
+#: src/app/screens/shell/voice_strip.cpp
+msgid "Esc to cancel"
+msgstr "Esc — anuluj"
+
+#: src/app/screens/shell/voice_strip.cpp
+msgid "Transcribing…"
+msgstr "Transkrybowanie…"
+
+#: src/app/screens/shell/voice_strip.cpp
+msgid "Cleaning up…"
+msgstr "Porządkowanie…"
+
+#: src/app/screens/shell/windows_model.cpp
+msgid "Window %1"
+msgstr "Okno %1"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Please fill in this field."
+msgstr "Wypełnij to pole."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Please enter a number."
+msgstr "Podaj liczbę."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Please enter a whole number."
+msgstr "Podaj liczbę całkowitą."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Please enter at least %1 characters."
+msgstr "Podaj co najmniej %1 znaków."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Choose people"
+msgstr "Wybierz osoby"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Choose someone"
+msgstr "Wybierz osobę"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Choose channels"
+msgstr "Wybierz kanały"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Choose a channel"
+msgstr "Wybierz kanał"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "This form has a field msga can't fill in. Start the workflow in Slack to finish it there."
+msgstr "Ten formularz ma pole, którego msga nie może wypełnić. Rozpocznij przepływ w Slacku, aby dokończyć go tam."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "(optional)"
+msgstr "(opcjonalnie)"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Open in Slack"
+msgstr "Otwórz w Slacku"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Submit"
+msgstr "Wyślij"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Are you sure you want to leave?"
+msgstr "Czy na pewno chcesz wyjść?"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
+msgstr "Wygląda na to, że nadal nad tym pracujesz. Jeśli teraz wyjdziesz, możesz stracić wprowadzone dane."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "Wyjdź"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Choose an option"
+msgstr "Wybierz opcję"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Give a value"
+msgstr "Podaj wartość"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "This field can only be filled in in Slack."
+msgstr "To pole można wypełnić tylko w Slacku."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Switch back to the workspace this form came from to send it."
+msgstr "Przełącz z powrotem na workspace, z którego pochodzi ten formularz, aby go wysłać."
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "The form couldn't be sent (%1)."
+msgstr "Nie udało się wysłać formularza (%1)."
+
+#: src/app/slack/browser_login.cpp
+msgid "Opening %1…"
+msgstr "Otwieranie %1…"
+
+#: src/app/slack/browser_login.cpp
+msgid "Sign in to Slack in the browser window — msga picks it up automatically."
+msgstr "Zaloguj się do Slacka w oknie przeglądarki — msga wykryje to automatycznie."
+
+#: src/app/slack/browser_login.cpp
+msgid "Signed in — finishing up in msga. You can close this."
+msgstr "Zalogowano — kończenie w msga. Możesz to zamknąć."
+
+#: src/app/slack/browser_login.cpp
+msgid "Signed in — looking up your workspaces…"
+msgstr "Zalogowano — wyszukiwanie workspace’ów…"
+
+#: src/app/slack/oauth.cpp
+msgid ""
+"No Slack app keys are set up yet.\n"
+"\n"
+"Open Settings → System, choose “Slack app keys”, and paste your client ID, client secret and app token. Building msga yourself? Put them in credentials.cmake instead and rebuild."
+msgstr ""
+"Nie skonfigurowano jeszcze kluczy aplikacji Slack.\n"
+"\n"
+"Otwórz Ustawienia → System, wybierz „Klucze aplikacji Slack” i wklej ID klienta, sekret klienta i token aplikacji. Budujesz msga samodzielnie? Umieść je zamiast tego w credentials.cmake i przebuduj."
+
+#: src/app/slack/slack_actions.cpp
+msgid "You can't reply to this message."
+msgstr "Nie możesz odpowiedzieć na tę wiadomość."
+
+#: src/app/slack/slack_actions.cpp
+msgid "You're not a member of this channel."
+msgstr "Nie jesteś członkiem tego kanału."
+
+#: src/app/slack/slack_actions.cpp
+msgid "This conversation is archived."
+msgstr "Ta rozmowa jest zarchiwizowana."
+
+#: src/app/slack/slack_actions.cpp
+msgid "The message is too long."
+msgstr "Wiadomość jest zbyt długa."
+
+#: src/app/slack/slack_actions.cpp
+msgid "This conversation no longer exists."
+msgstr "Ta rozmowa już nie istnieje."
+
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to post here."
+msgstr "Nie masz uprawnień do publikowania tutaj."
+
+#: src/app/slack/slack_actions.cpp
+msgid "That time has already passed."
+msgstr "Ten czas już minął."
+
+#: src/app/slack/slack_actions.cpp
+msgid "Messages can be scheduled up to 120 days ahead."
+msgstr "Wiadomości można zaplanować do 120 dni w przód."
+
+#: src/app/slack/slack_actions.cpp
+msgid "Slack has an unsent draft in this conversation. Send or clear it first."
+msgstr "Slack ma niewysłany szkic w tej rozmowie. Najpierw go wyślij lub wyczyść."
+
+#: src/app/slack/slack_actions.cpp
+msgid "timed out"
+msgstr "przekroczono limit czasu"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't reach Slack"
+msgstr "nie udało się połączyć ze Slackiem"
+
+#: src/app/slack/slack_actions.cpp
+msgid "the file is too large"
+msgstr "plik jest za duży"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't read it"
+msgstr "nie udało się go odczytać"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Some files weren't sent: %1"
+msgstr "Niektóre pliki nie zostały wysłane: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't set the reminder: %1"
+msgstr "Nie udało się ustawić przypomnienia: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't save the message: %1"
+msgstr "Nie udało się zapisać wiadomości: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't remove the reminder: %1"
+msgstr "Nie udało się usunąć przypomnienia: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't remove the saved message: %1"
+msgstr "Nie udało się usunąć zapisanej wiadomości: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't schedule message: %1"
+msgstr "Nie udało się zaplanować wiadomości: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't cancel the scheduled message: %1"
+msgstr "Nie udało się anulować zaplanowanej wiadomości: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Could not update profile: %1"
+msgstr "Nie udało się zaktualizować profilu: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Could not update avatar: %1"
+msgstr "Nie udało się zaktualizować awatara: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Slack doesn't let apps add emoji. Sign in to this workspace with your browser to add one here."
+msgstr "Slack nie pozwala aplikacjom dodawać emoji. Zaloguj się do tego workspace’a przez przeglądarkę, aby tu dodać emoji."
+
+#: src/app/slack/slack_actions.cpp
+msgid "Appends ¯\\_(ツ)_/¯ to your message"
+msgstr "Dopina ¯\\_(ツ)_/¯ do Twojej wiadomości"
+
+#: src/app/slack/slack_actions.cpp
+msgid "[message]"
+msgstr "[wiadomość]"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Mute or unmute a channel"
+msgstr "Wycisz lub wyłącz wyciszenie kanału"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Set yourself to active"
+msgstr "Ustaw się jako aktywny"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Toggle your away status"
+msgstr "Przełącz status nieobecności"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Pause or resume notifications"
+msgstr "Wstrzymaj lub wznów powiadomienia"
+
+#: src/app/slack/slack_actions.cpp
+msgid "[duration, e.g. 30m or 2h] or off"
+msgstr "[czas trwania, np. 30m lub 2h] lub off"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Set or clear your status"
+msgstr "Ustaw lub wyczyść status"
+
+#: src/app/slack/slack_actions.cpp
+msgid "[:emoji:] [text] or clear"
+msgstr "[:emoji:] [tekst] lub wyczyść"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Send a direct message"
+msgstr "Wyślij wiadomość bezpośrednią"
+
+#: src/app/slack/slack_actions.cpp
+msgid "@user [message]"
+msgstr "@użytkownik [wiadomość]"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Leave a channel or conversation"
+msgstr "Opuść kanał lub rozmowę"
+
+#: src/app/slack/slack_actions.cpp
+msgid "No such user: %1"
+msgstr "Nie ma takiego użytkownika: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Usage: /dnd [duration, e.g. 30m or 2h] — or /dnd off to resume"
+msgstr "Użycie: /dnd [czas trwania, np. 30m lub 2h] — lub /dnd off, aby wznowić"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Could not update notifications: %1"
+msgstr "Nie udało się zaktualizować powiadomień: %1"
+
+#: src/app/slack/slack_backend.cpp
+msgid "Slack is rate-limiting requests (%1) — retrying in %n second."
+msgid_plural "Slack is rate-limiting requests (%1) — retrying in %n seconds."
+msgstr[0] "Slack ogranicza zapytania (%1) — ponawianie za %n sekundę."
+msgstr[1] "Slack ogranicza zapytania (%1) — ponawianie za %n sekundy."
+msgstr[2] "Slack ogranicza zapytania (%1) — ponawianie za %n sekund."
+
+#: src/app/slack/slack_backend.cpp
+msgid "Couldn't change the sidebar sections: %1"
+msgstr "Nie udało się zmienić sekcji paska bocznego: %1"
+
+#: src/app/slack/slack_json.cpp
+msgid "(A %1 block msga can't show yet)"
+msgstr "(Blok %1, którego msga jeszcze nie potrafi pokazać)"
+
+#: src/app/slack/slack_workflows.cpp
+msgid "Command /%1 failed: %2"
+msgstr "Polecenie /%1 nieudane: %2"
+
+#: src/app/update/updater.cpp
+msgid "Cannot write update to %1"
+msgstr "Nie można zapisać aktualizacji do %1"
+
+#: src/app/update/updater.cpp
+msgid "Could not replace binary: %1"
+msgstr "Nie udało się zastąpić binarki: %1"
+
+#: src/app/update/updater.cpp
+msgid "Could not move current binary — check file permissions on %1"
+msgstr "Nie udało się przenieść bieżącej binarki — sprawdź uprawnienia pliku %1"
+
+#: src/app/update/updater.cpp
+msgid "Could not place new binary at %1"
+msgstr "Nie udało się umieścić nowej binarki w %1"
+
+#: src/app/update/updater.cpp
+msgid "Automatic updates are not supported on this platform."
+msgstr "Automatyczne aktualizacje nie są obsługiwane na tej platformie."
+
+#: src/app/update/updater.cpp
+msgid "Could not parse version manifest."
+msgstr "Nie udało się przeanalizować manifestu wersji."
+
+#: src/app/update/updater.cpp
+msgid "Download failed: %1"
+msgstr "Pobieranie nieudane: %1"
+
+#: src/app/update/updater.cpp
+msgid "Downloaded update is corrupt (checksum mismatch)."
+msgstr "Pobrana aktualizacja jest uszkodzona (niezgodność sumy kontrolnej)."
+
+#~ msgid "%1 joined."
+#~ msgstr "%1 dołączył."

@@ -34,20 +34,22 @@ struct SettingsDialog::Parts {
     ui::View                    *themeRows = nullptr, *customSection = nullptr;
     std::vector<ui::Clickable *> cards;
     std::vector<ui::Clickable *> quickSlots; // One-click reactions: Custom's three
+    std::vector<std::string>     quickNames; // …and the emoji they show
     ui::TextField               *importField = nullptr;
     ui::Label                   *contrast = nullptr, *customStatus = nullptr;
     ui::CheckBox                *inverted = nullptr, *gradient = nullptr;
     ui::Label                   *daysLabel = nullptr, *daysDesc = nullptr;
-    ui::SpinBox                 *days          = nullptr;
-    ui::RadioGroup              *fontSizes     = nullptr;
-    ui::SpinBox                 *fontPct       = nullptr;
-    ui::View                    *fontCustom    = nullptr;
-    ui::CheckBox                *trayCheck     = nullptr;
-    ui::Button                  *trayChange    = nullptr;
-    ui::View                    *spellGrid     = nullptr;
-    ui::Label                   *spellHint     = nullptr;
-    ui::TextField               *smileys       = nullptr;
-    bool                         spellFilled   = false; // the grid was filled once
+    ui::SpinBox                 *days        = nullptr;
+    ui::RadioGroup              *fontSizes   = nullptr;
+    ui::SpinBox                 *fontPct     = nullptr;
+    ui::View                    *fontCustom  = nullptr;
+    ui::CheckBox                *trayCheck   = nullptr;
+    ui::Button                  *trayChange  = nullptr;
+    ui::View                    *spellGrid   = nullptr;
+    ui::Label                   *spellHint   = nullptr;
+    ui::TextField               *smileys     = nullptr;
+    bool                         spellFilled = false; // the grid was filled once
+    std::vector<std::string>     spellPicked;         // its ticked languages
     // Notifications
     ui::RadioGroup              *notifyLevel   = nullptr;
     ui::CheckBox                *notifyHuddles = nullptr, *notifySound = nullptr;

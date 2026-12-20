@@ -48,6 +48,8 @@ it. Nothing here ever reaches the real Slack.
                             as method "boot"
     GET  /update/<v>/<sha>.manifest  the updater's manifest: {"version": v,
                             "sha256": sha} (sha "-" = none)
+    GET  /i18n/<code>.bin   a translation table: the tree's src/app/i18n/<code>.bin
+                            (a 404 when there is none)
 
 WebSockets (Socket Mode and the RTM presence link):
 
@@ -72,6 +74,7 @@ WebSockets (Socket Mode and the RTM presence link):
 import base64
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
@@ -362,6 +365,19 @@ class Handler(BaseHTTPRequestHandler):
             version, sha = self.path[len('/update/'):].rsplit('.', 1)[0].split('/', 1)
             self.send_json({'version': int(version), 'updatedAt': '2026-10-01T00:00:00Z',
                             'sha256': '' if sha == '-' else sha})
+        elif self.path.startswith('/i18n/'):
+            name = self.path[len('/i18n/'):]
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
+                                'src', 'app', 'i18n', name)
+            if not re.fullmatch(r'[a-z]{2,3}(_[A-Z]{2})?\.bin', name) or not os.path.isfile(path):
+                self.send_json({'ok': False, 'error': 'not_found'}, 404)
+                return
+            body = open(path, 'rb').read()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path.startswith('/files-pri/'):
             with lock:
                 state['log'].append({'method': 'download', 'form': {'path': self.path},
