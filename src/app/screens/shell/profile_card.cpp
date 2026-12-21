@@ -74,11 +74,17 @@ ProfileCard::ProfileCard(
     setCard(false);  // painted here
     setModal(false); // a hover card: no focus grab, no outside-press close
     setPaintOutset(uint8_t(kShadow + 4));
-    _avatar  = avatars.get(ctx.store().user(user).avatar, 144);
-    _message = true; // hidden only for deactivated accounts
+    _avatar   = avatars.get(ctx.store().user(user).avatar, 144);
+    _message  = true; // hidden only for deactivated accounts
+    // Presence (and the rest) as it comes: ProfileCards asked for it fresh.
+    _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
+        if (ch.kind == model::ChangeKind::Users)
+            update();
+    });
 }
 
 ProfileCard::~ProfileCard() {
+    _ctx.store.unobserve(_observer);
     if (_copiedTimer)
         app()->cancelTimer(_copiedTimer);
 }
@@ -393,6 +399,10 @@ void ProfileCards::show(model::UserRef u, RectF anchor) {
         return;
     hideNow();
     cancelHide();
+    // Someone else's dot may be as old as the connect: theirs now (only a
+    // DM's peer is otherwise asked for when it opens).
+    if (u != _ctx.store().me)
+        _ctx.backend().requestPresence(u);
     auto p = std::make_unique<ProfileCard>(_ctx, _avatars, *this, u);
     if (anchor.w > 0 || anchor.h > 0) {
         p->placeBeside(anchor);

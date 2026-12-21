@@ -5167,6 +5167,19 @@ TEST("collapse: a signed-out workspace's go; signed in again it starts afresh") 
     CHECK(collapsedPrefs(w.settings).empty());
 }
 
+TEST("profile card: someone's presence is asked for as it opens; mine isn't") {
+    TwoWorkspaces w;
+    const UserRef mira = w.a.findUser("U0MIRA");
+    w.fa.presenceAsked.clear();
+    w.sh->profiles().hover(mira, {400, 400, 36, 36}, shell::ProfileCards::Click);
+    REQUIRE(w.sh->profiles().card() != nullptr);
+    REQUIRE(w.fa.presenceAsked.size() == 1);
+    CHECK(w.fa.presenceAsked[0] == mira);
+    w.sh->profiles().hover(w.a.me, {400, 400, 36, 36}, shell::ProfileCards::Click);
+    REQUIRE(w.sh->profiles().card() != nullptr);
+    CHECK(w.fa.presenceAsked.size() == 1);
+}
+
 TEST("header: names, presence, DND and my phantom state follow the Store") {
     TwoWorkspaces w;
     Store        &st   = w.a;

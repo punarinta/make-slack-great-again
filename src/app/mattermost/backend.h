@@ -55,6 +55,8 @@ public:
     // A WebSocket frame, as if the server sent it (tests: the fake server has
     // no socket).
     void         socketFrameForTest(std::string text);
+    // One round of the regular status refresh now (tests: not a minute on).
+    void         pollStatusesForTest();
 
     // Collapsed threads: the sidebar's Threads page and entry, read marks
     // and following, all kept by the server per team.

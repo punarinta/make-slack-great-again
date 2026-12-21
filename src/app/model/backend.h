@@ -419,7 +419,7 @@ public:
         bool phantomAway() const { return loaded && !active && !online && !manualAway; }
     };
     virtual SelfPresence selfPresence() const { return {}; }
-    // Someone's presence asked for now (the DM just
+    // Someone's presence asked for now (a DM or their profile card just
     // opened), not on the poll's next round; the Store follows.
     virtual void         requestPresence(UserRef u) { (void)u; }
     // away = true forces "away" (the footer's toggle); false = automatic.

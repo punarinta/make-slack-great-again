@@ -1,4 +1,5 @@
 #include "app/mattermost/backend.h"
+#include "app/mattermost/status_poll.h"
 
 #include "app/cache/workspace_cache.h"
 #include "app/claude/render.h"
@@ -85,6 +86,7 @@ void chipPostLink(std::string &text, std::string_view id, const std::string &chi
 
 constexpr int     kPollMs               = 30000;  // the socket down: counts and the open chat
 constexpr int     kPollHiddenMs         = 120000; // the same while the window is hidden
+constexpr int     kStatusPollMs         = 60000; // others' statuses (the web app's STATUS_INTERVAL)
 // History no view shows is cut back (Store::trimIdleHistory) this often;
 // threads go once quiet this long.
 constexpr int     kTrimMs               = 10 * 60'000;
@@ -408,7 +410,8 @@ struct Backend::Impl {
         *alive = false;
         for (net::RequestId id : inflight)
             client.cancel(id);
-        for (plat::TimerId t : {wsTimer, pollTimer, readTimer, trimTimer, listsTimer, threadsTimer})
+        for (plat::TimerId t :
+             {wsTimer, pollTimer, readTimer, trimTimer, listsTimer, threadsTimer, statusTimer})
             if (t)
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
@@ -1131,6 +1134,7 @@ struct Backend::Impl {
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         crtMode                = own(boot.config.root()["CollapsedThreads"]);
         customEmoji            = boot.config.root()["EnableCustomEmoji"].str() == "true";
+        statusesOn             = boot.config.root()["EnableUserStatuses"].str() != "false";
         // The team's picture, when it has one: its update time in the URL, so
         // a new picture is a new download (Accounts caches it by URL). A
         // removed one (0) drops the cached copy shown before connecting.
@@ -1146,6 +1150,8 @@ struct Backend::Impl {
         addChannels(boot.channels.root(), boot.members.root(), false);
         dropUnlisted(boot.channels.root());
         connected = true;
+        statusAt  = base::nowMicros(); // its statuses come now or once the users page in
+        armStatusPoll();
         if (done)
             done(true, {});
         // Lists under a day old (the cache's) stand in: only the people
@@ -1266,23 +1272,55 @@ struct Backend::Impl {
             });
     }
 
+    // Everyone's status (a connect: never cached).
     void loadStatuses() {
-        json::Writer w;
-        w.beginArray();
+        std::vector<UserRef> all;
         for (UserRef u = 0; u < store.userCount(); ++u)
             if (!store.user(u).id.empty())
-                w.value(store.user(u).id);
-        w.endArray();
-        api("POST",
-            "/users/status/ids",
-            w.take(),
-            [this](const json::Document &doc, const std::string &err) {
-                if (!err.empty())
-                    return;
-                for (json::Value s : doc.root())
-                    setStatus(s["user_id"].str(), s["status"].str(), false);
-                store.usersChanged();
-            });
+                all.push_back(u);
+        fetchStatuses(all, all.size()); // the server takes any number: one round trip
+    }
+    // Statuses of `users`, `batch` to a request; one Users emit for a reply
+    // that changed any.
+    void fetchStatuses(const std::vector<UserRef> &users, size_t batch = kStatusBatch) {
+        for (size_t i = 0; i < users.size(); i += batch) {
+            json::Writer w;
+            w.beginArray();
+            for (size_t j = i, n = std::min(users.size(), i + batch); j < n; ++j)
+                w.value(store.user(users[j]).id);
+            w.endArray();
+            api("POST",
+                "/users/status/ids",
+                w.take(),
+                [this](const json::Document &doc, const std::string &err) {
+                    if (!err.empty())
+                        return;
+                    bool changed = false;
+                    for (json::Value s : doc.root())
+                        changed |= setStatus(s["user_id"].str(), s["status"].str(), false);
+                    if (changed)
+                        store.usersChanged();
+                });
+        }
+    }
+
+    // Others' status changes never come on the socket (status_change goes
+    // to that user's own connections): a poll keeps the ones on screen
+    // fresh, every minute while the window shows (statusPollUsers).
+    bool          statusesOn  = true; // the server's EnableUserStatuses
+    plat::TimerId statusTimer = 0;
+    int64_t       statusAt    = 0; // µs: the last fetch
+    void          pollStatuses() {
+        if (!connected || authLost || !statusesOn)
+            return;
+        statusAt = base::nowMicros();
+        fetchStatuses(statusPollUsers(store, active, kStatusRecentPosts));
+    }
+    void armStatusPoll() {
+        if (statusTimer)
+            app.cancelTimer(statusTimer), statusTimer = 0;
+        if (b._visible && connected && statusesOn)
+            statusTimer = app.addTimer(kStatusPollMs, true, [this] { pollStatuses(); });
     }
 
     // My own status (selfPresence): "online", "away", "offline" or "dnd",
@@ -1306,20 +1344,29 @@ struct Backend::Impl {
             });
     }
 
-    void setStatus(std::string_view userId, std::string_view status, bool notify) {
+    // Whether the user's dot or my own status changed; `notify`: emit Users
+    // for the dot then.
+    bool setStatus(std::string_view userId, std::string_view status, bool notify) {
+        bool mine = false; // my own status changed (selfPresence)
         if (userId == meId() && status != myStatus) {
             myStatus = std::string(status);
-            if (notify) // set by hand or not: users/me/status says
+            mine     = true;
+            // Set by hand or not: users/me/status says (unknown yet: on its way).
+            if (myKnown)
                 loadMyStatus();
         }
         const UserRef u = store.findUser(userId);
         if (u == kNoUser)
-            return;
-        model::User &x = store.user(u);
-        x.active       = status == "online" || status == "dnd";
-        x.dnd          = status == "dnd";
+            return mine;
+        model::User &x      = store.user(u);
+        const bool   active = status == "online" || status == "dnd", dnd = status == "dnd";
+        if (x.active == active && x.dnd == dnd)
+            return mine;
+        x.active = active;
+        x.dnd    = dnd;
         if (notify)
             store.usersChanged(u);
+        return true;
     }
 
     void loadEmoji(int page) {
@@ -3728,6 +3775,14 @@ void Backend::setWindowVisible(bool visible) {
     _visible = visible;
     if (_impl->pollTimer) // the socket is down: the poll at the new pace
         _impl->armPoll();
+    // Statuses: none while hidden; shown again after a while, fresh at once.
+    if (visible && base::nowMicros() - _impl->statusAt >= int64_t(kStatusPollMs) * 1000)
+        _impl->pollStatuses();
+    _impl->armStatusPoll();
+}
+
+void Backend::pollStatusesForTest() {
+    _impl->pollStatuses();
 }
 
 void Backend::resolveUser(model::UserRef u) {
@@ -3738,18 +3793,8 @@ void Backend::resolveUser(model::UserRef u) {
 void Backend::requestPresence(model::UserRef u) {
     if (u >= _store.userCount())
         return;
-    json::Writer w;
-    w.beginArray().value(_store.user(u).id).endArray();
-    _impl->api(
-        "POST",
-        "/users/status/ids",
-        w.take(),
-        [this](const json::Document &doc, const std::string &err) {
-            if (err.empty())
-                for (json::Value s : doc.root())
-                    _impl->setStatus(s["user_id"].str(), s["status"].str(), true);
-        }
-    );
+    if (!_store.user(u).id.empty())
+        _impl->fetchStatuses({u});
 }
 
 } // namespace mattermost
