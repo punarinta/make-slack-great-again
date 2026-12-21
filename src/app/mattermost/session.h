@@ -120,6 +120,8 @@ private:
     void armPoll();
     bool visible() const;
     void setAnnouncer(SinkId id);
+    // My status as the server tells it (status_change, users/status/ids).
+    void noteMine(std::string_view status);
 
     plat::App                          &_app;
     net::Client                        &_client;

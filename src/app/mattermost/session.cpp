@@ -203,11 +203,8 @@ void Session::frame(std::string text) {
         }
         return;
     }
-    if (ev == "status_change" && root["data"]["user_id"].str() == _userId &&
-        root["data"]["status"].str() != _mine.status) {
-        _mine.status = std::string(root["data"]["status"].str());
-        loadMine(); // set by hand or not: users/me/status says
-    }
+    if (ev == "status_change" && root["data"]["user_id"].str() == _userId)
+        noteMine(root["data"]["status"].str());
     each([&root](Sink &s) {
         if (s.event)
             s.event(root);
@@ -291,6 +288,9 @@ void Session::fetchStatuses(const std::vector<std::string> &ids, size_t batch) {
                 if (!err.empty())
                     return;
                 const json::Value list = doc.root();
+                for (json::Value s : list) // the poll may see mine before the socket does
+                    if (s["user_id"].str() == _userId)
+                        noteMine(s["status"].str());
                 each([&list](Sink &s) {
                     if (s.statuses)
                         s.statuses(list);
@@ -310,6 +310,18 @@ void Session::loadMine() {
                 s.mineChanged();
         });
     });
+}
+
+void Session::noteMine(std::string_view status) {
+    if (status == _mine.status)
+        return;
+    _mine.status = std::string(status);
+    each([](Sink &s) {
+        if (s.mineChanged)
+            s.mineChanged();
+    });
+    if (_mine.known) // set by hand or not: users/me/status says (unknown yet: on its way)
+        loadMine();
 }
 
 void Session::setMine(std::string status, bool manual) {
