@@ -86,10 +86,12 @@ public:
     std::string workspaceUrl; // "https://lumen.slack.com/"; may be empty
     UserRef     me             = kNoUser;
     bool        workspaceMuted = false; // no notifications from this workspace
+#ifdef MSGA_MULTIBACKEND
     // Non-empty: its direct and group messages are the same as every other
     // workspace's with this scope (the teams of one Mattermost account on a
     // server). They list in one order and sort by one choice there.
     std::string directScope;
+#endif
 
     // Web links, as Slack's "Copy link" makes them (base: workspaceUrl, else
     // slack.com). A reply's link names its thread so it opens there.
@@ -315,25 +317,34 @@ public:
     void           setUnreadThreads(int n);
     // Unread mentions of me in those threads, where the service counts them
     // apart from its channels' (Mattermost with collapsed threads): red on
-    // the rail, tray and app badge. Fires Meta (kNoConv).
-    int            unreadThreadMentions() const { return _unreadThreadMentions; }
-    void           setUnreadThreadMentions(int n);
+    // the rail, tray and app badge. Fires Meta (kNoConv). Standard: none.
+#ifdef MSGA_MULTIBACKEND
+    int  unreadThreadMentions() const { return _unreadThreadMentions; }
+    void setUnreadThreadMentions(int n);
+#else
+    static constexpr int unreadThreadMentions() { return 0; }
+#endif
     // Unread items in the service's activity feed (the sidebar's Activity
     // entry is bright while > 0). Fires Meta (kNoConv).
-    int            unreadActivity() const { return _unreadActivity; }
-    void           setUnreadActivity(int n);
+    int  unreadActivity() const { return _unreadActivity; }
+    void setUnreadActivity(int n);
     // Its direct and group messages are another workspace's too (the teams
     // of one Mattermost server list the same ones), and that one announces
     // them: here they show and count on its rail tile, but don't notify or
-    // count toward the app badge. Fires Meta (kNoConv).
-    bool           directElsewhere() const { return _directElsewhere; }
-    void           setDirectElsewhere(bool on);
+    // count toward the app badge. Fires Meta (kNoConv). Only Mattermost
+    // shares them: the Standard build has none elsewhere.
+#ifdef MSGA_MULTIBACKEND
+    bool directElsewhere() const { return _directElsewhere; }
+    void setDirectElsewhere(bool on);
+#else
+    static constexpr bool directElsewhere() { return false; }
+#endif
     // Agent sessions (Claude Code): every answer is meant for me, so each
     // one counts as a mention (the red badge) — except a progress note
     // (subtype "progress": a remark before tool calls, a tool card).
-    bool           answersAreMentions = false;
+    bool answersAreMentions = false;
     // Whether an unread message `m` counts as a mention (see above).
-    bool           mentions(const Message &m) const;
+    bool mentions(const Message &m) const;
 
     // ── Composer drafts ─────────────────────────────────────────────────────
     // The unsent message of (conversation, thread). Setting neither text nor
@@ -532,13 +543,17 @@ private:
     std::vector<Usergroup>                       _usergroups;
     std::unordered_map<std::string, std::string> _channelNames;
     std::unordered_map<std::string, UserRef>     _linkedAuthors; // "conv/ts"
-    const Message                               *_arrived              = nullptr;
-    int                                          _unreadThreads        = 0;
-    int                                          _unreadThreadMentions = 0;
-    std::vector<std::string>                     _keysAnyCase, _keysExact; // setMentionKeywords
-    int                                          _unreadActivity  = 0;
-    bool                                         _directElsewhere = false;
-    bool                                         _realNames       = true;
+    const Message                               *_arrived       = nullptr;
+    int                                          _unreadThreads = 0;
+#ifdef MSGA_MULTIBACKEND
+    int _unreadThreadMentions = 0;
+#endif
+    std::vector<std::string> _keysAnyCase, _keysExact; // setMentionKeywords
+    int                      _unreadActivity = 0;
+#ifdef MSGA_MULTIBACKEND
+    bool _directElsewhere = false;
+#endif
+    bool _realNames = true;
 
     std::unordered_map<std::string, AiTranscript> _aiTranscripts;
 

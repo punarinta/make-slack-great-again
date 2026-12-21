@@ -1982,6 +1982,7 @@ TEST("actions: a message link is a chip; a click jumps there or opens the browse
     CHECK_STR(messageLinkLabel(e.store, ref("D1", "1.000001")), "Mira");
     CHECK_STR(messageLinkLabel(e.store, ref("G1", "1.000001")), "group message");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "1.000001")), "message");
+#ifdef MSGA_MULTIBACKEND
     // A channel this workspace doesn't have, named by its service (a
     // Mattermost post of another team): that name, not "message"; one it
     // has keeps its own.
@@ -1998,6 +1999,7 @@ TEST("actions: a message link is a chip; a click jumps there or opens the browse
     CHECK(mrkdwn::parseServiceMessageLink(mrkdwn::serviceMessageLink(named)).valid());
     named.url = "file:///etc/passwd";
     CHECK_FALSE(mrkdwn::parseServiceMessageLink(mrkdwn::serviceMessageLink(named)).valid());
+#endif
     e.store.setLinkedAuthor("C1", "2.000002", joRef);
     CHECK_STR(messageLinkLabel(e.store, ref("C1", "2.000002")), "Jo in #design");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "2.000002")), "message");
@@ -5543,7 +5545,9 @@ TEST("emoji: a new one's name is one both services take, not one already in use"
         emojiUploadError("api.context.permissions.app_error").find("permission") !=
         std::string::npos
     );
+#ifdef MSGA_MULTIBACKEND
     CHECK(emojiUploadError("api.emoji.disabled.app_error").find("turned off") != std::string::npos);
+#endif
     CHECK(emojiUploadError("model.emoji.name.app_error").find("lowercase") != std::string::npos);
     // Not one it knows: the raw error, so it can still be looked up.
     CHECK(emojiUploadError("something_new").find("something_new") != std::string::npos);

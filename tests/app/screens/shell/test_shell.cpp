@@ -3646,6 +3646,7 @@ void waitForThreads(shell::ThreadsPage &page) {
 
 } // namespace
 
+#ifdef MSGA_MULTIBACKEND
 TEST("threads page: a mention in a thread lights the Threads entry, with its count") {
     // Mattermost can count a mention in a followed thread while it counts
     // no unread thread: the rail's red dot must still point somewhere.
@@ -3672,6 +3673,7 @@ TEST("threads page: a mention in a thread lights the Threads entry, with its cou
     CHECK(h.sh->sidebar().threadsUnread());
     CHECK(h.sh->sidebar().navMentions(Nav::Threads) == 0);
 }
+#endif
 
 TEST("threads page: the sidebar entry opens the followed threads, newest first") {
     Harness h;
@@ -4535,11 +4537,13 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadHistory(c, before, std::move(done));
     }
+#ifdef MSGA_MULTIBACKEND
     // A service's own links (Mattermost's): taken when this says so.
     bool resolveLink(const std::string &url, LinkDone done) override {
         return onResolveLink && onResolveLink(url, std::move(done));
     }
-    prim::Fn<bool(const std::string &, LinkDone)>          onResolveLink;
+    prim::Fn<bool(const std::string &, LinkDone)> onResolveLink;
+#endif
     std::vector<SearchHit>                                 searchHits;
     prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
     prim::Fn<void(ConvRef, Ts, Done)>                      onLoadHistory;
@@ -4685,6 +4689,7 @@ uint64_t lastNotification(plat::TestHooks::NotificationProbe *out) {
 
 } // namespace
 
+#ifdef MSGA_MULTIBACKEND
 TEST(
     "workspaces: a link a workspace resolves itself opens there; a late or cancelled answer doesn't"
 ) {
@@ -4760,6 +4765,7 @@ TEST(
     CHECK_FALSE(w.sh->openLink("https://example.org/page"));
     w.sh->detachWorkspace(kService);
 }
+#endif
 
 TEST("workspaces: a background workspace notifies, its name first; the click goes there") {
     TwoWorkspaces  w;
@@ -4794,6 +4800,7 @@ TEST("workspaces: a background workspace notifies, its name first; the click goe
     CHECK(lastNotification(nullptr) == here);
 }
 
+#ifdef MSGA_MULTIBACKEND
 TEST("sort: the DMs of workspaces that share them sort by one choice") {
     TwoWorkspaces   w;
     shell::Sidebar &sb = w.sh->sidebar();
@@ -4879,6 +4886,7 @@ TEST("workspaces: DMs another workspace announces don't notify here, or count tw
     pump();
     CHECK(lastNotification(nullptr) > channel);
 }
+#endif
 
 TEST("notifications: keep-in-place focuses without the Wayland re-map") {
     TwoWorkspaces w;

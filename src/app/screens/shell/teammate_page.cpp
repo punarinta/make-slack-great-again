@@ -25,11 +25,6 @@ namespace {
 
 constexpr float kAvatar = 56, kAvatarRadius = 12;
 
-// Last activity of a conversation, epoch micros: the later of the latest message and the last read.
-model::Ts activityOf(const model::Conversation &c) {
-    return std::max(c.latest, c.lastRead);
-}
-
 } // namespace
 
 TeammatePage::TeammatePage(
@@ -183,7 +178,7 @@ void TeammatePage::rebuild(bool fresh) {
         r.item.avatar = u.avatar.empty() ? _mate.avatar : u.avatar;
         r.item.title  = st.displayName(c);
         r.working     = u.active;
-        r.activity    = activityOf(cv);
+        r.activity    = cv.activity();
         std::vector<std::string> sub;
         if (!cv.topic.empty())
             sub.push_back(cv.topic); // the folder (and "no permission checks")
@@ -250,7 +245,7 @@ std::vector<MenuItem> TeammatePage::folderMenuItems(std::vector<std::string> *pa
             continue;
         const std::string dir = _ctx.backend().agentSessionFolder(c);
         if (!dir.empty())
-            sessions.push_back({dir, model::tsSecs(activityOf(cv))});
+            sessions.push_back({dir, model::tsSecs(cv.activity())});
     }
     const auto        isDir   = folderCheck();
     auto              choices = recent_folders::rank(_settings.claudeRecentDirs, sessions, isDir);

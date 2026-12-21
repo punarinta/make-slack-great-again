@@ -115,7 +115,6 @@ private:
     // Each live sink's callback, by id (one removed meanwhile is skipped).
     template <class F>
     void each(F f);
-    void api(std::string_view method, std::string path, std::string body, JsonDone done);
     void openSocket();
     void frame(std::string text);
     void armPoll();
@@ -123,12 +122,12 @@ private:
     void setAnnouncer(SinkId id);
     // My status as the server tells it (status_change, users/status/ids).
     void noteMine(std::string_view status);
+    void mineChanged(); // tells every team
 
     plat::App                          &_app;
-    net::Client                        &_client;
     const std::string                   _server, _token, _userId;
     std::shared_ptr<bool>               _alive = std::make_shared<bool>(true);
-    std::unordered_set<net::RequestId>  _inflight;
+    Calls                               _calls;
     // Owned one by one: a sink added or removed while another's callback
     // runs leaves that one where it is (removal waits for the dispatch).
     std::vector<std::unique_ptr<Entry>> _sinks;

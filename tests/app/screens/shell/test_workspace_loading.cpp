@@ -11,6 +11,8 @@
 #include "support/fake_slack_server.h"
 #include "support/test.h"
 
+#include <algorithm>
+
 TEST("workspace loading: offline state, per-workspace retries and recovery") {
     if (fakeslack::server().empty())
         return;

@@ -728,11 +728,12 @@ public:
     virtual std::string messageLink(ConvRef conv, Ts ts, Ts thread) const {
         return _store.permalink(conv, ts, thread);
     }
+#ifdef MSGA_MULTIBACKEND
     // Where a link into this workspace leads: a channel (ts 0), or a message
     // and its thread's root (0: not a reply). False, `done` never called,
     // when the URL isn't one of this workspace's; else `done` once, with an
     // error when it can't be found. Default: none are (Slack's links go
-    // through the shell's own parser).
+    // through the shell's own parser; only Mattermost resolves its own).
     struct LinkTarget {
         ConvRef conv = kNoConv;
         Ts      ts = 0, thread = 0;
@@ -743,6 +744,7 @@ public:
         (void)done;
         return false;
     }
+#endif
 
     // ── Agent thread links ──────────────────────────────────────────────────
     // A thread of this workspace answered by an agent session of another

@@ -18,6 +18,8 @@
 #include "prim/fn.h"
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace mattermost {
@@ -62,6 +64,28 @@ net::RequestId call(
     std::string        body,
     JsonDone           done
 );
+
+// Calls an owner keeps track of (a team's backend, the account's session):
+// each one in flight is cancelled with it, so no answer comes after. A
+// failure is logged; a refused token goes to onAuthLost before the answer.
+class Calls {
+public:
+    Calls(net::Client &client, std::string server, std::string token)
+        : _client(client), _server(std::move(server)), _token(std::move(token)) {}
+    ~Calls() { cancelAll(); }
+    Calls(const Calls &)            = delete;
+    Calls &operator=(const Calls &) = delete;
+
+    void run(std::string_view method, std::string path, std::string body, JsonDone done);
+    void cancelAll();
+
+    prim::Fn<void()> onAuthLost;
+
+private:
+    net::Client                       &_client;
+    const std::string                  _server, _token;
+    std::unordered_set<net::RequestId> _inflight;
+};
 
 // Signing in: the server checked (system/ping), then either a password
 // sign-in (users/login; `mfa` only when the account asks for one) or the

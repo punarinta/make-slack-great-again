@@ -2728,6 +2728,7 @@ void Shell::buildScheduledPage(View *stack) {
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
 }
 
+#ifdef MSGA_MULTIBACKEND
 bool Shell::openServiceLink(const std::string &url) {
     // A link into a workspace whose backend knows its own links (a
     // Mattermost server's, by its host and team): resolved there, then
@@ -2770,8 +2771,14 @@ bool Shell::openServiceLink(const std::string &url) {
     return false;
 }
 
+#endif
+
 bool Shell::openLink(const std::string &url) {
-    return openServiceLink(url) || openSlackLink(url);
+#ifdef MSGA_MULTIBACKEND
+    if (openServiceLink(url))
+        return true;
+#endif
+    return openSlackLink(url);
 }
 
 bool Shell::openSlackLink(const std::string &url) {
@@ -4905,37 +4912,42 @@ void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill f
 
 } // namespace
 
-// The direct messages' section of a workspace that shares them (the teams
-// of one Mattermost server) sorts as one: its choice is kept under the
-// scope, not the workspace. One the workspace kept itself (before it shared)
-// stands in until the scope has one; storeSorts moves it there.
 void Shell::loadSorts() {
-    const std::string &scope  = _ctx.store().directScope;
-    const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
-    Sidebar::Sorts     sorts;
-    bool               shared = false;
+    Sidebar::Sorts sorts;
     for (const Settings::SectionSortPref &p : _settings.sidebarSorts)
-        if (!scope.empty() && p.workspace == scope && p.section == direct) {
-            sorts[direct] = SectionSort::decode(p.sort);
-            shared        = true;
-        } else if (p.workspace == _activeKey && (!shared || p.section != direct))
+        if (p.workspace == _activeKey)
             sorts[p.section] = SectionSort::decode(p.sort);
+#ifdef MSGA_MULTIBACKEND
+    // The DMs' section of a workspace that shares them (the teams of one
+    // Mattermost server) sorts as one: its choice is kept under the scope.
+    // The workspace's own (from before it shared) stands in until then.
+    if (const std::string &scope = _ctx.store().directScope; !scope.empty()) {
+        const std::string direct = Sidebar::sectionKey(Sidebar::Direct, {});
+        for (const Settings::SectionSortPref &p : _settings.sidebarSorts)
+            if (p.workspace == scope && p.section == direct)
+                sorts[direct] = SectionSort::decode(p.sort);
+    }
+#endif
     _sidebar->setSorts(std::move(sorts));
 }
 
 void Shell::storeSorts() {
-    const std::string &scope  = _ctx.store().directScope;
-    const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
-    const auto         save   = [this](const std::string &key, auto keep) {
+    const auto save = [this](const std::string &key, auto keep) {
         replacePrefs(_settings.sidebarSorts, key, [&](auto &prefs) {
             for (const auto &[section, sort] : _sidebar->sorts())
                 if (keep(section))
                     prefs.push_back({key, section, sort.encode()});
         });
     };
-    save(_activeKey, [&](const std::string &s) { return scope.empty() || s != direct; });
-    if (!scope.empty())
+#ifdef MSGA_MULTIBACKEND
+    if (const std::string &scope = _ctx.store().directScope; !scope.empty()) {
+        const std::string direct = Sidebar::sectionKey(Sidebar::Direct, {});
+        save(_activeKey, [&](const std::string &s) { return s != direct; });
         save(scope, [&](const std::string &s) { return s == direct; });
+        return;
+    }
+#endif
+    save(_activeKey, [](const std::string &) { return true; });
 }
 
 // workspaceChanged also runs for the open one (connected, its icon): the

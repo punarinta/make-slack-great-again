@@ -394,11 +394,13 @@ TEST("sidebar_model: workspaceAttention — unread followed threads are unread a
     CHECK(att.important == 0);
     CHECK(att.unread && att.anyUnread);
     CHECK(att.dot() == 1); // blue
+#ifdef MSGA_MULTIBACKEND
     // A mention in one, counted apart from the channels' (Mattermost): red.
     s.setUnreadThreadMentions(2);
     att = workspaceAttention(s, NotifyLevel::All, 1'000'000);
     CHECK(att.important == 2);
     CHECK(att.dot() == 2);
+#endif
     // An agent session counts only what needs an answer.
     s.answersAreMentions = true;
     CHECK(workspaceAttention(s, NotifyLevel::All, 1'000'000).dot() == 0);
@@ -419,6 +421,7 @@ TEST("sidebar_model: sumAttention — important adds, unread ORs, empty is quiet
     CHECK(onlyUnread.dot() == 1); // no mentions anywhere, but one workspace has unread
 }
 
+#ifdef MSGA_MULTIBACKEND
 TEST("sidebar_model: DMs another workspace shares list in one order, most recent first") {
     // The same DMs, added in another order (each team's Store its own).
     Store         s1, s2;
@@ -466,6 +469,7 @@ TEST("sidebar_model: appShare — DMs announced elsewhere leave the app badge, n
     // Two teams of a server, the same DM in both: counted once.
     CHECK(sumAttention({appShare(att, false), appShare(att, true)}).important == 4);
 }
+#endif
 
 TEST("sidebar_model: appBadge — DMs and mentions count; the dot only for \"All unread\"") {
     Store   s;

@@ -1,5 +1,6 @@
 #include "app/mattermost/api.h"
 
+#include "base/log.h"
 #include "base/str.h"
 
 #include <memory>
@@ -123,6 +124,36 @@ net::RequestId call(
         if (done)
             done(answer->doc, answer->error);
     });
+}
+
+void Calls::run(std::string_view method, std::string path, std::string body, JsonDone done) {
+    auto              slot = std::make_shared<net::RequestId>(0);
+    const std::string m(method);
+    *slot = call(
+        _client,
+        _server,
+        _token,
+        method,
+        path,
+        std::move(body),
+        [this, slot, m, path, done = std::move(done)](json::Document &doc, const std::string &err) {
+            _inflight.erase(*slot);
+            if (err == "invalid_auth") {
+                if (onAuthLost)
+                    onAuthLost();
+            } else if (!err.empty() && err != "cancelled")
+                LOG_INFO("mattermost", "%s %s: %s", m.c_str(), path.c_str(), err.c_str());
+            if (done)
+                done(doc, err);
+        }
+    );
+    _inflight.insert(*slot);
+}
+
+void Calls::cancelAll() {
+    // A cancelled call's captures go with it, and may cancel more.
+    for (net::RequestId id : std::exchange(_inflight, {}))
+        _client.cancel(id);
 }
 
 namespace {

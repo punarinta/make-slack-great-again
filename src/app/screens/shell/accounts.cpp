@@ -30,6 +30,7 @@
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include "prim/fn.h"
 

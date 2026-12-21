@@ -249,7 +249,7 @@ struct Backend::Impl {
     net::Client          &client;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
-    std::unordered_set<net::RequestId> inflight;
+    Calls                              calls;     // the REST calls in flight
     std::unique_ptr<net::Client>       transfers; // uploads and downloads, own workers
     // downloadFile's callers, until answered: a sign-out or switch that cuts
     // a download short still answers it (the caller's job list ends it).
@@ -380,7 +380,9 @@ struct Backend::Impl {
     std::unordered_map<ConvRef, int64_t> markedUnreadAt;
 
     Impl(Backend &owner, model::Store &st, plat::App &a, net::Client &c, std::shared_ptr<Session> s)
-        : b(owner), store(st), app(a), client(c), session(std::move(s)) {
+        : b(owner), store(st), app(a), client(c), calls(c, owner._creds.server, owner._creds.token),
+          session(std::move(s)) {
+        calls.onAuthLost = [this] { loseAuth(); };
         Session::Sink k;
         k.event = [this](const json::Value &frame) { event(frame); };
         k.ready = [this](bool again) { socketReady(again); };
@@ -429,8 +431,7 @@ struct Backend::Impl {
     ~Impl() {
         session->remove(sink);
         *alive = false;
-        for (net::RequestId id : inflight)
-            client.cancel(id);
+        calls.cancelAll();
         for (plat::TimerId t : {pollTimer, readTimer, trimTimer, listsTimer, threadsTimer})
             if (t)
                 app.cancelTimer(t);
@@ -452,28 +453,7 @@ struct Backend::Impl {
 
     // ── REST ────────────────────────────────────────────────────────────────
     void api(std::string_view method, std::string path, std::string json, JsonDone done) {
-        auto              slot = std::make_shared<net::RequestId>(0);
-        const std::string m(method);
-        *slot = call(
-            client,
-            creds().server,
-            creds().token,
-            method,
-            path,
-            std::move(json),
-            [this, slot, m, path, done = std::move(done)](
-                json::Document &doc, const std::string &err
-            ) {
-                inflight.erase(*slot);
-                if (err == "invalid_auth")
-                    loseAuth();
-                else if (!err.empty() && err != "cancelled")
-                    LOG_INFO("mattermost", "%s %s: %s", m.c_str(), path.c_str(), err.c_str());
-                if (done)
-                    done(doc, err);
-            }
-        );
-        inflight.insert(*slot);
+        calls.run(method, std::move(path), std::move(json), std::move(done));
     }
     // A write whose answer only matters when it fails.
     void fire(std::string_view method, std::string path, std::string json = {}) {

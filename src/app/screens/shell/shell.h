@@ -309,9 +309,11 @@ public:
     bool openLink(const std::string &url);
     // A Slack deep link or permalink.
     bool openSlackLink(const std::string &url);
+#ifdef MSGA_MULTIBACKEND
     // A link one of the workspaces resolves itself (Mattermost): true when
     // one took it (opened once resolved, or an error shown).
     bool openServiceLink(const std::string &url);
+#endif
     // App-level plat events: tray, notification clicks, second instances.
     void handleAppEvent(const plat::Event &e);
 
@@ -407,7 +409,9 @@ private:
     std::string _pendingSlackLink;
     void        cancelMessageJump();
     uint64_t    _messageJump = 0;
-    uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
+#ifdef MSGA_MULTIBACKEND
+    uint64_t _serviceLink = 0; // openServiceLink: the newest link resolving
+#endif
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
     // The open channel paged back to `ts`, centred and flashed: the last

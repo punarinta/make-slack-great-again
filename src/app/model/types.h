@@ -188,11 +188,13 @@ struct Attachment {
     std::vector<File>            files;               // the quoted message's files
     bool                         operator==(const Attachment &) const;
 
+#ifdef MSGA_MULTIBACKEND
     // Where the quoted message lives as its service named it ("#town-square"),
     // for a channel this workspace doesn't have (Mattermost: another team's on
     // the server). Not in the disk cache: only Mattermost sets it, whose
     // messages aren't kept there.
     std::string place;
+#endif
 };
 
 // A button under a message (Claude Code's permission question: its options);
@@ -352,6 +354,8 @@ struct Conversation {
     bool                 hasMoreBefore = true; // older history exists on the server
 
     bool        isDirect() const { return kind == ConvKind::Dm || kind == ConvKind::Group; }
+    // Its last activity: the later of the newest message and my read mark.
+    Ts          activity() const { return latest > lastRead ? latest : lastRead; }
     // The one rule for notifications and badge
     // colours: muted is Nothing, Default is `fallback` (the global level).
     NotifyLevel effectiveNotify(NotifyLevel fallback) const {
