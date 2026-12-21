@@ -39,12 +39,16 @@ public:
     Backend(model::Store &store, plat::App &app, net::Client &client, Credentials creds);
     ~Backend() override; // cancels everything; no callback runs afterwards
 
-    const Credentials                       &credentials() const { return _creds; }
+    const Credentials                               &credentials() const { return _creds; }
     // Fired (UI thread) when a later call finds the token dead.
-    prim::Fn<void(const std::string &error)> onAuthLost;
+    prim::Fn<void(const std::string &error)>         onAuthLost;
+    // A DM asked for in a team that doesn't list the server's DMs
+    // (Credentials::dms): the users' ids, for the team that does to open
+    // it. Unset: an error says where DMs are.
+    prim::Fn<void(std::vector<std::string> userIds)> onDmElsewhere;
     // A URL of this server, which needs this workspace's token.
-    bool                                     ownsUrl(std::string_view url) const;
-    void                                     addAuthHeader(std::vector<net::Header> &h) const;
+    bool                                             ownsUrl(std::string_view url) const;
+    void addAuthHeader(std::vector<net::Header> &h) const;
 
     void         connect(Done done) override;
     void         loadHistory(model::ConvRef conv, model::Ts before, Done done) override;

@@ -127,7 +127,12 @@ private:
     void     connect(uint64_t serial);
     void     updateLoadingConnection();
     void     authLost(uint64_t serial, const std::string &error);
-    void     fetchIcon(Running &r);
+#ifdef MSGA_MULTIBACKEND
+    // A DM asked for in a Mattermost team that doesn't list its server's
+    // DMs: opened in the team that does, which comes on screen.
+    void openDmElsewhere(uint64_t serial, std::vector<std::string> ids);
+#endif
+    void                               fetchIcon(Running &r);
     std::shared_ptr<slack::SocketMode> socketMode(); // null: session mode / no xapp
     void                               migrateNext();
     void migrateDone(std::vector<slack::Credentials> converted, const std::string &error);

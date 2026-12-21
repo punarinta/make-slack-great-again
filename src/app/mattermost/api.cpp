@@ -37,6 +37,36 @@ Credentials fromRecord(const auth::WorkspaceRecord &r) {
     return c;
 }
 
+namespace {
+
+// The other Mattermost teams of `c`'s server, signed in as the same user.
+template <typename F>
+std::string
+firstSibling(const std::vector<auth::WorkspaceRecord> &records, const Credentials &c, F want) {
+    for (const auth::WorkspaceRecord &r : records) {
+        if (r.service != kService || r.id == c.teamId)
+            continue;
+        const Credentials x = fromRecord(r);
+        if (x.server == c.server && x.userId == c.userId && want(x))
+            return r.key();
+    }
+    return {};
+}
+
+} // namespace
+
+std::string dmTeam(const std::vector<auth::WorkspaceRecord> &records, const Credentials &of) {
+    if (of.dms)
+        return toRecord(of).key();
+    return firstSibling(records, of, [](const Credentials &x) { return x.dms; });
+}
+
+std::string dmHeir(const std::vector<auth::WorkspaceRecord> &records, const Credentials &leaving) {
+    if (!leaving.dms)
+        return {};
+    return firstSibling(records, leaving, [](const Credentials &) { return true; });
+}
+
 std::string normalizeServer(std::string_view typed) {
     std::string s(str::trim(typed));
     if (s.empty())

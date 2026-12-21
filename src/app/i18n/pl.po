@@ -730,6 +730,10 @@ msgid "Upload failed: %1"
 msgstr "Wysyłanie nieudane: %1"
 
 #: src/app/mattermost/backend.cpp
+msgid "Direct messages on this server open in its first team."
+msgstr "Wiadomości bezpośrednie na tym serwerze otwierają się w jego pierwszym zespole."
+
+#: src/app/mattermost/backend.cpp
 msgid "Couldn't open the conversation: %1"
 msgstr "Nie udało się otworzyć rozmowy: %1"
 
@@ -2847,6 +2851,10 @@ msgstr "Wszystkie workspace’y Slack już używają Twojej sesji."
 msgid "Couldn't convert your workspaces: %1"
 msgstr "Nie udało się skonwertować workspace’ów: %1"
 
+#: src/app/screens/shell/accounts.cpp
+msgid "This server's direct messages are in a team that isn't signed in."
+msgstr "Wiadomości bezpośrednie tego serwera są w zespole, w którym nie jesteś zalogowany."
+
 #: src/app/screens/shell/activity_page.cpp
 msgid "Mention in %1"
 msgstr "Wzmianka w %1"
@@ -4029,6 +4037,10 @@ msgstr "Przekaż ten plik"
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Add a message, if you'd like."
 msgstr "Dodaj wiadomość, jeśli chcesz."
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "The message wasn't sent."
+msgstr "Wiadomość nie została wysłana."
 
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Forwarding %1"

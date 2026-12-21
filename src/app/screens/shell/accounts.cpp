@@ -14,6 +14,7 @@
 #include "app/slack/socket_mode.h"
 #include "app/slack/web_api.h"
 #ifdef MSGA_MULTIBACKEND
+#include "app/mattermost/api.h"
 #include "app/mattermost/backend.h"
 #endif
 #include "base/crypto.h"
@@ -465,6 +466,9 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
         st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
         backend->onError    = onError;
+        backend->onDmElsewhere = [this, serial](std::vector<std::string> ids) {
+            openDmElsewhere(serial, std::move(ids));
+        };
         backend->setWindowVisible(_shell.windowVisible());
         r->mattermost = backend.get();
         r->backend    = std::move(backend);
@@ -1032,6 +1036,12 @@ void Accounts::signOut(const std::string &key) {
     if (!rec)
         return;
     const bool open = k == _activeKey;
+#ifdef MSGA_MULTIBACKEND
+    // The team listing its server's DMs hands them to another of its teams.
+    const std::string heir = rec->service == mattermost::kService
+                                 ? mattermost::dmHeir(_store.all(), mattermost::fromRecord(*rec))
+                                 : std::string();
+#endif
     removeCustomWorkspaceIcon(_ctx.app.platform(), rec->id);
     drop(find(k), false);
     cache::WorkspaceCache::remove(_ctx.app.platform(), k); // its drafts go with it
@@ -1039,6 +1049,16 @@ void Accounts::signOut(const std::string &key) {
     _shell.forgetSidebarPrefs(k);
     _store.remove(k);
     std::erase(_pending, k);
+#ifdef MSGA_MULTIBACKEND
+    if (const auth::WorkspaceRecord *h = heir.empty() ? nullptr : _store.find(heir)) {
+        auth::WorkspaceRecord   x = *h;
+        mattermost::Credentials c = mattermost::fromRecord(x);
+        c.dms                     = true;
+        x.auth                    = mattermost::toRecord(c).auth;
+        _store.save(std::move(x));
+        restart(heir); // running: a fresh backend that lists them
+    }
+#endif
     if (open && !_store.active().empty())
         activate(_store.active());
     else
@@ -1048,5 +1068,30 @@ void Accounts::signOut(const std::string &key) {
 void Accounts::signOut() {
     signOut(std::string());
 }
+
+#ifdef MSGA_MULTIBACKEND
+void Accounts::openDmElsewhere(uint64_t serial, std::vector<std::string> ids) {
+    const Running               *from = bySerial(serial);
+    const auth::WorkspaceRecord *rec  = from ? _store.find(from->key) : nullptr;
+    if (!rec)
+        return;
+    const std::string key = mattermost::dmTeam(_store.all(), mattermost::fromRecord(*rec));
+    if (key.empty() || key == from->key) {
+        _shell.showError(tr("This server's direct messages are in a team that isn't signed in."));
+        return;
+    }
+    activate(key);
+    Running *to = find(key);
+    if (!to || to != _active || !to->mattermost)
+        return;
+    std::vector<model::UserRef> users;
+    for (const std::string &id : ids)
+        users.push_back(to->store.internUser(id));
+    to->mattermost->openDmGroup(users, [this, key](model::ConvRef c) {
+        if (c != model::kNoConv && _activeKey == key)
+            _shell.open(c);
+    });
+}
+#endif
 
 } // namespace shell

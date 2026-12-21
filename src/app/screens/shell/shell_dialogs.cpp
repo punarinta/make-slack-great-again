@@ -642,9 +642,14 @@ private:
                     onError(tr("Couldn't open the chat."));
                 return;
             }
-            auto send = [to, there, text = std::move(text), paths = std::move(ff.paths), cleanup](
-                            ConvRef c
-                        ) {
+            auto send = [to,
+                         there,
+                         onError,
+                         text  = std::move(text),
+                         paths = std::move(ff.paths),
+                         cleanup](ConvRef c) {
+                if (c == kNoConv && there() && onError) // no DM here (or it failed): not silently
+                    onError(tr("The message wasn't sent."));
                 if (c == kNoConv || !there())
                     return cleanup();
                 if (paths.empty()) {

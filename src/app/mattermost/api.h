@@ -37,6 +37,16 @@ struct Credentials {
 auth::WorkspaceRecord toRecord(const Credentials &c);
 Credentials           fromRecord(const auth::WorkspaceRecord &r);
 
+// A server's direct and group messages list in one of its teams (`dms`):
+// the others would only count and announce them again. Of `records`, the
+// key of the team that lists them for `of`'s server and user ("": none;
+// `of` itself when it does).
+std::string dmTeam(const std::vector<auth::WorkspaceRecord> &records, const Credentials &of);
+// The team that takes the DMs over when `leaving` (the one listing them)
+// goes: the first other team of the same server and user ("": none, or
+// `leaving` doesn't list them).
+std::string dmHeir(const std::vector<auth::WorkspaceRecord> &records, const Credentials &leaving);
+
 // What the user typed as the server's address, as a base URL: a scheme
 // added when missing (https), a page's path cut off ("/team/channels/…",
 // "/login"), no trailing slash. "" when it isn't an address.

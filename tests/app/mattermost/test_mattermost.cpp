@@ -111,6 +111,33 @@ TEST("toMarkdown: round trip of what the composer sends") {
     CHECK_STR(out(in(md)), md);
 }
 
+TEST("DM team: the server's DMs list in one team; another takes them over") {
+    using mattermost::Credentials;
+    auto rec = [](const char *server, const char *user, const char *team, bool dms) {
+        Credentials c;
+        c.server = server;
+        c.userId = user;
+        c.teamId = team;
+        c.dms    = dms;
+        return c;
+    };
+    const Credentials a1 = rec("https://a", "U1", "T1", true),
+                      a2 = rec("https://a", "U1", "T2", false),
+                      a3 = rec("https://a", "U1", "T3", false),
+                      b1 = rec("https://b", "U1", "T9", true), // another server
+        other            = rec("https://a", "U7", "T8", true); // another user there
+    std::vector<auth::WorkspaceRecord> all;
+    for (const Credentials *c : {&b1, &other, &a1, &a2, &a3})
+        all.push_back(mattermost::toRecord(*c));
+    CHECK_STR(mattermost::dmTeam(all, a2), "mattermost:T1");
+    CHECK_STR(mattermost::dmTeam(all, a1), "mattermost:T1");
+    CHECK_STR(mattermost::dmHeir(all, a1), "mattermost:T2");
+    CHECK(mattermost::dmHeir(all, a2).empty()); // it doesn't list them
+    // None of its teams lists them (the one that did went).
+    all.erase(all.begin() + 2);
+    CHECK(mattermost::dmTeam(all, a2).empty());
+}
+
 TEST("normalizeServer: addresses and pasted pages") {
     using mattermost::normalizeServer;
     CHECK_STR(normalizeServer("chat.example.com"), "https://chat.example.com");
@@ -416,6 +443,35 @@ bool haveMmServer() {
 }
 
 } // namespace
+
+TEST("mattermost DMs: a team without the server's DMs hands them over, creates none") {
+    if (!haveMmServer())
+        return;
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    e.be.reset(); // the same team, as one that doesn't list the DMs
+    mattermost::Credentials creds;
+    creds.server = fakellm::server();
+    creds.token  = "tok";
+    creds.userId = "U1";
+    creds.teamId = "T1";
+    e.be         = std::make_unique<mattermost::Backend>(e.store, app(), e.client, creds);
+    std::vector<std::string> asked;
+    e.be->onDmElsewhere   = [&](std::vector<std::string> ids) { asked = std::move(ids); };
+    bool           called = false;
+    model::ConvRef got    = 0;
+    e.be->openDm(e.user("U2"), [&](model::ConvRef c) {
+        called = true;
+        got    = c;
+    });
+    CHECK(called);
+    CHECK(got == model::kNoConv);
+    CHECK((asked == std::vector<std::string>{"U2"}));
+    app().pump(50);
+    CHECK(requests("POST", "/api/v4/channels/direct") == 0);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
 
 TEST("mattermost cache: a cold start writes it, a warm start shows it before the network") {
     if (!haveMmServer())

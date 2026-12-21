@@ -3221,6 +3221,20 @@ void Backend::openDm(model::UserRef user, prim::Fn<void(model::ConvRef)> done) {
 void Backend::openDmGroup(
     const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
 ) {
+    // Created here it would never show: this team doesn't list the DMs.
+    if (!_creds.dms) {
+        std::vector<std::string> ids;
+        for (model::UserRef u : users)
+            if (u < _store.userCount() && _store.user(u).id != _creds.userId)
+                ids.push_back(_store.user(u).id);
+        if (onDmElsewhere)
+            onDmElsewhere(std::move(ids));
+        else if (onError)
+            onError(i18n::tr("Direct messages on this server open in its first team."));
+        if (done)
+            done(kNoConv); // not one of this team's
+        return;
+    }
     json::Writer w;
     w.beginArray();
     w.value(_creds.userId);

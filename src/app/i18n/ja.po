@@ -716,6 +716,10 @@ msgid "Upload failed: %1"
 msgstr "アップロードに失敗しました: %1"
 
 #: src/app/mattermost/backend.cpp
+msgid "Direct messages on this server open in its first team."
+msgstr "このサーバーのダイレクトメッセージは最初のチームで開きます。"
+
+#: src/app/mattermost/backend.cpp
 msgid "Couldn't open the conversation: %1"
 msgstr "会話を開けませんでした: %1"
 
@@ -2825,6 +2829,10 @@ msgstr "すべてのSlackワークスペースはすでにセッションを使�
 msgid "Couldn't convert your workspaces: %1"
 msgstr "ワークスペースを切り替えられませんでした: %1"
 
+#: src/app/screens/shell/accounts.cpp
+msgid "This server's direct messages are in a team that isn't signed in."
+msgstr "このサーバーのダイレクトメッセージは、サインインしていないチームにあります。"
+
 #: src/app/screens/shell/activity_page.cpp
 msgid "Mention in %1"
 msgstr "%1でのメンション"
@@ -3993,6 +4001,10 @@ msgstr "このファイルを転送"
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Add a message, if you'd like."
 msgstr "必要に応じてメッセージを追加できます。"
+
+#: src/app/screens/shell/shell_dialogs.cpp
+msgid "The message wasn't sent."
+msgstr "メッセージは送信されませんでした。"
 
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Forwarding %1"
