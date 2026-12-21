@@ -3910,14 +3910,14 @@ void Shell::updateAttention() {
         if (RailTile *t = _wsStack->find(r->key))
             t->setDot(railDot(r->att, allUnread));
         if (!r->store->workspaceMuted)
-            unmuted.push_back(r->att);
+            unmuted.push_back(appShare(r->att, r->store->directElsewhere()));
     }
     if (!attached && _signedIn) { // the demo, tests: the open Store alone
         const Attention a = workspaceAttention(open, fallback, _ctx.backend().nowSecs(), bold);
         if (RailTile *t = _wsStack->find(_activeKey))
             t->setDot(railDot(a, allUnread));
         if (!open.workspaceMuted)
-            unmuted.push_back(a);
+            unmuted.push_back(appShare(a, open.directElsewhere()));
     }
     const Attention sum   = sumAttention(unmuted);
     const int       n     = sum.important;

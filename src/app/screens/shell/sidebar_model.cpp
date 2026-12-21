@@ -257,9 +257,10 @@ Attention workspaceAttention(
         a.anyUnread = a.anyUnread || sidebarPaintsUnread(cv, fallback, highlightMentionsOnly);
         if (st.answersAreMentions) // an agent session: only what needs you
             a.important += int(cv.mentions);
-        else if (cv.isDirect())
+        else if (cv.isDirect()) {
             a.important += int(cv.unread);
-        else {
+            a.direct += int(cv.unread);
+        } else {
             a.important += int(cv.mentions);
             a.unread = a.unread || (level == model::NotifyLevel::All && cv.unread > cv.mentions);
         }
@@ -280,10 +281,19 @@ Attention sumAttention(const std::vector<Attention> &atts) {
     Attention sum;
     for (const Attention &a : atts) {
         sum.important += a.important;
+        sum.direct += a.direct;
         sum.unread    = sum.unread || a.unread;
         sum.anyUnread = sum.anyUnread || a.anyUnread;
     }
     return sum;
+}
+
+Attention appShare(Attention a, bool directElsewhere) {
+    if (directElsewhere) {
+        a.important -= a.direct;
+        a.direct = 0;
+    }
+    return a;
 }
 
 AppBadge appBadge(const Attention &sum, bool allUnread) {

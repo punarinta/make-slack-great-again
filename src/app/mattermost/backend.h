@@ -1,5 +1,8 @@
 // The Mattermost workspace backend: one team of a Mattermost server (REST
-// API v4 + its WebSocket), written into the Store.
+// API v4 + the account's WebSocket), written into the Store. The teams of
+// one account on a server share a Session (session.h): one socket, one
+// status poll, and the direct messages listed in every team, announced by
+// one.
 //
 // Connect: users/me, the team, its channels with my membership (unread
 // counts, read cursor, notify props) and my preferences (favorites, hidden
@@ -34,9 +37,19 @@ class App;
 
 namespace mattermost {
 
+class Session;
+
 class Backend final : public model::Backend {
 public:
-    Backend(model::Store &store, plat::App &app, net::Client &client, Credentials creds);
+    // `session`: the account's on that server, shared with its other teams
+    // (Session::forAccount); null: one of its own.
+    Backend(
+        model::Store            &store,
+        plat::App               &app,
+        net::Client             &client,
+        Credentials              creds,
+        std::shared_ptr<Session> session = nullptr
+    );
     ~Backend() override; // cancels everything; no callback runs afterwards
 
     const Credentials                       &credentials() const { return _creds; }
@@ -52,8 +65,8 @@ public:
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
     Service      service() const override { return Service::Mattermost; }
-    // A WebSocket frame, as if the server sent it (tests: the fake server has
-    // no socket).
+    // A WebSocket frame, as if the server sent it to the session (every team
+    // sharing it hears; tests: the fake server has no socket).
     void         socketFrameForTest(std::string text);
     // One round of the regular status refresh now (tests: not a minute on).
     void         pollStatusesForTest();

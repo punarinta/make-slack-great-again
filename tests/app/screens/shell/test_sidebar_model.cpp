@@ -419,6 +419,23 @@ TEST("sidebar_model: sumAttention — important adds, unread ORs, empty is quiet
     CHECK(onlyUnread.dot() == 1); // no mentions anywhere, but one workspace has unread
 }
 
+TEST("sidebar_model: appShare — DMs announced elsewhere leave the app badge, not the tile") {
+    Store s;
+    addDm(s, "D1", s.internUser("U1"), 2);
+    const ConvRef ch            = addChannel(s, "C1", false, 1);
+    s.conversation(ch).mentions = 1;
+    const Attention att         = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(att.important == 3);
+    CHECK(att.direct == 2);
+    CHECK(railDot(att, false) == 2); // the tile still shows them
+    CHECK(appShare(att, false) == att);
+    const Attention share = appShare(att, true);
+    CHECK(share.important == 1); // the mention alone
+    CHECK(share.direct == 0);
+    // Two teams of a server, the same DM in both: counted once.
+    CHECK(sumAttention({appShare(att, false), appShare(att, true)}).important == 4);
+}
+
 TEST("sidebar_model: appBadge — DMs and mentions count; the dot only for \"All unread\"") {
     Store   s;
     ConvRef quiet                = addChannel(s, "C1");

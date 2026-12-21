@@ -318,6 +318,12 @@ public:
     // entry is bright while > 0). Fires Meta (kNoConv).
     int            unreadActivity() const { return _unreadActivity; }
     void           setUnreadActivity(int n);
+    // Its direct and group messages are another workspace's too (the teams
+    // of one Mattermost server list the same ones), and that one announces
+    // them: here they show and count on its rail tile, but don't notify or
+    // count toward the app badge. Fires Meta (kNoConv).
+    bool           directElsewhere() const { return _directElsewhere; }
+    void           setDirectElsewhere(bool on);
     // Agent sessions (Claude Code): every answer is meant for me, so each
     // one counts as a mention (the red badge) — except a progress note
     // (subtype "progress": a remark before tool calls, a tool card).
@@ -526,8 +532,9 @@ private:
     int                                          _unreadThreads        = 0;
     int                                          _unreadThreadMentions = 0;
     std::vector<std::string>                     _keysAnyCase, _keysExact; // setMentionKeywords
-    int                                          _unreadActivity = 0;
-    bool                                         _realNames      = true;
+    int                                          _unreadActivity  = 0;
+    bool                                         _directElsewhere = false;
+    bool                                         _realNames       = true;
 
     std::unordered_map<std::string, AiTranscript> _aiTranscripts;
 

@@ -4794,6 +4794,45 @@ TEST("workspaces: a background workspace notifies, its name first; the click goe
     CHECK(lastNotification(nullptr) == here);
 }
 
+TEST("workspaces: DMs another workspace announces don't notify here, or count twice") {
+    TwoWorkspaces    w;
+    plat::TestHooks *hooks   = app().platform().testHooks();
+    auto             settles = [](const prim::Fn<bool()> &done) {
+        for (int i = 0; i < 400 && !done(); ++i)
+            app().pump(5);
+        return done();
+    };
+    // The app badge: the second workspace's unread DMs leave it (the
+    // first's still count), and reading them there changes nothing.
+    if (hooks && hooks->badgeCount() >= 0) {
+        pump();
+        const int both = hooks->badgeCount();
+        w.b.setDirectElsewhere(true);
+        REQUIRE(settles([&] { return hooks->badgeCount() < both; }));
+        const int without = hooks->badgeCount();
+        CHECK(without > 0); // the first workspace's DMs and mentions
+        const ConvRef mira = w.b.findConversation("D0MIRA");
+        w.b.markRead(mira, w.b.conversation(mira).latest);
+        app().pump(100);
+        CHECK(hooks->badgeCount() == without);
+    }
+    // A new DM there: no notification (the one that announces says it).
+    w.b.setDirectElsewhere(true);
+    const uint64_t before = lastNotification(nullptr);
+    w.post(w.b, "D0MIRA", "only once");
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    // Its channels still notify, and its DMs do once it announces them.
+    w.post(w.b, "C0GENERAL", "a channel");
+    pump();
+    const uint64_t channel = lastNotification(nullptr);
+    CHECK(channel > before);
+    w.b.setDirectElsewhere(false);
+    w.post(w.b, "D0MIRA", "now from here");
+    pump();
+    CHECK(lastNotification(nullptr) > channel);
+}
+
 TEST("notifications: keep-in-place focuses without the Wayland re-map") {
     TwoWorkspaces w;
     auto         *hooks = app().platform().testHooks();

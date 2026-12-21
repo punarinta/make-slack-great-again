@@ -1,4 +1,5 @@
 #include "app/mattermost/backend.h"
+#include "app/mattermost/session.h"
 #include "app/mattermost/status_poll.h"
 
 #include "app/cache/workspace_cache.h"
@@ -86,7 +87,6 @@ void chipPostLink(std::string &text, std::string_view id, const std::string &chi
 
 constexpr int     kPollMs               = 30000;  // the socket down: counts and the open chat
 constexpr int     kPollHiddenMs         = 120000; // the same while the window is hidden
-constexpr int     kStatusPollMs         = 60000; // others' statuses (the web app's STATUS_INTERVAL)
 // History no view shows is cut back (Store::trimIdleHistory) this often;
 // threads go once quiet this long.
 constexpr int     kTrimMs               = 10 * 60'000;
@@ -99,7 +99,6 @@ constexpr int     kUserPage             = 200;
 // The full user and emoji lists: one under a day old stands in (as Slack's
 // users.list does); a running app fetches them again after a day.
 constexpr int     kListsRefreshGapMs    = 24 * 60 * 60'000;
-constexpr int     kMaxReconnectMs       = 60000;
 constexpr int     kUploadTimeoutMs      = 300000;
 // The Threads page: threads per page, the replies each card shows, and how
 // long thread changes are gathered before the unread total is asked again.
@@ -269,15 +268,12 @@ struct Backend::Impl {
     Names                                    names;
     std::string                              teamName; // the team's URL name
 
-    // The socket.
-    std::unique_ptr<net::WebSocket> ws;
-    bool                            wsReady   = false; // signed in ("hello" came)
-    bool                            wsEver    = false; // ready once (later: a gap)
-    int64_t                         wsReadyAt = 0; // µs; a connection that held resets the backoff
-    int                             wsSeq     = 1;
-    int                             wsBackoff = 1000;
-    plat::TimerId                   wsTimer = 0, pollTimer = 0, readTimer = 0, trimTimer = 0;
-    bool                            connected = false;
+    // The server's account (its socket, statuses, my status), shared with
+    // the other teams signed in on it.
+    std::shared_ptr<Session> session;
+    Session::SinkId          sink      = 0;
+    plat::TimerId            pollTimer = 0, readTimer = 0, trimTimer = 0;
+    bool                     connected = false;
 
     // Collapsed threads (the sidebar's Threads page): the roots I follow, by
     // post id (from the feed, root posts' is_following and the socket), the
@@ -383,8 +379,31 @@ struct Backend::Impl {
     // echo of a view sent before that must not read it again (viewedElsewhere).
     std::unordered_map<ConvRef, int64_t> markedUnreadAt;
 
-    Impl(Backend &owner, model::Store &st, plat::App &a, net::Client &c)
-        : b(owner), store(st), app(a), client(c) {
+    Impl(Backend &owner, model::Store &st, plat::App &a, net::Client &c, std::shared_ptr<Session> s)
+        : b(owner), store(st), app(a), client(c), session(std::move(s)) {
+        Session::Sink k;
+        k.event = [this](const json::Value &frame) { event(frame); };
+        k.ready = [this](bool again) { socketReady(again); };
+        k.down  = [this] {
+            if (!pollTimer)
+                armPoll();
+        };
+        k.shown = [this](std::vector<std::string> &ids) {
+            if (connected && !authLost)
+                for (UserRef u : statusPollUsers(store, active, kStatusRecentPosts))
+                    ids.push_back(store.user(u).id);
+        };
+        k.statuses    = [this](const json::Value &list) { applyStatuses(list); };
+        k.mineChanged = [this] {
+            if (store.me != kNoUser)
+                store.usersChanged(store.me);
+        };
+        k.announcer = [this](bool on) {
+            store.setDirectElsewhere(!on);
+            if (connected)
+                refreshUnreadThreads(); // its total counts the DMs' threads or not
+        };
+        sink         = session->add(std::move(k));
         names.userId = [this](std::string_view u) -> std::string {
             const auto it = byName.find(std::string(u));
             return it == byName.end() ? std::string() : store.user(it->second).id;
@@ -407,11 +426,11 @@ struct Backend::Impl {
     }
 
     ~Impl() {
+        session->remove(sink);
         *alive = false;
         for (net::RequestId id : inflight)
             client.cancel(id);
-        for (plat::TimerId t :
-             {wsTimer, pollTimer, readTimer, trimTimer, listsTimer, threadsTimer, statusTimer})
+        for (plat::TimerId t : {pollTimer, readTimer, trimTimer, listsTimer, threadsTimer})
             if (t)
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
@@ -422,7 +441,6 @@ struct Backend::Impl {
             if (p.done)
                 p.done({}, {});
         }
-        ws.reset();
         transfers.reset();
         for (const auto &d : downloads)
             if (Done done = std::exchange(*d, nullptr))
@@ -465,6 +483,7 @@ struct Backend::Impl {
         if (authLost)
             return;
         authLost = true;
+        session->tokenDead(); // the teams share the token
         if (b.onAuthLost)
             app.post([fn = b.onAuthLost, a = std::weak_ptr<bool>(alive)] {
                 if (!a.expired())
@@ -845,8 +864,6 @@ struct Backend::Impl {
     // Store already knows of it; false for one this workspace doesn't list.
     bool channelOf(json::Value ch, json::Value member, model::Conversation *out) {
         const std::string_view type = ch["type"].str();
-        if ((type == "D" || type == "G") && !creds().dms)
-            return false;
         if (type != "D" && type != "G" && ch["team_id"].str() != creds().teamId)
             return false;
         if (ch["delete_at"].integer() != 0)
@@ -1134,7 +1151,6 @@ struct Backend::Impl {
         store.workspaceUrl     = str::concat({creds().server, "/", teamName, "/"});
         crtMode                = own(boot.config.root()["CollapsedThreads"]);
         customEmoji            = boot.config.root()["EnableCustomEmoji"].str() == "true";
-        statusesOn             = boot.config.root()["EnableUserStatuses"].str() != "false";
         // The team's picture, when it has one: its update time in the URL, so
         // a new picture is a new download (Accounts caches it by URL). A
         // removed one (0) drops the cached copy shown before connecting.
@@ -1150,8 +1166,7 @@ struct Backend::Impl {
         addChannels(boot.channels.root(), boot.members.root(), false);
         dropUnlisted(boot.channels.root());
         connected = true;
-        statusAt  = base::nowMicros(); // its statuses come now or once the users page in
-        armStatusPoll();
+        session->setStatusesOn(boot.config.root()["EnableUserStatuses"].str() != "false");
         if (done)
             done(true, {});
         // Lists under a day old (the cache's) stand in: only the people
@@ -1165,10 +1180,11 @@ struct Backend::Impl {
         if (!fresh(emojiAt) && !emojiLoading)
             loadEmoji(0);
         armListsRefresh();
-        loadMyStatus();
         loadCommands();
         refreshUnreadThreads();
-        openSocket();
+        session->start();    // its statuses come now or once the users page in
+        if (session->live()) // another team's socket, up already
+            stopPoll();
         if (!trimTimer)
             trimTimer = app.addTimer(kTrimMs, true, [this] { trimHistory(); });
     }
@@ -1272,85 +1288,27 @@ struct Backend::Impl {
             });
     }
 
-    // Everyone's status (a connect: never cached).
+    // Everyone's status (a connect: never cached), in one request: the
+    // server takes any number.
     void loadStatuses() {
-        std::vector<UserRef> all;
+        std::vector<std::string> all;
         for (UserRef u = 0; u < store.userCount(); ++u)
             if (!store.user(u).id.empty())
-                all.push_back(u);
-        fetchStatuses(all, all.size()); // the server takes any number: one round trip
+                all.push_back(store.user(u).id);
+        session->fetchStatuses(all, all.size());
     }
-    // Statuses of `users`, `batch` to a request; one Users emit for a reply
-    // that changed any.
-    void fetchStatuses(const std::vector<UserRef> &users, size_t batch = kStatusBatch) {
-        for (size_t i = 0; i < users.size(); i += batch) {
-            json::Writer w;
-            w.beginArray();
-            for (size_t j = i, n = std::min(users.size(), i + batch); j < n; ++j)
-                w.value(store.user(users[j]).id);
-            w.endArray();
-            api("POST",
-                "/users/status/ids",
-                w.take(),
-                [this](const json::Document &doc, const std::string &err) {
-                    if (!err.empty())
-                        return;
-                    bool changed = false;
-                    for (json::Value s : doc.root())
-                        changed |= setStatus(s["user_id"].str(), s["status"].str(), false);
-                    if (changed)
-                        store.usersChanged();
-                });
-        }
-    }
-
-    // Others' status changes never come on the socket (status_change goes
-    // to that user's own connections): a poll keeps the ones on screen
-    // fresh, every minute while the window shows (statusPollUsers).
-    bool          statusesOn  = true; // the server's EnableUserStatuses
-    plat::TimerId statusTimer = 0;
-    int64_t       statusAt    = 0; // µs: the last fetch
-    void          pollStatuses() {
-        if (!connected || authLost || !statusesOn)
-            return;
-        statusAt = base::nowMicros();
-        fetchStatuses(statusPollUsers(store, active, kStatusRecentPosts));
-    }
-    void armStatusPoll() {
-        if (statusTimer)
-            app.cancelTimer(statusTimer), statusTimer = 0;
-        if (b._visible && connected && statusesOn)
-            statusTimer = app.addTimer(kStatusPollMs, true, [this] { pollStatuses(); });
-    }
-
-    // My own status (selfPresence): "online", "away", "offline" or "dnd",
-    // and whether I set it by hand (users/me/status's manual: an automatic
-    // one follows activity).
-    std::string myStatus;
-    bool        myManual = false, myKnown = false;
-    int64_t     activitySent = 0; // µs: the last user_update_active_status
-    void        loadMyStatus() {
-        api("GET",
-            "/users/me/status",
-            {},
-            [this](const json::Document &doc, const std::string &err) {
-                if (!err.empty())
-                    return;
-                myStatus = own(doc.root()["status"]);
-                myManual = doc.root()["manual"].boolean();
-                myKnown  = true;
-                if (store.me != kNoUser)
-                    store.usersChanged(store.me);
-            });
+    // A users/status/ids answer (any team's: the session's): one Users emit
+    // for one that changed any.
+    void applyStatuses(const json::Value &list) {
+        bool changed = false;
+        for (json::Value s : list)
+            changed |= setStatus(s["user_id"].str(), s["status"].str(), false);
+        if (changed)
+            store.usersChanged();
     }
 
     // Whether the user's dot changed; `notify`: emit Users for it then.
     bool setStatus(std::string_view userId, std::string_view status, bool notify) {
-        if (userId == meId() && status != myStatus) {
-            myStatus = std::string(status);
-            if (notify) // set by hand or not: users/me/status says
-                loadMyStatus();
-        }
         const UserRef u = store.findUser(userId);
         if (u == kNoUser)
             return false;
@@ -1769,7 +1727,8 @@ struct Backend::Impl {
     std::string threadPath(std::string_view rootId) const {
         return str::concat({threadsPath(), "/", rootId});
     }
-    const char *dmFilter() const { return creds().dms ? "" : "&excludeDirect=true"; }
+    // The unread-thread total: the DMs' threads count where they're announced.
+    const char *dmFilter() const { return store.directElsewhere() ? "&excludeDirect=true" : ""; }
 
     // Collapsed threads on for me, as Mattermost's own clients decide it.
     // Off, the workspace works as it did before the Threads page: no
@@ -1891,11 +1850,7 @@ struct Backend::Impl {
             return;
         }
         std::string path = str::concat(
-            {threadsPath(),
-             "?per_page=",
-             str::number(kThreadsPageSize),
-             "&deleted=false",
-             dmFilter()}
+            {threadsPath(), "?per_page=", str::number(kThreadsPageSize), "&deleted=false"}
         );
         if (!cursor.empty())
             path += "&before=" + cursor;
@@ -2158,7 +2113,7 @@ struct Backend::Impl {
     }
 
     void poll() {
-        if (wsReady || !connected)
+        if (session->live() || !connected)
             return;
         refreshCounts();
         refreshActive();
@@ -2168,7 +2123,7 @@ struct Backend::Impl {
     // stopped by "hello"), slower while the window is hidden.
     void armPoll() {
         stopPoll();
-        if (!wsReady && !authLost)
+        if (!session->live() && !authLost)
             pollTimer =
                 app.addTimer(b._visible ? kPollMs : kPollHiddenMs, true, [this] { poll(); });
     }
@@ -2177,68 +2132,22 @@ struct Backend::Impl {
             app.cancelTimer(pollTimer), pollTimer = 0;
     }
 
-    // ── The socket ──────────────────────────────────────────────────────────
-    void openSocket() {
-        if (wsTimer)
-            app.cancelTimer(wsTimer), wsTimer = 0;
-        ws              = std::make_unique<net::WebSocket>(app);
-        std::string url = creds().server + "/api/v4/websocket";
-        if (str::startsWith(url, "https://"))
-            url = "wss://" + url.substr(8);
-        else if (str::startsWith(url, "http://"))
-            url = "ws://" + url.substr(7);
-        // Signed in by the upgrade's Authorization header: the server says
-        // "hello" then (an authentication_challenge would go unanswered).
-        ws->onText   = [this](std::string text) { frame(std::move(text)); };
-        ws->onClosed = [this](int code, std::string reason) {
-            LOG_INFO("mattermost", "socket closed (%d %s)", code, reason.c_str());
-            // A connection that held a minute was fine: start the backoff over.
-            if (wsReady && base::nowMicros() - wsReadyAt > 60'000'000)
-                wsBackoff = 1000;
-            wsReady = false;
-            // Not from inside the socket's own callback. Meanwhile the poll
-            // timer keeps the counts and the open chat fresh.
-            app.post([this, a = std::weak_ptr<bool>(alive)] {
-                if (a.expired() || authLost)
-                    return;
-                ws.reset();
-                if (!pollTimer)
-                    armPoll();
-                wsTimer   = app.addTimer(wsBackoff, false, [this] {
-                    wsTimer = 0;
-                    openSocket();
-                });
-                wsBackoff = std::min(wsBackoff * 2, kMaxReconnectMs);
-            });
-        };
-        std::vector<net::Header> h;
-        h.push_back({"Authorization", "Bearer " + creds().token});
-        ws->open(std::move(url), std::move(h));
+    // ── The socket (the session's) ──────────────────────────────────────────
+    // Signed in: the poll stops; after a gap, what it may have missed again.
+    void socketReady(bool again) {
+        stopPoll();
+        if (again && connected) {
+            refreshCounts();
+            refreshActive();
+            refreshUnreadThreads();
+        }
     }
 
-    void frame(std::string text) {
-        json::Document doc;
-        if (!doc.parse(std::move(text), nullptr))
+    // A frame: what is this team's (its channels, the DMs, the account's).
+    void event(const json::Value &root) {
+        if (!connected) // booting: what it loads is newer
             return;
-        const json::Value root = doc.root();
-        if (root.has("seq_reply")) // answers to my own actions (typing): nothing to do
-            return;
-        const std::string_view ev = root["event"].str();
-        if (ev == "hello") {
-            if (!wsReady) {
-                const bool again = wsEver;
-                wsReady = wsEver = true;
-                wsReadyAt        = base::nowMicros();
-                stopPoll();
-                if (again) { // the gap: counts, the open chat, my status
-                    refreshCounts();
-                    refreshActive();
-                    loadMyStatus();
-                    refreshUnreadThreads();
-                }
-            }
-            return;
-        }
+        const std::string_view ev   = root["event"].str();
         const json::Value      data = root["data"];
         const std::string_view chId = root["broadcast"]["channel_id"].str();
         if (ev == "posted")
@@ -2412,7 +2321,7 @@ struct Backend::Impl {
         const ConvRef     c = store.findConversation(ch);
         if (c == kNoConv) {
             const std::string_view t = data["channel_type"].str();
-            if ((t == "D" || t == "G") && creds().dms)
+            if (t == "D" || t == "G")
                 reloadChannel(ch, [this, doc](ConvRef c2) {
                     if (c2 != kNoConv)
                         deliver(c2, doc);
@@ -2802,9 +2711,17 @@ struct Backend::Impl {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-Backend::Backend(model::Store &store, plat::App &app, net::Client &client, Credentials creds)
+Backend::Backend(
+    model::Store            &store,
+    plat::App               &app,
+    net::Client             &client,
+    Credentials              creds,
+    std::shared_ptr<Session> session
+)
     : model::Backend(store), _creds(std::move(creds)) {
-    _impl = std::make_unique<Impl>(*this, store, app, client);
+    if (!session)
+        session = std::make_shared<Session>(app, client, _creds);
+    _impl = std::make_unique<Impl>(*this, store, app, client, std::move(session));
     // A few bytes: read here, before the workspace opens.
     if (const std::string path = _impl->lastFile(); !path.empty())
         file::readAll(path, &_impl->lastId);
@@ -2867,8 +2784,10 @@ void Backend::loadThread(model::ConvRef conv, model::Ts root, Done done) {
 void Backend::setActiveConversation(model::ConvRef conv, model::Ts thread) {
     _impl->active       = conv;
     _impl->activeThread = thread;
-    if (conv != kNoConv)
+    if (conv != kNoConv) {
         _impl->rememberLast(conv);
+        _impl->session->claim(_impl->sink); // shown: the DMs notify from here
+    }
 }
 
 Backend::Capabilities Backend::capabilities() const {
@@ -2917,15 +2836,15 @@ void Backend::setThreadFollowed(model::ConvRef conv, model::Ts root, bool follow
 }
 
 Backend::SelfPresence Backend::selfPresence() const {
-    const Impl  &d = *_impl;
-    SelfPresence p;
-    if (!d.myKnown)
+    const Session::Mine &m = _impl->session->mine();
+    SelfPresence         p;
+    if (!m.known)
         return p;
     p.loaded     = true;
-    p.active     = d.myStatus == "online" || d.myStatus == "dnd";
-    p.online     = d.myStatus != "offline";
+    p.active     = m.status == "online" || m.status == "dnd";
+    p.online     = m.status != "offline";
     // Away or offline by my own choice: the footer's toggle shows "hidden".
-    p.manualAway = d.myManual && (d.myStatus == "away" || d.myStatus == "offline");
+    p.manualAway = m.manual && (m.status == "away" || m.status == "offline");
     return p;
 }
 
@@ -2933,21 +2852,7 @@ Backend::SelfPresence Backend::selfPresence() const {
 // keeps an automatic status online while a client says so, as its own apps
 // do, and turns it away after a while without.
 void Backend::noteUserActivity() {
-    Impl         &d   = *_impl;
-    const int64_t now = base::nowMicros();
-    if (!d.wsReady || !d.ws || now - d.activitySent < 60'000'000)
-        return;
-    d.activitySent = now;
-    json::Writer w;
-    w.beginObject();
-    w.key("seq").value(int64_t(d.wsSeq++));
-    w.key("action").value("user_update_active_status");
-    w.key("data").beginObject();
-    w.key("user_is_active").value(true);
-    w.key("manual").value(false);
-    w.endObject();
-    w.endObject();
-    d.ws->sendText(w.str());
+    _impl->session->noteActivity();
 }
 
 std::vector<Backend::Command> Backend::commands(model::ConvRef) {
@@ -3303,7 +3208,7 @@ void Backend::setPinned(model::ConvRef conv, model::Ts ts, bool pinned) {
 }
 
 void Backend::socketFrameForTest(std::string text) {
-    _impl->frame(std::move(text));
+    _impl->session->frameForTest(std::move(text));
 }
 
 // An interactive message's button: the server asks its integration (a
@@ -3441,22 +3346,16 @@ void Backend::loadChannelDirectory() {
 
 void Backend::userTyping(model::ConvRef conv, model::Ts threadTs) {
     Impl &d = *_impl;
-    if (!d.wsReady || conv >= _store.conversationCount())
+    if (!d.session->live() || conv >= _store.conversationCount())
         return;
     const int64_t now = base::nowMicros() / 1000;
     if (now - d.typingSent[conv] < kTypingSendMs)
         return;
     d.typingSent[conv] = now;
-    json::Writer w;
-    w.beginObject();
-    w.key("seq").value(int64_t(d.wsSeq++));
-    w.key("action").value("user_typing");
-    w.key("data").beginObject();
-    w.key("channel_id").value(_store.conversation(conv).id);
-    w.key("parent_id").value(threadTs ? d.postId(threadTs) : std::string());
-    w.endObject();
-    w.endObject();
-    d.ws->sendText(w.str());
+    d.session->send("user_typing", [&](json::Writer &w) {
+        w.key("channel_id").value(_store.conversation(conv).id);
+        w.key("parent_id").value(threadTs ? d.postId(threadTs) : std::string());
+    });
 }
 
 void Backend::setPresence(bool away, Done done) {
@@ -3467,14 +3366,9 @@ void Backend::setPresence(bool away, Done done) {
         [this, away, done](const json::Document &, const std::string &err) {
             if (err.empty()) {
                 // Set by hand either way; users/me/status settles it.
-                _impl->myStatus = away ? "away" : "online";
-                _impl->myManual = away;
-                _impl->myKnown  = true;
-                _impl->loadMyStatus();
-                if (_store.me != kNoUser) {
+                if (_store.me != kNoUser)
                     _store.user(_store.me).active = !away;
-                    _store.usersChanged(_store.me);
-                }
+                _impl->session->setMine(away ? "away" : "online", away);
             }
             if (done)
                 done(err.empty(), err);
@@ -3771,14 +3665,11 @@ void Backend::setWindowVisible(bool visible) {
     _visible = visible;
     if (_impl->pollTimer) // the socket is down: the poll at the new pace
         _impl->armPoll();
-    // Statuses: none while hidden; shown again after a while, fresh at once.
-    if (visible && base::nowMicros() - _impl->statusAt >= int64_t(kStatusPollMs) * 1000)
-        _impl->pollStatuses();
-    _impl->armStatusPoll();
+    _impl->session->setVisible(_impl->sink, visible);
 }
 
 void Backend::pollStatusesForTest() {
-    _impl->pollStatuses();
+    _impl->session->pollStatuses();
 }
 
 void Backend::resolveUser(model::UserRef u) {
@@ -3790,7 +3681,7 @@ void Backend::requestPresence(model::UserRef u) {
     if (u >= _store.userCount())
         return;
     if (!_store.user(u).id.empty())
-        _impl->fetchStatuses({u});
+        _impl->session->fetchStatuses({_store.user(u).id});
 }
 
 } // namespace mattermost

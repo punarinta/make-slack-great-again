@@ -4,6 +4,7 @@ add_library(msga_app_mattermost STATIC
     api.cpp
     convert.cpp
     backend.cpp
+    session.cpp
     status_poll.cpp
 )
 # Posts are Markdown: Claude Code's renderer turns them into mrkdwn.

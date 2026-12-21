@@ -13,7 +13,6 @@ auth::WorkspaceRecord toRecord(const Credentials &c) {
     w.key("server").value(c.server);
     w.key("token").value(c.token);
     w.key("user").value(c.userId);
-    w.key("dms").value(c.dms);
     w.endObject();
     auth::WorkspaceRecord r;
     r.service     = kService;
@@ -31,7 +30,6 @@ Credentials fromRecord(const auth::WorkspaceRecord &r) {
     c.server            = std::string(o["server"].str());
     c.token             = std::string(o["token"].str());
     c.userId            = std::string(o["user"].str());
-    c.dms               = o["dms"].boolean();
     c.teamId            = r.id;
     c.teamName          = r.displayName;
     return c;
@@ -161,7 +159,6 @@ void loadTeams(const RunPtr &run) {
                 c.teamName = std::string(t["display_name"].str());
                 if (c.teamName.empty())
                     c.teamName = std::string(t["name"].str());
-                c.dms = out.empty();
                 if (!c.teamId.empty())
                     out.push_back(std::move(c));
             }
