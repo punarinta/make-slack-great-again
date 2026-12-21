@@ -531,7 +531,8 @@ TEST("slack workflows: a workspace command's form comes as view_opened; no link,
     REQUIRE(pumpUntil([&] { return count("chat.command") == 2 && n.called; }, 5000));
     CHECK(n.error.empty());
     CHECK(n.form.id.empty());
-    const json::Value again = Log().get("chat.command", 1)["form"];
+    const Log         log; // `again` points into it: keep it alive
+    const json::Value again = log.get("chat.command", 1)["form"];
     CHECK_STR(again["text"].str(), "again");
     CHECK(again["client_token"].str().empty());
 }
