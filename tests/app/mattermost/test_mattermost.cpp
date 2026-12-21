@@ -504,6 +504,30 @@ TEST("mattermost statuses: others' come by the minute's poll, not the socket") {
     cache::WorkspaceCache::remove(app(), kKey);
 }
 
+TEST("mattermost statuses: my own by the poll shows, and whether I set it by hand") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    answer("/api/v4/users/me/status", R"({"status":"away","manual":false})");
+    MmEnv e;
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.be->selfPresence().loaded; }));
+    // Away to offline by hand elsewhere: my dot stays grey, the poll comes
+    // before the socket's status_change, and users/me/status says "by hand".
+    answer("/api/v4/users/status/ids", R"([{"user_id":"U1","status":"offline"}])");
+    answer("/api/v4/users/me/status", R"({"status":"offline","manual":true})");
+    int emits = 0;
+    e.store.observe(model::Store::kAnyConv, [&](const model::Change &c) {
+        emits += c.kind == model::ChangeKind::Users;
+    });
+    e.be->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] { return e.be->selfPresence().manualAway; }));
+    CHECK(!e.be->selfPresence().online);
+    CHECK(emits >= 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
 TEST("mattermost statuses: a connect asks for everyone's in one request") {
     if (!haveMmServer())
         return;
@@ -540,8 +564,6 @@ TEST("mattermost statuses: none polled where the server turned them off") {
     CHECK(requests("POST", "/api/v4/users/status/ids") == 1);
     cache::WorkspaceCache::remove(app(), kKey);
 }
-
-namespace {} // namespace
 
 TEST("mattermost cache: a cold start writes it, a warm start shows it before the network") {
     if (!haveMmServer())

@@ -1344,20 +1344,24 @@ struct Backend::Impl {
             });
     }
 
-    // Whether the user's dot changed; `notify`: emit Users for it then.
+    // Whether the user's dot or my own status changed; `notify`: emit Users
+    // for the dot then.
     bool setStatus(std::string_view userId, std::string_view status, bool notify) {
+        bool mine = false; // my own status changed (selfPresence)
         if (userId == meId() && status != myStatus) {
             myStatus = std::string(status);
-            if (notify) // set by hand or not: users/me/status says
+            mine     = true;
+            // Set by hand or not: users/me/status says (unknown yet: on its way).
+            if (myKnown)
                 loadMyStatus();
         }
         const UserRef u = store.findUser(userId);
         if (u == kNoUser)
-            return false;
+            return mine;
         model::User &x      = store.user(u);
         const bool   active = status == "online" || status == "dnd", dnd = status == "dnd";
         if (x.active == active && x.dnd == dnd)
-            return false;
+            return mine;
         x.active = active;
         x.dnd    = dnd;
         if (notify)
