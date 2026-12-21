@@ -1429,6 +1429,13 @@ void Store::setUnreadActivity(int n) {
     emit({ChangeKind::Meta, kNoConv});
 }
 
+void Store::setDirectElsewhere(bool on) {
+    if (on == _directElsewhere)
+        return;
+    _directElsewhere = on;
+    emit({ChangeKind::Meta, kNoConv});
+}
+
 std::string Store::workspaceLink() const {
     if (!workspaceUrl.empty())
         return workspaceUrl.back() == '/' ? workspaceUrl : workspaceUrl + '/';

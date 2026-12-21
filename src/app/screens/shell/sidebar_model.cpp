@@ -230,6 +230,15 @@ SidebarLists buildSidebarLists(
             break;
         }
     }
+    // DMs every team of a server lists: in one order in all of them, most
+    // recent first (the Mattermost apps' order), not each Store's own.
+    if (!store.directScope.empty())
+        std::stable_sort(out.direct.begin(), out.direct.end(), [&](ConvRef a, ConvRef b) {
+            const auto     &x = store.conversation(a), &y = store.conversation(b);
+            const model::Ts rx = std::max(x.latest, x.lastRead),
+                            ry = std::max(y.latest, y.lastRead);
+            return rx != ry ? rx > ry : x.id < y.id;
+        });
     if (showAllChannels) {
         out.channels.insert(
             out.channels.end(), out.hiddenChannels.begin(), out.hiddenChannels.end()
@@ -257,9 +266,10 @@ Attention workspaceAttention(
         a.anyUnread = a.anyUnread || sidebarPaintsUnread(cv, fallback, highlightMentionsOnly);
         if (st.answersAreMentions) // an agent session: only what needs you
             a.important += int(cv.mentions);
-        else if (cv.isDirect())
+        else if (cv.isDirect()) {
             a.important += int(cv.unread);
-        else {
+            a.direct += int(cv.unread);
+        } else {
             a.important += int(cv.mentions);
             a.unread = a.unread || (level == model::NotifyLevel::All && cv.unread > cv.mentions);
         }
@@ -280,10 +290,19 @@ Attention sumAttention(const std::vector<Attention> &atts) {
     Attention sum;
     for (const Attention &a : atts) {
         sum.important += a.important;
+        sum.direct += a.direct;
         sum.unread    = sum.unread || a.unread;
         sum.anyUnread = sum.anyUnread || a.anyUnread;
     }
     return sum;
+}
+
+Attention appShare(Attention a, bool directElsewhere) {
+    if (directElsewhere) {
+        a.important -= a.direct;
+        a.direct = 0;
+    }
+    return a;
 }
 
 AppBadge appBadge(const Attention &sum, bool allUnread) {

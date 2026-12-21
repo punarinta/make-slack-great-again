@@ -3910,14 +3910,14 @@ void Shell::updateAttention() {
         if (RailTile *t = _wsStack->find(r->key))
             t->setDot(railDot(r->att, allUnread));
         if (!r->store->workspaceMuted)
-            unmuted.push_back(r->att);
+            unmuted.push_back(appShare(r->att, r->store->directElsewhere()));
     }
     if (!attached && _signedIn) { // the demo, tests: the open Store alone
         const Attention a = workspaceAttention(open, fallback, _ctx.backend().nowSecs(), bold);
         if (RailTile *t = _wsStack->find(_activeKey))
             t->setDot(railDot(a, allUnread));
         if (!open.workspaceMuted)
-            unmuted.push_back(a);
+            unmuted.push_back(appShare(a, open.directElsewhere()));
     }
     const Attention sum   = sumAttention(unmuted);
     const int       n     = sum.important;
@@ -4905,19 +4905,37 @@ void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill f
 
 } // namespace
 
+// The direct messages' section of a workspace that shares them (the teams
+// of one Mattermost server) sorts as one: its choice is kept under the
+// scope, not the workspace. One the workspace kept itself (before it shared)
+// stands in until the scope has one; storeSorts moves it there.
 void Shell::loadSorts() {
-    Sidebar::Sorts sorts;
+    const std::string &scope  = _ctx.store().directScope;
+    const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
+    Sidebar::Sorts     sorts;
+    bool               shared = false;
     for (const Settings::SectionSortPref &p : _settings.sidebarSorts)
-        if (p.workspace == _activeKey)
+        if (!scope.empty() && p.workspace == scope && p.section == direct) {
+            sorts[direct] = SectionSort::decode(p.sort);
+            shared        = true;
+        } else if (p.workspace == _activeKey && (!shared || p.section != direct))
             sorts[p.section] = SectionSort::decode(p.sort);
     _sidebar->setSorts(std::move(sorts));
 }
 
 void Shell::storeSorts() {
-    replacePrefs(_settings.sidebarSorts, _activeKey, [this](auto &prefs) {
-        for (const auto &[section, sort] : _sidebar->sorts())
-            prefs.push_back({_activeKey, section, sort.encode()});
-    });
+    const std::string &scope  = _ctx.store().directScope;
+    const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
+    const auto         save   = [this](const std::string &key, auto keep) {
+        replacePrefs(_settings.sidebarSorts, key, [&](auto &prefs) {
+            for (const auto &[section, sort] : _sidebar->sorts())
+                if (keep(section))
+                    prefs.push_back({key, section, sort.encode()});
+        });
+    };
+    save(_activeKey, [&](const std::string &s) { return scope.empty() || s != direct; });
+    if (!scope.empty())
+        save(scope, [&](const std::string &s) { return s == direct; });
 }
 
 // workspaceChanged also runs for the open one (connected, its icon): the

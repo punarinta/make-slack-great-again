@@ -15,6 +15,7 @@
 #include "app/slack/web_api.h"
 #ifdef MSGA_MULTIBACKEND
 #include "app/mattermost/backend.h"
+#include "app/mattermost/session.h"
 #endif
 #include "base/crypto.h"
 #include "base/file.h"
@@ -459,8 +460,14 @@ Accounts::Running *Accounts::ensure(const std::string &key) {
     }
 #ifdef MSGA_MULTIBACKEND
     else if (rec->service == mattermost::kService) {
-        auto backend =
-            std::make_unique<mattermost::Backend>(st, pa, _client, mattermost::fromRecord(*rec));
+        const mattermost::Credentials creds   = mattermost::fromRecord(*rec);
+        auto                          backend = std::make_unique<mattermost::Backend>(
+            st,
+            pa,
+            _client,
+            creds,
+            mattermost::Session::forAccount(_mattermostSessions, pa, _client, creds)
+        );
         const std::string cached = iconCachePath(pa, rec->iconUrl);
         st.workspaceIcon         = !cached.empty() && file::exists(cached) ? cached : std::string();
         backend->onAuthLost = [this, serial](const std::string &error) { authLost(serial, error); };
@@ -1037,6 +1044,17 @@ void Accounts::signOut(const std::string &key) {
     cache::WorkspaceCache::remove(_ctx.app.platform(), k); // its drafts go with it
     _shell.purgeHistory(k);
     _shell.forgetSidebarPrefs(k);
+#ifdef MSGA_MULTIBACKEND
+    // The account's last team on its server: the DMs' shared prefs go too.
+    if (rec->service == mattermost::kService) {
+        const std::string scope = mattermost::directScope(mattermost::fromRecord(*rec));
+        if (std::none_of(_store.all().begin(), _store.all().end(), [&](const auto &r) {
+                return r.key() != k && r.service == mattermost::kService &&
+                       mattermost::directScope(mattermost::fromRecord(r)) == scope;
+            }))
+            _shell.forgetSidebarPrefs(scope);
+    }
+#endif
     _store.remove(k);
     std::erase(_pending, k);
     if (open && !_store.active().empty())

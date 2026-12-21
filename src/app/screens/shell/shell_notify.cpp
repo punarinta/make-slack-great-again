@@ -217,6 +217,8 @@ void Shell::maybeNotify(
     const model::Conversation &c = st.conversation(conv);
     if (!c.member || effectiveLevel(c) == model::NotifyLevel::Nothing)
         return;
+    if (c.isDirect() && st.directElsewhere())
+        return; // another workspace lists it too, and announces it
     const Ts   root    = m.isReply() ? m.threadTs : 0;
     const bool mention = st.mentionsMe(m.text);
     if (root && st.threadMuted(conv, root) && !mention)

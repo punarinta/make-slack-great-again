@@ -4794,6 +4794,92 @@ TEST("workspaces: a background workspace notifies, its name first; the click goe
     CHECK(lastNotification(nullptr) == here);
 }
 
+TEST("sort: the DMs of workspaces that share them sort by one choice") {
+    TwoWorkspaces   w;
+    shell::Sidebar &sb = w.sh->sidebar();
+    w.a.directScope = w.b.directScope = "mattermost:https://chat.example.com|U1";
+    w.show(kKeyA);
+    sb.setSort("#direct", {shell::SectionSort::By::Alpha});
+    sb.setSort("#channels", {shell::SectionSort::By::Recent});
+    pump();
+    // The DMs' choice under the scope, the channels' under the workspace.
+    for (const auto &p : w.settings.sidebarSorts)
+        CHECK_STR(p.workspace, p.section == "#direct" ? w.a.directScope : kKeyA);
+    // The other team: the same DM sort, its own channels'.
+    w.show(kKeyB);
+    const shell::Sidebar::Sorts &b = sb.sorts();
+    REQUIRE(b.count("#direct"));
+    CHECK(b.at("#direct").by == shell::SectionSort::By::Alpha);
+    CHECK_FALSE(b.count("#channels"));
+    // Changed there: back in the first too.
+    sb.setSort("#direct", {shell::SectionSort::By::Recent});
+    pump();
+    w.show(kKeyA);
+    REQUIRE(sb.sorts().count("#direct"));
+    CHECK(sb.sorts().at("#direct").by == shell::SectionSort::By::Recent);
+    CHECK(sb.sorts().at("#channels").by == shell::SectionSort::By::Recent);
+}
+
+TEST("sort: a DM choice a team kept before it shared stands in, then moves to the scope") {
+    TwoWorkspaces     w;
+    shell::Sidebar   &sb    = w.sh->sidebar();
+    const std::string scope = "mattermost:https://chat.example.com|U1";
+    w.a.directScope = w.b.directScope = scope;
+    w.settings.sidebarSorts.push_back(
+        {kKeyB, "#direct", shell::SectionSort{shell::SectionSort::By::Alpha}.encode()}
+    );
+    w.show(kKeyB);
+    REQUIRE(sb.sorts().count("#direct"));
+    CHECK(sb.sorts().at("#direct").by == shell::SectionSort::By::Alpha);
+    // The next save keeps it under the scope alone: the other team has it.
+    sb.setSort("#channels", {shell::SectionSort::By::Recent});
+    pump();
+    for (const auto &p : w.settings.sidebarSorts)
+        CHECK_STR(p.workspace, p.section == "#direct" ? scope : kKeyB);
+    w.show(kKeyA);
+    REQUIRE(sb.sorts().count("#direct"));
+    CHECK(sb.sorts().at("#direct").by == shell::SectionSort::By::Alpha);
+}
+
+TEST("workspaces: DMs another workspace announces don't notify here, or count twice") {
+    TwoWorkspaces    w;
+    plat::TestHooks *hooks   = app().platform().testHooks();
+    auto             settles = [](const prim::Fn<bool()> &done) {
+        for (int i = 0; i < 400 && !done(); ++i)
+            app().pump(5);
+        return done();
+    };
+    // The app badge: the second workspace's unread DMs leave it (the
+    // first's still count), and reading them there changes nothing.
+    if (hooks && hooks->badgeCount() >= 0) {
+        pump();
+        const int both = hooks->badgeCount();
+        w.b.setDirectElsewhere(true);
+        REQUIRE(settles([&] { return hooks->badgeCount() < both; }));
+        const int without = hooks->badgeCount();
+        CHECK(without > 0); // the first workspace's DMs and mentions
+        const ConvRef mira = w.b.findConversation("D0MIRA");
+        w.b.markRead(mira, w.b.conversation(mira).latest);
+        app().pump(100);
+        CHECK(hooks->badgeCount() == without);
+    }
+    // A new DM there: no notification (the one that announces says it).
+    w.b.setDirectElsewhere(true);
+    const uint64_t before = lastNotification(nullptr);
+    w.post(w.b, "D0MIRA", "only once");
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    // Its channels still notify, and its DMs do once it announces them.
+    w.post(w.b, "C0GENERAL", "a channel");
+    pump();
+    const uint64_t channel = lastNotification(nullptr);
+    CHECK(channel > before);
+    w.b.setDirectElsewhere(false);
+    w.post(w.b, "D0MIRA", "now from here");
+    pump();
+    CHECK(lastNotification(nullptr) > channel);
+}
+
 TEST("notifications: keep-in-place focuses without the Wayland re-map") {
     TwoWorkspaces w;
     auto         *hooks = app().platform().testHooks();
