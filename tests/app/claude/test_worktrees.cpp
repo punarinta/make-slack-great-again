@@ -96,6 +96,32 @@ TEST("worktrees: the worktrees a session used are found in its records") {
     CHECK(list[2].branch.empty());
 }
 
+TEST("worktrees: a session whose worktree is gone goes on in its project") {
+    const std::string dir  = tempDir();
+    const std::string repo = dir + "/repo";
+    const std::string kept = dir + "/elsewhere";
+    file::makeDirs(repo + "/.claude/worktrees/kept");
+    file::makeDirs(kept);
+    // A folder that's there is its own answer.
+    CHECK_STR(projectFolderOf(repo, {}), repo);
+    CHECK_STR(projectFolderOf("", {}), "");
+    // A removed worktree: the folder holding .claude/worktrees, nested ones
+    // peeled off in turn.
+    CHECK_STR(projectFolderOf(repo + "/.claude/worktrees/gone", {}), repo);
+    CHECK_STR(projectFolderOf(repo + "/.claude/worktrees/gone/.claude/worktrees/inner", {}), repo);
+    CHECK_STR(
+        projectFolderOf(repo + "/.claude/worktrees/kept/.claude/worktrees/inner", {}),
+        repo + "/.claude/worktrees/kept"
+    );
+    // A recorded worktree goes back to the checkout it was made from.
+    const std::string raw = dir + "/raw-worktree";
+    CHECK_STR(projectFolderOf(raw + "/sub", {{raw, "b", kept}}), kept);
+    CHECK_STR(projectFolderOf(raw, {{raw, "b", dir + "/also-gone"}}), "");
+    // Nothing to go by.
+    CHECK_STR(projectFolderOf(dir + "/never-there", {}), "");
+    CHECK_STR(projectFolderOf(dir + "/gone/.claude/worktrees/x", {}), "");
+}
+
 TEST("worktrees: removing a session deletes every worktree it used, and only those") {
     const std::string git = base::findExecutable("git");
     if (git.empty()) {

@@ -484,6 +484,10 @@ msgid "Skill"
 msgstr "Umiejętność"
 
 #: src/app/claude/launcher.cpp
+msgid "This session's folder, %1, no longer exists, and msga can't tell which project it belongs to. Start a new session instead."
+msgstr "Folder tej sesji, %1, już nie istnieje, a msga nie wie, do którego projektu ona należy. Zacznij nową sesję."
+
+#: src/app/claude/launcher.cpp
 msgid "Couldn't start %1: %2"
 msgstr "Nie udało się uruchomić %1: %2"
 
