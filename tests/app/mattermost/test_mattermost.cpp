@@ -644,7 +644,9 @@ TEST("mattermost teams: one session per account; every team lists the DMs, one f
     if (!haveMmServer())
         return;
     TwoTeams t;
-    CHECK(t.pool.size() == 1); // one socket for both teams
+    CHECK(t.pool.size() == 1);             // one socket for both teams
+    CHECK_FALSE(t.s1.directScope.empty()); // their DMs list and sort as one
+    CHECK_STR(t.s1.directScope, t.s2.directScope);
     REQUIRE(t.connectBoth());
     // The DM in both teams, each team's channels in its own.
     for (model::Store *st : {&t.s1, &t.s2}) {

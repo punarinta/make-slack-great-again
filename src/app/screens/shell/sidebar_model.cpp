@@ -230,6 +230,15 @@ SidebarLists buildSidebarLists(
             break;
         }
     }
+    // DMs every team of a server lists: in one order in all of them, most
+    // recent first (the Mattermost apps' order), not each Store's own.
+    if (!store.directScope.empty())
+        std::stable_sort(out.direct.begin(), out.direct.end(), [&](ConvRef a, ConvRef b) {
+            const auto     &x = store.conversation(a), &y = store.conversation(b);
+            const model::Ts rx = std::max(x.latest, x.lastRead),
+                            ry = std::max(y.latest, y.lastRead);
+            return rx != ry ? rx > ry : x.id < y.id;
+        });
     if (showAllChannels) {
         out.channels.insert(
             out.channels.end(), out.hiddenChannels.begin(), out.hiddenChannels.end()

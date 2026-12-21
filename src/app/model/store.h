@@ -86,6 +86,10 @@ public:
     std::string workspaceUrl; // "https://lumen.slack.com/"; may be empty
     UserRef     me             = kNoUser;
     bool        workspaceMuted = false; // no notifications from this workspace
+    // Non-empty: its direct and group messages are the same as every other
+    // workspace's with this scope (the teams of one Mattermost account on a
+    // server). They list in one order and sort by one choice there.
+    std::string directScope;
 
     // Web links, as Slack's "Copy link" makes them (base: workspaceUrl, else
     // slack.com). A reply's link names its thread so it opens there.

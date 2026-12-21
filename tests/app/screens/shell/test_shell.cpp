@@ -4794,6 +4794,32 @@ TEST("workspaces: a background workspace notifies, its name first; the click goe
     CHECK(lastNotification(nullptr) == here);
 }
 
+TEST("sort: the DMs of workspaces that share them sort by one choice") {
+    TwoWorkspaces   w;
+    shell::Sidebar &sb = w.sh->sidebar();
+    w.a.directScope = w.b.directScope = "mattermost:https://chat.example.com|U1";
+    w.show(kKeyA);
+    sb.setSort("#direct", {shell::SectionSort::By::Alpha});
+    sb.setSort("#channels", {shell::SectionSort::By::Recent});
+    pump();
+    // The DMs' choice under the scope, the channels' under the workspace.
+    for (const auto &p : w.settings.sidebarSorts)
+        CHECK_STR(p.workspace, p.section == "#direct" ? w.a.directScope : kKeyA);
+    // The other team: the same DM sort, its own channels'.
+    w.show(kKeyB);
+    const shell::Sidebar::Sorts &b = sb.sorts();
+    REQUIRE(b.count("#direct"));
+    CHECK(b.at("#direct").by == shell::SectionSort::By::Alpha);
+    CHECK_FALSE(b.count("#channels"));
+    // Changed there: back in the first too.
+    sb.setSort("#direct", {shell::SectionSort::By::Recent});
+    pump();
+    w.show(kKeyA);
+    REQUIRE(sb.sorts().count("#direct"));
+    CHECK(sb.sorts().at("#direct").by == shell::SectionSort::By::Recent);
+    CHECK(sb.sorts().at("#channels").by == shell::SectionSort::By::Recent);
+}
+
 TEST("workspaces: DMs another workspace announces don't notify here, or count twice") {
     TwoWorkspaces    w;
     plat::TestHooks *hooks   = app().platform().testHooks();

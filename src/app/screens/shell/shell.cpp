@@ -4905,19 +4905,34 @@ void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill f
 
 } // namespace
 
+// The direct messages' section of a workspace that shares them (the teams
+// of one Mattermost server) sorts as one: its choice is kept under the
+// scope, not the workspace.
 void Shell::loadSorts() {
-    Sidebar::Sorts sorts;
+    const std::string &scope  = _ctx.store().directScope;
+    const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
+    Sidebar::Sorts     sorts;
     for (const Settings::SectionSortPref &p : _settings.sidebarSorts)
-        if (p.workspace == _activeKey)
+        if (p.workspace == _activeKey && (scope.empty() || p.section != direct))
             sorts[p.section] = SectionSort::decode(p.sort);
+        else if (!scope.empty() && p.workspace == scope && p.section == direct)
+            sorts[direct] = SectionSort::decode(p.sort);
     _sidebar->setSorts(std::move(sorts));
 }
 
 void Shell::storeSorts() {
-    replacePrefs(_settings.sidebarSorts, _activeKey, [this](auto &prefs) {
-        for (const auto &[section, sort] : _sidebar->sorts())
-            prefs.push_back({_activeKey, section, sort.encode()});
-    });
+    const std::string &scope  = _ctx.store().directScope;
+    const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
+    const auto         save   = [this](const std::string &key, auto keep) {
+        replacePrefs(_settings.sidebarSorts, key, [&](auto &prefs) {
+            for (const auto &[section, sort] : _sidebar->sorts())
+                if (keep(section))
+                    prefs.push_back({key, section, sort.encode()});
+        });
+    };
+    save(_activeKey, [&](const std::string &s) { return scope.empty() || s != direct; });
+    if (!scope.empty())
+        save(scope, [&](const std::string &s) { return s == direct; });
 }
 
 // workspaceChanged also runs for the open one (connected, its icon): the
