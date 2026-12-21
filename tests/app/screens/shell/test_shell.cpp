@@ -4820,6 +4820,27 @@ TEST("sort: the DMs of workspaces that share them sort by one choice") {
     CHECK(sb.sorts().at("#channels").by == shell::SectionSort::By::Recent);
 }
 
+TEST("sort: a DM choice a team kept before it shared stands in, then moves to the scope") {
+    TwoWorkspaces     w;
+    shell::Sidebar   &sb    = w.sh->sidebar();
+    const std::string scope = "mattermost:https://chat.example.com|U1";
+    w.a.directScope = w.b.directScope = scope;
+    w.settings.sidebarSorts.push_back(
+        {kKeyB, "#direct", shell::SectionSort{shell::SectionSort::By::Alpha}.encode()}
+    );
+    w.show(kKeyB);
+    REQUIRE(sb.sorts().count("#direct"));
+    CHECK(sb.sorts().at("#direct").by == shell::SectionSort::By::Alpha);
+    // The next save keeps it under the scope alone: the other team has it.
+    sb.setSort("#channels", {shell::SectionSort::By::Recent});
+    pump();
+    for (const auto &p : w.settings.sidebarSorts)
+        CHECK_STR(p.workspace, p.section == "#direct" ? scope : kKeyB);
+    w.show(kKeyA);
+    REQUIRE(sb.sorts().count("#direct"));
+    CHECK(sb.sorts().at("#direct").by == shell::SectionSort::By::Alpha);
+}
+
 TEST("workspaces: DMs another workspace announces don't notify here, or count twice") {
     TwoWorkspaces    w;
     plat::TestHooks *hooks   = app().platform().testHooks();

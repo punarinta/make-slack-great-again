@@ -4907,16 +4907,19 @@ void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill f
 
 // The direct messages' section of a workspace that shares them (the teams
 // of one Mattermost server) sorts as one: its choice is kept under the
-// scope, not the workspace.
+// scope, not the workspace. One the workspace kept itself (before it shared)
+// stands in until the scope has one; storeSorts moves it there.
 void Shell::loadSorts() {
     const std::string &scope  = _ctx.store().directScope;
     const std::string  direct = Sidebar::sectionKey(Sidebar::Direct, {});
     Sidebar::Sorts     sorts;
+    bool               shared = false;
     for (const Settings::SectionSortPref &p : _settings.sidebarSorts)
-        if (p.workspace == _activeKey && (scope.empty() || p.section != direct))
-            sorts[p.section] = SectionSort::decode(p.sort);
-        else if (!scope.empty() && p.workspace == scope && p.section == direct)
+        if (!scope.empty() && p.workspace == scope && p.section == direct) {
             sorts[direct] = SectionSort::decode(p.sort);
+            shared        = true;
+        } else if (p.workspace == _activeKey && (!shared || p.section != direct))
+            sorts[p.section] = SectionSort::decode(p.sort);
     _sidebar->setSorts(std::move(sorts));
 }
 
