@@ -33,6 +33,9 @@ struct Credentials {
 };
 
 auth::WorkspaceRecord toRecord(const Credentials &c);
+// What the teams of one account on a server share their DMs under
+// (Store::directScope): the server and the account.
+std::string           directScope(const Credentials &c);
 Credentials           fromRecord(const auth::WorkspaceRecord &r);
 
 // What the user typed as the server's address, as a base URL: a scheme

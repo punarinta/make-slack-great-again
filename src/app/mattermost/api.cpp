@@ -22,6 +22,10 @@ auth::WorkspaceRecord toRecord(const Credentials &c) {
     return r;
 }
 
+std::string directScope(const Credentials &c) {
+    return str::concat({"mattermost:", c.server, "|", c.userId});
+}
+
 Credentials fromRecord(const auth::WorkspaceRecord &r) {
     Credentials    c;
     json::Document doc;

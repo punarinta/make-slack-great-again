@@ -2722,7 +2722,7 @@ Backend::Backend(
     : model::Backend(store), _creds(std::move(creds)) {
     if (!session)
         session = std::make_shared<Session>(app, client, _creds);
-    store.directScope = str::concat({"mattermost:", _creds.server, "|", _creds.userId});
+    store.directScope = directScope(_creds);
     _impl             = std::make_unique<Impl>(*this, store, app, client, std::move(session));
     // A few bytes: read here, before the workspace opens.
     if (const std::string path = _impl->lastFile(); !path.empty())

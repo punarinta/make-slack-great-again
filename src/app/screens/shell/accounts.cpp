@@ -1044,6 +1044,17 @@ void Accounts::signOut(const std::string &key) {
     cache::WorkspaceCache::remove(_ctx.app.platform(), k); // its drafts go with it
     _shell.purgeHistory(k);
     _shell.forgetSidebarPrefs(k);
+#ifdef MSGA_MULTIBACKEND
+    // The account's last team on its server: the DMs' shared prefs go too.
+    if (rec->service == mattermost::kService) {
+        const std::string scope = mattermost::directScope(mattermost::fromRecord(*rec));
+        if (std::none_of(_store.all().begin(), _store.all().end(), [&](const auto &r) {
+                return r.key() != k && r.service == mattermost::kService &&
+                       mattermost::directScope(mattermost::fromRecord(r)) == scope;
+            }))
+            _shell.forgetSidebarPrefs(scope);
+    }
+#endif
     _store.remove(k);
     std::erase(_pending, k);
     if (open && !_store.active().empty())
