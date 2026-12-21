@@ -1,6 +1,8 @@
 // The Slack sign-in logic without the network: credential records, the
 // workspace store, and the parsers of the session paths.
 #include "app/auth/workspaces.h"
+#include "app/mrkdwn/markdown.h"
+#include "app/mrkdwn/mrkdwn.h"
 #include "app/slack/browser_login.h"
 #include "app/slack/credentials.h"
 #include "app/slack/session.h"
@@ -494,6 +496,34 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
       "blocks": [{"type": "rich_text", "elements": []}]})"));
     const model::Message p = slack::mapjson::toMessage(plain.root(), store);
     CHECK(!p.extra || p.extra->blocks.empty());
+}
+
+TEST("slack: a code block's one-word first line is code (issue #287)") {
+    model::Store   store;
+    json::Document d;
+    REQUIRE(d.parse(
+        std::string_view(R"({"ts": "1.0", "user": "U1",
+      "text": "```SELECT\n    day\nFROM events```",
+      "attachments": [{"text": "```import\nos```"}],
+      "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_preformatted",
+        "elements": [{"type": "text", "text": "SELECT\n    day\nFROM events"}]}]}]})"),
+        nullptr
+    ));
+    const model::Message m = slack::mapjson::toMessage(d.root(), store);
+    CHECK_STR(mrkdwn::parse(m.text).text, "\nSELECT\n    day\nFROM events");
+    CHECK_STR(mrkdwn::parse(m.attachments()[0].text).text, "\nimport\nos");
+    // Editing it sends the line back.
+    CHECK_STR(mrkdwn::convertOutgoing(m.text), "```\nSELECT\n    day\nFROM events\n```");
+    // Shown from its blocks (a flattened `text`): the same.
+    REQUIRE(d.parse(
+        std::string_view(R"({"ts": "1.0", "user": "U1", "text": "SELECT day",
+      "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_preformatted",
+        "elements": [{"type": "text", "text": "SELECT\n    day"}]}]}]})"),
+        nullptr
+    ));
+    CHECK_STR(
+        mrkdwn::parse(slack::mapjson::toMessage(d.root(), store).text).text, "\nSELECT\n    day"
+    );
 }
 
 TEST("slack: a block type msga doesn't know shows something, never nothing") {

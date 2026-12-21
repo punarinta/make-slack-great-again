@@ -108,6 +108,25 @@ TEST("mrkdwn: code fence keeps prose on the opening line") {
     CHECK(r.entities[0].length == 24);
 }
 
+TEST("mrkdwn: keepFenceHints keeps a Slack fence's one-word first line") {
+    const auto kept = [](std::string s) {
+        mrkdwn::keepFenceHints(s);
+        return s;
+    };
+    // Issue #287: a one-word opening line is code in Slack, not a hint.
+    CHECK_STR(kept("```SELECT\n  day\nFROM t```"), "```\nSELECT\n  day\nFROM t```");
+    CHECK_STR(mrkdwn::parse(kept("```SELECT\nFROM t```")).text, "\nSELECT\nFROM t");
+    // Every fence, and only openers: a closer followed by a word stays.
+    CHECK_STR(kept("```a\nb``` x ```c\nd```word\n"), "```\na\nb``` x ```\nc\nd```word\n");
+    // Nothing to keep: prose or nothing on the opening line, one-liners,
+    // an opener without a closer.
+    CHECK_STR(kept("```two words\nx```"), "```two words\nx```");
+    CHECK_STR(kept("```\nx```"), "```\nx```");
+    CHECK_STR(kept("```x```"), "```x```");
+    CHECK_STR(kept("```js\nno closer"), "```js\nno closer");
+    CHECK_STR(kept("plain"), "plain");
+}
+
 TEST("mrkdwn: code fence closed on the opening line") {
     auto r = mrkdwn::parse("```x```\nnext");
     CHECK_STR(r.text, "x\nnext");
