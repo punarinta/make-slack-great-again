@@ -403,6 +403,7 @@ struct Backend::Impl {
             if (connected)
                 refreshUnreadThreads(); // its total counts the DMs' threads or not
         };
+        k.authLost   = [this] { loseAuth(); };
         sink         = session->add(std::move(k));
         names.userId = [this](std::string_view u) -> std::string {
             const auto it = byName.find(std::string(u));

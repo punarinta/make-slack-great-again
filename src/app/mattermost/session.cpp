@@ -118,6 +118,11 @@ void Session::api(std::string_view method, std::string path, std::string body, J
         std::move(body),
         [this, slot, done = std::move(done)](json::Document &doc, const std::string &err) {
             _inflight.erase(*slot);
+            if (err == "invalid_auth") // the teams' token too: each signs out
+                each([](Sink &s) {
+                    if (s.authLost)
+                        s.authLost();
+                });
             if (done)
                 done(doc, err);
         }

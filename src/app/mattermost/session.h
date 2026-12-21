@@ -59,6 +59,7 @@ public:
         prim::Fn<void(const json::Value &statuses)>   statuses;    // a users/status/ids answer
         prim::Fn<void()>                              mineChanged; // my own status
         prim::Fn<void(bool announces)>                announcer;   // its DM role changed
+        prim::Fn<void()>                              authLost;    // the token was refused
     };
     using SinkId = uint32_t;
     // The first team announces the DMs until another is shown.

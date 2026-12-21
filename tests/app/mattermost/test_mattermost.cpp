@@ -728,6 +728,19 @@ TEST("mattermost teams: one status poll for both, its answer in both") {
     CHECK((lastStatusIds() == std::vector<std::string>{"U2", "U1"}));
 }
 
+TEST("mattermost teams: a token the status poll finds refused signs every team out") {
+    if (!haveMmServer())
+        return;
+    TwoTeams t;
+    REQUIRE(t.connectBoth());
+    int lost = 0;
+    for (mattermost::Backend *be : {t.b1.get(), t.b2.get()})
+        be->onAuthLost = [&lost](const std::string &) { ++lost; };
+    fakellm::script(app(), "/api/v4/users/status/ids", R"([{"__status":401,"__raw":"{}"}])");
+    t.b1->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] { return lost == 2; }));
+}
+
 TEST("mattermost cache: a cold start writes it, a warm start shows it before the network") {
     if (!haveMmServer())
         return;
