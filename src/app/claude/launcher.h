@@ -195,8 +195,11 @@ private:
     void addStartSettings(std::vector<std::string> &args) const;
     // The CLI with `args` run to its end on a worker (base::run); done(result)
     // on the loop, unless the Launcher is gone by then.
-    void
-    spawn(std::vector<std::string> args, base::RunOptions o, prim::Fn<void(base::RunResult)> done);
+    void spawn(
+        std::vector<std::string>                            args,
+        base::RunOptions                                    o,
+        prim::Fn<void(base::RunResult, bool folderMissing)> done
+    );
     // Runs the CLI with `args` (stdout and stderr merged, no stdin, 60 s at
     // most): done(code, output); code -1 when it didn't start or was killed.
     void

@@ -744,6 +744,23 @@ bool isLanguageHint(std::string_view info) {
     return true;
 }
 
+void keepFenceHints(std::string &s) {
+    constexpr size_t npos = std::string::npos;
+    for (size_t i = s.find("```"); i != npos;) {
+        const size_t from    = i + 3;
+        const size_t lineEnd = s.find('\n', from);
+        const bool   hint =
+            lineEnd != npos && isLanguageHint(std::string_view(s).substr(from, lineEnd - from));
+        // The closer parse() pairs this opener with; none: no more fences.
+        const size_t close = findCodeFenceClose(s, hint ? lineEnd + 1 : from);
+        if (close == npos)
+            break;
+        if (hint)
+            s.insert(from, 1, '\n');
+        i = s.find("```", close + hint);
+    }
+}
+
 std::string escapeEntities(std::string_view s) {
     return str::escapeHtml(s);
 }

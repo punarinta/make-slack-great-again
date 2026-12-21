@@ -77,14 +77,14 @@ ProfileCard::ProfileCard(
     _avatar   = avatars.get(ctx.store().user(user).avatar, 144);
     _message  = true; // hidden only for deactivated accounts
     // Presence (and the rest) as it comes: ProfileCards asked for it fresh.
-    _observer = ctx.store().observe(model::Store::kAnyConv, [this](const model::Change &ch) {
+    _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
         if (ch.kind == model::ChangeKind::Users)
             update();
     });
 }
 
 ProfileCard::~ProfileCard() {
-    _ctx.store().unobserve(_observer);
+    _ctx.store.unobserve(_observer);
     if (_copiedTimer)
         app()->cancelTimer(_copiedTimer);
 }

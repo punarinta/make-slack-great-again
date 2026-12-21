@@ -82,6 +82,11 @@ std::vector<BareUrl> bareUrls(std::string_view text);
 // A code fence's info string that is a language name ("js", "c++",
 // "objective-c"): ^[A-Za-z][A-Za-z0-9_+#.-]{0,29}$.
 bool                 isLanguageHint(std::string_view info);
+// Slack's ``` takes no language hint: "```SELECT\n…```" is code from SELECT
+// on, which parse() and the composer would skip as a hint. A line break
+// after each such opener keeps the word as the first code line (parse and
+// Slack both drop that break). For text from Slack, not from markdown.
+void                 keepFenceHints(std::string &mrkdwn);
 
 // Slack renders a single quote level; deeper '>' stays literal text. It also
 // keeps pathological input ("> > > > …") from building deep layouts.
