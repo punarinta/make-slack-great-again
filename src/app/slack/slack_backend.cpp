@@ -4097,6 +4097,34 @@ bool SlackBackend::deliver(ConvRef c, model::Message m, bool parentIsMe) {
     return _read->inject(c, std::move(m), parentIsMe);
 }
 
+void SlackBackend::showPosted(std::string_view method, const json::Value &answer) {
+    const bool update = method == "chat.update";
+    if (!update && method != "chat.postMessage")
+        return;
+    const ConvRef c  = _store.findConversation(answer["channel"].str());
+    const Ts      ts = model::parseTs(answer["ts"].str());
+    if (c == kNoConv || !ts || !answer["message"].isObject())
+        return; // the next poll brings it
+    model::Message m = mapjson::toMessage(answer["message"], _store);
+    m.ts             = ts;
+    if (update) {
+        _store.updateMessage(c, ts, [&m](model::Message &x) {
+            x.text   = std::move(m.text);
+            x.edited = true;
+            if (m.extra)
+                x.extras().blocks = std::move(m.extra->blocks);
+            else if (x.extra)
+                x.extra->blocks.clear();
+        });
+        return;
+    }
+    if (m.user == kNoUser)
+        m.user = _store.me;
+    // As the poll would bring it. Unlike a send typed here it reads nothing:
+    // whoever ran the command has not looked at the conversation.
+    deliver(c, std::move(m), false);
+}
+
 void SlackBackend::followThread(ConvRef c, Ts root) {
     if (root)
         _read->follow(threadKey(c, root));

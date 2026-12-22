@@ -134,7 +134,13 @@ void startExchange(const SessionRef &session, int left, const ExchangeRef &state
         isCatalogWriteMethod(method))
         session->dispatchedChange = true;
     session->backend->apiOnce(
-        method, std::move(state->form), left, [state](json::Document reply, std::string error) {
+        method,
+        std::move(state->form),
+        left,
+        [session, state](json::Document reply, std::string error) {
+            // Shown even if the caller has gone: the message is in Slack.
+            if (error.empty() && session->accountCurrent())
+                session->backend->showPosted(state->subject, reply.root());
             state->document = std::move(reply);
             state->finish(std::move(error));
         }

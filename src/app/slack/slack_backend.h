@@ -350,6 +350,10 @@ public:
     model::Store                &store() { return _store; }
     // Shared with timers and posted closures: false once destroyed.
     const std::shared_ptr<bool> &alive() const { return _alive; }
+    // Slack's answer to a chat.postMessage or chat.update sent through
+    // apiOnce: into the Store now, not at the next poll (whose copy is then
+    // known by its ts). Other methods and refusals change nothing.
+    void                         showPosted(std::string_view method, const json::Value &answer);
 
     // Each half keeps its own state, defined in its own file.
     struct Read;  // slack_backend.cpp

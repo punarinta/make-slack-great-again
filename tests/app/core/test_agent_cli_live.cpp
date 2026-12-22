@@ -3,6 +3,7 @@
 #include "app/agent_cli/request.h"
 #include "base/file.h"
 #include "base/process.h"
+#include "app/model/store.h"
 #include "app/slack/slack_backend.h"
 #include "prim/fn.h"
 #include "support/fake_slack_server.h"
@@ -207,6 +208,153 @@ TEST("agent_cli_live: a confirmed send is never replayed on a redirect") {
     CHECK(desktop.result.code == 31);
     CHECK_STR(desktop.output.root()["status"].str(), "unknown");
     CHECK(calls("chat.postMessage") == 1);
+}
+
+namespace {
+// Channel C01 as the open app holds it: someone's unread message, and me.
+model::ConvRef openChannel(Desktop &d) {
+    model::User self;
+    self.id    = "U01";
+    d.store.me = d.store.addUser(std::move(self));
+    model::Conversation c;
+    c.id                     = "C01";
+    c.name                   = "general";
+    c.member                 = true;
+    const model::ConvRef ref = d.store.addConversation(std::move(c));
+    model::Message       m;
+    m.ts   = model::parseTs("1700000000.000100");
+    m.user = d.store.internUser("U02");
+    m.text = "root";
+    d.store.addMessage(ref, std::move(m));
+    return ref;
+}
+constexpr const char *kMemberOfC01 =
+    R"([{"ok":true,"channel":{"id":"C01","context_team_id":"T01","is_member":true}}])";
+std::string posted(std::string_view thread = {}) {
+    return std::string(R"({"type":"message","user":"U01","text":"test","ts":"1700000001.000200")") +
+           (thread.empty() ? "" : R"(,"thread_ts":")" + std::string(thread) + "\"") +
+           R"(,"blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"test"}]}]}]})";
+}
+} // namespace
+
+TEST("agent_cli_live: a sent message is in the open conversation at once, and once") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop         desktop;
+    const auto      c  = openChannel(desktop);
+    const model::Ts ts = model::parseTs("1700000001.000200");
+    script("conversations.info", kMemberOfC01);
+    script(
+        "chat.postMessage",
+        R"([{"ok":true,"channel":"C01","ts":"1700000001.000200","message":)" + posted() + "}]"
+    );
+    // The read-back fails: Slack has taken the message all the same.
+    script("conversations.history", R"([{"ok":false,"error":"internal_error"}])");
+    desktop.start(R"("action":"send","channel":"C01","text":"test","send":true)");
+    REQUIRE(desktop.finish());
+    CHECK(desktop.result.code == 32);
+    const model::Message *m = desktop.store.findMessage(c, ts);
+    REQUIRE(m != nullptr);
+    CHECK_STR(m->text, "test");
+    CHECK(!m->pending);
+    CHECK(m->user == desktop.store.me);
+    CHECK(desktop.store.conversation(c).messages.size() == 2);
+    CHECK(desktop.store.conversation(c).unread == 1); // the other message stays unread
+    // What the poll brings later is the same message.
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[)" + posted() +
+            R"(,{"ts":"1700000000.000100","user":"U02","text":"root"}]}])"
+    );
+    bool loaded = false;
+    desktop.backend->loadHistory(c, 0, [&](bool, const std::string &) { loaded = true; });
+    REQUIRE(fakeslack::pumpUntil([&] { return loaded; }));
+    CHECK(desktop.store.conversation(c).messages.size() == 2);
+}
+
+TEST("agent_cli_live: a sent reply is in the open thread at once") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop         desktop;
+    const auto      c    = openChannel(desktop);
+    const model::Ts root = model::parseTs("1700000000.000100");
+    model::Message  first;
+    first.ts       = model::parseTs("1700000000.000150");
+    first.threadTs = root;
+    first.user     = desktop.store.internUser("U02");
+    first.text     = "first";
+    desktop.store.addMessage(c, std::move(first));
+    script("conversations.info", kMemberOfC01);
+    // The CLI looks the thread's root up before it posts.
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.000100","user":"U02","text":"root"}]}])"
+    );
+    script(
+        "conversations.replies",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.000100","thread_ts":"1700000000.000100","user":"U02","text":"root"},)" +
+            posted("1700000000.000100") + "]}]"
+    );
+    script(
+        "chat.postMessage",
+        R"([{"ok":true,"channel":"C01","ts":"1700000001.000200","message":)" +
+            posted("1700000000.000100") + "}]"
+    );
+    desktop.start(
+        R"("action":"send","channel":"C01","thread":"1700000000.000100","text":"test","send":true)"
+    );
+    REQUIRE(desktop.finish());
+    CHECK(calls("chat.postMessage") == 1);
+    const auto *replies = desktop.store.replies(c, root);
+    REQUIRE(replies != nullptr);
+    REQUIRE(replies->size() == 2);
+    CHECK_STR(replies->back().text, "test");
+    CHECK(desktop.store.conversation(c).messages.size() == 1); // not in the channel
+    CHECK(desktop.store.findMessage(c, root)->replyCount == 2);
+}
+
+TEST("agent_cli_live: a refused or uncertain send shows nothing") {
+    REQUIRE(!fakeslack::server().empty());
+    for (const char *answer :
+         {R"([{"ok":false,"error":"restricted_action"}])",
+          R"([{"__status":307,"__headers":{"Location":"/api/chat.postMessage"}}])"}) {
+        Desktop    desktop;
+        const auto c = openChannel(desktop);
+        script("conversations.info", kMemberOfC01);
+        script("chat.postMessage", answer);
+        desktop.start(R"("action":"send","channel":"C01","text":"test","send":true)");
+        REQUIRE(desktop.finish());
+        CHECK(desktop.result.code != 0);
+        CHECK(calls("chat.postMessage") == 1);
+        CHECK(desktop.store.conversation(c).messages.size() == 1);
+    }
+}
+
+TEST("agent_cli_live: an edit changes the message on screen at once") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop        desktop;
+    const auto     c = openChannel(desktop);
+    model::Message mine;
+    mine.ts   = model::parseTs("1700000001.000200");
+    mine.user = desktop.store.me;
+    mine.text = "tset";
+    desktop.store.addMessage(c, std::move(mine));
+    script("conversations.info", kMemberOfC01);
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000001.000200","user":"U01","text":"tset"}]}])"
+    );
+    script(
+        "chat.update",
+        R"([{"ok":true,"channel":"C01","ts":"1700000001.000200","message":)" + posted() + "}]"
+    );
+    desktop.start(
+        R"("action":"edit","channel":"C01","ts":"1700000001.000200","text":"test","apply":true)"
+    );
+    REQUIRE(desktop.finish());
+    CHECK(calls("chat.update") == 1);
+    const model::Message *m = desktop.store.findMessage(c, model::parseTs("1700000001.000200"));
+    REQUIRE(m != nullptr);
+    CHECK_STR(m->text, "test");
+    CHECK(m->edited);
 }
 
 TEST("agent_cli_live: a synced draft is changed once and verified") {
