@@ -15,7 +15,6 @@
 #include "app/screens/messages/message_list_model.h"
 #include "app/screens/messages/rich.h"
 #include "app/screens/messages/rows.h"
-#include "app/screens/messages/rows_model.h"
 #include "app/screens/messages/summary.h"
 #include "base/file.h"
 #include "base/i18n.h"
@@ -2872,10 +2871,6 @@ std::string MessageList::selectedText() const {
             first = m;
         }
         out.append(text, from, to - from);
-        // All of a message: with the line its icon stands for.
-        if (from == 0 && to == text.size())
-            if (const SentUsing via = sentUsing(_ctx.store(), *m); via.app != model::kNoUser)
-                out += "\nSent using @" + std::string(_ctx.store().user(via.app).mentionLabel());
     }
     return out;
 }

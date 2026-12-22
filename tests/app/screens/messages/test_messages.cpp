@@ -908,11 +908,9 @@ TEST("rows: a \"Sent using\" line is an icon by the name, or beside a grouped me
     );
     REQUIRE(until([&] { return done; }));
     CHECK_STR(got, "First\nSent using @Claude");
-    // So has a selection of all of it; one of a part is that part.
+    // A selection is what is highlighted, without it.
     e.list->select({t0 * 1000000, 0}, {t0 * 1000000, 5});
-    CHECK_STR(e.list->selectedText(), "First\nSent using @Claude");
-    e.list->select({t0 * 1000000, 1}, {t0 * 1000000, 5});
-    CHECK_STR(e.list->selectedText(), "irst");
+    CHECK_STR(e.list->selectedText(), "First");
 }
 
 TEST("rows: a mention shows the display name in either Names mode") {
