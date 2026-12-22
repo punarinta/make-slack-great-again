@@ -765,6 +765,24 @@ TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
 }
 
 #ifdef MSGA_HAVE_MESSAGES
+namespace {
+// Enough messages in the open conversation for its list to scroll.
+void fillHistory(Harness &h, const char *text) {
+    const ConvRef        conv  = h.sh->current();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = text;
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+}
+} // namespace
+
 TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation") {
     Harness              h;
     const ConvRef        conv  = h.sh->current();
@@ -827,6 +845,20 @@ TEST("shortcuts: Home/End in an empty composer move the messages, which take the
     CHECK(h.edit().focused());
     CHECK(h.edit().caret() == 0);
     CHECK(list.atEnd());
+}
+
+TEST("shortcuts: a paste after Home goes to the composer, like typing") {
+    Harness h;
+    fillHistory(h, "Paste fixture");
+    auto &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    h.key(K::Home);
+    REQUIRE(list.focused());
+    app().platform().setClipboardText("pasted");
+    h.chord(kCtrl, K::V);
+    CHECK(h.edit().focused());
+    for (int i = 0; i < 100 && h.edit().text().empty(); ++i)
+        pump(10);
+    CHECK_STR(h.edit().text(), "pasted");
 }
 #endif
 

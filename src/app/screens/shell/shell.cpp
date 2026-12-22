@@ -2428,15 +2428,22 @@ bool typesText(const Event &e) {
            (k >= K::Kp0 && k <= K::KpAdd);
 }
 
+// Paste, plain or not, as TextEdit takes it.
+bool pastes(const Event &e) {
+    return e.key == plat::Key::V &&
+           (e.mods & ui::kModMask & ~uint32_t(plat::ModShift)) == plat::primaryMod();
+}
+
 } // namespace
 
 // The message list takes the focus on a click (its keys scroll it), and so
-// does nothing with typing. A character typed there goes to the composer
-// below it instead, which takes the focus and the key with it: after a click
-// on a message (or on the list to bring the window back after dropping a
-// file on it) typing just goes on.
+// does nothing with typing. A character typed there, or a paste, goes to the
+// composer below it instead, which takes the focus and the key with it: after
+// a click on a message (or on the list to bring the window back after dropping
+// a file on it) typing just goes on.
 void Shell::typeIntoComposer(const Event &e) {
-    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || settingsOverWindow())
+    if (e.type != EventType::KeyDown || !(typesText(e) || pastes(e)) || topDialog() ||
+        settingsOverWindow())
         return;
     View *f = _win.focusView();
     if (!f || f->role() == Role::TextInput)
