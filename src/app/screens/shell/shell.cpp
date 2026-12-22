@@ -1409,6 +1409,14 @@ void Shell::applyComposerAccess() {
     _composer->setLockReason(reason);
 }
 
+// The same for the thread's composer, after each ThreadPanel::show (it
+// enables it).
+void Shell::applyThreadAccess() {
+    _thread->composer->setLockReason(
+        _workspaceNeedsSignIn ? tr("Reconnect to send messages") : std::string()
+    );
+}
+
 // A command msga runs itself (an agent session's /status, /clear), or hands
 // to the service (a workspace/app command) — nothing is sent as text either
 // way. A service command can still answer with a modal to show, exactly like
@@ -1629,8 +1637,10 @@ void Shell::rebuildMessageViews() {
 #else
     static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
 #endif
-    if (threadOpen())
+    if (threadOpen()) {
         _thread->show(_thread->conv, _thread->root);
+        applyThreadAccess();
+    }
 }
 
 // The text's scale as ui::font applies it (the OS's and the app's own).
@@ -1950,7 +1960,7 @@ void Shell::setWorkspaceNeedsSignIn(bool on) {
         setWaiting(false);
     updateRailVisible();
     applyComposerAccess();
-    _thread->composer->setLockReason(on ? tr("Reconnect to send messages") : std::string());
+    applyThreadAccess();
 }
 
 void Shell::setLive(bool on) {
@@ -2544,8 +2554,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
     cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
-    if (_workspaceNeedsSignIn)
-        _thread->composer->setLockReason(tr("Reconnect to send messages"));
+    applyThreadAccess();
 #ifdef MSGA_HAVE_MESSAGES
     // Its reply bar in the list says "Close thread".
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(root);

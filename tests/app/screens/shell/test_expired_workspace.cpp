@@ -1,6 +1,7 @@
 // Expired sessions keep the cache available after the network backend stops.
 #include "app/cache/workspace_cache.h"
 #include "app/screens/messages/image_cache.h"
+#include "app/screens/messages/message_list.h"
 #include "base/time.h"
 #include "screens/shell/accounts.h"
 #include "screens/shell/composer.h"
@@ -92,7 +93,16 @@ TEST("expired workspace: the cached channel and thread stay available and read-o
     CHECK(!sh.composer().enabled());
     sh.open(conv);
     CHECK(!sh.composer().enabled());
+    sh.open(conv); // opened again, it stays locked
+    CHECK(!sh.composer().enabled());
     sh.openThread(conv, ts);
+    CHECK(!sh.threadComposer()->enabled());
+    sh.closeThread();
+    sh.openThread(conv, ts); // the same thread again
+    CHECK(!sh.threadComposer()->enabled());
+    app->setUserTextScale(1.25f); // builds the open thread again
+    for (int i = 0; i < 5; ++i)
+        app->pump(2);
     CHECK(!sh.threadComposer()->enabled());
 
     accounts.switchTo(second);
@@ -113,4 +123,65 @@ TEST("expired workspace: the cached channel and thread stay available and read-o
     static_cast<ui::Dialog *>(win.topPopup())->reject();
     accounts.signOut(second);
     accounts.signOut(first);
+}
+
+TEST("expired workspace: a load cut short by the sign-out doesn't leave the chat loading") {
+    REQUIRE(!fakeslack::server().empty());
+    REQUIRE(
+        fakeslack::ctl("POST", "/_ctl/set", R"({
+            "auth.test":{"__delay":0.3,"ok":false,"error":"invalid_auth"},
+            "conversations.history":{"__delay":3,"ok":true,"messages":[]},
+            "conversations.replies":{"__delay":3,"ok":true,"messages":[]}
+        })")
+            .ok()
+    );
+
+    std::string err;
+    auto        app = ui::App::create(&err);
+    REQUIRE(app);
+    model::Store        blank;
+    model::NullBackend  none(blank);
+    screens::ImageCache images(app->platform());
+    screens::Context    ctx{*app, blank, none, images, {}, {}, {}, {}, {}};
+    shell::Settings     settings;
+    ui::Window          win(plat::WindowDesc{});
+    shell::Shell        sh(ctx, win, settings, {});
+    net::Client         client(app->platform());
+    shell::Accounts     accounts(ctx, sh, win, settings, {}, none, client, {});
+    slack::Credentials  c;
+    c.teamId       = "TEXPIRED3" + std::to_string(base::monotonicMs());
+    c.token        = "xoxc-fixture";
+    c.cookie       = "xoxd-fixture";
+    const auto rec = slack::toRecord(c);
+    const auto key = rec.key();
+    accounts.store().save(rec);
+    {
+        model::Store          saved;
+        cache::WorkspaceCache disk(
+            app->platform(), saved, cache::WorkspaceCache::dirFor(app->platform(), key)
+        );
+        json::Document metadata;
+        disk.load(&metadata);
+        model::Conversation channel;
+        channel.id   = "CNEW"; // known, never opened: nothing of it is cached
+        channel.name = "new";
+        disk.setLastConversation(saved.addConversation(std::move(channel)));
+        disk.close(true);
+    }
+    accounts.store().setActive(key);
+    accounts.start();
+    auto &list         = *static_cast<screens::MessageList *>(sh.messagesView());
+    using State        = screens::MessageList::State;
+    const auto waitFor = [&](auto condition) {
+        const double end = app->nowMs() + 2500;
+        while (!condition() && app->nowMs() < end)
+            app->pump(2);
+        return condition();
+    };
+    REQUIRE(sh.current() != model::kNoConv);
+    CHECK(list.state() == State::Loading);
+    REQUIRE(waitFor([&] { return sh.workspaceNeedsSignIn(); }));
+    CHECK(waitFor([&] { return list.state() == State::Empty; }));
+    CHECK(!sh.composer().enabled());
+    accounts.signOut(key);
 }

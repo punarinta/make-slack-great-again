@@ -612,6 +612,7 @@ private:
     // composer's lock and suggestion, slash commands that msga runs itself,
     // the footer's zen toggle, the thread panel's "Open as session".
     void applyComposerAccess();
+    void applyThreadAccess();
     void runCommand(
         model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
     );

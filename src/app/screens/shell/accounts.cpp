@@ -91,6 +91,13 @@ public:
     CachedWorkspaceBackend(plat::App &app, model::Store &store, const std::string &key)
         : NullBackend(store), _cache(app, store, cache::WorkspaceCache::dirFor(app, key)) {}
 
+    // Nothing tells who is online now, and a status can't be set.
+    Capabilities capabilities() const override {
+        Capabilities c;
+        c.presence = c.selfStatus = false;
+        return c;
+    }
+
     void setActiveConversation(model::ConvRef conv, model::Ts) override {
         _cache.loadMessages(conv);
     }
@@ -849,6 +856,11 @@ void Accounts::authLost(uint64_t serial, const std::string &error) {
         resolveSignin();
         return;
     }
+    // The open one leaves the screens and comes back on its cache: they wait
+    // for answers of the old backend that never come now.
+    const bool open = r == _active;
+    if (open)
+        showSignedOut();
     if (r->lastOpen == model::kNoConv)
         r->lastOpen = r->slack->lastConversation();
     shutdown(*r, true);
@@ -861,15 +873,8 @@ void Accounts::authLost(uint64_t serial, const std::string &error) {
     r->needsSignIn = true;
     r->backend = std::make_unique<CachedWorkspaceBackend>(_ctx.app.platform(), r->store, r->key);
     imageAuth();
-    if (r == _active) {
-        _ctx.backend.setTarget(*r->backend);
-        _shell.setLive(false);
-        _shell.setWorkspaceNeedsSignIn(true);
-        if (_shell.current() == model::kNoConv)
-            restoreLast(*r);
-        else
-            r->backend->setActiveConversation(_shell.current(), 0);
-    }
+    if (open)
+        activate(r->key);
     resolveSignin();
 }
 
