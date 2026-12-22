@@ -1401,7 +1401,8 @@ void Shell::applyComposerAccess() {
     // looked up, where known).
     _composer->setFeaturedWorkflows(conversationWorkflows().featured);
     // Unlocked, the placeholder names the chat: a rename goes in too.
-    const std::string &reason = _ctx.store().conversation(_current).readOnly;
+    const std::string reason = _workspaceNeedsSignIn ? tr("Reconnect to send messages")
+                                                     : _ctx.store().conversation(_current).readOnly;
     if (reason == _composerLock && !reason.empty())
         return;
     _composerLock = reason;
@@ -1786,6 +1787,18 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     }
     _errorBar->setVisible(false);
     _errorBanner->setVisible(false);
+    _reconnectBar = _mainPane->add<View>();
+    _reconnectBar->style().row().padding(12, 6).spacing(8).items(Align::Center).noShrink();
+    _reconnectBar->setBackground(C::FormError);
+    _reconnectBar
+        ->add<Label>(
+            tr("Slack sign-in expired. Showing cached messages."), Font::Control, C::FormBg
+        )
+        ->style()
+        .flex(1);
+    _reconnectBar->add<Button>(tr("Reconnect"), Button::Kind::Secondary, Button::Form::Small)
+        ->onClick = [this] { onReconnectWorkspace(); };
+    _reconnectBar->setVisible(false);
     // The parallel-usage banner: right under it, the same danger bar with
     // light text, a "How to solve this?" link to the setup docs and a close
     // button (xl/xs/sm/xs margins, md spacing); hidden until raised.
@@ -1925,7 +1938,19 @@ void Shell::setSignedIn(bool on) {
     _mainPane->setVisible(on);
     _signedOut->setVisible(!on);
     // A workspace opening with nothing loaded yet: the waiting state.
-    setWaiting(on && _ctx.store().conversationCount() == 0);
+    setWaiting(on && !_workspaceNeedsSignIn && _ctx.store().conversationCount() == 0);
+}
+
+void Shell::setWorkspaceNeedsSignIn(bool on) {
+    if (on == _workspaceNeedsSignIn)
+        return;
+    _workspaceNeedsSignIn = on;
+    _reconnectBar->setVisible(on);
+    if (on)
+        setWaiting(false);
+    updateRailVisible();
+    applyComposerAccess();
+    _thread->composer->setLockReason(on ? tr("Reconnect to send messages") : std::string());
 }
 
 void Shell::setLive(bool on) {
@@ -2519,6 +2544,8 @@ void Shell::openThread(ConvRef conv, Ts root) {
     cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
+    if (_workspaceNeedsSignIn)
+        _thread->composer->setLockReason(tr("Reconnect to send messages"));
 #ifdef MSGA_HAVE_MESSAGES
     // Its reply bar in the list says "Close thread".
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(root);
@@ -4222,7 +4249,7 @@ int Shell::workspaceDot(const std::string &key) const {
 // (its footer's avatar menu brings the rail back) is not: signed out or
 // waiting, the rail is the only way to another workspace or a new one.
 void Shell::updateRailVisible() {
-    _rail->setVisible(_settings.showRail || !_signedIn || _waiting);
+    _rail->setVisible(_settings.showRail || !_signedIn || _waiting || _workspaceNeedsSignIn);
 }
 
 void Shell::refreshRail() {
