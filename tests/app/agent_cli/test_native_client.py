@@ -484,7 +484,7 @@ class ClientTest(unittest.TestCase):
             json.dumps(["status", "--live"]),
             "[]",
             "bad",
-            json.dumps({"argv": ["send", "--file", "-"]}),
+            json.dumps({"argv": ["send", "--file", "-"], "stdin": "synthetic preview"}),
             json.dumps(["status", "--live", "--workspace", TEAM]),
         ]
         proc = self.call("session", stdin="\n".join(lines) + "\n")

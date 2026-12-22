@@ -17,9 +17,10 @@ using Deadline = Clock::time_point;
 
 struct Command {
     enum Kind { Workspaces, Status, Read, Catalog } kind;
-    std::string workspace;
-    int         timeout = 120;
-    Args        arguments;
+    std::string                workspace;
+    int                        timeout = 120;
+    Args                       arguments;
+    std::optional<std::string> input = {}; // stands in for standard input
 };
 // The arguments from argv[first], and standard streams ready for a
 // command-line caller (startup_posix.cpp, startup_win.cpp).

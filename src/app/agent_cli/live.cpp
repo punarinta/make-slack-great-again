@@ -16,9 +16,27 @@
 namespace agent_cli {
 namespace {
 
+struct DraftTarget {
+    std::string workspace, channel, thread;
+    bool        operator==(const DraftTarget &) const = default;
+};
+
+// Atomically reserve one composer for list, guarded change and read-back on
+// this desktop. Slack also checks the last edit version for other clients.
+std::shared_ptr<DraftTarget> reserveDraft(DraftTarget target) {
+    static std::vector<std::weak_ptr<DraftTarget>> active; // UI loop only
+    std::erase_if(active, [](const auto &entry) { return entry.expired(); });
+    for (const auto &entry : active)
+        if (const auto current = entry.lock(); current && *current == target)
+            return {};
+    auto slot = std::make_shared<DraftTarget>(std::move(target));
+    active.push_back(slot);
+    return slot;
+}
+
 // What Slack's auth.test said about an account's sign-in, kept while that account
-// lives. A read reuses it in place of one more auth.test; status asks
-// Slack again, and a read that Slack refuses as signed out forgets it.
+// lives. A read reuses it in place of one more auth.test; status and every change
+// ask Slack again, and a read that Slack refuses as signed out forgets it.
 struct SignIn {
     std::weak_ptr<bool> account;
     std::string         answer;
@@ -39,10 +57,13 @@ struct Session {
     prim::Fn<void(Result)>                  done;
     std::shared_ptr<const CatalogDirectory> directory;
     std::shared_ptr<const DownloadAccess>   files;
+    std::shared_ptr<DraftTarget>            slot; // holds the composer until delivery
+    DmChannels                              dmChannels;
     std::string                             args;
     std::string                             signIn, checkedSignIn; // auth.test: reused, fresh
     Result                                  result{};
-    bool                                    messages = false;
+    bool                                    messages         = false;
+    bool                                    dispatchedChange = false; // UI loop only
 
     bool accountCurrent() const {
         if (!*alive)
@@ -53,8 +74,8 @@ struct Session {
     bool   current() const { return accountCurrent() && (!requestActive || requestActive()); }
     Result closed() const {
         if (!accountCurrent())
-            return error(12, "workspace_closed");
-        return error(30, "request_cancelled");
+            return error(dispatchedChange ? 31 : 12, "workspace_closed");
+        return error(dispatchedChange ? 31 : 30, "request_cancelled");
     }
 };
 using SessionRef = std::shared_ptr<Session>;
@@ -107,6 +128,10 @@ Wait onAccount(const SessionRef &session, int timeoutMs, const ExchangeRef &stat
 
 void startExchange(const SessionRef &session, int left, const ExchangeRef &state) {
     const auto &method = state->subject;
+    if (detail::hasWord(
+            "chat.postMessage chat.update drafts.create drafts.update drafts.delete", method
+        ))
+        session->dispatchedChange = true;
     session->backend->apiOnce(
         method, std::move(state->form), left, [state](json::Document reply, std::string error) {
             state->document = std::move(reply);
@@ -180,6 +205,7 @@ void work(const SessionRef &session) {
                 session->checkedSignIn = json::write(doc.root());
             return why;
         },
+        session->dmChannels,
         &catalog
     );
 }
@@ -196,6 +222,7 @@ void deliver(Session &session) {
         resolveMessageAuthors(result, session.backend->store());
     session.done(std::move(result));
     // Nothing of the request outlives its delivery, whoever still holds the session.
+    session.slot.reset();
     session.done = nullptr;
 }
 } // namespace
@@ -225,6 +252,24 @@ void runLive(
         return;
     }
     const auto action = text(request, "action");
+    const bool drafts = action.starts_with("draft ");
+    if (flag(request, "apply") && drafts &&
+        detail::hasWord("create update delete", action.substr(6))) {
+        session->slot = reserveDraft(
+            {session->team, json::owned(request["channel"]), json::owned(request["thread"])}
+        );
+        if (!session->slot)
+            return detail::reply(done, 30, "draft_change_in_progress");
+    }
+    if (drafts) {
+        for (size_t i = 0; i < store.conversationCount(); ++i) {
+            const auto &conversation = store.conversation(model::ConvRef(i));
+            if (conversation.kind == model::ConvKind::Dm && conversation.dmUser < store.userCount())
+                detail::addPair(
+                    session->dmChannels, store.user(conversation.dmUser).id, conversation.id
+                );
+        }
+    }
     if (needsCatalogDirectory(request))
         session->directory = snapshotCatalogDirectory(store);
     if (action == "read" || isCatalogAction(action)) {

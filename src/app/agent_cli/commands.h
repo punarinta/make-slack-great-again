@@ -30,7 +30,8 @@ Result execute(
     json::Value          request,
     std::string_view     workspace,
     const Call          &call,
-    const CatalogAccess *catalog = nullptr
+    const DmChannels    &dmChannels = {},
+    const CatalogAccess *catalog    = nullptr
 );
 
 // One out-of-line copy of the steps every fixed operation repeats: reading a

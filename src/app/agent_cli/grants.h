@@ -1,5 +1,5 @@
 // What the user lets the command line do: agent-cli-permissions.json in MSGA's config
-// directory. Without that file every read is allowed and no download.
+// directory. Without that file every read and preview is allowed, no change and no download.
 #pragma once
 
 #include "base/json.h"
@@ -20,6 +20,10 @@ public:
     bool        usable() const { return _usable; }
     // "enabled_actions" can narrow the actions.
     bool        enabled(std::string_view action) const;
+    // Previews need no grant. A change needs the workspace's own one for exactly this
+    // action and conversation.
+    bool        permits(json::Value request) const;
+    json::Value changes(std::string_view action) const;
     // The grant for downloads, the workspace's own before the one under "*".
     json::Value downloads() const { return setting("files download"); }
     // Slack's own description of a file must match the grant, by its ID or a share.

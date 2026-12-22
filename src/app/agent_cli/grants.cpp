@@ -2,6 +2,7 @@
 #include "app/agent_cli/notify.h"
 
 #include "base/file.h"
+#include "prim/fn.h"
 
 namespace agent_cli {
 namespace {
@@ -15,6 +16,23 @@ bool shared(json::Value file, std::string_view id) {
         if (file["shares"][key].has(id))
             return true;
     return false;
+}
+
+// `rule` is true, a list of IDs or {"deny": [IDs]}.
+bool inScope(json::Value rule, const prim::Fn<bool(std::string_view id)> &named) {
+    if (rule.isBool())
+        return rule.boolean();
+    const bool deny    = rule.isObject() && rule.size() == 1 && rule["deny"].isArray();
+    const auto entries = deny ? rule["deny"] : rule;
+    if (!entries.isArray())
+        return false;
+    bool match = false;
+    for (const auto entry : entries) {
+        if (entry.str().empty())
+            return false;
+        match = match || named(entry.str());
+    }
+    return match != deny;
 }
 
 } // namespace
@@ -46,22 +64,24 @@ bool Grants::enabled(std::string_view action) const {
     return false;
 }
 
-bool Grants::mayDownload(json::Value file) const {
-    const auto rule = downloads();
-    if (rule.isBool())
-        return rule.boolean();
-    const bool deny    = rule.isObject() && rule.size() == 1 && rule["deny"].isArray();
-    const auto entries = deny ? rule["deny"] : rule;
-    if (!entries.isArray())
+json::Value Grants::changes(std::string_view action) const {
+    return _usable ? _rules.root()["workspaces"][_workspace][action] : json::Value();
+}
+
+bool Grants::permits(json::Value request) const {
+    const auto action = request["action"].str(), channel = request["channel"].str();
+    if (!enabled(action))
         return false;
-    bool match = false;
-    for (const auto entry : entries) {
-        const auto id = entry.str();
-        if (id.empty())
-            return false;
-        match = match || id == file["id"].str() || shared(file, id);
-    }
-    return match != deny;
+    if (!request["apply"].boolean() && !request["send"].boolean())
+        return true;
+    return !channel.empty() &&
+           inScope(changes(action), [&](std::string_view id) { return id == channel; });
+}
+
+bool Grants::mayDownload(json::Value file) const {
+    return inScope(downloads(), [&](std::string_view id) {
+        return id == file["id"].str() || shared(file, id);
+    });
 }
 
 int64_t Grants::downloadLimit() const {

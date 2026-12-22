@@ -5,7 +5,10 @@
 #include "app/agent_cli_client/unicode.h"
 #include "app/agent_cli_client/input.h"
 #include "app/agent_cli_client/environment.h"
+#include "app/mrkdwn/mrkdwn.h"
 #include "base/time.h"
+#include "base/utf8.h"
+#include "text/unicode.h"
 
 #include <algorithm>
 #include <map>
@@ -19,10 +22,11 @@ using View = std::string_view;
 constexpr int64_t kDay = 86400000000; // microseconds
 
 struct ReadOptions {
-    View                   workspace, query, cursor;
-    int64_t                thread = 0, limit = 20, windowDays = 0;
+    View                   workspace, query, cursor, file;
+    int64_t                thread = 0, limit = 20, windowDays = 0, after = 0;
     int                    timeout = 120;
-    bool                   page = false, activity = false, open = false, navigate = false;
+    bool                   page = false, activity = false, navigate = false;
+    bool                   open = false, confirm = false;
     std::optional<int64_t> since;
 };
 
@@ -54,10 +58,11 @@ std::optional<int64_t> sinceDay(View text) {
 }
 
 std::optional<ReadOptions> parse(const Args &args) {
-    if (args.empty() || (args[0] != "read" && args[0] != "open"))
+    if (args.empty() || !oneOf(args[0], "read open confirm"))
         return {};
-    ReadOptions options{.open = args[0] == "open"};
-    bool        live = false, positional = false, done = false;
+    ReadOptions options{.open = args[0] == "open", .confirm = args[0] == "confirm"};
+    const bool  reads = args[0] == "read";
+    bool        live = options.confirm, positional = false, done = false;
     for (size_t i = 1; i < args.size(); ++i) {
         const View word = args[i];
         if (!done && word == "--") {
@@ -65,7 +70,7 @@ std::optional<ReadOptions> parse(const Args &args) {
             continue;
         }
         if (done || !word.starts_with('-')) {
-            if (positional)
+            if (positional || options.confirm)
                 return {};
             options.query = word;
             positional    = true;
@@ -75,9 +80,9 @@ std::optional<ReadOptions> parse(const Args &args) {
             live = true;
         else if (word == "--change-operator-view" && options.open)
             options.navigate = true;
-        else if (word == "--page" && !options.open)
+        else if (word == "--page" && reads)
             options.page = true;
-        else if (word == "--include-activity" && !options.open)
+        else if (word == "--include-activity" && reads)
             options.activity = true;
         else if (word != "--allow-stale") {
             const auto eq  = word.find('=');
@@ -87,11 +92,20 @@ std::optional<ReadOptions> parse(const Args &args) {
                 return {};
             if (key == "--workspace")
                 options.workspace = value;
-            else if (key == "--cursor" && !options.open)
+            else if (key == "--cursor" && reads)
                 options.cursor = value;
-            else if (key == "--thread" && !options.open)
+            else if (key == "--file" && options.confirm)
+                options.file = value;
+            else if (key == "--to" && options.confirm) {
+                options.query = value;
+                positional    = true;
+            } else if (key == "--after" && options.confirm) {
+                if (!parseInteger(value, options.after) || options.after <= 0 ||
+                    options.after > INT64_MAX / 1000000)
+                    return {};
+            } else if (key == "--thread" && !options.open)
                 options.thread = slackTimestamp(value);
-            else if (key == "--since" && !options.open) {
+            else if (key == "--since" && reads) {
                 options.since = sinceDay(value);
                 if (!options.since)
                     return {};
@@ -100,7 +114,7 @@ std::optional<ReadOptions> parse(const Args &args) {
                 if (!parseInteger(value, count) || count <= 0)
                     return {};
                 options.timeout = int(std::min<int64_t>(count, 3600));
-            } else if (key == "--limit" && !options.open) {
+            } else if (key == "--limit" && reads) {
                 int64_t count = 0;
                 if (parseInteger(value, count) && count > 0) {
                     options.limit      = count;
@@ -118,7 +132,7 @@ std::optional<ReadOptions> parse(const Args &args) {
         }
     }
     options.page |= !options.cursor.empty() || options.windowDays > 0;
-    if (!live || !positional)
+    if (!live || !positional || (options.confirm && (!options.after || options.file.empty())))
         return {};
     return options;
 }
@@ -389,6 +403,148 @@ std::optional<Reply> readPages(
         out.key("older_messages").value(true);
     return {};
 }
+bool webUrl(View url) {
+    return (url.starts_with("http://") || url.starts_with("https://")) &&
+           url.find_first_of(" \t\n\r") == View::npos && url.size() > url.find("://") + 3;
+}
+
+// The end of the link at the start of `text`, <URL|label> or [label](URL), or 0.
+size_t link(View text, View &url, View &label) {
+    size_t end = 0;
+    if (text[0] == '<') {
+        end = text.find('>');
+        if (end == View::npos)
+            return 0;
+        const auto token   = text.substr(1, end - 1);
+        const auto divider = token.find('|');
+        url                = token.substr(0, divider);
+        label              = divider == View::npos ? View() : token.substr(divider + 1);
+    } else {
+        const auto close = text[0] == '[' ? text.find(']') : View::npos;
+        if (close == View::npos || close == 1 || text.substr(close + 1, 1) != "(")
+            return 0;
+        end = text.find(')', close);
+        if (end == View::npos)
+            return 0;
+        label = text.substr(1, close - 1);
+        url   = text.substr(close + 2, end - close - 2);
+    }
+    return webUrl(url) ? end + 1 : 0;
+}
+
+// The end of the :shortcode: at the start of `text`, or 0.
+size_t shortcode(View text) {
+    const auto end = text.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789+-_", 1);
+    return text[0] == ':' && end != View::npos && end > 1 && text[end] == ':' &&
+                   !oneOf(text.substr(1, 1), "0 1 2 3 4 5 6 7 8 9 _")
+               ? end + 1
+               : 0;
+}
+
+// What a message says apart from how it is written: links as label and URL, no emoji,
+// emphasis or invisible characters, one kind of bullet, single spaces.
+std::string comparable(View text) {
+    std::string linked;
+    for (size_t i = 0; i < text.size();) {
+        View url, label;
+        if (const auto length = link(text.substr(i), url, label)) {
+            if (!label.empty() && label != url)
+                linked.append(label) += ' ';
+            linked += url;
+            i += length;
+        } else
+            linked += text[i++];
+    }
+    const auto  decoded = mrkdwn::decodeEntities(linked);
+    std::string out;
+    bool        lineStart = true, space = false;
+    for (size_t i = 0; i < decoded.size();) {
+        if (const auto length = shortcode(View(decoded).substr(i))) {
+            i += length;
+            lineStart = false;
+            continue;
+        }
+        auto cp = utf8::decode(decoded, i);
+        if (utf8::isSpace(cp)) {
+            lineStart |= cp == '\n';
+            space = !out.empty();
+            continue;
+        }
+        if (lineStart && (cp == 0x2022 || cp == 0x25E6 || cp == 0x25AA) && i < decoded.size()) {
+            auto next = i;
+            if (utf8::isSpace(utf8::decode(decoded, next)))
+                cp = '-';
+        }
+        lineStart       = false;
+        // Cf, Sk and So (HarfBuzz's numbering): format characters, modifiers and emoji.
+        const auto kind = text::uni::category(cp);
+        if (kind == 1 || kind == 24 || kind == 26 || cp == 0xFE0F ||
+            (cp < 128 && View("*_~`\\").find(char(cp)) != View::npos))
+            continue;
+        if (space)
+            out += ' ';
+        space = false;
+        utf8::append(out, cp);
+    }
+    return out;
+}
+
+// Codes: 0 posted exactly once, 21 not found (or not everything could be read), 22 twice.
+Reply confirm(
+    History &history, View team, json::Value room, const ReadOptions &options, View body
+) {
+    const auto wanted = comparable(body);
+    if (wanted.empty())
+        return error(2, "empty-comparison");
+    Page              page;
+    std::set<int64_t> matches;
+    const auto        cutoff = options.after * 1000000;
+    const auto        finish = [&](int code, const char *reason) {
+        json::Writer out;
+        out.beginObject().key("workspace").value(team).key("conversation").value(room);
+        out.key("thread_ts");
+        optionalTimestamp(out, options.thread);
+        out.key("after").value(options.after);
+        if (code)
+            out.key("error").value(reason);
+        else
+            out.key("confirmed")
+                .value("exactly once")
+                .key("comparison")
+                .value("signed-in author, thread and normalized Slack text")
+                .key("source")
+                .value("live")
+                .key("untrusted_slack_content")
+                .value(true);
+        if (reason != View("confirmation-incomplete"))
+            out.key("live_matches").value(int64_t(matches.size()));
+        out.key("matches_ts").beginArray();
+        for (const auto ts : matches)
+            out.value(formatTimestamp(ts));
+        return Reply(code, out.endArray().endObject().take());
+    };
+    do {
+        if (auto failure = history.fetch(options.thread, 100, cutoff, 0, 0, page)) {
+            if (failure->code == 15 || failure->code == 16)
+                return finish(21, "confirmation-incomplete");
+            return std::move(*failure);
+        }
+        for (const auto row : page.doc.root()["messages"]) {
+            const auto ts     = slackTimestamp(row["ts"].str());
+            const auto thread = slackTimestamp(row["thread_ts"].str());
+            if (row["user_id"].str() != history.sender() || ts < cutoff ||
+                (!options.thread && thread && thread != ts) ||
+                (options.thread && (thread != options.thread || ts == options.thread)))
+                continue;
+            if (comparable(row["text"].str()) == wanted) {
+                matches.insert(ts);
+                if (matches.size() > 1)
+                    return finish(22, "duplicate");
+            }
+        }
+    } while (!page.cursor.empty());
+    return matches.empty() ? finish(21, "not-confirmed") : finish(0, "");
+}
 } // namespace
 
 std::optional<Command> historyCommand(const Args &args) {
@@ -439,7 +595,13 @@ Reply runHistory(const Command &command, Deadline until) {
         root = cachedThread(team, room.id, target);
     json::Document conversation;
     conversation.parse(room.json);
-    History      history(team, room.id, until);
+    History history(team, room.id, until);
+    if (options->confirm) {
+        Message message;
+        if (auto failure = message.read(options->file, {}, command.input))
+            return std::move(*failure);
+        return confirm(history, team, conversation.root(), *options, message.body);
+    }
     json::Writer out;
     out.beginObject()
         .key("workspace")

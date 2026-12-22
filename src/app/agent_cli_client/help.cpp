@@ -26,7 +26,7 @@ std::optional<Reply> help(const Args &args) {
     std::string text = catalogHelp(action);
     if (action == "session")
         text = "Usage: msga-slack session\n"
-               "Send a JSON argv array per line.\n"
+               "Send a JSON argv array per line, or an object with argv and stdin.\n"
                "Each reply contains the command's exit code and result. EOF ends the session.\n"
                "Example: [\"workspaces\"]\n";
     else if (action == "read")
@@ -47,6 +47,9 @@ std::optional<Reply> help(const Args &args) {
     else if (action == "open")
         text =
             "Usage: msga-slack open PERMALINK --change-operator-view [--workspace TEAM] [--live]\n";
+    else if (action == "confirm")
+        text = "Usage: msga-slack confirm --to TARGET --after SECONDS --file PATH [--workspace "
+               "TEAM] [--thread TS]\n";
     else if (action == "capabilities")
         text = "Usage: msga-slack capabilities --workspace TEAM\n";
     else if (action == "status" || action == "workspaces")
@@ -58,8 +61,9 @@ std::optional<Reply> help(const Args &args) {
                "  msga-slack search 'words' [--in '#channel'] [--from-user @handle] [--since 30d]\n"
                "  msga-slack files download --file-id FILE_ID   (prints the saved path)\n"
                "No setup is needed with one signed-in workspace.\n"
-               "Commands: status, workspaces, capabilities, find, read, search, open,\n"
-               "          directory, channels, users, unreads, saved, groups, files, session\n"
+               "Commands: status, workspaces, capabilities, find, read, search, confirm, open,\n"
+               "          draft, send, edit, directory, channels, users, unreads, saved,\n"
+               "          groups, files, session\n"
                "Use msga-slack COMMAND --help for command options.\n";
     Reply reply(0, std::move(text));
     reply.raw = true;

@@ -144,9 +144,7 @@ void Accounts::handleAgentRequest(std::string_view id) {
     const auto grants    = [config = identity::configDir(_ctx.app.platform()), workspace] {
         return agent_cli::Grants(config, workspace);
     };
-    const auto permitted = [req, grants] {
-        return grants().enabled(req->document.root()["args"]["action"].str());
-    };
+    const auto permitted = [req, grants] { return grants().permits(req->document.root()["args"]); };
     if (!permitted())
         return done(agent_cli::error(30, "local_write_permission_required"));
     for (const auto &r : _running) {

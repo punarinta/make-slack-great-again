@@ -394,7 +394,7 @@ std::optional<Reply> startDesktop(Deadline until) {
     }
     return error(15, "desktop-start-timeout");
 }
-Reply route(Args args, bool start) {
+Reply route(Args args, bool start, std::optional<std::string> input) {
     searchSince(args);
     // read and search answer from the cache while it can and from Slack otherwise.
     if (auto live = liveForm(args); !live.empty()) {
@@ -410,9 +410,10 @@ Reply route(Args args, bool start) {
         return std::move(*rules);
     if (auto cached = runCached(args))
         return std::move(*cached);
-    const auto command = desktopCommand(args);
+    auto command = desktopCommand(args);
     if (!command)
         return error(2, "invalid-arguments");
+    command->input   = std::move(input);
     const auto until = Clock::now() + std::chrono::seconds(command->timeout);
     if (start && !desktopRunning())
         if (auto failure = startDesktop(until))
@@ -422,7 +423,7 @@ Reply route(Args args, bool start) {
                                                : runDesktop(*command, until);
 }
 
-Reply dispatch(const Args &words) {
+Reply dispatch(const Args &words, std::optional<std::string> input = {}) {
     if (auto result = help(words))
         return std::move(*result);
     Args       args;
@@ -464,20 +465,22 @@ Reply dispatch(const Args &words) {
     }
     if (badShape)
         return error(2, "invalid-arguments");
-    // MSGA_SLACK_WORKSPACE stands in for --workspace on commands that take one.
+    // MSGA_SLACK_WORKSPACE stands in for --workspace on commands that only read.
+    // A change always names its workspace itself.
     if (const auto chosen = base::env("MSGA_SLACK_WORKSPACE"); !chosen.empty() && !args.empty()) {
         bool given = !oneOf(
             args[0],
             "read search find status unreads files channels users saved groups directory"
-            " capabilities"
+            " capabilities confirm"
         );
         auto end = args.begin();
         for (; end != args.end() && *end != "--"; ++end)
-            given = given || *end == "--workspace" || end->starts_with("--workspace=");
+            given = given || end->starts_with("--workspace=") ||
+                    oneOf(*end, "--workspace --apply --send");
         if (!given)
             end = args.insert(end, {"--workspace", chosen}) + 2;
     }
-    auto reply = route(args, start);
+    auto reply = route(args, start, std::move(input));
     if (rows && reply.code == 0 && !reply.raw)
         if (auto text = shaped(reply.result, shape)) {
             if (text->empty())
@@ -505,7 +508,8 @@ Reply sessionLine(std::string line) {
         return error(2, "invalid-session-command");
     const auto item  = doc.root();
     const auto words = item.isArray() ? item : item["argv"];
-    if (!words.isArray() || words.size() == 0)
+    const auto input = item["stdin"];
+    if (!words.isArray() || words.size() == 0 || (input.exists() && !input.isString()))
         return error(2, "invalid-session-command");
     Args args;
     for (const auto word : words) {
@@ -513,7 +517,7 @@ Reply sessionLine(std::string line) {
             return error(2, "invalid-session-command");
         args.emplace_back(word.str());
     }
-    auto reply = dispatch(args);
+    auto reply = dispatch(args, json::owned(input));
     if (reply.raw)
         reply.result = json::Writer().value(reply.result).take();
     return reply;

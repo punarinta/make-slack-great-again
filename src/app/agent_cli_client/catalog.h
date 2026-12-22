@@ -28,9 +28,15 @@ std::optional<Reply> selectLiveWorkspace(
     std::string       &team,
     const MessageLink *link = nullptr
 );
-// One request about `team`, its answer in `doc`.
+// One request about `team`, its answer in `doc`. After a Change that got no clear answer
+// the error is 31: it may have reached Slack.
+enum class Effect { None, Preview, Change };
 std::optional<Reply> liveExchange(
-    std::string_view team, std::string_view request, Deadline deadline, json::Document &doc
+    std::string_view team,
+    std::string_view request,
+    Deadline         deadline,
+    json::Document  &doc,
+    Effect           effect = Effect::None
 );
 
 // What the grants file lets the command line do in one workspace.

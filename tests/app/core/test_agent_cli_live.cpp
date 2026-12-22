@@ -148,7 +148,7 @@ TEST("agent_cli_live: a read includes what blocks and attachments add to the tex
     CHECK_STR(messages[3]["text"].str(), "Build 12\n3 tests failed");
 }
 
-TEST("agent_cli_live: reads share one sign-in check, status repeats it") {
+TEST("agent_cli_live: reads share one sign-in check, changes and status repeat it") {
     REQUIRE(!fakeslack::server().empty());
     Desktop     desktop;
     const char *identity =
@@ -194,12 +194,49 @@ TEST("agent_cli_live: reads share one sign-in check, status repeats it") {
     CHECK(calls("auth.test") == 1);
 }
 
-TEST("agent_cli_live: cancellation and sign-out before dispatch prevent the read") {
+TEST("agent_cli_live: a confirmed send is never replayed on a redirect") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop desktop;
+    script("conversations.info", R"([{"ok":true,"channel":{"id":"C01","is_member":true}}])");
+    script(
+        "chat.postMessage",
+        R"([{"__status":307,"__headers":{"Location":"/api/chat.postMessage"}},{"ok":true}])"
+    );
+    desktop.start(R"("action":"send","channel":"C01","text":"test","send":true)");
+    REQUIRE(desktop.finish());
+    CHECK(desktop.result.code == 31);
+    CHECK_STR(desktop.output.root()["status"].str(), "unknown");
+    CHECK(calls("chat.postMessage") == 1);
+}
+
+TEST("agent_cli_live: a synced draft is changed once and verified") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop desktop;
+    script(
+        "conversations.info",
+        R"([{"ok":true,"channel":{"id":"C01","context_team_id":"T01","is_member":true}}])"
+    );
+    script(
+        "drafts.list",
+        R"([{"ok":true,"drafts":[]},{"ok":true,"drafts":[{"id":"Dr01","last_updated_ts":"1700000000.999000","destinations":[{"channel_id":"C01"}],"blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"test"}]}]}]}]}])"
+    );
+    script("drafts.create", R"([{"ok":true,"draft":{"id":"Dr01"}}])");
+    desktop.start(R"("action":"draft create","channel":"C01","text":"test","apply":true)");
+    REQUIRE(desktop.finish());
+    CHECK(desktop.result.code == 0);
+    CHECK_STR(desktop.output.root()["drafts"][0]["id"].str(), "Dr01");
+    CHECK(desktop.output.root()["text_matches"].boolean());
+    CHECK(calls("drafts.create") == 1);
+}
+
+TEST("agent_cli_live: cancellation and sign-out before dispatch prevent a change") {
     REQUIRE(!fakeslack::server().empty());
     for (const bool signOut : {false, true}) {
         Desktop d;
         bool    active = true;
-        d.start(R"("action":"read","channel":"C01")", [&] { return active; });
+        d.start(R"("action":"draft create","channel":"C01","text":"test","apply":true)", [&] {
+            return active;
+        });
         if (signOut)
             d.backend.reset();
         else
@@ -207,12 +244,12 @@ TEST("agent_cli_live: cancellation and sign-out before dispatch prevent the read
         REQUIRE(d.finish());
         CHECK(d.result.code == (signOut ? 12 : 30));
         CHECK(calls("auth.test") == 0);
-        CHECK(calls("conversations.history") == 0);
+        CHECK(calls("drafts.create") == 0);
     }
 }
 
 #if defined(MSGA_SLACK_CLI) && defined(__linux__)
-TEST("agent_cli_live: the command line reads history and lists channels") {
+TEST("agent_cli_live: the command line reads history and writes one verified draft") {
     REQUIRE(!fakeslack::server().empty());
     Desktop    desktop;
     const auto dir = base::test::makeTempDir("msga-cli-smoke-");
@@ -232,11 +269,18 @@ TEST("agent_cli_live: the command line reads history and lists channels") {
         "conversations.history",
         R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"from history"}]}])"
     );
+    script("conversations.info", R"([{"ok":true,"channel":{"id":"C01","is_member":true}}])");
+    script(
+        "drafts.list",
+        R"([{"ok":true,"drafts":[]},{"ok":true,"drafts":[{"id":"Dr01","last_updated_ts":"1700000000.999000","destinations":[{"channel_id":"C01"}],"blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"local fixture"}]}]}]}]}])"
+    );
+    script("drafts.create", R"([{"ok":true,"draft":{"id":"Dr01"}}])");
     script(
         "conversations.list", R"([{"ok":true,"channels":[{"id":"C01","name":"fixture-channel"}]}])"
     );
-    const auto run = [&](std::vector<std::string> arguments) {
+    const auto run = [&](std::vector<std::string> arguments, std::string input = {}) {
         base::RunOptions options;
+        options.input            = std::move(input);
         options.timeoutMs        = 10000;
         options.env              = {"MSGA_CACHE_DIR=" + dir, "XDG_RUNTIME_DIR=" + dir};
         std::atomic<bool> exited = false;
@@ -291,6 +335,13 @@ TEST("agent_cli_live: the command line reads history and lists channels") {
     CHECK_STR(history.root()["source"].str(), "live");
     CHECK_STR(history.root()["messages"][0]["text"].str(), "from history");
     CHECK_STR(history.root()["messages"][0]["user_id"].str(), "U02");
+    const auto draft =
+        run({"draft", "create", "--workspace", "T01", "--to", "C01", "--file", "-", "--apply"},
+            "local fixture");
+    CHECK_STR(draft.root()["status"].str(), "done");
+    CHECK_STR(draft.root()["drafts"][0]["id"].str(), "Dr01");
+    CHECK(draft.root()["text_matches"].boolean());
+    CHECK(calls("drafts.create") == 1);
     const auto channels = run({"channels", "list", "--workspace", "T01", "--limit", "1", "--json"});
     CHECK_STR(channels.root()["channels"][0]["id"].str(), "C01");
     CHECK_STR(channels.root()["channels"][0]["name"].str(), "fixture-channel");

@@ -3,6 +3,7 @@
 #include "app/agent_cli_client/cache.h"
 #include "app/agent_cli_client/download.h"
 #include "app/agent_cli_client/environment.h"
+#include "app/agent_cli_client/history.h"
 #include "app/agent_cli_client/input.h"
 
 #include "base/str.h"
@@ -23,6 +24,9 @@ struct Schema {
     View action, fields;
     bool positionalQuery = false;
     bool defaultLimit    = true;
+    View required        = {};
+
+    bool writes() const { return oneOf("apply", fields) || oneOf("send", fields); }
 };
 
 constexpr Schema options[] = {
@@ -36,8 +40,35 @@ constexpr Schema options[] = {
     {"groups list", "cursor limit query include_users include_disabled include_count"},
     {"groups mine", "cursor limit query include_users include_disabled include_count"},
     {"files list", "cursor limit channel type"},
-    {"files info", "file", false, false},
-    {"files download", "file", false, false},
+    {"files info", "file", false, false, "file"},
+    {"files download", "file", false, false, "file"},
+    {"draft list", "channel", false, false, "workspace"},
+    {"draft show", "id", false, false, "workspace id"},
+    {"draft create",
+     "channel thread expect_user allow_broadcast apply input_file",
+     false,
+     false,
+     "workspace channel input_file"},
+    {"draft update",
+     "channel thread expect_user id expect_updated allow_broadcast apply input_file",
+     false,
+     false,
+     "workspace channel id expect_updated input_file"},
+    {"draft delete",
+     "channel thread expect_user id expect_updated apply",
+     false,
+     false,
+     "workspace channel id expect_updated"},
+    {"send",
+     "channel thread expect_user allow_broadcast send input_file blocks_file content_type",
+     false,
+     false,
+     "workspace channel"},
+    {"edit",
+     "channel thread ts expect_user allow_broadcast apply input_file blocks_file content_type",
+     false,
+     false,
+     "workspace channel ts"},
     {"search",
      "query cursor limit filter_in_channel filter_in_im_or_mpim filter_users_with "
      "filter_users_from filter_date_before filter_date_after filter_date_on "
@@ -54,7 +85,7 @@ bool isFlag(View field) {
     return oneOf(
         field,
         "include_messages include_count include_users include_disabled mentions_only "
-        "include_muted filter_threads_only"
+        "include_muted filter_threads_only apply send allow_broadcast"
     );
 }
 
@@ -89,7 +120,8 @@ View optionName(View option) {
 }
 
 View helpName(View field, View action) {
-    if (field == "channel" || (field == "type" && action != "saved list"))
+    if ((field == "channel" && action == "files list") ||
+        (field == "type" && action != "saved list"))
         return field;
     for (const auto &alias : aliases) {
         if (alias.field != field)
@@ -110,6 +142,7 @@ struct Parsed {
     int            timeout = 120;
     json::Document fields;
     bool           allPages = false, csv = false;
+    Effect         effect = Effect::None;
 };
 
 std::optional<Parsed> parse(const Args &args) {
@@ -117,7 +150,7 @@ std::optional<Parsed> parse(const Args &args) {
         return {};
     std::string action = args.front();
     size_t      first  = 1;
-    if (action != "search" && action != "unreads") {
+    if (!oneOf(action, "search unreads send edit")) {
         if (args.size() < 2)
             return {};
         action += " " + args[1];
@@ -126,9 +159,11 @@ std::optional<Parsed> parse(const Args &args) {
     const auto *definition = schema(action);
     if (!definition)
         return {};
-    bool         live = false, positional = false, done = false, timed = false;
-    bool         haveLimit = false, haveCursor = false, haveCount = false, haveMessages = false;
-    Parsed       result{.action = action};
+    bool   live = false, positional = false, done = false, timed = false;
+    bool   haveLimit = false, haveCursor = false, haveCount = false, haveMessages = false;
+    Parsed result{.action = action};
+    if (definition->writes())
+        result.effect = Effect::Preview;
     json::Writer fields;
     fields.beginObject();
     std::set<std::string, std::less<>> written;
@@ -164,6 +199,8 @@ std::optional<Parsed> parse(const Args &args) {
                 !written.emplace(key).second)
                 return {};
             fields.key(key).value(!negative);
+            if (key == "apply" || key == "send")
+                result.effect = Effect::Change;
             haveMessages |= key == "include_messages";
             haveCount |= key == "include_count";
             continue;
@@ -202,6 +239,9 @@ std::optional<Parsed> parse(const Args &args) {
                 if (action == "saved list" && key == "type" &&
                     !oneOf(value, "saved completed archived"))
                     return {};
+                if (((key == "ts" || key == "thread") && !slackTimestamp(value)) ||
+                    (key == "content_type" && !oneOf(value, "text/plain text/markdown")))
+                    return {};
                 haveCursor |= key == "cursor" && !value.empty();
                 fields.key(key).value(value);
             }
@@ -214,9 +254,14 @@ std::optional<Parsed> parse(const Args &args) {
         if (!positional)
             fields.key("query").value("");
     }
-    if ((action == "users search" && !positional) ||
-        (action.starts_with("files ") && action != "files list" && !written.contains("file")))
+    if (action == "users search" && !positional)
         return {};
+    if (!result.workspace.empty())
+        written.emplace("workspace");
+    str::Splitter required(definition->required, ' ');
+    for (View field; required.next(&field);)
+        if (!field.empty() && !written.contains(field))
+            return {};
     if (definition->defaultLimit && !haveLimit)
         fields.key("limit").value(20);
     if (action.starts_with("directory ") && !haveLimit) {
@@ -303,14 +348,17 @@ selectLiveWorkspace(View workspace, Deadline until, std::string &team, const Mes
     return {};
 }
 
-std::optional<Reply> liveExchange(View team, View request, Deadline until, json::Document &doc) {
-    auto answer = askDesktop(request, until);
+std::optional<Reply>
+liveExchange(View team, View request, Deadline until, json::Document &doc, Effect effect) {
+    const bool change = effect == Effect::Change;
+    auto       answer = askDesktop(request, until, change);
     if (!doc.parse(std::move(answer.result)))
-        return error(16, "invalid-desktop-reply");
+        return error(change ? 31 : 16, "invalid-desktop-reply");
     if (answer.code)
         return desktopError(answer.code, doc.root());
-    if (doc.root()["workspace"].str() != team || doc.root()["status"].str() != "done")
-        return error(16, "unexpected-desktop-result");
+    if (doc.root()["workspace"].str() != team ||
+        doc.root()["status"].str() != (effect == Effect::Preview ? "dry_run" : "done"))
+        return error(effect == Effect::None ? 16 : 31, "unexpected-desktop-result");
     return {};
 }
 
@@ -327,23 +375,53 @@ std::optional<Command> catalogCommand(const Args &args) {
 
 Reply runCatalog(const Command &command, Deadline until) {
     const auto  parsed = parse(command.arguments);
+    const bool  writes = schema(parsed->action)->writes();
     std::string team;
+    if ((writes || parsed->action.starts_with("draft ")) && !validId(parsed->workspace, "T"))
+        return error(2, "exact-team-id-required");
     if (auto failure = selectLiveWorkspace(parsed->workspace, until, team))
         return std::move(*failure);
     const auto fields = parsed->fields.root();
     if (parsed->action == "files download")
         return download(team, fields["file"].str(), parsed->out, until);
+    Message     message;
+    std::string peer, channel;
+    if (writes || parsed->action.starts_with("draft ")) {
+        if (auto failure = message.read(
+                fields["input_file"].str(), fields["blocks_file"].str(), command.input
+            ))
+            return std::move(*failure);
+        if (oneOf(parsed->action, "send edit") && message.body.empty() && !message.blocks.exists())
+            return error(2, parsed->action + "-needs-text-or-blocks");
+        if (const auto target = fields["channel"].str(); !target.empty())
+            if (auto failure = resolveLiveTarget(team, target, until, channel, peer))
+                return std::move(*failure);
+        if (const auto expected = fields["expect_user"].str(peer);
+            !peer.empty() && expected != peer)
+            return error(2, "dm-peer-mismatch");
+    }
     json::Document doc;
     const auto     fetch = [&](View cursor) -> std::optional<Reply> {
         json::Writer w;
         w.beginObject().key("workspace").value(team).key("action").value(parsed->action);
         for (const auto value : fields) {
-            if (cursor.empty() || value.key() != "cursor")
-                w.key(value.key()).value(value);
+            const auto key = value.key();
+            if (oneOf(key, "input_file blocks_file") || (!cursor.empty() && key == "cursor"))
+                continue;
+            if (key == "channel" && !channel.empty())
+                w.key(key).value(channel);
+            else if (key != "expect_user" || peer.empty())
+                w.key(key).value(value);
         }
+        if (!peer.empty() && writes)
+            w.key("expect_user").value(peer);
+        if (!message.body.empty())
+            w.key("text").value(message.body);
+        if (message.blocks.exists())
+            w.key("blocks").value(message.blocks);
         if (!cursor.empty())
             w.key("cursor").value(cursor);
-        return liveExchange(team, w.endObject().take(), until, doc);
+        return liveExchange(team, w.endObject().take(), until, doc, parsed->effect);
     };
     if (auto failure = fetch({}))
         return std::move(*failure);
@@ -430,14 +508,18 @@ std::optional<Reply> capabilities(const Args &args) {
         if (!grants.enabled(action))
             continue;
         w.beginObject().key("action").value(action);
-        if (action == "files download") {
+        const auto *definition = schema(action);
+        const bool  download   = action == "files download";
+        if (download || (definition && definition->writes())) {
+            const auto grant = download ? grants.downloads() : grants.changes(action);
             w.key("grant");
-            if (const auto grant = grants.downloads(); grant.exists())
+            if (grant.exists())
                 w.value(grant);
             else
                 w.value(false);
-            w.key("download_limit_mib").value(grants.downloadLimit() / agent_cli::kMiB);
         }
+        if (download)
+            w.key("download_limit_mib").value(grants.downloadLimit() / agent_cli::kMiB);
         w.endObject();
     }
     return Reply(0, w.endArray().endObject().take());

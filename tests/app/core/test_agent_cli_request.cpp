@@ -88,6 +88,43 @@ TEST("agent CLI request: expired and insecure inputs fail closed") {
 #endif
 }
 
+TEST("agent CLI grants: mutations require an exact workspace, operation and target") {
+    const auto cfg     = base::test::makeTempDir("cli-rules-");
+    const auto allowed = [&](std::string_view wire) {
+        json::Document doc;
+        return doc.parse(std::string(wire)) &&
+               agent_cli::Grants(cfg, doc.root()["workspace"].str()).permits(doc.root());
+    };
+    constexpr auto send = R"({"action":"send","workspace":"T01","channel":"C01","send":true})";
+    CHECK(!allowed(send));
+    CHECK(allowed(R"({"action":"send","workspace":"T01","channel":"C01"})"));
+    const auto path = file::join(cfg, "agent-cli-permissions.json");
+    REQUIRE(file::writeAtomic(path, R"({"v":1,"workspaces":{"T01":{"send":["C01"]}}})", 0600));
+    CHECK(allowed(send));
+    CHECK(!allowed(R"({"action":"send","workspace":"T02","channel":"C01","send":true})"));
+    CHECK(!allowed(R"({"action":"send","workspace":"T01","channel":"C02","send":true})"));
+    CHECK(!allowed(R"({"action":"draft create","workspace":"T01","channel":"C01","apply":true})"));
+    CHECK(!allowed(R"({"action":"something else","workspace":"T01","apply":true})"));
+    // Editing has its own grant: a send grant for the channel does not cover it.
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C01","apply":true})"));
+    REQUIRE(file::writeAtomic(path, R"({"v":1,"workspaces":{"T01":{"edit":["C01"]}}})", 0600));
+    CHECK(allowed(R"({"action":"edit","workspace":"T01","channel":"C01","apply":true})"));
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C02","apply":true})"));
+    CHECK(!allowed(R"({"action":"edit","workspace":"T02","channel":"C01","apply":true})"));
+    CHECK(!allowed(send));
+    REQUIRE(
+        file::writeAtomic(
+            path,
+            R"({"v":1,"workspaces":{"T01":{"enabled_actions":["read"],"edit":["C01"]}}})",
+            0600
+        )
+    );
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C01"})"));
+    REQUIRE(file::remove(path));
+    CHECK(!allowed(R"({"action":"edit","workspace":"T01","channel":"C01","apply":true})"));
+    CHECK(!allowed(send));
+}
+
 TEST("agent CLI grants: attachments check the verified file ID and every Slack share") {
     const auto     cfg  = base::test::makeTempDir("cli-file-grants-");
     const auto     path = file::join(cfg, "agent-cli-permissions.json");

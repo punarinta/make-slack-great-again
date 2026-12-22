@@ -174,11 +174,12 @@ class Skill(unittest.TestCase):
             XDG_CONFIG_HOME=str(self.root / "config"),
         )
 
-    def cli(self, *args, code=0, **environment):
+    def cli(self, *args, code=0, body=None, **environment):
         if "--help" not in args:
             args = record_args(args)
         result = subprocess.run(
             [*CLI_COMMAND, *args],
+            input=body,
             check=False,
             capture_output=True,
             encoding="utf-8",
@@ -372,6 +373,41 @@ class Skill(unittest.TestCase):
                 (TEAM, "@river", True),
             )
 
+    def test_structured_send_previews_exact_recipient_and_blocks(self):
+        def serve(args):
+            if args["action"] == "users search":
+                return response(
+                    users=[{"id": PEER, "name": "river", "dm_channel_id": "DPEER"}]
+                )
+            return {"code": 0, "result": {"workspace": TEAM, "status": "dry_run"}}
+
+        blocks = [
+            {"type": "section", "text": {"type": "plain_text", "text": "Schedule"}}
+        ]
+        with desktop(self.root, serve) as calls:
+            self.cli(
+                "send",
+                "--workspace",
+                TEAM,
+                "--to",
+                "@river",
+                "--blocks-file",
+                "-",
+                "--content-type",
+                "text/markdown",
+                body=json.dumps({"blocks": blocks, "text": "Fallback"}),
+            )
+            self.assertEqual(
+                (
+                    calls[-1]["channel"],
+                    calls[-1]["expect_user"],
+                    calls[-1]["text"],
+                    calls[-1]["blocks"],
+                ),
+                ("DPEER", PEER, "Fallback", blocks),
+            )
+            self.assertFalse(calls[-1].get("send"))
+
     def test_search_words_and_limited_results(self):
         hit = self.cli(
             "search", "GREEN bright", "--in", "#engineering", "--allow-stale"
@@ -541,6 +577,158 @@ class Skill(unittest.TestCase):
                 [PARENT, PARENT],
             )
 
+    def test_confirm_across_pages_with_sender_and_thread_checks(self):
+        pages = [
+            [msg(PARENT, "hello", author="UOTHER"), msg(REPLY, "hello", PARENT)],
+            [msg(LAST, "*hello* :wave:")],
+        ]
+
+        def serve(args):
+            index = int(bool(args["cursor"]))
+            return response(
+                messages=pages[index],
+                has_more=index == 0,
+                next_cursor="p2" if index == 0 else "",
+            )
+
+        with desktop(self.root, serve) as calls:
+            args = [
+                "confirm",
+                "--workspace",
+                TEAM,
+                "--to",
+                ROOM,
+                "--after",
+                "1700000000",
+                "--file",
+                "-",
+            ]
+            self.assertEqual(
+                self.cli(*args, body="hello")["matches_ts"],
+                [LAST],
+            )
+            self.assertEqual(len(calls), 2)
+            pages[0].append(msg(PARENT, "hello"))
+            self.cli(*args, body="hello", code=22)
+            self.cli(*args, body="missing", code=21)
+            self.assertEqual(
+                self.cli(
+                    *args, "--thread", PARENT, body="hello"
+                )["matches_ts"],
+                [REPLY],
+            )
+
+    def test_incomplete_pagination_cannot_confirm(self):
+        def serve(args):
+            return response(
+                messages=[msg(PARENT, "one")], has_more=True, next_cursor="same"
+            )
+
+        with desktop(self.root, serve) as calls:
+            self.cli(
+                "confirm",
+                "--to",
+                ROOM,
+                "--after",
+                "1700000000",
+                "--workspace",
+                TEAM,
+                "--file",
+                "-",
+                body="one",
+                code=21,
+            )
+            self.assertEqual(len(calls), 2)
+
+    def test_edit_previews_then_applies_one_request(self):
+        def serve(args):
+            if args["action"] == "edit" and not args.get("apply"):
+                return {"code": 0, "result": {"status": "dry_run", "workspace": TEAM}}
+            return response()
+
+        with desktop(self.root, serve) as calls:
+            opts = {}
+            args = ["edit", "--workspace", TEAM, "--to", ROOM, "--ts", REPLY]
+            args += ["--thread", PARENT, "--file", "-"]
+            self.cli(*args, body="fixed\n", **opts)
+            self.assertEqual(calls[-1]["action"], "edit")
+            self.assertEqual(calls[-1]["ts"], REPLY)
+            self.assertEqual(calls[-1]["thread"], PARENT)
+            self.assertEqual(calls[-1]["text"], "fixed\n")
+            self.assertNotIn("apply", calls[-1])
+            prior = len(calls)
+            self.cli(*args, "--send", body="fixed", code=2, **opts)
+            self.cli("edit", "--workspace", TEAM, "--to", ROOM, "--file", "-",
+                     body="fixed", code=2, **opts)
+            self.cli(*args, body="", code=2, **opts)
+            self.assertEqual(len(calls), prior)
+            self.cli(*args, "--apply", body="fixed", **opts)
+            self.assertTrue(calls[-1]["apply"])
+
+    def test_drafts_and_send_use_one_request_and_preserve_input(self):
+        def serve(args):
+            if args.get("send"):
+                return None  # Simulate a lost reply after delivery.
+            if args["action"] in (
+                "draft create",
+                "draft update",
+                "draft delete",
+                "send",
+            ) and not args.get("apply"):
+                return {"code": 0, "result": {"status": "dry_run", "workspace": TEAM}}
+            return response()
+
+        with desktop(self.root, serve) as calls:
+            opts = {}
+            for verb in ("list", "show", "create", "update", "delete"):
+                args = ["draft", verb, "--workspace", TEAM]
+                if verb != "show":
+                    args += ["--to", ROOM]
+                if verb in ("show", "update", "delete"):
+                    args += ["--id", "Dr12345"]
+                if verb in ("update", "delete"):
+                    args += ["--expect-updated", "1700000001.000000"]
+                body = None
+                if verb in ("create", "update"):
+                    args += ["--file", "-"]
+                    body = "Line one\nLiteral *two*\n"
+                self.cli(*args, body=body, **opts)
+                self.assertEqual(calls[-1]["action"], "draft " + verb)
+                if body:
+                    self.assertEqual(calls[-1]["text"], body)
+                if verb in ("create", "update", "delete"):
+                    self.cli(*args, "--apply", body=body, **opts)
+                    self.assertTrue(calls[-1]["apply"])
+            common = [
+                "send",
+                "--workspace",
+                TEAM,
+                "--to",
+                "DPEER",
+                "--expect-user",
+                PEER,
+                "--file",
+                "-",
+            ]
+            self.cli(*common, body="hi", **opts)
+            prior = len(calls)
+            self.cli(*common, "--send", "--timeout", "1", body="hi", code=31, **opts)
+            self.assertEqual(len(calls), prior + 1)
+            self.assertEqual(calls[-1]["expect_user"], PEER)
+            self.cli(
+                "send",
+                "--workspace",
+                "Lumen",
+                "--to",
+                ROOM,
+                "--file",
+                "-",
+                body="hi",
+                code=2,
+                **opts,
+            )
+            self.assertEqual(len(calls), prior + 1)
+
     def test_abandoned_requests_are_removed_after_the_maximum_lease(self):
         jobs = self.root / "agent-cli"
         jobs.mkdir(mode=0o700)
@@ -598,6 +786,7 @@ class Skill(unittest.TestCase):
                     "workspaces": {
                         "*": {
                             "files download": True,
+                            "send": True,
                             "download_limit_mib": 32,
                         },
                         "TSECOND": {
@@ -616,7 +805,7 @@ class Skill(unittest.TestCase):
         }
         self.assertTrue(actions["files download"]["grant"])
         self.assertEqual(actions["files download"]["download_limit_mib"], 32)
-        self.assertNotIn("grant", actions["read"])
+        self.assertFalse(actions["send"]["grant"])
         limited = {
             a["action"]: a
             for a in self.cli("capabilities", "--workspace", "TSECOND")["actions"]
