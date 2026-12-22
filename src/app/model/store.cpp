@@ -1,4 +1,5 @@
 #include "app/model/store.h"
+#include "base/sort.h"
 
 #include "app/mrkdwn/emoji.h"
 #include "base/crypto.h"
@@ -1262,11 +1263,9 @@ void Store::setReminderFired(ConvRef c, Ts ts, bool fired) {
 }
 
 void Store::setScheduled(std::vector<ScheduledItem> items) {
-    std::stable_sort(
-        items.begin(), items.end(), [](const ScheduledItem &a, const ScheduledItem &b) {
-            return a.at < b.at;
-        }
-    );
+    base::stableSort(items, [](const ScheduledItem &a, const ScheduledItem &b) {
+        return a.at < b.at;
+    });
     const auto same = [](const ScheduledItem &a, const ScheduledItem &b) {
         return a.id == b.id && a.version == b.version && a.conv == b.conv && a.thread == b.thread &&
                a.threadKnown == b.threadKnown && a.at == b.at && a.text == b.text;

@@ -1,4 +1,5 @@
 #include "app/mrkdwn/smileys.h"
+#include "base/sort.h"
 
 #include "app/mrkdwn/emoji.h"
 #include "base/str.h"
@@ -127,7 +128,7 @@ std::vector<Smiley> parseSmileys(std::string_view map) {
             out.push_back({std::string(from), resolveTo(to)});
     }
     // The longest first: ":-)" before ":)", and "xD" before "x".
-    std::stable_sort(out.begin(), out.end(), [](const Smiley &a, const Smiley &b) {
+    base::stableSort(out, [](const Smiley &a, const Smiley &b) {
         return a.from.size() > b.from.size();
     });
     return out;

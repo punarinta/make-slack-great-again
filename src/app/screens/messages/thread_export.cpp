@@ -1,4 +1,5 @@
 #include "app/screens/messages/thread_export.h"
+#include "base/sort.h"
 
 #include "app/model/jobs.h"
 #include "app/screens/common/message_rules.h"
@@ -91,7 +92,7 @@ void collect(Export &x) {
                 msgs.push_back(&m);
     // Bulletproof against pagination quirks: the root, repeated on every
     // page, is deduplicated, and all is re-sorted by time.
-    std::stable_sort(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts < b->ts; });
+    base::stableSort(msgs, [](auto *a, auto *b) { return a->ts < b->ts; });
     msgs.erase(
         std::unique(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts == b->ts; }),
         msgs.end()

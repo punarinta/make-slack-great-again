@@ -1,4 +1,5 @@
 #include "app/model/backend.h"
+#include "base/sort.h"
 
 #include "base/str.h"
 
@@ -77,11 +78,9 @@ void Backend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesP
             for (const Message &m : t.replies)
                 if (m.ts != t.root) // the root is among the messages
                     take(m);
-        std::stable_sort(
-            out.files.begin(), out.files.end(), [](const SharedFile &a, const SharedFile &b) {
-                return a.created > b.created;
-            }
-        );
+        base::stableSort(out.files, [](const SharedFile &a, const SharedFile &b) {
+            return a.created > b.created;
+        });
     }
     if (done)
         done(std::move(out));
