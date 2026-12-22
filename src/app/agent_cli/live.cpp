@@ -30,16 +30,17 @@ std::map<std::string, SignIn, std::less<>> &signIns() {
 // Everything one request owns. The worker sequences operations; only the UI
 // loop dispatches on the account, reads the store and delivers the result.
 struct Session {
-    plat::App             *app;
-    slack::SlackBackend   *backend;
-    std::shared_ptr<bool>  alive;
-    std::string            team;
-    prim::Fn<bool()>       requestActive;
-    prim::Fn<void(Result)> done;
-    std::string            args;
-    std::string            signIn, checkedSignIn; // auth.test: reused, fresh
-    Result                 result{};
-    bool                   messages = false;
+    plat::App                              *app;
+    slack::SlackBackend                    *backend;
+    std::shared_ptr<bool>                   alive;
+    std::string                             team;
+    prim::Fn<bool()>                        requestActive;
+    prim::Fn<void(Result)>                  done;
+    std::shared_ptr<const CatalogDirectory> directory;
+    std::string                             args;
+    std::string                             signIn, checkedSignIn; // auth.test: reused, fresh
+    Result                                  result{};
+    bool                                    messages = false;
 
     bool accountCurrent() const {
         if (!*alive)
@@ -131,7 +132,9 @@ std::string exchange(
 void work(const SessionRef &session) {
     json::Document argsDoc;
     argsDoc.parse(std::move(session->args));
-    session->result = execute(
+    CatalogAccess catalog;
+    catalog.directory = session->directory;
+    session->result   = execute(
         argsDoc.root(),
         session->team,
         [&](std::string_view method, std::string form, json::Document &doc, int timeoutMs) {
@@ -143,7 +146,8 @@ void work(const SessionRef &session) {
             if (why.empty())
                 session->checkedSignIn = json::write(doc.root());
             return why;
-        }
+        },
+        &catalog
     );
 }
 
@@ -170,6 +174,7 @@ void runLive(
     prim::Fn<void(Result)> done,
     prim::Fn<bool()>       requestActive
 ) {
+    using detail::flag;
     using detail::text;
     const auto &store = backend.store();
     if (text(request, "workspace") != exactTeam || exactTeam.empty() ||
@@ -186,14 +191,18 @@ void runLive(
         return;
     }
     const auto action = text(request, "action");
-    if (action == "read") {
+    if (needsCatalogDirectory(request))
+        session->directory = snapshotCatalogDirectory(store);
+    if (action == "read" || isCatalogAction(action)) {
         const auto known = signIns().find(session->team);
         if (known != signIns().end() && known->second.account.lock() == session->alive)
             session->signIn = known->second.answer;
     }
-    session->messages = action == "read";
-    session->args     = json::write(request);
-    session->done     = std::move(done);
+    session->messages =
+        action == "read" || action == "search" ||
+        ((action == "unreads" || action == "saved list") && flag(request, "include_messages"));
+    session->args = json::write(request);
+    session->done = std::move(done);
     model::runInBackground(
         backend.app(), [session] { work(session); }, [session] { deliver(*session); }
     );

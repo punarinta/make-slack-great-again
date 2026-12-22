@@ -16,8 +16,25 @@
 namespace agent_cli {
 namespace detail {
 
+bool addPair(DmChannels &map, std::string_view key, std::string_view value) {
+    return map.emplace(key, value).second;
+}
+bool addId(Ids &ids, std::string_view id) {
+    return addPair(ids, id, {});
+}
+const std::string *findId(const DmChannels &map, std::string_view key) {
+    const auto found = map.find(key);
+    return found == map.end() ? nullptr : &found->second;
+}
+
 std::string_view text(json::Value object, const char *key) {
     return object[std::string_view(key)].str();
+}
+std::string_view textOr(json::Value object, const char *key, const char *fallback) {
+    return object[std::string_view(key)].str(fallback);
+}
+bool flag(json::Value object, const char *key) {
+    return object[std::string_view(key)].boolean();
 }
 int64_t integer(json::Value object, const char *key, int64_t fallback) {
     return object[std::string_view(key)].integer(fallback);
@@ -28,6 +45,25 @@ void put(json::Writer &out, const char *key, std::string_view value) {
 }
 void putInt(json::Writer &out, const char *key, int64_t value) {
     out.key(key).value(value);
+}
+void putBool(json::Writer &out, const char *key, bool value) {
+    out.key(key).value(value);
+}
+
+void copyFields(json::Writer &out, json::Value source, const char *keys) {
+    str::Splitter fields(keys, ' ');
+    for (std::string_view key; fields.next(&key);) {
+        const auto value = source[key];
+        if (value.exists())
+            out.key(key).value(value);
+    }
+}
+
+void addForm(std::string &form, const char *key, std::string_view value) {
+    slack::addParam(form, key, value);
+}
+void addNumber(std::string &form, const char *key, int64_t value) {
+    slack::addParam(form, key, str::number(value));
 }
 
 bool validId(std::string_view text, const char *prefixes) {
@@ -60,6 +96,13 @@ bool hasWord(const char *words, std::string_view word) {
 
 bool slackHost(std::string_view host) {
     return host == "slack.com" || host.ends_with(".slack.com");
+}
+
+const char *statusName(int code, bool dryRun) {
+    return code == 0    ? (dryRun ? "dry_run" : "done")
+           : code == 31 ? "unknown"
+           : code == 32 ? "done_unverified"
+                        : "not_done";
 }
 
 void reply(const prim::Fn<void(Result)> &done, int code, const char *reason) {
@@ -276,7 +319,12 @@ Result error(int code, std::string_view reason) {
     return finish(out, code, reason);
 }
 
-Result execute(json::Value request, std::string_view workspace, const Call &call) {
+Result execute(
+    json::Value          request,
+    std::string_view     workspace,
+    const Call          &call,
+    const CatalogAccess *catalogAccess
+) {
     const auto action = request["action"].str();
     Options    opts{
         action, request["workspace"].str(), request["channel"].str(), request["thread"].str()
@@ -284,11 +332,12 @@ Result execute(json::Value request, std::string_view workspace, const Call &call
 
     json::Writer out;
     out.beginObject().key("action").value(action);
+    const bool catalog = isCatalogAction(action);
     if (!validId(opts.workspace, "TE"))
         return finish(out, Usage, "invalid_arguments");
-    if (((action != "read" && action != "status") || !validFields(request, opts) ||
-         (!opts.thread.empty() && !timestamp(opts.thread)) ||
-         (action == "read" && !validId(opts.channel, "CDG"))))
+    if (!catalog && ((action != "read" && action != "status") || !validFields(request, opts) ||
+                     (!opts.thread.empty() && !timestamp(opts.thread)) ||
+                     (action == "read" && !validId(opts.channel, "CDG"))))
         return finish(out, Usage, "invalid_arguments");
     if (opts.workspace != workspace)
         return finish(out, NotSignedIn, "workspace_sign_in_mismatch");
@@ -306,6 +355,21 @@ Result execute(json::Value request, std::string_view workspace, const Call &call
                               url.port == 443 && slackHost(url.host)
                           ? url.host
                           : std::string();
+    if (catalog) {
+        const Call scoped =
+            [&](std::string_view method, std::string form, json::Document &doc, int timeoutMs) {
+                return api.call(method, std::move(form), doc, timeoutMs);
+            };
+        const CatalogAccess empty{};
+        return executeCatalog(
+            request,
+            scoped,
+            sender,
+            catalogAccess ? *catalogAccess : empty,
+            host,
+            validId(auth.root()["enterprise_id"].str(), "E")
+        );
+    }
     out.key("workspace")
         .value(workspace)
         .key("team_name")

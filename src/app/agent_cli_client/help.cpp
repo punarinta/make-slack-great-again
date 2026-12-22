@@ -1,4 +1,5 @@
 #include "app/agent_cli_client/help.h"
+#include "app/agent_cli_client/catalog.h"
 
 #include <algorithm>
 
@@ -22,7 +23,7 @@ std::optional<Reply> help(const Args &args) {
     }
     if (!requested)
         return {};
-    std::string text;
+    std::string text = catalogHelp(action);
     if (action == "session")
         text = "Usage: msga-slack session\n"
                "Send a JSON argv array per line.\n"
@@ -41,10 +42,6 @@ std::optional<Reply> help(const Args &args) {
                "  --format csv     the same rows as CSV; --fields ts,author,text keeps columns\n"
                "  --page [--cursor CURSOR]  page a window 100 at a time; --limit 30d pages a span\n"
                "  --include-activity  --workspace TEAM  --timeout SECONDS  --start-app\n";
-    else if (action == "search")
-        text = "Usage: msga-slack search 'words' [--in CHANNEL] [--limit N] [--workspace TEAM]\n"
-               "Prints the newest cached messages that contain all the words, one per line.\n"
-               "  --json (full records), --format csv, --fields ts,author,text\n";
     else if (action == "find")
         text = "Usage: msga-slack find QUERY [--workspace TEAM] [--allow-stale]\n";
     else if (action == "open")
@@ -56,9 +53,10 @@ std::optional<Reply> help(const Args &args) {
     if (text.empty())
         text = "Usage: msga-slack COMMAND [OPTIONS]\n"
                "  msga-slack read '#channel' [--since 7d] [--limit N] [--thread TS]\n"
-               "  msga-slack search 'words' [--in '#channel'] [--limit N]\n"
+               "  msga-slack search 'words' [--in '#channel'] [--from-user @handle] [--since 30d]\n"
                "No setup is needed with one signed-in workspace.\n"
-               "Commands: status, workspaces, find, read, search, open, session\n"
+               "Commands: status, workspaces, find, read, search, open,\n"
+               "          directory, channels, users, unreads, saved, groups, files, session\n"
                "Use msga-slack COMMAND --help for command options.\n";
     Reply reply(0, std::move(text));
     reply.raw = true;

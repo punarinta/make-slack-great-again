@@ -23,7 +23,7 @@ LINK = "https://lumen.slack.com/archives/CROOM/p1700000002000000"
 
 def record_args(args):
     """Request full records for native commands whose default output is rows."""
-    if args[0] in ("read", "search"):
+    if args[0] in ("read", "search", "channels", "users", "unreads", "saved", "groups", "files"):
         return (args[0], "--json", *args[1:])
     return args
 
@@ -309,6 +309,69 @@ class Skill(unittest.TestCase):
             )
             self.assertEqual(including["messages"][0]["subtype"], "channel_join")
 
+    def test_complete_directory_and_workspace_alias_and_search_filters(self):
+        def serve(args):
+            if args["action"] == "workspaces":
+                return response(
+                    workspaces=[
+                        {
+                            "id": TEAM,
+                            "name": "A",
+                            "host": "lumen.slack.com",
+                            "active": True,
+                        },
+                        {"id": "TSECOND", "name": "B", "host": "elsewhere.slack.com"},
+                    ]
+                )
+            if args["action"] == "directory users":
+                if args.get("cursor"):
+                    return response(users=[{"id": PEER, "name": "river"}])
+                return response(
+                    users=[{"id": "UALPHA", "name": "alpha"}], next_cursor="page2"
+                )
+            return response(messages=[])
+
+        with desktop(self.root, serve) as calls:
+            rows = self.cli(
+                "directory", "users", "--workspace", "lumen"
+            )["users"]
+            self.assertEqual([u["id"] for u in rows], ["UALPHA", PEER])
+            run = subprocess.run(
+                [
+                    *CLI_COMMAND,
+                    "directory",
+                    "users",
+                    "--workspace",
+                    "lumen",
+                    "--format",
+                    "csv",
+                ],
+                env=self.env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn(
+                "UserID,UserName,RealName,DisplayName,Email,Title,DMChannelID",
+                run.stdout,
+            )
+            self.assertIn("UPEER,river,", run.stdout)
+            self.cli(
+                "search",
+                "--live",
+                "--from-user",
+                "@river",
+                "--threads-only",
+            )
+            self.assertEqual(
+                (
+                    calls[-1]["workspace"],
+                    calls[-1]["filter_users_from"],
+                    calls[-1]["filter_threads_only"],
+                ),
+                (TEAM, "@river", True),
+            )
+
     def test_search_words_and_limited_results(self):
         hit = self.cli(
             "search", "GREEN bright", "--in", "#engineering", "--allow-stale"
@@ -491,6 +554,30 @@ class Skill(unittest.TestCase):
             self.cli("status", "--live", code=12)
         self.assertFalse(old.exists())
         self.assertTrue(recent.exists())
+
+    def test_directory_command_arguments(self):
+        def serve(args):
+            return response(rows=[])
+
+        with desktop(self.root, serve) as calls:
+            for action, flags in [
+                ("channels list", ["--query", "dev"]),
+                ("channels mine", []),
+                ("users search", ["river"]),
+                ("search", ["--live", "from:river after:2023-11-13"]),
+                ("unreads", ["--mentions-only"]),
+                ("saved list", []),
+                ("groups list", ["--include-users"]),
+                ("groups mine", []),
+                ("files list", ["--channel", ROOM]),
+                ("files info", ["--file-id", "F01"]),
+            ]:
+                self.cli(
+                    *action.split(), "--workspace", TEAM, *flags
+                )
+                self.assertEqual(calls[-1]["action"], action)
+                self.assertEqual(calls[-1]["workspace"], TEAM)
+                self.assertFalse(calls[-1].get("apply"))
 
     @unittest.skipUnless(os.name == "posix", "POSIX permissions")
     def test_reject_shared_request_directory(self):

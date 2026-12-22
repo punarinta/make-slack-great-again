@@ -2,6 +2,7 @@
 
 #include "app/agent_cli_client/cache.h"
 #include "app/agent_cli_client/catalog.h"
+#include "app/agent_cli_client/unicode.h"
 #include "app/agent_cli_client/input.h"
 #include "app/agent_cli_client/environment.h"
 #include "base/time.h"
@@ -122,6 +123,98 @@ std::optional<ReadOptions> parse(const Args &args) {
     return options;
 }
 
+std::string withoutSigils(View name) {
+    const auto at = name.find_first_not_of("@#");
+    return at == View::npos ? std::string() : std::string(name.substr(at));
+}
+
+} // namespace
+
+std::optional<Reply> resolveLiveTarget(
+    View         workspace,
+    View         query,
+    Deadline     until,
+    std::string &channel,
+    std::string &peer,
+    bool         userOnly
+) {
+    peer.clear();
+    if (validId(query, userOnly ? "UW" : "CDG")) {
+        channel = query;
+        return {};
+    }
+    const bool person = userOnly || query.starts_with('@') || validId(query, "UW");
+    const auto name   = withoutSigils(query);
+    if (name.empty())
+        return error(2, "empty-target");
+    const auto                         key = casefold(name);
+    std::map<std::string, std::string> matches;
+    std::vector<std::string>           near; // what the directory offered for this query
+    std::set<std::string>              seen;
+    std::string                        cursor;
+    do {
+        json::Writer args;
+        args.beginObject()
+            .key("workspace")
+            .value(workspace)
+            .key("action")
+            .value(person ? "users search" : "channels list")
+            .key("query")
+            .value(name)
+            .key("cursor")
+            .value(cursor)
+            .key("limit")
+            .value(100)
+            .endObject();
+        json::Document doc;
+        if (auto failure = liveExchange(workspace, args.take(), until, doc))
+            return failure;
+        for (const auto row : doc.root()[person ? "users" : "channels"]) {
+            const auto id = row["id"].str();
+            if (!validId(id, person ? "UW" : "CDG"))
+                continue;
+            if (near.size() < 10 && !row["name"].str().empty())
+                near.push_back((person ? "@" : "#") + std::string(row["name"].str()));
+            for (const auto field : {"id", "name", "display_name", "real_name"}) {
+                if (!person && field != View("id") && field != View("name"))
+                    break;
+                if (casefold(withoutSigils(row[field].str())) == key)
+                    matches[std::string(id)] = row["dm_channel_id"].str();
+            }
+        }
+        cursor = doc.root()["next_cursor"].str();
+        if (!cursor.empty() && !seen.insert(cursor).second)
+            return error(16, "repeated-directory-cursor");
+    } while (!cursor.empty());
+    if (matches.size() != 1) {
+        json::Writer w;
+        w.beginObject()
+            .key("error")
+            .value(matches.empty() ? "target-not-found" : "ambiguous-target")
+            .key("candidates")
+            .beginArray();
+        for (const auto &[id, _] : matches)
+            w.value(id);
+        if (matches.empty())
+            for (const auto &name : near)
+                w.value(name);
+        return Reply(matches.empty() ? 13 : 14, w.endArray().endObject().take());
+    }
+    auto &[id, dm] = *matches.begin();
+    if (person && !userOnly && !validId(dm, "CDG")) {
+        json::Writer w;
+        w.beginObject().key("error").value("no-open-dm-for-user").key("user").value(id);
+        return Reply(13, w.endObject().take());
+    }
+    if (person && !userOnly) {
+        channel = dm;
+        peer    = id;
+    } else
+        channel = id;
+    return {};
+}
+
+namespace {
 struct Page {
     json::Document doc;
     std::string    cursor;
@@ -333,10 +426,15 @@ Reply runHistory(const Command &command, Deadline until) {
             return error(11, "msga-executable-not-found");
         return link->open(exe, options->query, team);
     }
-    // An ID, or a name the desktop lists in its cached roster.
-    const auto room = cachedRoom(team, link ? View(link->channel) : options->query);
-    if (room.id.empty())
-        return error(13, "target-not-found");
+    // An ID, or a name the desktop lists in its cached roster, needs no directory request.
+    const auto query = link ? View(link->channel) : options->query;
+    auto       room  = cachedRoom(team, query);
+    if (room.id.empty()) {
+        std::string peer;
+        if (auto failure = resolveLiveTarget(team, query, until, room.id, peer))
+            return std::move(*failure);
+        room.json = R"({"id":")" + room.id + "\"}";
+    }
     if (target && !root)
         root = cachedThread(team, room.id, target);
     json::Document conversation;
@@ -355,5 +453,28 @@ Reply runHistory(const Command &command, Deadline until) {
     if (auto failure = readPages(history, *options, room.id, root, target, out))
         return std::move(*failure);
     return Reply(0, out.endObject().take());
+}
+
+// `search --since 30d` or `--since 2026-09-05` is Slack's `after:` the day before, so the
+// first day is included as it is for `read --since`. Other words are left as they are.
+void searchSince(Args &args) {
+    if (args.empty() || args[0] != "search")
+        return;
+    for (size_t i = 1; i < args.size() && args[i] != "--"; ++i) {
+        const View word  = args[i];
+        const bool split = word == "--since";
+        if (!split && !word.starts_with("--since="))
+            continue;
+        if (split && i + 1 == args.size())
+            return;
+        const View value = split ? View(args[i + 1]) : word.substr(8);
+        const auto first = sinceDay(value);
+        if (!first)
+            return;
+        if (split)
+            args.erase(args.begin() + long(i) + 1);
+        args[i] = "--after=" + formatDay(*first - 1);
+        return;
+    }
 }
 } // namespace cli

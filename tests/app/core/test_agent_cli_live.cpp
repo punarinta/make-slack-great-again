@@ -207,7 +207,7 @@ TEST("agent_cli_live: cancellation and sign-out before dispatch prevent the read
 }
 
 #if defined(MSGA_SLACK_CLI) && defined(__linux__)
-TEST("agent_cli_live: the command line reads history") {
+TEST("agent_cli_live: the command line reads history and lists channels") {
     REQUIRE(!fakeslack::server().empty());
     Desktop    desktop;
     const auto dir = base::test::makeTempDir("msga-cli-smoke-");
@@ -226,6 +226,9 @@ TEST("agent_cli_live: the command line reads history") {
     script(
         "conversations.history",
         R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"from history"}]}])"
+    );
+    script(
+        "conversations.list", R"([{"ok":true,"channels":[{"id":"C01","name":"fixture-channel"}]}])"
     );
     const auto run = [&](std::vector<std::string> arguments) {
         base::RunOptions options;
@@ -283,6 +286,9 @@ TEST("agent_cli_live: the command line reads history") {
     CHECK_STR(history.root()["source"].str(), "live");
     CHECK_STR(history.root()["messages"][0]["text"].str(), "from history");
     CHECK_STR(history.root()["messages"][0]["user_id"].str(), "U02");
+    const auto channels = run({"channels", "list", "--workspace", "T01", "--limit", "1", "--json"});
+    CHECK_STR(channels.root()["channels"][0]["id"].str(), "C01");
+    CHECK_STR(channels.root()["channels"][0]["name"].str(), "fixture-channel");
     ::close(listener);
 }
 #endif

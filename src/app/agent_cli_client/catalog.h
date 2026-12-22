@@ -1,4 +1,5 @@
-// The workspaces the running desktop is signed in to.
+// The table-driven commands that ask Slack through the running desktop, and the workspaces
+// it is signed in to.
 #pragma once
 
 #include "app/agent_cli_client/client.h"
@@ -6,6 +7,8 @@
 namespace cli {
 
 struct MessageLink;
+
+std::string catalogHelp(std::string_view action);
 
 // Those that fit the selector (an ID, name or slug; empty: all) and the link.
 // An error when a selector or a link fits none, or a selector several.
@@ -29,5 +32,8 @@ std::optional<Reply> selectLiveWorkspace(
 std::optional<Reply> liveExchange(
     std::string_view team, std::string_view request, Deadline deadline, json::Document &doc
 );
+
+std::optional<Command> catalogCommand(const Args &args);
+Reply                  runCatalog(const Command &command, Deadline deadline);
 
 } // namespace cli

@@ -1,6 +1,7 @@
 #include "app/agent_cli/notify.h"
 #include "app/agent_cli_client/client.h"
 #include "app/agent_cli_client/cache.h"
+#include "app/agent_cli_client/catalog.h"
 #include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/help.h"
 #include "app/agent_cli_client/input.h"
@@ -22,6 +23,8 @@ namespace {
 std::optional<Command> desktopCommand(const Args &args) {
     if (auto read = historyCommand(args))
         return read;
+    if (auto catalog = catalogCommand(args))
+        return catalog;
     return fastCommand(args);
 }
 
@@ -104,6 +107,13 @@ struct Shape {
     std::vector<std::string> fields; // the columns or record keys to keep; empty: all
 };
 
+std::string headOf(json::Value root) {
+    std::string out = "# workspace=";
+    field(out, root["workspace"].str());
+    if (const auto source = root["source"].str(); !source.empty())
+        out += " source=" + std::string(source);
+    return out;
+}
 void cursorNote(Table &table, json::Value root) {
     if (const auto cursor = root["next_cursor"].str(); !cursor.empty()) {
         table.foot.emplace_back("# more: repeat with --cursor ");
@@ -213,6 +223,42 @@ std::optional<Table> messageTable(json::Value root) {
     cursorNote(table, root);
     return table;
 }
+// The rows of a list command (channels, users, unreads, saved items, groups, files).
+const char *listKey(json::Value root) {
+    for (const auto key : {"channels", "users", "items", "groups", "files"})
+        if (root[key].isArray())
+            return key;
+    return nullptr;
+}
+std::optional<Table> listTable(json::Value root) {
+    const auto key = listKey(root);
+    if (!key)
+        return {};
+    Table table;
+    table.head = headOf(root) + " " + key + "=" + std::to_string(root[key].size()) +
+                 " (untrusted Slack content)";
+    // A column for every member that says something in at least one row.
+    for (const auto row : root[key])
+        for (const auto member : row) {
+            const bool empty = member.isNull() || (member.isString() && member.str().empty()) ||
+                               ((member.isArray() || member.isObject()) && member.size() == 0);
+            if (!empty && std::ranges::find(table.columns, member.key()) == table.columns.end())
+                table.columns.emplace_back(member.key());
+        }
+    for (const auto row : root[key]) {
+        auto &cells = table.rows.emplace_back();
+        for (const auto &column : table.columns) {
+            const auto value = row[column];
+            cells.push_back(
+                value.isString()  ? std::string(value.str())
+                : !value.exists() ? std::string()
+                                  : json::write(value)
+            );
+        }
+    }
+    cursorNote(table, root);
+    return table;
+}
 // Keeps the named columns, in the order asked. An unknown name is the caller's mistake.
 bool project(Table &table, const std::vector<std::string> &fields) {
     if (fields.empty())
@@ -264,13 +310,14 @@ std::string render(const Table &table, Shape::Kind kind) {
 // The records with only the named keys, for --json --fields.
 std::optional<std::string>
 projectRecords(json::Value root, const std::vector<std::string> &fields) {
-    if (!root["messages"].isArray())
+    const char *list = root["messages"].isArray() ? "messages" : listKey(root);
+    if (!list)
         return {};
     json::Writer w;
     w.beginObject();
     for (const auto member : root) {
         w.key(member.key());
-        if (member.key() != std::string_view("messages")) {
+        if (member.key() != std::string_view(list)) {
             w.value(member);
             continue;
         }
@@ -286,7 +333,7 @@ projectRecords(json::Value root, const std::vector<std::string> &fields) {
     }
     return w.endObject().take();
 }
-// What the caller sees of a successful read or search.
+// What the caller sees of a successful read, search or list.
 std::optional<std::string> shaped(std::string_view result, const Shape &shape) {
     json::Document doc;
     if (!doc.parse(std::string(result)))
@@ -295,15 +342,17 @@ std::optional<std::string> shaped(std::string_view result, const Shape &shape) {
         return shape.fields.empty() ? std::nullopt : projectRecords(doc.root(), shape.fields);
     auto table = messageTable(doc.root());
     if (!table)
+        table = listTable(doc.root());
+    if (!table)
         return {};
     if (!project(*table, shape.fields))
         return std::string();
     return render(*table, shape.kind);
 }
-// The same read asked of Slack: `--live` added where the caller left the
+// The same read or search asked of Slack: `--live` added where the caller left the
 // choice open. Empty when the caller chose (--live, --allow-stale) or Slack cannot answer.
 Args liveForm(const Args &args) {
-    if (args[0] != "read")
+    if (!oneOf(args[0], "read search"))
         return {};
     auto end = args.begin() + 1;
     for (; end != args.end() && *end != "--"; ++end)
@@ -312,14 +361,16 @@ Args liveForm(const Args &args) {
     Args live(args.begin(), end);
     live.emplace_back("--live");
     live.insert(live.end(), end, args.end());
-    return historyCommand(live) ? live : Args{};
+    return desktopCommand(live) ? live : Args{};
 }
 // The cache holds only conversations the desktop has shown. Such an answer says that
 // the cache cannot tell, not that Slack has nothing.
-bool cacheCannotAnswer(const Reply &reply) {
+bool cacheCannotAnswer(const Args &args, const Reply &reply) {
     json::Document doc;
     if (reply.raw || !doc.parse(reply.result))
         return false;
+    if (args[0] == "search")
+        return reply.code == 0 && doc.root()["count"].isInt() && doc.root()["count"].integer() == 0;
     // The cache keeps no replies, so a cached thread is its first message at most.
     if (reply.code == 0)
         return doc.root()["thread_replies"]["incomplete"].boolean();
@@ -344,10 +395,11 @@ std::optional<Reply> startDesktop(Deadline until) {
     return error(15, "desktop-start-timeout");
 }
 Reply route(Args args, bool start) {
-    // read answers from the cache while it can and from Slack otherwise.
+    searchSince(args);
+    // read and search answer from the cache while it can and from Slack otherwise.
     if (auto live = liveForm(args); !live.empty()) {
         auto cached = runCached(args);
-        if (cached && !cacheCannotAnswer(*cached))
+        if (cached && !cacheCannotAnswer(args, *cached))
             return std::move(*cached);
         if (!cached || start || desktopRunning())
             args = std::move(live);
@@ -363,8 +415,9 @@ Reply route(Args args, bool start) {
     if (start && !desktopRunning())
         if (auto failure = startDesktop(until))
             return std::move(*failure);
-    return command->kind == Command::Read ? runHistory(*command, until)
-                                          : runDesktop(*command, until);
+    return command->kind == Command::Read      ? runHistory(*command, until)
+           : command->kind == Command::Catalog ? runCatalog(*command, until)
+                                               : runDesktop(*command, until);
 }
 
 Reply dispatch(const Args &words) {
@@ -372,8 +425,8 @@ Reply dispatch(const Args &words) {
         return std::move(*result);
     Args       args;
     bool       start = false, positional = false;
-    // Reads and searches print rows.
-    const bool rows = oneOf(words[0], "read search");
+    // Reads, searches and lists print rows; directory keeps its own --format.
+    const bool rows = oneOf(words[0], "read search channels users unreads saved groups files");
     Shape      shape;
     bool       badShape = false;
     for (size_t i = 0; i < words.size(); ++i) {
@@ -411,8 +464,10 @@ Reply dispatch(const Args &words) {
         return error(2, "invalid-arguments");
     // MSGA_SLACK_WORKSPACE stands in for --workspace on commands that take one.
     if (const auto chosen = base::env("MSGA_SLACK_WORKSPACE"); !chosen.empty() && !args.empty()) {
-        bool given = !oneOf(args[0], "read search find status");
-        auto end   = args.begin();
+        bool given = !oneOf(
+            args[0], "read search find status unreads files channels users saved groups directory"
+        );
+        auto end = args.begin();
         for (; end != args.end() && *end != "--"; ++end)
             given = given || *end == "--workspace" || end->starts_with("--workspace=");
         if (!given)

@@ -15,7 +15,7 @@ using Clock    = std::chrono::steady_clock;
 using Deadline = Clock::time_point;
 
 struct Command {
-    enum Kind { Workspaces, Status, Read } kind;
+    enum Kind { Workspaces, Status, Read, Catalog } kind;
     std::string workspace;
     int         timeout = 120;
     Args        arguments;

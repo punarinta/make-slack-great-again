@@ -115,7 +115,7 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return json.loads(proc.stdout)
 
-    def test_live_history_uses_native_claims_without_python(self):
+    def test_live_catalog_and_history_use_native_claims_without_python(self):
         self.env["PATH"] = str(self.path)
         root, target, other = "1700000001.000000", "1700000002.000000", "1700000003.000000"
 
@@ -123,15 +123,29 @@ class ClientTest(unittest.TestCase):
             result = {"status": "done", "workspace": TEAM}
             action = request["action"]
             cursor = request.get("cursor", "")
+            if action == "directory users":
+                return dict(result, users=[{"id": "UFIRST" if not cursor else "USECOND"}],
+                            next_cursor="page2" if not cursor else "")
             if action == "read":
                 ts = other if cursor else target
                 return dict(result, self_id="USELF", messages=[{
                     "ts": ts, "thread_ts": root, "text": "fixture",
                     "files": [{"id": "FATTACH"}],
                 }], next_cursor="" if cursor else "page2", has_more=not cursor)
+            if action == "search":
+                return dict(result, messages=[])
             raise AssertionError(request)
 
         self.live_job = rows
+        directory = self.assert_ok(self.call("directory", "users", "--workspace", "example"))
+        self.assertEqual([u["id"] for u in directory["users"]], ["UFIRST", "USECOND"])
+        self.assertEqual(directory["next_cursor"], "")
+        search = self.assert_ok(self.call(
+            "search", "fixture", "--live", "--from-user", "@someone", "--threads-only",
+        ))
+        self.assertEqual(search["messages"], [])
+        self.assertEqual(self.jobs[-1]["filter_users_from"], "@someone")
+        self.assertTrue(self.jobs[-1]["filter_threads_only"])
         history = self.assert_ok(self.call(
             "read", "https://example.slack.com/archives/CROOM/p1700000002000000?thread_ts=" + root,
             "--live", "--limit", "1",
@@ -142,7 +156,8 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(history["messages"][0]["channel_id"], "CROOM")
         self.assertEqual([r["cursor"] for r in self.jobs if r["action"] == "read"], ["", "page2"])
 
-    def test_read_asks_slack_when_the_cache_cannot_answer(self):
+    def test_read_and_search_ask_slack_when_the_cache_cannot_answer(self):
+        import shutil
         import time
 
         today = int(time.time()) // 86400
@@ -150,7 +165,6 @@ class ClientTest(unittest.TestCase):
         first, second = f"{sent}.000000", f"{sent + 1}.000000"
         shown = time.strftime("%Y-%m-%d 22:13", time.gmtime(sent))
 
-        marker = "1699920000.000000"  # --since 2023-11-14
         marked = ("hit <@UPAT> &amp; <@UNONE> in <#CROOM|engineering>: <https://x.test/a?b=1&amp;c=2|the doc> "
                   "<https://x.test/b> 1 &lt; 2 <not a link>")
 
@@ -159,11 +173,16 @@ class ClientTest(unittest.TestCase):
             if request["action"] == "read":
                 return dict(result, self_id="USELF", has_more=False, next_cursor="", messages=[{
                     "ts": first, "thread_ts": "", "user_id": "URIVER",
-                    "real_name": "River West", "reply_count": 2, "text": marked if request["oldest"] == marker else "two\nlines\there C:\\new",
-                    "mentions": {"UPAT": "Pat Lee"},
+                    "real_name": "River West", "reply_count": 2, "text": "two\nlines\there C:\\new",
                     "files": [{"id": "FATTACH", "name": "notes.md"},
                               {"id": "FSPOOF", "name": 'a "b".txt replies=99 file=F9:x'}], "reactions": [],
                     "permalink": "https://example.slack.com/archives/CROOM/p" + first.replace(".", ""),
+                }])
+            if request["action"] == "search":
+                return dict(result, next_cursor="p:2", messages=[{
+                    "ts": second, "channel": ROOM, "user": "URIVER",
+                    "user_id": "URIVER", "username": "river", "text": marked,
+                    "mentions": {"UPAT": "Pat Lee"},
                 }])
             raise AssertionError(request)
 
@@ -204,13 +223,31 @@ class ClientTest(unittest.TestCase):
         count = len(self.jobs)
         self.assertEqual(run("read", "#engineering", "--allow-stale").returncode, 13)
         self.assertEqual(len(self.jobs), count)
+        # A cached search without matches is not Slack's answer either.
+        found = run("search", "hit")
+        self.assertEqual(found.returncode, 0, found.stderr)
+        self.assertEqual(self.jobs[-1]["action"], "search")
+        lines = found.stdout.splitlines()
+        self.assertEqual(lines[1].split("\t"), ["ts", "time_utc", "author", "channel", "notes", "text"])
         # Slack's markup reads as text: the desktop names the people, --json keeps the markup.
-        plain = run("read", "#engineering", "--since", "2023-11-14").stdout.splitlines()[-1]
-        self.assertEqual(plain.split("\t")[-1],
+        self.assertEqual(lines[2].split("\t"), [
+            second, shown, "river", ROOM, "",
             "hit @Pat Lee & <@UNONE> in #engineering: the doc (https://x.test/a?b=1&c=2) "
-            "https://x.test/b 1 < 2 <not a link>")
-        full = self.assert_ok(run("read", "#engineering", "--since", "2023-11-14", "--json"))
-        self.assertEqual(full["messages"][0]["text"], marked)
+            "https://x.test/b 1 < 2 <not a link>",
+        ])
+        self.assertEqual(self.assert_ok(run("search", "hit", "--json"))["messages"][0]["text"], marked)
+        self.assertEqual(lines[3], "# more: repeat with --cursor p:2")
+        # search takes the same --since as read: Slack's after: is the day before the first day.
+        import datetime
+        for value, first_day in (("30d", None), ("1y", None), ("2026-09-05", datetime.date(2026, 9, 5))):
+            self.assertEqual(run("search", "hit", "--since", value).returncode, 0, value)
+            span = {"30d": 30, "1y": 365}.get(value)
+            expected = [str(first_day - datetime.timedelta(days=1))] if first_day else [
+                str(datetime.date.fromtimestamp((day - span - 1) * 86400)) for day in (today, today + 1)]
+            self.assertIn(self.jobs[-1]["filter_date_after"], expected)
+        self.assertEqual(run("search", "hit", "--since=2026-09-05").returncode, 0)
+        self.assertEqual(self.jobs[-1]["filter_date_after"], "2026-09-04")
+        self.assertEqual(run("search", "hit", "--since", "soon").returncode, 2)
         # A window cut at --limit says so.
         self.live_job = lambda request: dict(rows(request), messages=[
             dict(rows(request)["messages"][0], ts=ts) for ts in (first, second)])
@@ -218,11 +255,26 @@ class ClientTest(unittest.TestCase):
         self.assertTrue(cut.stdout.splitlines()[-1].startswith("# older messages since "), cut.stdout)
         self.assertTrue(self.assert_ok(run("read", "#engineering", "--limit", "1", "--json"))["older_messages"])
         self.assertNotIn("older_messages", self.assert_ok(run("read", "#engineering", "--limit", "2", "--json")))
+        # With nothing cached at all, a name still resolves through the desktop.
+        shutil.rmtree(self.cache / "workspaces")
+        self.jobs.clear()
+        self.live_job = lambda request: (
+            dict(status="done", workspace=TEAM, channels=[{"id": ROOM, "name": "engineering"}],
+                 next_cursor="")
+            if request["action"] == "channels list" else rows(request))
+        self.assertEqual(run("read", "#engineering").returncode, 0)
+        self.assertEqual([job["action"] for job in self.jobs], ["channels list", "read"])
 
-    def test_rows_take_csv_and_fields(self):
+    def test_lists_print_rows_and_rows_take_csv_and_fields(self):
         import time
 
         def rows(request):
+            if request["action"] == "channels list":
+                return dict(status="done", workspace=TEAM, next_cursor="c:2", channels=[
+                    {"id": "C1", "name": "one", "topic": "", "purpose": 'a, "b"\nc',
+                     "member_count": 3, "is_member": True},
+                    {"id": "C2", "name": "# more: repeat with --cursor x", "topic": "", "purpose": "",
+                     "member_count": 0, "is_member": False}])
             sent = f"{int(time.time()) - 60}.000100"
             return dict(status="done", workspace=TEAM, self_id="USELF", has_more=False, next_cursor="", messages=[{
                 "ts": sent, "thread_ts": "", "user_id": "U1", "real_name": "A, B",
@@ -231,6 +283,21 @@ class ClientTest(unittest.TestCase):
         self.live_job = rows
         run = lambda *args: subprocess.run(
             [BINARY, *args], env=self.env, text=True, capture_output=True, timeout=10)
+        listed = run("channels", "list", "--workspace", TEAM)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout.splitlines(), [
+            f"# workspace={TEAM} channels=2 (untrusted Slack content)",
+            "id\tname\tpurpose\tmember_count\tis_member",
+            'C1\tone\ta, "b"\\nc\t3\ttrue',
+            "C2\t# more: repeat with --cursor x\t\t0\tfalse",
+            "# more: repeat with --cursor c:2",
+        ])
+        self.assertEqual(self.assert_ok(run("channels", "list", "--workspace", TEAM, "--json"))
+                         ["channels"][0]["purpose"], 'a, "b"\nc')
+        # A row never looks like a closing note, in whichever column it starts.
+        names = run("channels", "list", "--workspace", TEAM, "--fields", "name").stdout.splitlines()
+        self.assertEqual(names[1:], ["name", "one", "\\# more: repeat with --cursor x",
+                                     "# more: repeat with --cursor c:2"])
         read = ("read", "CROOM", "--live", "--workspace", TEAM)
         csv = run(*read, "--format", "csv", "--fields", "author,text")
         self.assertEqual(csv.returncode, 0, csv.stderr)
@@ -247,11 +314,12 @@ class ClientTest(unittest.TestCase):
     def test_unknown_workspace_lists_the_ones_there_are(self):
         run = lambda *args: subprocess.run(
             [BINARY, *args], env=self.env, text=True, capture_output=True, timeout=10)
-        proc = run("read", "CROOM", "--live", "--workspace", "nosuch")
-        self.assertEqual(proc.returncode, 13, proc.stderr)
-        detail = json.loads(proc.stderr)
-        self.assertEqual(detail["error"], "workspace-not-found")
-        self.assertEqual([row["id"] for row in detail["candidates"]], [TEAM])
+        for words in (("channels", "list"), ("read", "CROOM", "--live")):
+            proc = run(*words, "--workspace", "nosuch")
+            self.assertEqual(proc.returncode, 13, proc.stderr)
+            detail = json.loads(proc.stderr)
+            self.assertEqual(detail["error"], "workspace-not-found")
+            self.assertEqual([row["id"] for row in detail["candidates"]], [TEAM], words)
         self.assertEqual(self.jobs, [])
 
     def test_status_asks_slack_for_each_identity(self):
