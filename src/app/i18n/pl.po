@@ -2832,6 +2832,18 @@ msgid "Login failed"
 msgstr "Logowanie nieudane"
 
 #: src/app/screens/shell/accounts.cpp
+msgid "Sign in to Slack"
+msgstr ""
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Choose %1 when Slack asks which workspace to authorize."
+msgstr ""
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Continue to Slack"
+msgstr ""
+
+#: src/app/screens/shell/accounts.cpp
 msgid "This workspace needs msga Multibackend, the build with more services. Download it from msga.app to open it."
 msgstr "Ten workspace wymaga msga Multibackend, wersji z większą liczbą usług. Pobierz ją z msga.app, aby go otworzyć."
 

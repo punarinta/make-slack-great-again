@@ -98,12 +98,12 @@ bool OAuthFlow::handleCallback(std::string_view url) {
         query.remove_prefix(1);
     if (query.empty() || query[0] != '?')
         return false;
+    // A different browser tab or an earlier sign-in may return first. It
+    // cannot complete or cancel the authorization the user has in progress.
+    if (_state.empty() || net::queryValue(query, "state") != _state)
+        return false;
     if (const std::string err = net::queryValue(query, "error"); !err.empty()) {
         fail(err);
-        return true;
-    }
-    if (net::queryValue(query, "state") != _state) {
-        fail("state_mismatch");
         return true;
     }
     exchange(net::queryValue(query, "code"));
