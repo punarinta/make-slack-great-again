@@ -952,6 +952,16 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
         jumped = ts, jumpedThread = thread;
         openMessage(c, ts, thread);
     };
+    // A file opened meanwhile: the late answer doesn't take it away.
+    fp.goToMessage(png);
+    fp.activate(png);
+    CHECK_FALSE(until([&] { return jumped != 0; }, 300));
+    CHECK(fp.visible());
+    REQUIRE(h.win->topPopup() != nullptr);
+    h.win->topPopup()->close();
+    pump();
+    // Two files asked for one after the other: the last one's message.
+    fp.goToMessage(csv);
     fp.goToMessage(png);
     REQUIRE(until([&] { return jumped != 0; }));
     CHECK(jumped == shared);

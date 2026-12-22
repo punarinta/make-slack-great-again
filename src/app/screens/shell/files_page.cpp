@@ -134,6 +134,7 @@ FilesPage::~FilesPage() {
 }
 
 void FilesPage::open(model::ConvRef conv) {
+    ++_jumpSeq;
     for (Row *r : _rows) // hidden under the pointer, a row gets no PointerLeave
         r->refreshHover();
     if (conv != _conv) {
@@ -147,6 +148,7 @@ void FilesPage::open(model::ConvRef conv) {
 
 void FilesPage::clear() {
     ++_seq;
+    ++_jumpSeq;
     _list->clearChildren();
     _rows.clear();
     _files.clear();
@@ -264,6 +266,7 @@ std::string FilesPage::rowText(size_t i) const {
 void FilesPage::activate(size_t i) {
     if (i >= _files.size())
         return;
+    ++_jumpSeq;
     const model::File &f = _files[i].file;
     if (f.isCanvas()) {
         if (_ctx.openCanvas) {
@@ -286,8 +289,10 @@ void FilesPage::goToMessage(size_t i) {
     _ctx.backend().findFileMessage(
         _conv,
         _files[i].file.id,
-        [this, alive = std::weak_ptr<bool>(_alive), conv = _conv](model::Ts ts, model::Ts thread) {
-            if (alive.expired() || conv != _conv || !visible())
+        [this, alive = std::weak_ptr<bool>(_alive), conv = _conv, seq = ++_jumpSeq](
+            model::Ts ts, model::Ts thread
+        ) {
+            if (alive.expired() || seq != _jumpSeq || !visible())
                 return; // gone elsewhere meanwhile
             if (ts)
                 _ctx.openMessage(conv, ts, thread);
