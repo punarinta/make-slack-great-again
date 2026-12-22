@@ -438,3 +438,24 @@ TEST("platform: the badge count reaches the platform") {
     p.setBadgeCount(0);
     CHECK(hooks().badgeCount() == 0);
 }
+
+TEST("label: a left or a middle click on a link opens it, a right one doesn't") {
+    Win                  w;
+    auto                *label = w.root().add<ui::Label>();
+    text::AttributedText t;
+    text::Style          st;
+    st.linkId = 7;
+    t.append("a link", st);
+    label->setRichText(std::move(t));
+    std::vector<uint32_t> opened;
+    label->onLink = [&](uint32_t id) { opened.push_back(id); };
+    w.frame();
+    const ui::RectF r = label->windowRect();
+    const float     x = r.x + 8, y = r.y + r.h / 2;
+    w.click(x, y);
+    CHECK(opened == std::vector<uint32_t>{7});
+    w.click(x, y, plat::Button::Middle);
+    CHECK(opened == (std::vector<uint32_t>{7, 7}));
+    w.click(x, y, plat::Button::Right);
+    CHECK(opened.size() == 2);
+}

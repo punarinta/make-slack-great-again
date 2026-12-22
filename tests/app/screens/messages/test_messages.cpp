@@ -4558,6 +4558,12 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     tv->onEvent(up);
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
+    // So does a middle click.
+    down.button = up.button = plat::Button::Middle;
+    CHECK(tv->onEvent(down));
+    tv->onEvent(up);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[1], "https://example.com/paper");
     // Off the link: no tooltip, a press there is the list's (selection).
     ui::Event off{ui::EventType::PointerMove, {14, 40}, tv->mapToWindow({14, 40})};
     tv->onEvent(off);
@@ -4579,8 +4585,46 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
     CHECK(e.win->topPopup() == viewer); // a URL keeps the viewer open
+    vdown.button = vup.button = plat::Button::Middle;
+    viewer->onEvent(vdown);
+    viewer->onEvent(vup);
+    CHECK(urls.size() == 2);
     viewer->close();
     pump(2);
+}
+
+TEST("blocks: only a left click on a table's pill opens the full table") {
+    Env                                   e(false);
+    std::vector<std::vector<std::string>> cells{{"*Name*", "Uses"}};
+    for (int i = 0; i < 12; ++i)
+        cells.push_back({"Cove", "A framework"});
+    auto *tv = e.win->root().add<TableView>(e.ctx, cells);
+    pump(3);
+    REQUIRE(tv->clipped());
+    int opened     = 0;
+    tv->onOpenFull = [&] { ++opened; };
+    // The pill shows on hover.
+    auto *hk       = app().platform().testHooks();
+    REQUIRE(hk);
+    const ui::PointF in = tv->mapToWindow({14, 40});
+    hk->injectPointerMove(e.win->native(), {in.x, in.y});
+    pump(3);
+    // No links in the cells: the hand is over the pill only.
+    ui::PointF at{-1, -1};
+    for (float y = 1; y < tv->height() && at.x < 0; y += 4)
+        for (float x = 1; x < tv->width() && at.x < 0; x += 4)
+            if (tv->cursorAt({x, y}) == uint8_t(plat::Cursor::Hand))
+                at = tv->mapToWindow({x + 4, y + 4});
+    REQUIRE(at.x >= 0);
+    hk->injectPointerMove(e.win->native(), {at.x, at.y});
+    pump(2);
+    for (plat::Button b : {plat::Button::Middle, plat::Button::Right, plat::Button::Left}) {
+        CHECK(opened == 0);
+        hk->injectButton(e.win->native(), b, true);
+        hk->injectButton(e.win->native(), b, false);
+        pump(2);
+    }
+    CHECK(opened == 1);
 }
 
 TEST("blocks: the full table is rich; a canvas card names mentions and draws emoji") {
