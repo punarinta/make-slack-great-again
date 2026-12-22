@@ -771,6 +771,7 @@ void Store::setThreadRoot(ConvRef ref, Message root) {
             return;
         *t->detachedRoot = std::move(root);
     } else {
+        root.saved      = findSaved(ref, ts) != nullptr;
         t->detachedRoot = std::make_unique<Message>(std::move(root));
     }
     emit({ChangeKind::Update, ref, 0, ts});

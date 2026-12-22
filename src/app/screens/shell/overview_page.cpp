@@ -120,10 +120,8 @@ void OverviewPage::messageMenu(model::ConvRef conv, model::Ts ts, model::Ts thre
                   ) {
         if (!ok || alive.expired() || !visible() || _ctx.store().workspaceId != ws)
             return;
-        if (m.ts && !m.isReply()) { // on its own, as a jump to an old message keeps it
-            m.saved = _ctx.store().findSaved(conv, ts) != nullptr;
+        if (m.ts && !m.isReply()) // on its own, as a jump to an old message keeps it
             _ctx.store().setThreadRoot(conv, std::move(m));
-        }
         if (_ctx.store().findMessage(conv, ts))
             messageMenu(conv, ts, thread, at);
     };
