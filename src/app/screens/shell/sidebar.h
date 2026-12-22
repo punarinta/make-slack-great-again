@@ -159,6 +159,7 @@ public:
     // Tests: how many times the rows were rebuilt, and a row's identity (the
     // view object; null: no row), to prove a change restyled in place.
     int                      rebuildCount() const { return _rebuilds; }
+    void                     focusSelected(); // the open conversation's row
     const ui::View          *rowView(model::ConvRef conv) const;
     // Sum the app badge shows: mentions + unread direct messages.
     int                      attentionCount() const;

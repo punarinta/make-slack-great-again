@@ -741,6 +741,45 @@ TEST("shortcuts: Alt+Up/Down walk the sidebar, with Shift its unread rows") {
     CHECK(h.sh->current() == order[1]);
 }
 
+TEST("shortcuts: Tab goes from pane to pane, Up/Down through the sidebar's rows") {
+    Harness h;
+    pump();
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(order.size() >= 3);
+    h.sh->open(order[1]);
+    pump();
+    REQUIRE(h.edit().focused());
+    const auto in = [&](const ui::View *v) { return v->isAncestorOf(h.win->focusView()); };
+    h.chord(0, K::Tab); // no thread open: round to the sidebar
+    CHECK(h.win->focusView() == h.sh->sidebar().rowView(order[1]));
+    h.chord(0, K::Down);
+    if (h.win->focusView() != h.sh->sidebar().rowView(order[2]))
+        h.chord(0, K::Down); // past its section's header
+    CHECK(h.win->focusView() == h.sh->sidebar().rowView(order[2]));
+    CHECK(h.sh->current() == order[1]); // moved over, not opened
+    h.chord(0, K::Enter);
+    CHECK(h.sh->current() == order[2]);
+    h.sh->sidebar().focusSelected();
+    h.chord(0, K::Tab);
+    CHECK(in(h.sh->messagesView()));
+    h.chord(0, K::Tab);
+    CHECK(h.edit().focused());
+    h.chord(kShift, K::Tab);
+    CHECK(in(h.sh->messagesView()));
+    h.chord(kShift, K::Tab);
+    CHECK(in(&h.sh->sidebar()));
+    // Esc hides the ring, from a pane or in the composer itself.
+    CHECK(h.win->focusVisible());
+    h.chord(0, K::Escape);
+    CHECK(h.edit().focused());
+    CHECK_FALSE(h.win->focusVisible());
+    h.chord(kShift, K::Tab);
+    h.chord(0, K::Tab);
+    CHECK(h.edit().focused() && h.win->focusVisible());
+    h.chord(0, K::Escape);
+    CHECK(h.edit().focused() && !h.win->focusVisible());
+}
+
 TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
     Harness h;
     pump();

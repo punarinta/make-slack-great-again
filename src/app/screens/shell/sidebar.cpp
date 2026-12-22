@@ -283,6 +283,20 @@ public:
         if (onLaidOut)
             onLaidOut();
     }
+    // Up/Down on a row go to the one above or below.
+    bool onEvent(Event &e) override {
+        const bool up = e.key == plat::Key::Up;
+        if (e.type != EventType::KeyDown || (!up && e.key != plat::Key::Down) ||
+            (e.mods & kModMask))
+            return false;
+        View *from = window()->focusView();
+        do // past a header's buttons
+            window()->focusNext(up);
+        while (window()->focusView()->parent() != this && isAncestorOf(window()->focusView()));
+        if (!isAncestorOf(window()->focusView())) // the first or last row
+            window()->setFocus(from, true);
+        return true;
+    }
 };
 
 } // namespace
@@ -2050,6 +2064,11 @@ bool Sidebar::scheduledShown() const {
 
 const ui::View *Sidebar::rowView(ConvRef conv) const {
     return rowFor(conv);
+}
+
+void Sidebar::focusSelected() {
+    ConvRow *r = rowFor(_selected);
+    window()->setFocus(r && r->visible() ? static_cast<View *>(r) : _scroll, true);
 }
 
 ConvRow *Sidebar::rowFor(ConvRef conv) const {

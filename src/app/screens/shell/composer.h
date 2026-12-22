@@ -269,6 +269,7 @@ public:
 
     bool onEvent(ui::Event &e) override; // file drops
     void layout() override;
+    void paintOver(gfx::Painter &p) override; // the focus ring, around the box
     void visibilityChanged(bool on) override; // hidden (the canvas tab): no undo offer
     // Hidden by an ancestor: the thread panel closed, another page or workspace
     // shown — the same as being hidden itself.

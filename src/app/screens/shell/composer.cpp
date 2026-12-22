@@ -794,6 +794,10 @@ bool Composer::scheduleVisible() const {
     return _dropBtn->visible();
 }
 
+void Composer::paintOver(gfx::Painter &p) {
+    ui::paintFocusRing(*_edit, p, _box->frame(), 8);
+}
+
 bool Composer::editBannerShown() const {
     return _editBar->visible();
 }
