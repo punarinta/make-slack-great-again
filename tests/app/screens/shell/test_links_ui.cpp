@@ -74,14 +74,18 @@ struct OwFake : fake::FakeBackend {
 // The Claude Code workspace: one session to pick, the branch asked.
 struct AgentsFake : NullBackend {
     using NullBackend::NullBackend;
-    std::string asked, prompt;
-    void        findAgentSessions(prim::Fn<void(std::vector<FoundSession>)> done) override {
+    std::string      asked, prompt;
+    bool             hold = false; // the sessions wait for release()
+    prim::Fn<void()> release;
+    void             findAgentSessions(prim::Fn<void(std::vector<FoundSession>)> done) override {
         FoundSession s;
         s.id           = "sid-1";
         s.title        = "Importer rewrite";
         s.folder       = "/tmp/importer";
         s.lastActiveMs = 1;
-        done({s});
+        release        = [done, s] { done({s}); };
+        if (!hold)
+            release();
     }
     ConvRef addFoundSession(const std::string &id) override {
         return id == "sid-1" ? _store.findConversation("s1") : kNoConv;
@@ -346,6 +350,29 @@ TEST("links ui: the picker lists the external agents before the sessions") {
     CHECK(Harness::find(h.win->topPopup(), "Ask Notes", true) != nullptr);
     CHECK(h.links->all().empty());
     CHECK(h.agents.asked.empty());
+}
+
+TEST("links ui: sessions that arrive late leave the picker's selection where it is") {
+    Harness h;
+    h.settings.externalAgents = "Notes: cat > /dev/null\nTmux: cat > /dev/null";
+    h.agents.hold             = true;
+    h.startLinks();
+    Ts                   ts    = 0;
+    screens::IconButton *robot = h.hoverNewest(&ts);
+    REQUIRE(robot != nullptr);
+    robot->activate();
+    for (int i = 0; i < 4; ++i)
+        app().pump(2);
+    auto *t = app().platform().testHooks();
+    t->injectKey(h.win->native(), plat::Key::Down, true);
+    t->injectKey(h.win->native(), plat::Key::Down, false);
+    app().pump(2);
+    REQUIRE(h.agents.release);
+    h.agents.release();
+    app().pump(2);
+    CHECK(Harness::find(h.win->topPopup(), "Importer rewrite", true) != nullptr);
+    h.pressEnter();
+    CHECK(Harness::find(h.win->topPopup(), "Ask Tmux", true) != nullptr);
 }
 
 #endif // MSGA_HAVE_MESSAGES

@@ -203,9 +203,14 @@ public:
         items.reserve(_extras.size() + sessions.size());
         for (const auto &s : sessions)
             items.push_back(foundSessionItem(s, home, now));
-        _loaded = true;
+        // The sessions join below the external agents, whose rows (and so the
+        // selection made meanwhile) stay where they are.
+        const int row = _list->selectedRow();
+        _loaded       = true;
         _list->setItems(std::move(items));
         applyFilter();
+        if (row > 0)
+            _list->setSelectedRow(row);
     }
     TextField &search() { return *_search; }
 

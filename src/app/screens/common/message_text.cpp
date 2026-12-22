@@ -90,6 +90,24 @@ std::string plainText(const model::Store &store, std::string_view text, bool ful
     return out;
 }
 
+std::vector<std::string>
+attachmentTexts(const model::Store &store, const model::Attachment &a, bool fullUrls) {
+    std::vector<std::string> parts;
+    auto                     add = [&](std::string_view mrkdwn) {
+        std::string t(str::trim(plainText(store, mrkdwn, fullUrls)));
+        if (!t.empty())
+            parts.push_back(std::move(t));
+    };
+    add(a.pretext);
+    add(a.title);
+    add(a.text);
+    for (const model::AttachmentField &f : a.fields)
+        add(str::concat({f.title, ": ", f.value}));
+    for (const model::Block &b : a.blocks)
+        add(b.text);
+    return parts;
+}
+
 std::string firstLink(std::string_view text) {
     const mrkdwn::Rich r = mrkdwn::parse(text);
     for (const mrkdwn::Entity &e : r.entities) {

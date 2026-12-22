@@ -2895,7 +2895,8 @@ std::string MessageList::agentQuote(Ts ts) const {
         if (m->extra)
             for (const auto &a : m->extra->attachments)
                 if (!a.linkPreview)
-                    text += "\n" + plainText(_ctx.store(), a.text, true);
+                    for (const std::string &part : attachmentTexts(_ctx.store(), a, true))
+                        text += "\n" + part;
         for (const auto &file : m->files())
             text += "\n" + file.name;
     }
