@@ -750,6 +750,7 @@ File toFile(const Value &o) {
     static const StrField<File> kStrings[] = {
         {"id", &File::id},
         {"name", &File::name},
+        {"title", &File::title},
         {"mimetype", &File::mime},
         {"pretty_type", &File::prettyType},
         {"subtype", &File::subtype},
