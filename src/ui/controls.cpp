@@ -319,10 +319,6 @@ void Dropdown::paint(gfx::Painter &p) {
     );
 }
 
-void Dropdown::paintOver(gfx::Painter &p) {
-    paintFocusRing(*this, p, bounds(), metric(M::RadiusM));
-}
-
 void Dropdown::activate() {
     if (!window() || _menu)
         return;

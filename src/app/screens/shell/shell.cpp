@@ -123,7 +123,7 @@ public:
 
     RailTile() {
         style().size(kSize, kSize);
-        setLook({C::None, C::None, C::None, C::None, kRadius});
+        setLook({C::None, C::None, C::None, C::None, kRadius, C::SidebarText});
         setPaintOutset(4);
         setHoverRepaint(true);
         setCursor(plat::Cursor::Hand);

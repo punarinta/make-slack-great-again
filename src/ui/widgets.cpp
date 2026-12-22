@@ -14,9 +14,9 @@ using text::layoutPlain;
 
 } // namespace
 
-void paintFocusRing(const View &v, gfx::Painter &p, RectF r, float radius) {
+void paintFocusRing(const View &v, gfx::Painter &p, RectF r, float radius, C ring) {
     if (v.focused() && v.window() && v.window()->focusVisible())
-        p.strokeRoundRect(r, radius, 2, color(C::FocusRing));
+        p.strokeRoundRect(r, radius, 2, color(ring));
 }
 
 void fieldFrame(gfx::Painter &p, RectF r, float radius, C fill, C border, float borderW) {
@@ -425,6 +425,10 @@ void Clickable::paint(gfx::Painter &p) {
         p.fillRect(bounds(), color(c));
 }
 
+void Clickable::paintOver(gfx::Painter &p) {
+    paintFocusRing(*this, p, bounds(), _look.radius, checked() ? C::FocusRing : _look.ring);
+}
+
 void Clickable::activate() {
     if (onClick) {
         auto cb = onClick; // the handler may destroy this view
@@ -642,7 +646,7 @@ void Button::paint(gfx::Painter &p) {
 void Button::paintOver(gfx::Painter &p) {
     if (_kind == Kind::Tab && checked())
         p.fillRect({0, height() - 2, width(), 2}, color(C::Text));
-    paintFocusRing(*this, p, bounds(), _look.radius);
+    Clickable::paintOver(p);
 }
 
 // ── Badge ───────────────────────────────────────────────────────────────────

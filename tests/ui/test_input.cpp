@@ -459,3 +459,36 @@ TEST("label: a left or a middle click on a link opens it, a right one doesn't") 
     w.click(x, y, plat::Button::Right);
     CHECK(opened.size() == 2);
 }
+
+TEST("focus: whatever Tab reaches shows its ring; a click's focus doesn't") {
+    Win   w;
+    auto *row = w.root().add<ui::Clickable>();
+    row->style().size(100, 40);
+    auto *area = w.root().add<ui::ScrollView>();
+    area->style().size(100, 40);
+    w.frame();
+    for (ui::View *v : {static_cast<ui::View *>(row), static_cast<ui::View *>(area)})
+        for (bool visible : {true, false}) {
+            w.w->setFocus(nullptr);
+            w.w->setFocus(v, visible);
+            w.frame();
+            const ui::RectF r  = v->windowRect();
+            uint32_t        px = 0;
+            REQUIRE(
+                app().platform().testHooks()->readPixel(
+                    w.native(), int(r.x) + 1, int(r.y + r.h / 2), &px
+                )
+            );
+            CHECK((px == ui::color(ui::C::FocusRing)) == visible);
+        }
+    // Tab goes on from a scrolled pane, and a closed popup gives the ring back.
+    auto *after = w.root().add<ui::Button>("After");
+    w.frame();
+    w.w->setFocus(area);
+    w.key(plat::Key::Tab);
+    CHECK(w.w->focusView() == after);
+    ui::Popup *p = w.w->showPopup(std::make_unique<ui::Popup>());
+    REQUIRE(p->modal());
+    w.w->closePopup(p);
+    CHECK(w.w->focusView() == after && w.w->focusVisible());
+}

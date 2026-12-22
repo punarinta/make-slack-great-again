@@ -232,7 +232,7 @@ SidebarFooter::SidebarFooter(Sidebar &, screens::Context &ctx, Avatars &avatars)
     style().items(Align::End);
     _avatarBtn = add<FooterAvatar>();
     _avatarBtn->style().size(kBtn, kBtn).noShrink();
-    _avatarBtn->setLook({C::None, C::None, C::None, C::None, 10});
+    _avatarBtn->setLook({C::None, C::None, C::None, C::None, 10, C::SidebarText});
     _avatarBtn->setRole(Role::Button);
     _avatar = _avatarBtn->add<Avatar>();
     _avatar->style().size(kBtn, kBtn);
