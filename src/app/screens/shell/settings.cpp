@@ -55,6 +55,7 @@ const struct {
     {"notifyPopups", &Settings::notifyPopups},
     {"notifyOnceUntilRead", &Settings::notifyOnceUntilRead},
     {"notifyKeepInPlace", &Settings::notifyKeepInPlace},
+    {"requestAttention", &Settings::requestAttention},
     {"voiceCleanup", &Settings::voiceCleanup},
     {"autoUpdates", &Settings::autoUpdates},
     {"minimizeToTray", &Settings::minimizeToTray},

@@ -1842,6 +1842,59 @@ TEST("attention: the app icon badge, DMs and mentions only or all unread") {
     CHECK(hooks->badgeCount() == 0);
 }
 
+TEST("attention: a new DM, mention or followed thread flags the unfocused window") {
+    plat::TestHooks *hooks = app().platform().testHooks();
+    REQUIRE(hooks != nullptr);
+    auto settle = [] { // past Shell::attentionSoon's 50 ms
+        for (int i = 0; i < 30; ++i)
+            app().pump(5);
+    };
+    auto more = [](Harness &h, const char *id, bool mention) {
+        h.store.updateConversation(h.conv(id), [&](model::Conversation &x) {
+            ++x.unread;
+            x.mentions += mention;
+        });
+    };
+    // Whether `change`, in a window that is (not) focused, asks. A window
+    // each: headless flags one only until it is first activated.
+    auto asks = [&](bool on, bool focused, const prim::Fn<void(Harness &)> &change) {
+        Harness h;
+        h.settings.requestAttention = on;
+        settle(); // what is unread already
+        bool before = false, after = false;
+        hooks->wantsAttention(h.win->native(), &before);
+        CHECK_FALSE(before);
+        plat::Event e;
+        e.type   = focused ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &h.win->native();
+        h.win->handle(e);
+        change(h);
+        settle();
+        hooks->wantsAttention(h.win->native(), &after);
+        return after;
+    };
+    auto dm = [&](Harness &h) { more(h, "D0MIRA", true); };
+    CHECK(asks(true, false, dm));
+    CHECK(asks(true, false, [&](Harness &h) { more(h, "C0ENG", true); }));
+    CHECK(asks(true, false, [](Harness &h) {
+        h.store.setUnreadThreads(h.store.unreadThreads() + 1);
+    }));
+    CHECK_FALSE(asks(false, false, dm)); // the setting is off by default
+    CHECK_FALSE(asks(true, true, dm));   // focused
+    CHECK_FALSE(asks(true, false, [&](Harness &h) { more(h, "C0ENG", false); })); // no mention
+    CHECK_FALSE(asks(true, false, [&](Harness &h) {
+        h.store.workspaceMuted = true;
+        more(h, "D0MIRA", true);
+    }));
+    // Counted while the setting was off: not news once it is on.
+    CHECK_FALSE(asks(false, false, [&](Harness &h) {
+        more(h, "D0MIRA", true);
+        settle();
+        h.settings.requestAttention = true;
+        h.sh->applySettings();
+    }));
+}
+
 TEST("menus: a sidebar row's menu works from the keyboard") {
     Harness h;
     h.sh->menus().showChat(h.conv("C0ENG"), {100, 100});

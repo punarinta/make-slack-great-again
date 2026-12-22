@@ -1218,6 +1218,16 @@ void SettingsDialog::buildNotifications() {
         {tr("All unread messages"), tr("Direct messages and mentions only")},
         &d.badgeLevel
     );
+    check(
+        _content,
+        tr("Ask for attention on direct messages, mentions and followed threads"),
+        &d.requestAttention
+    );
+    caption(
+        _content,
+        tr("While msga isn't focused, its taskbar button, Dock icon or window title is "
+           "highlighted.")
+    );
 
     // The dots on the workspace icons down the left.
     heading(_content, tr("Workspace icon dots"));
