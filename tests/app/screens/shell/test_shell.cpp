@@ -5333,6 +5333,55 @@ TEST("updates: opening chats leaves the update check and its events alone") {
 }
 #endif
 
+#ifdef MSGA_HAVE_MESSAGES
+TEST("thread panel: a reply isn't read while the window is in the background, nor once closed") {
+    Harness       h;
+    const ConvRef design = h.conv("C0DESIGN");
+    const Ts      root   = h.backend.findTs(design, "Proposal B");
+    REQUIRE(root != 0);
+    h.backend.setThreadFollowed(design, root, true);
+    const UserRef mira  = h.store.findUser("U0MIRA");
+    auto          focus = [&](bool in) {
+        plat::Event e;
+        e.type   = in ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &h.win->native();
+        h.win->handle(e);
+    };
+    auto wait = [] { // well past the list's edge check
+        for (int i = 0; i < 60; ++i)
+            app().pump(5);
+    };
+    h.sh->openThread(design, root);
+    wait();
+    REQUIRE(h.store.unreadThreads() == 0);
+    // Left open in the background: the reply stays unread...
+    focus(false);
+    h.backend.postAs(design, mira, "one more thing", root);
+    h.backend.setThreadFollowed(design, root, true); // the fake counts again
+    wait();
+    CHECK(h.store.unreadThreads() == 1);
+    // ...until the window is back in front.
+    focus(true);
+    CHECK(until([&] { return h.store.unreadThreads() == 0; }));
+    // Focused: read as it lands.
+    h.backend.postAs(design, mira, "and another", root);
+    h.backend.setThreadFollowed(design, root, true);
+    CHECK(until([&] { return h.store.unreadThreads() == 0; }));
+    // Closed: the panel keeps the thread, but nobody sees it.
+    h.sh->closeThread();
+    h.backend.postAs(design, mira, "still with me?", root);
+    h.backend.setThreadFollowed(design, root, true);
+    wait();
+    CHECK(h.store.unreadThreads() == 1);
+    focus(false);
+    focus(true);
+    wait();
+    CHECK(h.store.unreadThreads() == 1);
+    h.sh->openThread(design, root);
+    CHECK(until([&] { return h.store.unreadThreads() == 0; }));
+}
+#endif
+
 TEST("thread panel: a narrow window keeps it inside, a wider one brings the saved width back") {
     if (!app().platform().hasWindows())
         return; // it resizes the window: a single surface keeps the size the OS gives

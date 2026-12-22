@@ -2524,6 +2524,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(root);
 #endif
     _thread->setVisible(true); // ThreadBody fits the saved width to the window
+    updateReading();
     _splitter->setVisible(true);
 #ifndef MSGA_HAVE_MESSAGES
     _ctx.backend().loadThread(conv, root, nullptr);
@@ -2543,6 +2544,7 @@ void Shell::closeThread() {
     _thread->composer->stashNow();
     static_cast<ThreadBody *>(_thread->parent())->setFull(false);
     _thread->setVisible(false);
+    updateReading();
 #ifdef MSGA_HAVE_MESSAGES
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(0);
 #endif
@@ -3707,10 +3709,12 @@ bool Shell::reading() const {
 }
 
 // In the background the open chat
-// accrues unreads and notifies; back in front it is marked read.
+// accrues unreads and notifies; back in front it is marked read. The thread
+// panel the same, and a closed one (it keeps its thread) reads nothing.
 void Shell::updateReading() {
 #ifdef MSGA_HAVE_MESSAGES
     static_cast<screens::MessageList *>(_messages)->setReading(reading());
+    _thread->panel->list().setReading(reading() && threadOpen());
 #endif
 }
 

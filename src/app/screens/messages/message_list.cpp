@@ -1479,10 +1479,11 @@ void MessageList::checkEdges() {
     if (_root != 0) {
         // An open thread reads itself — on load and on each new reply
         // (markThreadRead: its cursor, the Threads entry) — unless it was
-        // marked unread here.
+        // marked unread here, or nobody is looking (setReading).
         const auto *replies = _ctx.store().replies(_conv, _root);
-        if (!_loadingThread && replies && !replies->empty() && !replies->back().pending &&
-            replies->back().ts != _markedTs && !_ctx.unreadHeld(_conv, _root)) {
+        if (_reading && !_loadingThread && replies && !replies->empty() &&
+            !replies->back().pending && replies->back().ts != _markedTs &&
+            !_ctx.unreadHeld(_conv, _root)) {
             _markedTs = replies->back().ts;
             _ctx.backend().markThreadRead(_conv, _root, _markedTs);
         }

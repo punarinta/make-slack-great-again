@@ -545,7 +545,7 @@ private:
     void          waitForTray(int leftMs); // startHidden's: shows the window if none comes
     // The open chat is on screen and the window focused
     // (not hidden, minimized or in the background); updateReading tells the
-    // message list.
+    // message list and the thread panel's.
     bool          reading() const;
     void          updateReading();
     // Agent workspace (shell_agents.cpp): the teammate page's wiring, leaving
