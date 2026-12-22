@@ -2,10 +2,18 @@
 # test fixture (../../assets), and the Slack Web API against a fake server
 # (../../support/fake_slack.py). Suites of msga_app_tests (../CMakeLists.txt),
 # ctest test core_<suite> each.
-set(core_suites mrkdwn markdown_compose emoji store jobs fixture languages slack slack_write
+set(core_suites agent_cli mrkdwn markdown_compose emoji store jobs fixture languages slack slack_write
     slack_read slack_cache slack_realtime slack_features slack_links slack_workflows)
 if(NOT MSGA_PORT)
-    list(APPEND core_suites agent_cli_skill)
+    list(APPEND core_suites agent_cli_request agent_cli_skill)
+endif()
+if(NOT WIN32 AND NOT MSGA_PORT)
+    list(APPEND core_suites agent_cli_live)
+    if(TARGET msga)
+        add_dependencies(msga_app_tests msga)
+        target_compile_definitions(msga_app_tests PRIVATE
+            MSGA_SLACK_CLI="$<TARGET_FILE_DIR:msga>/msga-slack")
+    endif()
 endif()
 if(TARGET msga_app_update)
     list(APPEND core_suites update)

@@ -1,10 +1,15 @@
-"""Exercise the installed CLI process against a disposable cache."""
+"""Exercise the installed CLI process against a disposable cache and local desktop."""
 
+import contextlib
 import json
 import os
+import re
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -66,6 +71,92 @@ def write_cache(root, team=TEAM, host="lumen.slack.com", messages=3):
         )
     put("messages/" + ROOM + ".json", m=values)
     return directory
+
+
+def exact(sock, count):
+    data = bytearray()
+    while len(data) < count:
+        block = sock.recv(count - len(data))
+        if not block:
+            raise EOFError
+        data.extend(block)
+    return bytes(data)
+
+
+def announced(peer):
+    """The request ID a second launch hands to the running desktop."""
+    magic, version, size = struct.unpack("<4sII", exact(peer, 12))
+    payload, words = exact(peer, size), []
+    while payload:
+        length = struct.unpack("<I", payload[:4])[0]
+        words.append(payload[4:4 + length].decode())
+        payload = payload[4 + length:]
+    peer.sendall(b"A")
+    match = re.fullmatch("--agent-cli-notify=([0-9a-f]{32})", words[-1])
+    assert (magic, version, len(words)) == (b"PLAT", 1, 3) and match, words
+    return match[1]
+
+
+def finish(job, reply):
+    (job / "response.part").write_text(json.dumps({"v": 1, **reply}))
+    (job / "response.part").rename(job / "response.json")
+
+
+@contextlib.contextmanager
+def desktop(scratch, answer):
+    """The running desktop as the command line sees it: a socket and a private directory."""
+    if not sys.platform.startswith("linux"):
+        raise unittest.SkipTest("the stand-in speaks the Linux instance channel")
+    calls = []
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(str(scratch / "plat-msga.sock"))
+    sock.listen()
+
+    def serve():
+        while True:
+            peer, _ = sock.accept()
+            with peer:
+                try:
+                    job = next(scratch.rglob("agent-cli/" + announced(peer)))
+                except EOFError:
+                    continue  # only asked whether a desktop runs
+                except ConnectionError:
+                    return
+            (job / "request.json").rename(job / "processing.json")
+            request = json.loads((job / "processing.json").read_bytes())["args"]
+            calls.append(request)
+            result = answer(request)
+            if result is not None:
+                finish(job, result)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield calls
+    finally:
+        with socket.socket(socket.AF_UNIX) as last:
+            last.connect(str(scratch / "plat-msga.sock"))
+            last.sendall(b"stop" + bytes(8))
+            thread.join(3)
+        sock.close()
+        (scratch / "plat-msga.sock").unlink()
+
+
+def response(**extra):
+    return {
+        "code": 0,
+        "result": dict(
+            workspace=TEAM,
+            status="done",
+            self_id=PEER,
+            workspace_host="lumen.slack.com",
+            **extra,
+        ),
+    }
+
+
+def msg(ts, body, thread="", author=PEER):
+    return {"ts": ts, "text": body, "thread_ts": thread, "user_id": author}
 
 
 class Skill(unittest.TestCase):
@@ -194,6 +285,30 @@ class Skill(unittest.TestCase):
         hits = self.cli("search", "Meeting notes", "--allow-stale")
         self.assertEqual([m["ts"] for m in hits["messages"]], [REPLY])
 
+    def test_live_page_handles_all_activity_and_resume_and_keeps_file_handles(self):
+        def serve(args):
+            if not args["cursor"]:
+                row = dict(msg(PARENT, "joined"), subtype="channel_join")
+                return response(messages=[row], next_cursor="next")
+            return response(messages=[dict(msg(REPLY, ""), files=[{"id": "FDOC"}])])
+
+        with desktop(self.root, serve) as calls:
+            args = ["read", ROOM, "--workspace", TEAM, "--live"]
+            first = self.cli(*args, "--limit", "1w")
+            self.assertEqual((first["messages"], first["next_cursor"]), ([], "next"))
+            self.assertEqual(
+                float(calls[-1]["latest"]) - float(calls[-1]["oldest"]), 7 * 86400
+            )
+            more = self.cli(
+                *args, "--thread", PARENT, "--cursor", "next"
+            )
+            self.assertEqual(more["messages"][0]["files"][0]["id"], "FDOC")
+            self.assertEqual(calls[-1]["thread"], PARENT)
+            including = self.cli(
+                *args, "--page", "--include-activity"
+            )
+            self.assertEqual(including["messages"][0]["subtype"], "channel_join")
+
     def test_search_words_and_limited_results(self):
         hit = self.cli(
             "search", "GREEN bright", "--in", "#engineering", "--allow-stale"
@@ -301,6 +416,88 @@ class Skill(unittest.TestCase):
             [*CLI_COMMAND, "session"], input=json.dumps(["read", ROOM, "--allow-stale"]) + "\n",
             text=True, capture_output=True, timeout=8, env=self.env, check=True)
         self.assertEqual(json.loads(session.stdout), {"code": 0, "result": proc.stdout})
+    def test_status_and_live_read_without_cache(self):
+        def serve(args):
+            if args["action"] == "workspaces":
+                return response(
+                    workspaces=[
+                        {"id": TEAM, "name": "Lumen", "host": "lumen.slack.com"}
+                    ]
+                )
+            return response(
+                messages=[msg(PARENT, "root")], has_more=False, next_cursor=""
+            )
+
+        with desktop(self.root, serve) as calls:
+            opts = {
+                "MSGA_CACHE_DIR": str(self.root / "empty"),
+            }
+            self.assertEqual(self.cli("workspaces", **opts)["workspaces"][0]["id"], TEAM)
+            self.assertEqual([call["action"] for call in calls], ["workspaces"])
+            self.assertEqual(self.cli("status", "--live", **opts)["workspaces"], [TEAM])
+            result = self.cli(
+                "read",
+                ROOM,
+                "--workspace",
+                TEAM,
+                "--live",
+                "--since",
+                "2023-11-14",
+                **opts,
+            )
+            self.assertEqual(result["messages"][0]["text"], "root")
+            self.assertEqual(calls[-1]["oldest"], "1699920000.000000")
+
+    def test_thread_pagination_keeps_selected_reply(self):
+        def serve(args):
+            if args["action"] == "status":
+                return response()
+            second = bool(args["cursor"])
+            rows = (
+                [msg(LAST, "later", PARENT)]
+                if second
+                else [msg(PARENT, "root"), msg(REPLY, "focus", PARENT)]
+            )
+            return response(
+                messages=rows, has_more=not second, next_cursor="" if second else "more"
+            )
+
+        with desktop(self.root, serve) as calls:
+            result = self.cli(
+                "read",
+                LINK,
+                "--workspace",
+                TEAM,
+                "--live",
+                "--limit",
+                "1",
+            )
+            self.assertEqual([row["ts"] for row in result["messages"]], [REPLY, LAST])
+            self.assertEqual(
+                [x["thread"] for x in calls if x["action"] == "read"],
+                [PARENT, PARENT],
+            )
+
+    def test_abandoned_requests_are_removed_after_the_maximum_lease(self):
+        jobs = self.root / "agent-cli"
+        jobs.mkdir(mode=0o700)
+        old = jobs / ("a" * 32)
+        recent = jobs / ("c" * 32)
+        for job in (old, recent):
+            job.mkdir(mode=0o700)
+        (old / "response.json").touch()
+        os.utime(old, (1, 1))
+        with desktop(self.root, lambda args: response(workspaces=[])):
+            self.cli("status", "--live", code=12)
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_reject_shared_request_directory(self):
+        path = self.root / "agent-cli"
+        path.mkdir(mode=0o755)
+        path.chmod(0o755)
+        self.cli("status", "--live", code=12)
 
 
 if __name__ == "__main__":

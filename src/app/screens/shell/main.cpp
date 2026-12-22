@@ -30,6 +30,7 @@
 // (app/diag/mem_stats.h) and, in an ASan build, runs a LeakSanitizer pass;
 // MSGA_MEMSTATS=<seconds> prints them that often.
 #ifndef MSGA_PORT
+#include "app/agent_cli/notify.h"
 #include "app/agent_cli_client/mode.h"
 #endif
 #include "app/auth/workspaces.h"
@@ -651,6 +652,16 @@ int main(int argc, char **argv) {
         return false;
     };
     app->onEvent = [&](const plat::Event &e) {
+#ifndef MSGA_PORT
+        if (e.type == plat::EventType::InstanceActivated && e.strings.size() == 1 &&
+            e.strings[0].starts_with(agent_cli::kNotifyArg)) {
+            if (accounts)
+                accounts->handleAgentRequest(
+                    std::string_view(e.strings[0]).substr(agent_cli::kNotifyArg.size())
+                );
+            return; // A background CLI request must not raise or switch the desktop.
+        }
+#endif
         // Apple Events deliver slack:// URLs independently of argv. Linux
         // and Windows launch the executable with the URL (handled below).
         if (e.type == plat::EventType::OpenUrls)

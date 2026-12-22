@@ -68,6 +68,15 @@ void runInBackground(plat::App &app, prim::Fn<void()> work, prim::Fn<void()> the
     });
 }
 
+bool postFromBackground(plat::App *app, prim::Fn<void()> callback) {
+    Background &b = background();
+    base::Lock  lock(b.mutex);
+    if (b.stopped)
+        return false;
+    app->post(std::move(callback));
+    return true;
+}
+
 void stopBackground() {
     Background &b = background();
     base::Lock  lock(b.mutex);

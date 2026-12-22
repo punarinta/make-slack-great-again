@@ -1,8 +1,8 @@
 # msga_agent_cli_client — the Slack command line inside the msga executable
-# (mode.h: `msga-slack …` by name, or `msga slack …`). It reads the desktop's
-# cache and runs before anything of the desktop starts.
-add_library(msga_agent_cli_client STATIC main.cpp cache.cpp help.cpp
-    input.cpp unicode.cpp environment.cpp io.cpp)
+# (mode.h: `msga-slack …` by name, or `msga slack …`). It needs msga_base and
+# plat's instance channel only, and runs before anything of the desktop starts.
+add_library(msga_agent_cli_client STATIC main.cpp cache.cpp catalog.cpp history.cpp help.cpp
+    input.cpp unicode.cpp desktop.cpp environment.cpp io.cpp)
 if(WIN32)
     target_sources(msga_agent_cli_client PRIVATE startup_win.cpp)
 else()

@@ -27,16 +27,20 @@ std::optional<Reply> help(const Args &args) {
         text = "Usage: msga-slack session\n"
                "Send a JSON argv array per line.\n"
                "Each reply contains the command's exit code and result. EOF ends the session.\n"
-               "Example: [\"find\",\"@alice\"]\n";
+               "Example: [\"workspaces\"]\n";
     else if (action == "read")
-        text = "Usage: msga-slack read TARGET [--limit N] [--thread TS]\n"
+        text = "Usage: msga-slack read TARGET [--since 90d|YYYY-MM-DD] [--limit N] [--thread TS]\n"
                "TARGET is '#channel', a channel ID or a message link (reads its thread).\n"
-               "Prints the newest N cached messages (default 20), one per line.\n"
-               "  --thread TS      the cached part of the thread under the message with that ts\n"
-               "  --allow-stale    also works with MSGA closed\n"
+               "Prints the newest N messages (default 20) since yesterday or --since, one per\n"
+               "line. The cache answers when it holds the conversation, Slack otherwise.\n"
+               "  --thread TS      the whole thread under the message with that ts\n"
+               "  --limit N        more messages; a closing '# older messages' line marks a cut\n"
+               "  --live           ask Slack even when the cache could answer\n"
+               "  --allow-stale    cache only; also works with MSGA closed\n"
                "  --json           full records: IDs, permalinks, reactions, file details\n"
                "  --format csv     the same rows as CSV; --fields ts,author,text keeps columns\n"
-               "  --include-activity  --workspace TEAM\n";
+               "  --page [--cursor CURSOR]  page a window 100 at a time; --limit 30d pages a span\n"
+               "  --include-activity  --workspace TEAM  --timeout SECONDS  --start-app\n";
     else if (action == "search")
         text = "Usage: msga-slack search 'words' [--in CHANNEL] [--limit N] [--workspace TEAM]\n"
                "Prints the newest cached messages that contain all the words, one per line.\n"
@@ -44,15 +48,17 @@ std::optional<Reply> help(const Args &args) {
     else if (action == "find")
         text = "Usage: msga-slack find QUERY [--workspace TEAM] [--allow-stale]\n";
     else if (action == "open")
-        text = "Usage: msga-slack open PERMALINK --change-operator-view [--workspace TEAM]\n";
-    else if (action == "status")
-        text = "Usage: msga-slack status [--workspace TEAM]\n";
+        text =
+            "Usage: msga-slack open PERMALINK --change-operator-view [--workspace TEAM] [--live]\n";
+    else if (action == "status" || action == "workspaces")
+        text = "Usage: msga-slack status [--live] [--workspace TEAM] [--timeout SECONDS]\n"
+               "       msga-slack workspaces [--timeout SECONDS]\n";
     if (text.empty())
         text = "Usage: msga-slack COMMAND [OPTIONS]\n"
-               "  msga-slack read '#channel' [--limit N] [--thread TS]\n"
+               "  msga-slack read '#channel' [--since 7d] [--limit N] [--thread TS]\n"
                "  msga-slack search 'words' [--in '#channel'] [--limit N]\n"
                "No setup is needed with one signed-in workspace.\n"
-               "Commands: status, find, read, search, open, session\n"
+               "Commands: status, workspaces, find, read, search, open, session\n"
                "Use msga-slack COMMAND --help for command options.\n";
     Reply reply(0, std::move(text));
     reply.raw = true;

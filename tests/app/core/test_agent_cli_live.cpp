@@ -1,0 +1,289 @@
+// The app's real signed-in-account path, using only an isolated fake Slack.
+#include "app/agent_cli/live.h"
+#include "app/agent_cli/request.h"
+#include "base/file.h"
+#include "base/process.h"
+#include "app/slack/slack_backend.h"
+#include "prim/fn.h"
+#include "support/fake_slack_server.h"
+#include "support/test.h"
+
+#ifndef _WIN32
+#include <algorithm>
+#include <atomic>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <thread>
+
+namespace {
+
+void script(std::string_view method, std::string_view responses) {
+    fakeslack::ctl(
+        "POST",
+        "/_ctl/script",
+        std::string(R"({"method":")") + std::string(method) + R"(","responses":)" +
+            std::string(responses) + "}"
+    );
+}
+int calls(std::string_view method) {
+    json::Document log;
+    log.parse(fakeslack::ctl("GET", "/_ctl/log").body);
+    int count = 0;
+    for (auto row : log.root())
+        if (row["method"].str() == method)
+            ++count;
+    return count;
+}
+
+struct Desktop {
+    model::Store                         store;
+    net::Client                          client{fakeslack::app()};
+    std::unique_ptr<slack::SlackBackend> backend;
+    agent_cli::Result                    result{};
+    json::Document                       output;
+    bool                                 done = false;
+    Desktop() {
+        fakeslack::ctl("POST", "/_ctl/reset");
+        store.workspaceId = "T01";
+        slack::Credentials fixture;
+        fixture.teamId = "T01";
+        fixture.token  = "fixture";
+        backend = std::make_unique<slack::SlackBackend>(store, fakeslack::app(), client, fixture);
+        script(
+            "auth.test",
+            R"([{"ok":true,"team_id":"T01","user_id":"U01","url":"https://example.slack.com/"}])"
+        );
+    }
+    void start(std::string_view args, prim::Fn<bool()> active = {}) {
+        json::Document request;
+        REQUIRE(request.parse(std::string(R"({"workspace":"T01",)") + std::string(args) + "}"));
+        agent_cli::runLive(
+            *backend,
+            "T01",
+            request.root(),
+            [&](agent_cli::Result r) {
+                result = std::move(r);
+                done   = true;
+            },
+            std::move(active)
+        );
+    }
+    bool finish() {
+        return fakeslack::pumpUntil([&] { return done; }) && output.parse(result.json);
+    }
+};
+} // namespace
+
+TEST("agent_cli_live: history uses the bound account and returns Slack pagination") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop     desktop;
+    model::User author;
+    author.id       = "U02";
+    author.name     = "fixture";
+    author.realName = "Fixture Author";
+    desktop.store.addUser(std::move(author));
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"live"}],"response_metadata":{"next_cursor":"page-2"}}])"
+    );
+    desktop.start(R"("action":"read","channel":"C01","limit":1)");
+    REQUIRE(desktop.finish());
+    CHECK(desktop.result.code == 0);
+    CHECK_STR(desktop.output.root()["self_id"].str(), "U01");
+    CHECK_STR(desktop.output.root()["messages"][0]["text"].str(), "live");
+    CHECK_STR(desktop.output.root()["messages"][0]["username"].str(), "fixture");
+    CHECK_STR(desktop.output.root()["messages"][0]["real_name"].str(), "Fixture Author");
+    CHECK(calls("users.info") == 0);
+    CHECK_STR(desktop.output.root()["next_cursor"].str(), "page-2");
+    CHECK(calls("conversations.history") == 1);
+}
+
+TEST("agent_cli_live: a read names the people its messages mention") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop     desktop;
+    model::User author;
+    author.id       = "U02";
+    author.name     = "fixture";
+    author.realName = "Fixture Author";
+    desktop.store.addUser(std::move(author));
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U01","text":"<@U02> and <@U02|x> and <@U09>"},{"ts":"1700000000.012346","user":"U01","text":"nobody"}]}])"
+    );
+    desktop.start(R"("action":"read","channel":"C01","limit":2)");
+    REQUIRE(desktop.finish());
+    const auto messages = desktop.output.root()["messages"];
+    CHECK_STR(json::write(messages[0]["mentions"]), R"({"U02":"Fixture Author"})");
+    CHECK_STR(messages[0]["text"].str(), "<@U02> and <@U02|x> and <@U09>");
+    CHECK(!messages[1].has("mentions"));
+}
+
+TEST("agent_cli_live: a read includes what blocks and attachments add to the text") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop desktop;
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[
+          {"ts":"1700000000.000001","bot_id":"B01","text":"Deploy failed","attachments":[{"title":"api-gateway","text":"exit code 137","fields":[{"title":"Region","value":"eu-west"}],"fallback":"Deploy failed: api-gateway"}]},
+          {"ts":"1700000000.000002","user":"U01","text":"see https://example.com/a","attachments":[{"from_url":"https://example.com/a","title":"Example","text":"A page preview"}]},
+          {"ts":"1700000000.000003","user":"U01","text":"typed *bold* text","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"typed "},{"type":"text","text":"bold","style":{"bold":true}},{"type":"text","text":" text"}]}]}]},
+          {"ts":"1700000000.000004","bot_id":"B01","text":"Build 12","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"Build 12"}},{"type":"section","text":{"type":"mrkdwn","text":"3 tests failed"}}]}
+        ]}])"
+    );
+    desktop.start(R"("action":"read","channel":"C01","limit":4)");
+    REQUIRE(desktop.finish());
+    const auto messages = desktop.output.root()["messages"];
+    CHECK_STR(
+        messages[0]["text"].str(), "Deploy failed\napi-gateway\nexit code 137\nRegion: eu-west"
+    );
+    CHECK_STR(messages[1]["text"].str(), "see https://example.com/a");
+    CHECK_STR(messages[2]["text"].str(), "typed *bold* text");
+    CHECK_STR(messages[3]["text"].str(), "Build 12\n3 tests failed");
+}
+
+TEST("agent_cli_live: reads share one sign-in check, status repeats it") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop     desktop;
+    const char *identity =
+        R"({"ok":true,"team_id":"T01","user_id":"U01","url":"https://example.slack.com/"})";
+    script("auth.test", std::string("[") + identity + "," + identity + "," + identity + "]");
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"one"}]},{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"two"}]},{"ok":false,"error":"invalid_auth"},{"ok":true,"messages":[]}])"
+    );
+    const auto read = [&] {
+        desktop.done = false;
+        desktop.start(R"("action":"read","channel":"C01","limit":1)");
+        REQUIRE(desktop.finish());
+    };
+    read();
+    CHECK(calls("auth.test") == 1);
+    read();
+    CHECK(desktop.result.code == 0);
+    CHECK_STR(desktop.output.root()["self_id"].str(), "U01");
+    CHECK_STR(desktop.output.root()["workspace_host"].str(), "example.slack.com");
+    CHECK_STR(desktop.output.root()["messages"][0]["text"].str(), "two");
+    CHECK(calls("auth.test") == 1);
+    CHECK(calls("conversations.history") == 2);
+
+    desktop.done = false;
+    desktop.start(R"("action":"status")");
+    REQUIRE(desktop.finish());
+    CHECK(calls("auth.test") == 2);
+
+    // Slack refusing the read as signed out is reported as such, and the next read checks again.
+    read();
+    CHECK(desktop.result.code == 12);
+    CHECK(calls("auth.test") == 2);
+    read();
+    CHECK(desktop.result.code == 0);
+    CHECK(calls("auth.test") == 3);
+
+    // Another account of the same workspace never inherits the answer.
+    Desktop other;
+    script("conversations.history", R"([{"ok":true,"messages":[]}])");
+    other.start(R"("action":"read","channel":"C01","limit":1)");
+    REQUIRE(other.finish());
+    CHECK(calls("auth.test") == 1);
+}
+
+TEST("agent_cli_live: cancellation and sign-out before dispatch prevent the read") {
+    REQUIRE(!fakeslack::server().empty());
+    for (const bool signOut : {false, true}) {
+        Desktop d;
+        bool    active = true;
+        d.start(R"("action":"read","channel":"C01")", [&] { return active; });
+        if (signOut)
+            d.backend.reset();
+        else
+            active = false;
+        REQUIRE(d.finish());
+        CHECK(d.result.code == (signOut ? 12 : 30));
+        CHECK(calls("auth.test") == 0);
+        CHECK(calls("conversations.history") == 0);
+    }
+}
+
+#if defined(MSGA_SLACK_CLI) && defined(__linux__)
+TEST("agent_cli_live: the command line reads history") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop    desktop;
+    const auto dir = base::test::makeTempDir("msga-cli-smoke-");
+    REQUIRE(!dir.empty());
+    // The running desktop's end of the instance channel.
+    sockaddr_un address{.sun_family = AF_UNIX, .sun_path = {}};
+    file::join(dir, "plat-msga.sock").copy(address.sun_path, sizeof address.sun_path - 1);
+    const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    REQUIRE(::bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0);
+    REQUIRE(::listen(listener, 4) == 0);
+    ::fcntl(listener, F_SETFL, O_NONBLOCK);
+    script(
+        "auth.test",
+        R"([{"ok":true,"team_id":"T01","user_id":"U01"},{"ok":true,"team_id":"T01","user_id":"U01"},{"ok":true,"team_id":"T01","user_id":"U01"}])"
+    );
+    script(
+        "conversations.history",
+        R"([{"ok":true,"messages":[{"ts":"1700000000.012345","user":"U02","text":"from history"}]}])"
+    );
+    const auto run = [&](std::vector<std::string> arguments) {
+        base::RunOptions options;
+        options.timeoutMs        = 10000;
+        options.env              = {"MSGA_CACHE_DIR=" + dir, "XDG_RUNTIME_DIR=" + dir};
+        std::atomic<bool> exited = false;
+        base::RunResult   result;
+        std::thread       child([&] {
+            result = base::run(MSGA_SLACK_CLI, arguments, options);
+            exited.store(true);
+        });
+        const bool        completed = fakeslack::pumpUntil(
+            [&] {
+                if (const int peer = ::accept(listener, nullptr, nullptr); peer >= 0) {
+                    char       launch[4096];
+                    const auto size = ::read(peer, launch, sizeof launch);
+                    CHECK(::write(peer, "A", 1) == 1);
+                    ::close(peer);
+                    std::string_view id(launch, size_t(std::max<ssize_t>(size, 0)));
+                    id.remove_prefix(id.size() - std::min<size_t>(id.size(), 32));
+                    auto req = agent_cli::takeRequest(dir, id);
+                    if (CHECK(req != nullptr)) {
+                        agent_cli::runLive(
+                            *desktop.backend,
+                            "T01",
+                            req->document.root()["args"],
+                            [req](agent_cli::Result response) { req->finish(response); },
+                            [req] { return req->active(); }
+                        );
+                    }
+                }
+                return exited.load();
+            },
+            12000
+        );
+        child.join();
+        CHECK(completed);
+        CHECK(result.code == 0);
+        json::Document response;
+        CHECK(response.parse(std::move(result.output)));
+        return response;
+    };
+    const auto history = run(
+        {"read",
+         "C01",
+         "--workspace",
+         "T01",
+         "--live",
+         "--since",
+         "2023-11-14",
+         "--limit",
+         "1",
+         "--json"}
+    );
+    CHECK_STR(history.root()["source"].str(), "live");
+    CHECK_STR(history.root()["messages"][0]["text"].str(), "from history");
+    CHECK_STR(history.root()["messages"][0]["user_id"].str(), "U02");
+    ::close(listener);
+}
+#endif
+#endif

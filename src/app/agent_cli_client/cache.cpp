@@ -8,6 +8,7 @@
 #include "base/file.h"
 #include "base/process.h"
 #include "base/str.h"
+#include "base/time.h"
 #include "base/utf8.h"
 #include "text/unicode.h"
 
@@ -164,18 +165,6 @@ std::optional<Reply> listWorkspaces(const std::string &root, std::vector<Workspa
         workspaces.push_back(std::move(team));
     }
     return {};
-}
-
-// An error that lists what the caller could have meant.
-Reply candidates(int code, View reason, const auto &rows) {
-    Writer w;
-    w.beginObject().key("error").value(reason).key("candidates").beginArray();
-    for (const auto &row : rows)
-        if constexpr (requires { row->write(w); })
-            row->write(w);
-        else
-            w.value(row);
-    return {code, w.endArray().endObject().take()};
 }
 
 using WorkspaceList = std::vector<const Workspace *>;
@@ -646,8 +635,6 @@ struct Newest {
     }
 };
 
-constexpr View kNotShown = "The cache holds only messages MSGA has shown.";
-
 std::optional<Reply> read(
     const Workspace &workspace,
     const Directory &dir,
@@ -669,7 +656,7 @@ std::optional<Reply> read(
                 break;
             }
         if (!focused.exists())
-            return error(13, "message-not-cached", kNotShown);
+            return error(13, "message-not-cached", "Use read --live.");
         const auto thread = focused[1].integer();
         if (root && root != thread && root != target)
             return error(13, "target-not-in-requested-thread");
@@ -692,7 +679,7 @@ std::optional<Reply> read(
             recent.add(message(row, room.id));
     }
     if (!count)
-        return error(13, "no-cached-messages", kNotShown);
+        return error(13, "no-cached-messages", "Use read --live.");
     if (focused.exists() &&
         std::ranges::none_of(recent.rows, [&](const auto &m) { return m.ts == target; }))
         recent.rows.emplace(message(focused, room.id));
@@ -803,6 +790,13 @@ search(const Workspace &workspace, const Directory &dir, const Options &options,
 
 } // namespace
 
+std::string formatDay(int64_t days) {
+    int year, month, day;
+    base::civilFromDays(days, &year, &month, &day);
+    char text[40];
+    std::snprintf(text, sizeof text, "%04d-%02d-%02d", year, month, day);
+    return text;
+}
 void optionalTimestamp(Writer &w, int64_t ts) {
     if (ts)
         w.value(formatTimestamp(ts));
@@ -813,7 +807,9 @@ bool MessageLink::matchesWorkspace(View id, View workspaceHost) const {
     return team.empty() ? host == workspaceHost : team == id;
 }
 Reply unverifiedPermalinkWorkspace() {
-    return error(13, "permalink-workspace-not-verified", "Check the selected workspace.");
+    return error(
+        13, "permalink-workspace-not-verified", "Check the selected workspace or use read --live."
+    );
 }
 Reply MessageLink::open(const std::string &executable, View url, View workspace) const {
     base::Process app;
@@ -831,6 +827,34 @@ Reply MessageLink::open(const std::string &executable, View url, View workspace)
         .value(formatTimestamp(target));
     return Reply(0, out.endObject().take());
 }
+CachedRoom cachedRoom(View team, View query) {
+    CachedRoom out;
+    if (validId(query, "CDG")) {
+        out.id   = query;
+        out.json = R"({"id":")" + out.id + "\"}";
+    }
+    Directory    dir;
+    const Entry *room = nullptr;
+    if ((out.id.empty() && !query.starts_with('#') && !query.starts_with('@')) ||
+        dir.load(cachedWorkspacePath(team)) || dir.resolve(query, out.id.empty(), room))
+        return out;
+    // A person stands for the one direct conversation with them, if the desktop has it.
+    if (!validId(room->id, "CDG") &&
+        (room->dms.size() != 1 || dir.resolve(room->dms[0], false, room)))
+        return out;
+    Writer w;
+    room->write(w);
+    return {std::string(room->id), w.take()};
+}
+int64_t cachedThread(View team, View channel, int64_t target) {
+    json::Document doc;
+    if (!messageSnapshot(cachedWorkspacePath(team), channel, doc))
+        for (const auto row : doc.root()["m"])
+            if (row[0].integer() == target)
+                return row[1].integer();
+    return 0;
+}
+
 std::optional<Reply> runCached(const Args &args) {
     const auto options = parseOptions(args);
     if (!options)
@@ -898,7 +922,9 @@ std::optional<Reply> runCached(const Args &args) {
     file::Stat roster;
     if (!file::stat(file::join(workspace.path, "roster.json"), &roster) || roster.isDir)
         return o.command == "read"
-                   ? error(13, "roster-not-cached", "Open the workspace in MSGA once.")
+                   ? error(
+                         13, "roster-not-cached", "For a live read use the exact conversation ID."
+                     )
                    : error(13, "roster-not-cached");
     Directory dir;
     if (auto failure = dir.load(workspace.path))

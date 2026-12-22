@@ -1,22 +1,30 @@
+#include "app/agent_cli/notify.h"
 #include "app/agent_cli_client/client.h"
 #include "app/agent_cli_client/cache.h"
+#include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/help.h"
 #include "app/agent_cli_client/input.h"
 #include "app/mrkdwn/mrkdwn.h"
+#include "app/agent_cli_client/history.h"
 #include "base/process.h"
 #include "base/str.h"
-#include "base/time.h"
 
 #include "app/agent_cli_client/mode.h"
 
-#include <algorithm>
 #include <charconv>
 
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 namespace cli {
 namespace {
+std::optional<Command> desktopCommand(const Args &args) {
+    if (auto read = historyCommand(args))
+        return read;
+    return fastCommand(args);
+}
+
 // Appends text as one tab-separated field on one line, with nothing lost: a line break
 // is \n, a tab \t, a backslash \\, any other control character \xNN.
 void field(std::string &out, std::string_view text) {
@@ -36,14 +44,6 @@ void field(std::string &out, std::string_view text) {
         } else
             out += c;
     }
-}
-// A day since 1970 as YYYY-MM-DD.
-std::string formatDay(int64_t days) {
-    int year, month, day;
-    base::civilFromDays(days, &year, &month, &day);
-    char text[40];
-    std::snprintf(text, sizeof text, "%04d-%02d-%02d", year, month, day);
-    return text;
 }
 // Slack's markup as a person reads it: <@U1> as @Name (names from `mentions`),
 // <#C1|room> as #room, <https://x|label> as label (https://x), entities as characters.
@@ -97,13 +97,19 @@ struct Table {
     std::string                           head; // "# key=value …" facts about the whole result
     std::vector<std::string>              columns;
     std::vector<std::vector<std::string>> rows;
-    std::vector<std::string>              foot; // "# …" notes: a thread cached in part
+    std::vector<std::string>              foot; // "# …" notes: a cursor, a cut window
 };
 struct Shape {
     enum Kind { Lines, Csv, Json } kind = Lines;
     std::vector<std::string> fields; // the columns or record keys to keep; empty: all
 };
 
+void cursorNote(Table &table, json::Value root) {
+    if (const auto cursor = root["next_cursor"].str(); !cursor.empty()) {
+        table.foot.emplace_back("# more: repeat with --cursor ");
+        field(table.foot.back(), cursor);
+    }
+}
 std::optional<Table> messageTable(json::Value root) {
     if (!root["messages"].isArray())
         return {};
@@ -112,7 +118,7 @@ std::optional<Table> messageTable(json::Value root) {
     auto      &out = table.head;
     out            = "# workspace=";
     field(out, root["workspace"].str());
-    out += " source=" + std::string(root["source"].str());
+    out += " source=" + std::string(root["source"].str("live"));
     if (room.isObject()) {
         out += " channel=";
         field(out, room["id"].str());
@@ -121,7 +127,7 @@ std::optional<Table> messageTable(json::Value root) {
             field(out, name);
         }
     }
-    for (const auto key : {"thread_ts", "target_ts"})
+    for (const auto key : {"thread_ts", "target_ts", "since_utc"})
         if (const auto value = root[key].str(); !value.empty()) {
             out += std::string(" ") + key + "=";
             field(out, value);
@@ -196,7 +202,15 @@ std::optional<Table> messageTable(json::Value root) {
         cells.push_back(readable(row["text"].str(), row["mentions"]));
     }
     if (const auto replies = root["thread_replies"]; replies["incomplete"].boolean())
-        table.foot.emplace_back("# the cache holds only part of this thread");
+        table.foot.emplace_back(
+            "# the cache holds only part of this thread; add --live for all replies"
+        );
+    if (root["older_messages"].boolean())
+        table.foot.push_back(
+            "# older messages since " + std::string(root["since_utc"].str()) +
+            " were left out: raise --limit"
+        );
+    cursorNote(table, root);
     return table;
 }
 // Keeps the named columns, in the order asked. An unknown name is the caller's mistake.
@@ -286,13 +300,80 @@ std::optional<std::string> shaped(std::string_view result, const Shape &shape) {
         return std::string();
     return render(*table, shape.kind);
 }
+// The same read asked of Slack: `--live` added where the caller left the
+// choice open. Empty when the caller chose (--live, --allow-stale) or Slack cannot answer.
+Args liveForm(const Args &args) {
+    if (args[0] != "read")
+        return {};
+    auto end = args.begin() + 1;
+    for (; end != args.end() && *end != "--"; ++end)
+        if (*end == "--live" || *end == "--allow-stale")
+            return {};
+    Args live(args.begin(), end);
+    live.emplace_back("--live");
+    live.insert(live.end(), end, args.end());
+    return historyCommand(live) ? live : Args{};
+}
+// The cache holds only conversations the desktop has shown. Such an answer says that
+// the cache cannot tell, not that Slack has nothing.
+bool cacheCannotAnswer(const Reply &reply) {
+    json::Document doc;
+    if (reply.raw || !doc.parse(reply.result))
+        return false;
+    // The cache keeps no replies, so a cached thread is its first message at most.
+    if (reply.code == 0)
+        return doc.root()["thread_replies"]["incomplete"].boolean();
+    return oneOf(
+        doc.root()["error"].str(),
+        "no-workspaces no-cached-messages message-not-cached not-cached roster-not-cached"
+        " not-found workspace-not-found"
+    );
+}
+// Starts MSGA and waits until it is signed in.
+std::optional<Reply> startDesktop(Deadline until) {
+    const auto    exe = desktopExecutable();
+    base::Process app;
+    if (exe.empty() || !app.start(exe, {}))
+        return error(11, "msga-executable-not-found");
+    for (; Clock::now() < until; std::this_thread::sleep_for(std::chrono::milliseconds(150))) {
+        json::Document data;
+        if (data.parse(askDesktop(R"({"action":"workspaces"})", until).result) &&
+            data.root()["workspaces"].size())
+            return {};
+    }
+    return error(15, "desktop-start-timeout");
+}
+Reply route(Args args, bool start) {
+    // read answers from the cache while it can and from Slack otherwise.
+    if (auto live = liveForm(args); !live.empty()) {
+        auto cached = runCached(args);
+        if (cached && !cacheCannotAnswer(*cached))
+            return std::move(*cached);
+        if (!cached || start || desktopRunning())
+            args = std::move(live);
+        else
+            return std::move(*cached);
+    }
+    if (auto cached = runCached(args))
+        return std::move(*cached);
+    const auto command = desktopCommand(args);
+    if (!command)
+        return error(2, "invalid-arguments");
+    const auto until = Clock::now() + std::chrono::seconds(command->timeout);
+    if (start && !desktopRunning())
+        if (auto failure = startDesktop(until))
+            return std::move(*failure);
+    return command->kind == Command::Read ? runHistory(*command, until)
+                                          : runDesktop(*command, until);
+}
+
 Reply dispatch(const Args &words) {
     if (auto result = help(words))
         return std::move(*result);
     Args       args;
-    bool       positional = false;
+    bool       start = false, positional = false;
     // Reads and searches print rows.
-    const bool rows       = oneOf(words[0], "read search");
+    const bool rows = oneOf(words[0], "read search");
     Shape      shape;
     bool       badShape = false;
     for (size_t i = 0; i < words.size(); ++i) {
@@ -308,7 +389,9 @@ Reply dispatch(const Args &words) {
                 return words[++i];
             return {};
         };
-        if (!positional && rows && word == "--json")
+        if (!positional && word == "--start-app")
+            start = true;
+        else if (!positional && rows && word == "--json")
             shape.kind = Shape::Json;
         else if (const auto format = option("--format")) {
             shape.kind = *format == "csv"    ? Shape::Csv
@@ -335,10 +418,7 @@ Reply dispatch(const Args &words) {
         if (!given)
             end = args.insert(end, {"--workspace", chosen}) + 2;
     }
-    auto cached = runCached(args);
-    if (!cached)
-        return error(2, "invalid-arguments");
-    auto reply = std::move(*cached);
+    auto reply = route(args, start);
     if (rows && reply.code == 0 && !reply.raw)
         if (auto text = shaped(reply.result, shape)) {
             if (text->empty())
@@ -398,7 +478,7 @@ int session() {
                 return 0;
             line.clear();
             overflow = false;
-        } else if (line.size() < maxRequest)
+        } else if (line.size() < agent_cli::kMaxRequest)
             line += char(c);
         else
             overflow = true;

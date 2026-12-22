@@ -58,11 +58,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_BUILD_TYPE STREQUAL "Debug" AND 
 endif()
 # Both "app/model/…" and "model/…" resolve (screens use the short form).
 target_include_directories(msga_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_SOURCE_DIR})
+if(NOT MSGA_PORT)
+    target_sources(msga_app_core PRIVATE agent_cli/notify.cpp)
+endif()
 target_link_libraries(msga_app_core PUBLIC msga_base plat msga_flags PRIVATE msga_net msga_stb)
 
 # msga_app_slack — the Slack service: sign-in (session cookie via a driven
 # browser or a paste, OAuth app keys), the Web API, the workspace backend.
 add_library(msga_app_slack STATIC
+    agent_cli/commands.cpp
+    agent_cli/catalog.cpp
+    agent_cli/live.cpp
     slack/credentials.cpp
     slack/web_api.cpp
     slack/session.cpp
@@ -78,6 +84,9 @@ add_library(msga_app_slack STATIC
     slack/socket_mode.cpp
     slack/rtm_presence.cpp
 )
+if(NOT MSGA_PORT)
+    target_sources(msga_app_slack PRIVATE agent_cli/request.cpp)
+endif()
 target_link_libraries(msga_app_slack PUBLIC msga_app_core msga_net msga_flags)
 
 # msga_agent_cli_client — the Slack command line the msga executable also is
