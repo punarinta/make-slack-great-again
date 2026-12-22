@@ -2328,6 +2328,14 @@ msgid "Removes filler words and false starts using your AI provider."
 msgstr "AIプロバイダーを使って、「えー」などのつなぎ言葉や言い直しを取り除きます。"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "External agents"
+msgstr "外部エージェント"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "More choices for Ask agent, one per line: a name, a colon, then a Bash command. It gets your text on standard input."
+msgstr "「エージェントに質問」の追加の選択肢。1行に1つ、名前、コロン、Bashコマンドの順に書きます。テキストは標準入力に渡されます。"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Connect"
 msgstr "接続"
 
@@ -3769,6 +3777,38 @@ msgstr "チームメイトを追加"
 #: src/app/screens/shell/session_dialogs.cpp
 msgid "In the list"
 msgstr "リストにあり"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Ask %1"
+msgstr "%1 に質問"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Why?"
+msgstr "なぜ？"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Explain why we're seeing this, why it matters, and what you need from me."
+msgstr "これが起きている理由、なぜ重要なのか、私に何をしてほしいのかを説明してください。"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sure"
+msgstr "了解"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "I agree with the quoted proposal. Go ahead with it and tell me the result."
+msgstr "引用した提案に賛成です。進めて、結果を教えてください。"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Send"
+msgstr "送信"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sending…"
+msgstr "送信中…"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "The agent's command failed."
+msgstr "エージェントのコマンドが失敗しました。"
 
 #: src/app/screens/shell/session_dialogs.cpp
 msgid "Remove teammate"

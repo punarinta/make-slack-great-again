@@ -71,7 +71,7 @@ struct SettingsDialog::Parts {
     ui::Dropdown  *aiModelPick = nullptr;
     std::string    aiEditing; // provider id; "" = adding a custom server
     ui::Label     *voiceWarn = nullptr;
-    ui::TextField *glossary  = nullptr;
+    ui::TextField *glossary = nullptr, *externalAgents = nullptr;
     // Storage / System
     ui::Label     *cacheSize = nullptr, *ramLabel = nullptr, *updStatus = nullptr;
     int            cacheSeq    = 0; // refreshCache's newest walk

@@ -333,6 +333,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.slackClientId                      = "123.456";
     s.giphyKey                           = "gk";
     s.voiceGlossary                      = "gRPC\nnginx";
+    s.externalAgents                     = "Notes: cat >> notes.txt";
     s.smileyToEmoji                      = false;
     s.smileyMap                          = ":-) :wave:\n:) \xF0\x9F\x99\x82";
     s.spellLanguages                     = {"en_US", "de_DE_frami"};
@@ -384,6 +385,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_STR(r.slackClientId, "123.456");
     CHECK_STR(r.giphyKey, "gk");
     CHECK_STR(r.voiceGlossary, "gRPC\nnginx");
+    CHECK_STR(r.externalAgents, "Notes: cat >> notes.txt");
     CHECK_FALSE(r.smileyToEmoji);
     CHECK_STR(r.smileyMap, ":-) :wave:\n:) \xF0\x9F\x99\x82");
     REQUIRE(r.spellLanguages.size() == 2);
@@ -571,7 +573,8 @@ TEST("settings: the pages and their sections, in order") {
           "English",
           "Voice input",
           "Glossary",
-          "Clean up with AI"}},
+          "Clean up with AI",
+          "External agents"}},
         {SettingsDialog::Page::Storage,
          {"Cache",
           "Cache size:",
@@ -1166,6 +1169,22 @@ TEST(
     (void)!std::system(("rm -rf '" + dir + "'").c_str());
 }
 #endif
+
+TEST("settings: the glossary and the external agents both survive quick typing") {
+    Harness h(testPath() + ".agents");
+    auto   &dialog = h.open();
+    dialog.showPage(SettingsDialog::Page::Ai);
+    auto type = [&](const char *placeholder, const char *text) {
+        auto *field = static_cast<ui::TextField *>(dialog.find(placeholder));
+        REQUIRE(field != nullptr);
+        field->edit().insertText(text);
+    };
+    type("gRPC\nTerraform\nnginx", "msga");
+    type("Notes: cat >> ~/agent-inbox.txt", "Notes: cat");
+    dialog.showPage(SettingsDialog::Page::Storage); // leaving the page saves at once
+    CHECK_STR(h.saved().voiceGlossary, "msga");
+    CHECK_STR(h.saved().externalAgents, "Notes: cat");
+}
 
 TEST("settings: AI providers connect through the inline editor") {
     const std::string path = testPath();

@@ -662,7 +662,12 @@ void MessageList::buildToolbar() {
     _tbAgent          = _toolbar->add<ActionButton>(gfx::Icon::Bot, tr("Ask agent"));
     _tbAgent->onClick = [this] {
         if (_toolbarRow && _ctx.agentLinkAction)
-            _ctx.agentLinkAction(_conv, _toolbarRow->ts(), Context::AgentLinkAction::Ask);
+            _ctx.agentLinkAction(
+                _conv,
+                _toolbarRow->ts(),
+                Context::AgentLinkAction::Ask,
+                agentQuote(_toolbarRow->ts())
+            );
     };
     _tbMore          = _toolbar->add<ActionButton>(gfx::Icon::MoreHorizontal, tr("More actions"));
     _tbMore->onClick = [this] {
@@ -2420,7 +2425,8 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
                 conv,
                 ts,
                 id == kAllowAsker ? Context::AgentLinkAction::Allow
-                                  : Context::AgentLinkAction::Unlink
+                                  : Context::AgentLinkAction::Unlink,
+                {}
             );
         break;
     case kPreview:
@@ -2872,6 +2878,40 @@ std::string MessageList::selectedText() const {
 void MessageList::copySelection() {
     if (hasSelection())
         _ctx.app.platform().setClipboardText(selectedText());
+}
+
+// What an external agent is told about `ts`: the selection if it takes in the
+// message, else all of it with its cards and file names, quoted; then where
+// it is from.
+std::string MessageList::agentQuote(Ts ts) const {
+    const model::Message *m = message(ts);
+    if (!m)
+        return {};
+    std::string text;
+    if (std::min(_selAnchor.ts, _selFocus.ts) <= ts && ts <= std::max(_selAnchor.ts, _selFocus.ts))
+        text = selectedText();
+    if (text.empty()) {
+        text = plainText(_ctx.store(), m->text, true);
+        if (m->extra)
+            for (const auto &a : m->extra->attachments)
+                if (!a.linkPreview)
+                    text += "\n" + plainText(_ctx.store(), a.text, true);
+        for (const auto &file : m->files())
+            text += "\n" + file.name;
+    }
+    std::string out;
+    for (const auto line : str::split(str::trim(text), '\n'))
+        out += str::concat({"> ", line, "\n"});
+    return str::concat(
+        {out,
+         "\n",
+         authorName(_ctx.store(), *m),
+         ", ",
+         _ctx.store().displayName(_conv),
+         ", ",
+         _ctx.backend().messageLink(_conv, ts, m->isReply() ? m->threadTs : 0),
+         "\n\n"}
+    );
 }
 
 // ── Opening position ────────────────────────────────────────────────────────

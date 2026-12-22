@@ -1379,7 +1379,7 @@ TEST("thread: an agent's thread of a link has a chip back to the Slack thread") 
     e.ctx.agentLinkSource = [&](ConvRef, Ts r) {
         return r == root ? std::string("#general in Lumen") : std::string();
     };
-    e.ctx.agentLinkAction = [&](ConvRef, Ts r, Context::AgentLinkAction a) {
+    e.ctx.agentLinkAction = [&](ConvRef, Ts r, Context::AgentLinkAction a, const std::string &) {
         CHECK(r == root);
         actions.push_back(a);
     };
@@ -2658,6 +2658,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     // The shell's links, stood in for: the newest message's thread linked.
     Ts                                                   linkedRoot = 0;
     std::vector<std::pair<Ts, Context::AgentLinkAction>> actions;
+    std::string                                          quote;
     e.ctx.agentLink = [&](ConvRef, const model::Message &m) {
         Context::AgentLink a;
         a.offered  = true;
@@ -2666,8 +2667,9 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
         a.canAllow = a.linked;
         return a;
     };
-    e.ctx.agentLinkAction = [&](ConvRef, Ts ts, Context::AgentLinkAction a) {
+    e.ctx.agentLinkAction = [&](ConvRef, Ts ts, Context::AgentLinkAction a, const std::string &q) {
         actions.push_back({ts, a});
+        quote = q;
     };
     e.list->showConversation(design);
     pump(10);
@@ -2688,6 +2690,14 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     robot->activate();
     REQUIRE(actions.size() == 1);
     CHECK(actions[0].first == last.ts && actions[0].second == Context::AgentLinkAction::Ask);
+    // Quoted for an external agent: the message, or what is selected in it.
+    CHECK(quote.starts_with("> " + plainText(e.store, last.text).substr(0, 5)));
+    CHECK(quote.find(e.store.permalink(design, last.ts, last.threadTs)) != std::string::npos);
+    e.list->select({last.ts, 1}, {last.ts, 4});
+    robot->activate();
+    CHECK(quote.starts_with("> " + e.list->selectedText() + "\n"));
+    e.list->clearSelection();
+    actions.pop_back();
     // Asking is the robot's alone; the menu doesn't repeat it.
     std::string labels = menuLabels(e.list->menuItems(last.ts));
     CHECK(labels.find("Ask agent") == std::string::npos);

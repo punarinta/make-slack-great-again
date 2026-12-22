@@ -6,6 +6,8 @@
 #include "app/fake/fake_backend.h"
 #include "app/model/jobs.h"
 #include "app/model/null_backend.h"
+#include "base/file.h"
+#include "base/process.h"
 #include "base/time.h"
 #include "plat/testing.h"
 #include "screens/shell/shell.h"
@@ -17,6 +19,7 @@
 #include "gfx/icons_generated.h"
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
+#include "screens/shell/session_dialogs.h"
 
 #include <memory>
 #include "prim/fn.h"
@@ -137,13 +140,24 @@ struct Harness {
         model::waitBackground();
         base::test::removeTree(dir);
     }
-    void startLinks() {
+    // withAgents false: no Claude Code workspace (the links are there all
+    // the same, as in the app).
+    void startLinks(bool withAgents = true) {
         links = std::make_unique<claude::Links>(app().platform(), dir + "/links.json", dir);
         links->attach(store, backend);
         links->ready(store);
-        links->setAgents(&ccStore, &agents);
-        links->agentsReady();
+        if (withAgents) {
+            links->setAgents(&ccStore, &agents);
+            links->agentsReady();
+        }
         sh->setAgentLinks(links.get());
+    }
+    void pressEnter() {
+        auto *t = app().platform().testHooks();
+        t->injectKey(win->native(), plat::Key::Enter, true);
+        t->injectKey(win->native(), plat::Key::Enter, false);
+        for (int i = 0; i < 4; ++i)
+            app().pump(2);
     }
     // Hovers the newest message: its toolbar's robot, or null.
     screens::IconButton *hoverNewest(Ts *ts) {
@@ -226,6 +240,112 @@ TEST("links ui: none in the Claude Code workspace's own messages") {
     h.links->agentsReady();
     Ts ts = 0;
     CHECK(h.hoverNewest(&ts) == nullptr);
+}
+
+TEST("links ui: external agents: a name and a Bash command a line, lines without both skipped") {
+    const auto agents = shell::parseExternalAgents(
+        "Notes: cat >> notes.txt\nno colon\n : nameless\nEmpty:  \n Tmux : a:b | c \n"
+    );
+    REQUIRE(agents.size() == 2);
+    CHECK_STR(agents[0].name, "Notes");
+    CHECK_STR(agents[0].command, "cat >> notes.txt");
+    CHECK_STR(agents[1].name, "Tmux");
+    CHECK_STR(agents[1].command, "a:b | c");
+}
+
+TEST("links ui: an external agent alone opens the editor at once; it sends the edited quote") {
+    Harness           h;
+    const bool        bash = !base::findExecutable("bash").empty();
+    const std::string out  = h.dir + "/asked.txt";
+    // Only the exact edited text succeeds (and is written out); the command
+    // reads it from stdin, never as shell code.
+    h.settings.externalAgents =
+        "Notes: t=$(cat); [[ $t == $'edited $(printf unintended)\\nsecond line' ]] && "
+        "printf %s \"$t\" > '" +
+        out + "'";
+    h.startLinks(false);
+    Ts                   ts    = 0;
+    screens::IconButton *robot = h.hoverNewest(&ts);
+    REQUIRE(robot != nullptr);
+    robot->activate();
+    for (int i = 0; i < 4; ++i)
+        app().pump(2);
+    ui::Popup *dialog = h.win->topPopup(); // the only choice: no picker
+    REQUIRE(dialog != nullptr);
+    CHECK(Harness::find(dialog, "Ask Notes", true) != nullptr);
+    REQUIRE(h.win->focusView() != nullptr && dialog->isAncestorOf(h.win->focusView()));
+    auto                 *edit = static_cast<ui::TextEdit *>(h.win->focusView());
+    const model::Message *m    = h.store.findMessage(h.design, ts);
+    REQUIRE(m != nullptr);
+    CHECK(edit->text().starts_with("> "));
+    CHECK(
+        edit->text().find(h.store.permalink(h.design, ts, m->isReply() ? m->threadTs : 0)) !=
+        std::string::npos
+    );
+    static_cast<ui::Button *>(Harness::find(dialog, "Why?", true))->activate();
+    CHECK(edit->text().ends_with("what you need from me."));
+    if (!bash)
+        return;
+    // A failing command: the dialog stays with the text and says why.
+    auto *send = static_cast<ui::Button *>(Harness::find(dialog, "Send", true));
+    REQUIRE(send != nullptr);
+    edit->setText("a draft to retry");
+    send->activate();
+    REQUIRE(until([&] { return send->enabled(); }, 10000));
+    CHECK(h.win->topPopup() == dialog);
+    CHECK(Harness::find(dialog, "The agent's command failed.", true) != nullptr);
+    CHECK_STR(std::string(edit->text()), "a draft to retry");
+    CHECK_FALSE(file::exists(out));
+    // Ctrl/Cmd+Enter sends; success closes it.
+    edit->setText("edited $(printf unintended)\nsecond line");
+    ui::Event submit{ui::EventType::KeyDown};
+    submit.key  = plat::Key::Enter;
+    submit.mods = plat::primaryMod();
+    REQUIRE(edit->onEvent(submit));
+    REQUIRE(until([&] { return h.win->topPopup() == nullptr; }, 10000));
+    std::string written;
+    REQUIRE(file::readAll(out, &written));
+    CHECK_STR(written, "edited $(printf unintended)\nsecond line");
+}
+
+TEST("links ui: several external agents without sessions are picked from a list") {
+    Harness h;
+    h.settings.externalAgents = "Notes: cat > /dev/null\nTmux: cat > /dev/null";
+    h.startLinks(false);
+    Ts                   ts    = 0;
+    screens::IconButton *robot = h.hoverNewest(&ts);
+    REQUIRE(robot != nullptr);
+    robot->activate();
+    for (int i = 0; i < 4; ++i)
+        app().pump(2);
+    ui::Popup *picker = h.win->topPopup();
+    REQUIRE(picker != nullptr);
+    CHECK(Harness::find(picker, "Notes", true) != nullptr);
+    CHECK(Harness::find(picker, "Tmux", true) != nullptr);
+    CHECK(Harness::find(picker, "Importer rewrite", true) == nullptr); // no sessions to list
+    h.pressEnter();
+    CHECK(Harness::find(h.win->topPopup(), "Ask Notes", true) != nullptr);
+}
+
+TEST("links ui: the picker lists the external agents before the sessions") {
+    Harness h;
+    h.settings.externalAgents = "Notes: cat > /dev/null";
+    h.startLinks();
+    Ts                   ts    = 0;
+    screens::IconButton *robot = h.hoverNewest(&ts);
+    REQUIRE(robot != nullptr);
+    robot->activate();
+    for (int i = 0; i < 6; ++i)
+        app().pump(2);
+    ui::Popup *picker = h.win->topPopup();
+    REQUIRE(picker != nullptr);
+    CHECK(Harness::find(picker, "Notes", true) != nullptr);
+    CHECK(Harness::find(picker, "Importer rewrite", true) != nullptr);
+    h.pressEnter(); // the first: the external agent, nothing linked
+    CHECK(h.win->topPopup() != picker);
+    CHECK(Harness::find(h.win->topPopup(), "Ask Notes", true) != nullptr);
+    CHECK(h.links->all().empty());
+    CHECK(h.agents.asked.empty());
 }
 
 #endif // MSGA_HAVE_MESSAGES
