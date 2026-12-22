@@ -3421,12 +3421,20 @@ msgid "Sort"
 msgstr "並べ替え"
 
 #: src/app/screens/shell/files_page.cpp
+msgid "Go to message"
+msgstr "メッセージに移動"
+
+#: src/app/screens/shell/files_page.cpp
 msgid "Couldn't load the files."
 msgstr "ファイルを読み込めませんでした。"
 
 #: src/app/screens/shell/files_page.cpp
 msgid "No files have been shared here yet."
 msgstr "ここではまだファイルが共有されていません。"
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't find the message with this file."
+msgstr "このファイルを含むメッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/gif_search.cpp
 msgid "GIPHY rate limit reached. Try again shortly."
