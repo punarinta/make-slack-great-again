@@ -1196,7 +1196,7 @@ msgstr "Przekaż wiadomość"
 msgid "Save for later"
 msgstr "Zapisz na później"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Ask agent"
 msgstr "Zapytaj agenta"
 

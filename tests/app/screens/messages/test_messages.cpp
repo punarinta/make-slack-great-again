@@ -2702,9 +2702,13 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(quote.starts_with(str::concat({"> ", str::trim(selected), "\n"})));
     e.list->clearSelection();
     actions.pop_back();
-    // Asking is the robot's alone; the menu doesn't repeat it.
+    // The menu's does the same.
     std::string labels = menuLabels(e.list->menuItems(last.ts));
-    CHECK(labels.find("Ask agent") == std::string::npos);
+    CHECK(labels.find("Ask agent") != std::string::npos);
+    e.list->runMenuAction(last.ts, MessageList::kAskAgent);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0] == actions[1]);
+    actions.pop_back();
     CHECK(labels.find("Unlink agent") == std::string::npos);
     // Linked: active, "Open agent thread"; the menu lets its author ask and
     // the root unlink.
@@ -2713,6 +2717,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(robot->ink() == ui::C::Accent);
     CHECK_STR(robot->tooltip(), "Open agent thread");
     labels = menuLabels(e.list->menuItems(last.ts));
+    CHECK(labels.find("Open agent thread") != std::string::npos);
     CHECK(labels.find("Allow ") != std::string::npos);
     CHECK(labels.find(" to ask agent") != std::string::npos);
     CHECK(labels.find("Unlink agent") != std::string::npos);

@@ -213,7 +213,8 @@ public:
         kCopyImage,
         kPreview,    // CSV files; shown disabled (no table viewer yet)
         kDeleteFile, // "Delete image…" / "Delete file…"
-        kAllowAsker, // agent thread links (Context::agentLink)
+        kAskAgent,   // agent thread links (Context::agentLink)
+        kAllowAsker,
         kUnlinkAgent,
         kAddReaction,
         kCopySelection, // "Copy selected text": shown while text is selected
@@ -283,6 +284,7 @@ public:
 
     // Something the toolbar shows changed elsewhere (an agent link came).
     void refreshToolbar() { placeToolbar(); }
+    bool askAgent(); // the toolbar's robot, pressed; false when it isn't shown
 
     void      layout() override;
     bool      onEvent(ui::Event &e) override;

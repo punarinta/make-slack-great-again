@@ -1180,7 +1180,7 @@ msgstr "メッセージを転送"
 msgid "Save for later"
 msgstr "後で見るために保存"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Ask agent"
 msgstr "エージェントに質問"
 

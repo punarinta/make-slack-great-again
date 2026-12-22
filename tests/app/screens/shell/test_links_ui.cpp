@@ -210,7 +210,11 @@ TEST("links ui: the robot opens the session picker; a pick links the thread and 
     REQUIRE(robot != nullptr);
     CHECK(robot->icon() == gfx::Icon::Bot);
     CHECK(robot->ink() != ui::C::Accent);
-    robot->activate();
+    plat::Event key; // as a click on the robot
+    key.type = plat::EventType::KeyDown;
+    key.key  = plat::Key::B;
+    key.mods = plat::primaryMod() | plat::ModShift;
+    h.win->handle(key);
     for (int i = 0; i < 6; ++i)
         app().pump(2);
     // The picker: the session, no "Create a session"; Enter picks the first.

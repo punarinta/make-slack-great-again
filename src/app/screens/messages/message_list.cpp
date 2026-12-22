@@ -1655,6 +1655,13 @@ void MessageList::toggleQuickReaction(const std::string &name) {
     react(ts, add, true);
 }
 
+bool MessageList::askAgent() {
+    if (!_toolbarRow || !_tbAgent || !_tbAgent->visible())
+        return false;
+    _tbAgent->onClick();
+    return true;
+}
+
 void MessageList::hideToolbar() {
     if (_toolbarRow) {
         _toolbarRow->update();
@@ -2061,6 +2068,7 @@ constexpr ui::MenuDef kItemDefs[] = {
     {MessageList::kCopyImage, uint16_t(gfx::Icon::Copy), N_("Copy full image"), nullptr, nullptr},
     {MessageList::kPreview, uint16_t(gfx::Icon::Eye), N_("Preview"), nullptr, nullptr},
     {MessageList::kDeleteFile, uint16_t(gfx::Icon::Trash2), N_("Delete file…"), nullptr, nullptr},
+    {MessageList::kAskAgent, uint16_t(gfx::Icon::Bot), N_("Ask agent"), nullptr, "B"},
     {MessageList::kAllowAsker,
      uint16_t(gfx::Icon::Users),
      N_("Allow %1 to ask agent"),
@@ -2192,11 +2200,14 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     addItem(items, kSummarize, _ctx.ai != nullptr);
     if (!isSystem(*m) && !(agent && m->user == st.me))
         addItem(items, kAddReaction);
-    // Agent thread links (asking is the toolbar's robot): let the author
-    // ask too, unlink from the root.
+    // Agent thread links: ask (the toolbar's robot), let the author ask too,
+    // unlink from the root.
     if (const Context::AgentLink link =
             _ctx.agentLink && !isSystem(*m) ? _ctx.agentLink(_conv, *m) : Context::AgentLink{};
         link.offered) {
+        ui::MenuItem &ask = addItem(items, kAskAgent);
+        if (link.linked)
+            ask.label = tr("Open agent thread");
         if (link.canAllow)
             addItem(items, kAllowAsker).label =
                 arg(tr("Allow %1 to ask agent"), std::string(st.user(m->user).label()));
@@ -2418,15 +2429,17 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         summarizeDown(_ctx, conv, std::move(span), threadMode());
         break;
     }
+    case kAskAgent:
     case kAllowAsker:
     case kUnlinkAgent:
         if (_ctx.agentLinkAction)
             _ctx.agentLinkAction(
                 conv,
                 ts,
-                id == kAllowAsker ? Context::AgentLinkAction::Allow
-                                  : Context::AgentLinkAction::Unlink,
-                {}
+                id == kAskAgent     ? Context::AgentLinkAction::Ask
+                : id == kAllowAsker ? Context::AgentLinkAction::Allow
+                                    : Context::AgentLinkAction::Unlink,
+                id == kAskAgent ? agentQuote(ts) : std::string()
             );
         break;
     case kPreview:
