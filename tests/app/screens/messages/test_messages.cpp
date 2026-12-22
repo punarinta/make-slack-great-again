@@ -1516,7 +1516,7 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 } // namespace
 
-TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
+TEST("thread: Home jumps to the root in a thread, to the oldest loaded message in a channel") {
     Env                         e(false);
     const int64_t               start = sameDayStart(7200);
     const Ts                    root  = start * 1000000;
@@ -1554,10 +1554,10 @@ TEST("thread: Home jumps to the root in a thread but leaves channel history alon
     pump();
     list.scrollToBottom();
     pump();
-    const float channelEnd = list.scrollOffset();
-    REQUIRE(channelEnd > 0);
+    REQUIRE(list.scrollOffset() > 0);
     pressHome();
-    CHECK(list.scrollOffset() == channelEnd);
+    CHECK(list.scrollOffset() == 0);
+    CHECK(e.row(root) != nullptr);
 }
 
 TEST("thread: download fetches the thread and writes it in the background, past the panel") {

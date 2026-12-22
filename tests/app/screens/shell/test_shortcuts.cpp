@@ -793,6 +793,41 @@ TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation")
     CHECK(h.edit().focused());
     CHECK_STR(h.edit().text(), "h");
 }
+
+TEST("shortcuts: Home/End in an empty composer move the messages, which take the focus") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Home and End fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(h.edit().focused());
+    REQUIRE(list.atEnd());
+    h.key(K::Home);
+    CHECK(!list.atEnd());
+    CHECK(list.scrollOffset() < list.height());
+    CHECK(list.focused());
+    CHECK(!h.edit().focused());
+    h.key(K::End); // the list's own now
+    CHECK(list.atEnd());
+    CHECK(list.focused());
+    // Typing goes on in the composer, where Home and End are the caret's again.
+    h.key(K::H);
+    CHECK(h.edit().focused());
+    CHECK_STR(h.edit().text(), "h");
+    h.key(K::Home);
+    CHECK(h.edit().focused());
+    CHECK(h.edit().caret() == 0);
+    CHECK(list.atEnd());
+}
 #endif
 
 TEST("shortcuts: Activity scrolls on opening and after wheel focus without a click") {
