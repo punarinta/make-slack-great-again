@@ -39,6 +39,14 @@ void fileOpenError(Context &ctx) {
 
 } // namespace
 
+std::string openedFilePath(Context &ctx, const model::File &f, std::string_view ext) {
+    const std::string cache = identity::cacheDir(ctx.app.platform());
+    if (cache.empty())
+        return {};
+    const auto hash = crypto::sha256(str::concat({ctx.store().workspaceId, "\n", f.source()}));
+    return file::join(cache, str::concat({"files/", crypto::hex(crypto::bytes(hash)), ".", ext}));
+}
+
 void openFileContent(
     Context &ctx, const model::File &f, std::weak_ptr<void> owner, bool fromSlackLink
 ) {
@@ -98,15 +106,15 @@ void openFileContent(
     std::string name = f.name.substr(f.name.find_last_of("/\\") + 1);
     if (name.empty() || name == "." || name == "..")
         name = i18n::tr("file");
-    const std::string cache = ext.empty() ? std::string() : identity::cacheDir(ctx.app.platform());
-    const bool        open  = !cache.empty();
-    auto download           = [&ctx,
-                               owner,
-                               backend = &ctx.backend(),
-                               source  = f.source(),
-                               name,
-                               open,
-                               fallback = slack ? std::string() : f.permalink](std::string path) {
+    const std::string cached = ext.empty() ? std::string() : openedFilePath(ctx, f, ext);
+    const bool        open   = !cached.empty();
+    auto download            = [&ctx,
+                                owner,
+                                backend = &ctx.backend(),
+                                source  = f.source(),
+                                name,
+                                open,
+                                fallback = slack ? std::string() : f.permalink](std::string path) {
         if (path.empty() || owner.expired() || &ctx.backend() != backend)
             return;
         if (open && file::size(path) > 0) {
@@ -147,10 +155,7 @@ void openFileContent(
         return;
     }
 
-    const auto hash = crypto::sha256(str::concat({ctx.store().workspaceId, "\n", f.source()}));
-    download(
-        file::join(cache, str::concat({"files/", crypto::hex(crypto::bytes(hash)), ".", ext}))
-    );
+    download(cached);
 }
 
 void fetchFile(

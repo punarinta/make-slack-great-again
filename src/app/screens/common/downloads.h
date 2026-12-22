@@ -31,6 +31,10 @@ void openFileContent(
     Context &ctx, const model::File &file, std::weak_ptr<void> owner, bool fromSlackLink = false
 );
 
+// Where the cache keeps such an upload, by its address, with the extension
+// `ext`; "" without a cache.
+std::string openedFilePath(Context &ctx, const model::File &file, std::string_view ext);
+
 void fetchFile(
     plat::App           &app,
     model::Backend      &backend,

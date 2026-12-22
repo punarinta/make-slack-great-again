@@ -603,7 +603,7 @@ msgstr "チームメイトには名前が必要です。"
 msgid "That teammate is gone."
 msgstr "そのチームメイトはもういません。"
 
-#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
+#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/screens/messages/pdf_pages.cpp src/app/update/updater.cpp
 msgid "Downloading %1"
 msgstr "%1をダウンロード中"
 
@@ -1139,6 +1139,14 @@ msgstr "前へ"
 #: src/app/screens/messages/message_list.cpp src/app/screens/shell/channel_dialogs.cpp
 msgid "Next"
 msgstr "次へ"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Page %1 of %2"
+msgstr "%2 ページ中 %1 ページ目"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Couldn't show this page"
+msgstr "このページを表示できませんでした"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "No messages yet"

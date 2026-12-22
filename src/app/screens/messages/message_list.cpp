@@ -13,6 +13,7 @@
 #include "app/screens/messages/message_dialogs.h"
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list_model.h"
+#include "app/screens/messages/pdf_pages.h"
 #include "app/screens/messages/rich.h"
 #include "app/screens/messages/rows.h"
 #include "app/screens/messages/summary.h"
@@ -170,6 +171,10 @@ public:
             1
         );
         name->style().flex(1);
+        if (f.isPdf()) {
+            _pageNo = _bar->add<ui::Label>("", Font::Body, C::OnDarkDim);
+            _pageNo->style().noShrink();
+        }
         const model::Message *m       = list ? list->message(ts) : nullptr;
         // A pending message has no actions yet (the file bar's rule).
         const bool            actions = list && m && !m->pending;
@@ -204,7 +209,8 @@ public:
         };
         button(gfx::Icon::X, N_("Close"), true)->onClick = [this] { close(); };
         // The thumbnail at once, the original over it once it is in (an
-        // image's; a PDF shows its rendered page only).
+        // image's; a PDF shows its rendered page, then its pages where the
+        // system can draw them).
         const std::string &shown                         = f.isImage() ? f.path : f.thumb;
         _thumb = add<CachedImage>(ctx.images, shown, ImageCache::Shape::Square);
         _thumb->setPlaceholder(C::None);
@@ -225,12 +231,9 @@ public:
         setFocusable(true);
         // The message's other pictures: Previous / Next (and ← →), looping.
         _siblings = previewSiblings(m, f.path);
-        if (_siblings.size() > 1) {
-            _prev          = add<NavButton>(gfx::Icon::ChevronLeft, tr("Previous"));
-            _prev->onClick = [this] { step(-1); };
-            _next          = add<NavButton>(gfx::Icon::ChevronRight, tr("Next"));
-            _next->onClick = [this] { step(1); };
-        }
+        if (_siblings.size() > 1)
+            addNav();
+        _pages = PdfPages::open(ctx, f, [this] { pageChanged(); });
     }
     void layout() override {
         const float w = width();
@@ -239,6 +242,10 @@ public:
         const float inset =
             window() && window()->native().titleBarHeight() > 0 ? kTrafficLightsW : 0;
         _bar->setFrame({inset, 0, w - inset, kBarH});
+        if (_pages) {
+            const ui::RectF a = pictureArea();
+            _pages->setBox(a.w * windowScale(), a.h * windowScale());
+        }
         const ui::RectF r = imageRect();
         _thumb->setFrame(r);
         if (_full)
@@ -250,7 +257,11 @@ public:
             _next->setFrame({w - kNavGap - kNavD, y, kNavD, kNavD});
         }
     }
-    void paint(gfx::Painter &p) override { p.fillRect(bounds(), ui::color(C::ViewerBackdrop)); }
+    void paint(gfx::Painter &p) override {
+        p.fillRect(bounds(), ui::color(C::ViewerBackdrop));
+        if (const gfx::Bitmap *page = _pages ? _pages->shown() : nullptr)
+            p.drawBitmap(page->view(), imageRect(), gfx::Sampling::Bilinear);
+    }
     bool onEvent(ui::Event &e) override {
         if (e.type == ui::EventType::PointerDown) {
             // The backdrop closes it; the picture and the bar don't
@@ -307,8 +318,39 @@ private:
                 break;
         return out;
     }
-    // The picture `by` away, looping: this viewer gives way to one on it.
+    void addNav() {
+        _prev          = add<NavButton>(gfx::Icon::ChevronLeft, tr("Previous"));
+        _prev->onClick = [this] { step(-1); };
+        _next          = add<NavButton>(gfx::Icon::ChevronRight, tr("Next"));
+        _next->onClick = [this] { step(1); };
+    }
+    // Another page of a PDF, or the shown one is there now (or can't be).
+    void pageChanged() {
+        const int n = _pages->page(), count = _pages->count();
+        if (count > 1) {
+            if (!_prev)
+                addNav();
+            _pageNo->setText(arg(tr("Page %1 of %2"), str::number(n), str::number(count)));
+        }
+        // Page 1 has the service's picture until (or unless) it is drawn.
+        _thumb->setVisible(!_pages->shown());
+        _thumb->setPath(n == 1 ? _file.thumb : std::string());
+        _thumb->setLoadingText(
+            _pages->failed() ? tr("Couldn't show this page") : tr("Loading image\xE2\x80\xA6"),
+            C::OnDarkDim
+        );
+        invalidateLayout();
+        update();
+    }
+    // The page or picture `by` away, looping: a PDF's pages first, then this
+    // viewer gives way to one on the next picture.
     void step(int by) {
+        if (_pages &&
+            (_pages->go(by) || (_siblings.size() < 2 &&
+                                _pages->go(by > 0 ? 1 - _pages->count() : _pages->count() - 1)))) {
+            pageChanged();
+            return;
+        }
         const auto         it   = std::find(_siblings.begin(), _siblings.end(), _file.path);
         const int          n    = int(_siblings.size());
         const int          at   = it == _siblings.end() ? 0 : int(it - _siblings.begin());
@@ -333,21 +375,30 @@ private:
             paintIcon(p);
         }
     };
-    ui::RectF imageRect() const {
-        const ui::RectF avail{
+    ui::RectF pictureArea() const {
+        return {
             kMargin, kBarH + kMargin / 2, width() - 2 * kMargin, height() - kBarH - kMargin * 1.5f
         };
+    }
+    ui::RectF imageRect() const {
+        const ui::RectF avail = pictureArea();
         if (avail.w <= 0 || avail.h <= 0)
             return {};
-        float w = float(_file.width), h = float(_file.height);
-        if (w <= 0 || h <= 0) {
+        float              w = float(_file.width), h = float(_file.height);
+        const gfx::Bitmap *page = _pages ? _pages->shown() : nullptr;
+        if (page) {
+            w = float(page->width()) / windowScale();
+            h = float(page->height()) / windowScale();
+        } else if (w <= 0 || h <= 0) {
             int nw = 0, nh = 0;
             _ctx.images.naturalSize(_thumb->path(), &nw, &nh);
             w = nw > 0 ? float(nw) : 400, h = nh > 0 ? float(nh) : 300;
         }
         const float s = std::min({1.f, avail.w / w, avail.h / h});
-        w             = std::floor(w * s);
-        h             = std::floor(h * s);
+        if (s < 1 || !page) { // a page drawn for this size stays 1:1
+            w = std::floor(w * s);
+            h = std::floor(h * s);
+        }
         return {
             avail.x + std::floor((avail.w - w) / 2), avail.y + std::floor((avail.h - h) / 2), w, h
         };
@@ -361,6 +412,9 @@ private:
     CachedImage             *_thumb = nullptr, *_full = nullptr;
     std::vector<std::string> _siblings; // previewSiblings; Previous / Next when 2+
     NavButton               *_prev = nullptr, *_next = nullptr;
+
+    std::unique_ptr<PdfPages> _pages; // null but for a PDF that can be drawn here
+    ui::Label                *_pageNo = nullptr;
 };
 
 // A label's text in window coordinates, not clipped by the list: in a message

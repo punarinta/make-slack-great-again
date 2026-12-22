@@ -6,6 +6,7 @@
 // forward SIGTERM. Inside a Flatpak sandbox they run on the host (host.h).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -53,6 +54,11 @@ struct RunOptions {
     int                      timeoutMs   = 0;    // > 0: the group is killed then (timedOut)
     // In a Flatpak sandbox: run `exe` in the sandbox, not on the host (host.h).
     bool                     here        = false;
+    // For a program that reads a stranger's file (POSIX only). The first two
+    // kill the group as the timeout does (timedOut).
+    const std::atomic<bool> *stop        = nullptr; // set by another thread
+    size_t                   maxOutput   = SIZE_MAX;
+    size_t                   maxMemory   = 0; // > 0: its address space (Linux only)
 };
 struct RunResult {
     bool        started  = false; // false: it could not be started at all
