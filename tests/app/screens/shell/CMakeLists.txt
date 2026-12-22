@@ -18,7 +18,7 @@ msga_add_test(links_ui_tests COMMAND msga_app_tests test_links_ui TZ HOME ${_hom
 
 # Accounts owns app-lifetime workers. Exercise its startup in a fresh process.
 if(NOT WIN32 AND TARGET msga_screens_messages)
-    target_sources(msga_app_tests PRIVATE test_workspace_loading.cpp)
+    target_sources(msga_app_tests PRIVATE test_workspace_loading.cpp test_expired_workspace.cpp)
     msga_add_test(workspace_loading_tests COMMAND msga_app_tests test_workspace_loading
         HOME ${CMAKE_CURRENT_BINARY_DIR}/test-home-loading LABELS shell)
 
@@ -26,6 +26,8 @@ if(NOT WIN32 AND TARGET msga_screens_messages)
     target_sources(msga_app_tests PRIVATE test_signin_handoff.cpp)
     msga_add_test(signin_handoff_tests COMMAND msga_app_tests test_signin_handoff
         HOME ${CMAKE_CURRENT_BINARY_DIR}/test-home-signin-handoff LABELS shell)
+    msga_add_test(expired_workspace_tests COMMAND msga_app_tests test_expired_workspace
+        HOME ${CMAKE_CURRENT_BINARY_DIR}/test-home-expired LABELS shell)
 endif()
 
 # sidebar_model.h's free functions: a bare model::Store, no plat/widget tree.

@@ -2615,9 +2615,9 @@ void SlackBackend::Read::loadThreadPages(ConvRef c, Ts root, bool live, Backend:
                     acc->rootMsg  = std::move(m);
                     acc->haveRoot = true;
                 } else if (m.ts) {
-                    m.threadTs = root;
-                    if (const model::Message *old = s.findMessage(c, m.ts))
-                        m.saved = old->saved;
+                    m.threadTs                = root;
+                    const model::Message *old = s.findMessage(c, m.ts);
+                    m.saved                   = old ? old->saved : s.findSaved(c, m.ts) != nullptr;
                     acc->parentIsMe.push_back(!me.empty() && v["parent_user_id"].str() == me);
                     acc->replies.push_back(std::move(m));
                 }

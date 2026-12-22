@@ -498,7 +498,7 @@ public:
         case ui::EventType::PointerDown:
             if (!c.contains(e.pos))
                 close();
-            else if (e.button == plat::Button::Left)
+            else if (e.button == plat::Button::Left || e.button == plat::Button::Middle)
                 _pressedLink = linkAt(e.pos);
             return true;
         case ui::EventType::PointerUp: {

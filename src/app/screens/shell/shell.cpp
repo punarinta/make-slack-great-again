@@ -1401,11 +1401,20 @@ void Shell::applyComposerAccess() {
     // looked up, where known).
     _composer->setFeaturedWorkflows(conversationWorkflows().featured);
     // Unlocked, the placeholder names the chat: a rename goes in too.
-    const std::string &reason = _ctx.store().conversation(_current).readOnly;
+    const std::string reason = _workspaceNeedsSignIn ? tr("Reconnect to send messages")
+                                                     : _ctx.store().conversation(_current).readOnly;
     if (reason == _composerLock && !reason.empty())
         return;
     _composerLock = reason;
     _composer->setLockReason(reason);
+}
+
+// The same for the thread's composer, after each ThreadPanel::show (it
+// enables it).
+void Shell::applyThreadAccess() {
+    _thread->composer->setLockReason(
+        _workspaceNeedsSignIn ? tr("Reconnect to send messages") : std::string()
+    );
 }
 
 // A command msga runs itself (an agent session's /status, /clear), or hands
@@ -1628,8 +1637,10 @@ void Shell::rebuildMessageViews() {
 #else
     static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
 #endif
-    if (threadOpen())
+    if (threadOpen()) {
         _thread->show(_thread->conv, _thread->root);
+        applyThreadAccess();
+    }
 }
 
 // The text's scale as ui::font applies it (the OS's and the app's own).
@@ -1786,6 +1797,18 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     }
     _errorBar->setVisible(false);
     _errorBanner->setVisible(false);
+    _reconnectBar = _mainPane->add<View>();
+    _reconnectBar->style().row().padding(12, 6).spacing(8).items(Align::Center).noShrink();
+    _reconnectBar->setBackground(C::FormError);
+    _reconnectBar
+        ->add<Label>(
+            tr("Slack sign-in expired. Showing cached messages."), Font::Control, C::FormBg
+        )
+        ->style()
+        .flex(1);
+    _reconnectBar->add<Button>(tr("Reconnect"), Button::Kind::Secondary, Button::Form::Small)
+        ->onClick = [this] { onReconnectWorkspace(); };
+    _reconnectBar->setVisible(false);
     // The parallel-usage banner: right under it, the same danger bar with
     // light text, a "How to solve this?" link to the setup docs and a close
     // button (xl/xs/sm/xs margins, md spacing); hidden until raised.
@@ -1925,7 +1948,19 @@ void Shell::setSignedIn(bool on) {
     _mainPane->setVisible(on);
     _signedOut->setVisible(!on);
     // A workspace opening with nothing loaded yet: the waiting state.
-    setWaiting(on && _ctx.store().conversationCount() == 0);
+    setWaiting(on && !_workspaceNeedsSignIn && _ctx.store().conversationCount() == 0);
+}
+
+void Shell::setWorkspaceNeedsSignIn(bool on) {
+    if (on == _workspaceNeedsSignIn)
+        return;
+    _workspaceNeedsSignIn = on;
+    _reconnectBar->setVisible(on);
+    if (on)
+        setWaiting(false);
+    updateRailVisible();
+    applyComposerAccess();
+    applyThreadAccess();
 }
 
 void Shell::setLive(bool on) {
@@ -2428,15 +2463,22 @@ bool typesText(const Event &e) {
            (k >= K::Kp0 && k <= K::KpAdd);
 }
 
+// Paste, plain or not, as TextEdit takes it.
+bool pastes(const Event &e) {
+    return e.key == plat::Key::V &&
+           (e.mods & ui::kModMask & ~uint32_t(plat::ModShift)) == plat::primaryMod();
+}
+
 } // namespace
 
 // The message list takes the focus on a click (its keys scroll it), and so
-// does nothing with typing. A character typed there goes to the composer
-// below it instead, which takes the focus and the key with it: after a click
-// on a message (or on the list to bring the window back after dropping a
-// file on it) typing just goes on.
+// does nothing with typing. A character typed there, or a paste, goes to the
+// composer below it instead, which takes the focus and the key with it: after
+// a click on a message (or on the list to bring the window back after dropping
+// a file on it) typing just goes on.
 void Shell::typeIntoComposer(const Event &e) {
-    if (e.type != EventType::KeyDown || !typesText(e) || topDialog() || settingsOverWindow())
+    if (e.type != EventType::KeyDown || !(typesText(e) || pastes(e)) || topDialog() ||
+        settingsOverWindow())
         return;
     View *f = _win.focusView();
     if (!f || f->role() == Role::TextInput)
@@ -2519,11 +2561,13 @@ void Shell::openThread(ConvRef conv, Ts root) {
     cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
+    applyThreadAccess();
 #ifdef MSGA_HAVE_MESSAGES
     // Its reply bar in the list says "Close thread".
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(root);
 #endif
     _thread->setVisible(true); // ThreadBody fits the saved width to the window
+    updateReading();
     _splitter->setVisible(true);
 #ifndef MSGA_HAVE_MESSAGES
     _ctx.backend().loadThread(conv, root, nullptr);
@@ -2543,6 +2587,7 @@ void Shell::closeThread() {
     _thread->composer->stashNow();
     static_cast<ThreadBody *>(_thread->parent())->setFull(false);
     _thread->setVisible(false);
+    updateReading();
 #ifdef MSGA_HAVE_MESSAGES
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(0);
 #endif
@@ -3707,10 +3752,12 @@ bool Shell::reading() const {
 }
 
 // In the background the open chat
-// accrues unreads and notifies; back in front it is marked read.
+// accrues unreads and notifies; back in front it is marked read. The thread
+// panel the same, and a closed one (it keeps its thread) reads nothing.
 void Shell::updateReading() {
 #ifdef MSGA_HAVE_MESSAGES
     static_cast<screens::MessageList *>(_messages)->setReading(reading());
+    _thread->panel->list().setReading(reading() && threadOpen());
 #endif
 }
 
@@ -4222,7 +4269,7 @@ int Shell::workspaceDot(const std::string &key) const {
 // (its footer's avatar menu brings the rail back) is not: signed out or
 // waiting, the rail is the only way to another workspace or a new one.
 void Shell::updateRailVisible() {
-    _rail->setVisible(_settings.showRail || !_signedIn || _waiting);
+    _rail->setVisible(_settings.showRail || !_signedIn || _waiting || _workspaceNeedsSignIn);
 }
 
 void Shell::refreshRail() {

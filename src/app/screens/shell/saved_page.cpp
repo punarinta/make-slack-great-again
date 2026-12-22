@@ -73,6 +73,12 @@ public:
         removeBtn->onClick = [this] { remove(); };
     }
 
+    bool onEvent(Event &e) override {
+        if (e.type != EventType::ContextMenu)
+            return View::onEvent(e);
+        _page.messageMenu(_item.conv, _item.ts, _item.thread, e.windowPos);
+        return true;
+    }
     void open() {
         if (_page.onOpenMessage)
             _page.onOpenMessage(_item.conv, _item.ts, _item.thread);

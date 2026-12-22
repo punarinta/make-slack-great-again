@@ -140,6 +140,11 @@ bool ActivityPage::Row::onEvent(Event &e) {
         refreshLook();
         return r;
     }
+    if (e.type == EventType::ContextMenu) {
+        const Item &it = _page._items[_index];
+        _page.messageMenu(it.conv, it.ts ? it.ts : it.thread, it.thread, e.windowPos);
+        return true;
+    }
     return Clickable::onEvent(e);
 }
 
