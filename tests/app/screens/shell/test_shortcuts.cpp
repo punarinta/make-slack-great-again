@@ -885,6 +885,35 @@ TEST("shortcuts: a paste after Home goes to the composer, like typing") {
         pump(10);
     CHECK_STR(h.edit().text(), "pasted");
 }
+
+TEST("shortcuts: Home in an empty composer moves the pane the wheel was used over, like PageUp") {
+    Harness h;
+    fillHistory(h, "Wheel fixture");
+    const ConvRef conv = h.sh->current();
+    auto         &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    pump();
+    auto &reply = h.sh->threadComposer()->edit();
+    reply.focus();
+    list.scrollToBottom();
+    pump();
+    const ui::RectF r   = list.windowRect();
+    const float     end = list.scrollOffset();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w / 2, r.y + 20});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    for (int i = 0; i < 100 && list.scrollOffset() > end - 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(reply.focused());
+    h.key(K::PageUp);
+    list.stopScrolling();
+    const float paged = list.scrollOffset();
+    REQUIRE(paged < end);
+    h.key(K::Home);
+    CHECK(list.scrollOffset() < std::min(paged, 1.f));
+    // Typing there would go to the channel: the reply keeps the focus.
+    CHECK(reply.focused());
+}
 #endif
 
 TEST("shortcuts: Activity scrolls on opening and after wheel focus without a click") {

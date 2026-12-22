@@ -861,13 +861,16 @@ bool Composer::keyDown(const Event &e) {
         return true;
     // The editor has no use for PageUp/PageDown: they scroll the messages. So
     // do Home/End while it is empty, and the messages take the focus with them
-    // (not from a file or an edit, which Enter and Escape are still for).
+    // (not from a file or an edit, which Enter and Escape are still for). The
+    // wheel over another pane picks that one, as it does for PageUp/PageDown.
     const bool jump = (e.key == plat::Key::Home || e.key == plat::Key::End) && _edit->empty();
     if ((e.key == plat::Key::PageUp || e.key == plat::Key::PageDown || jump) && !mods &&
         pageTarget && pageTarget->visible()) {
-        ui::Event  page  = e;
-        const bool taken = pageTarget->onEvent(page);
-        if (jump && taken && _files.empty() && !_editTs)
+        ui::Event       page   = e;
+        ui::ScrollArea *wheel  = jump ? window()->scrollKeys() : nullptr;
+        ui::ScrollArea *target = wheel ? wheel : pageTarget;
+        const bool      taken  = target->onEvent(page);
+        if (jump && taken && target == pageTarget && _files.empty() && !_editTs)
             pageTarget->focus();
         return taken;
     }
