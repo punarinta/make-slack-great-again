@@ -1379,7 +1379,7 @@ TEST("thread: an agent's thread of a link has a chip back to the Slack thread") 
     e.ctx.agentLinkSource = [&](ConvRef, Ts r) {
         return r == root ? std::string("#general in Lumen") : std::string();
     };
-    e.ctx.agentLinkAction = [&](ConvRef, Ts r, Context::AgentLinkAction a) {
+    e.ctx.agentLinkAction = [&](ConvRef, Ts r, Context::AgentLinkAction a, const std::string &) {
         CHECK(r == root);
         actions.push_back(a);
     };
@@ -2658,6 +2658,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     // The shell's links, stood in for: the newest message's thread linked.
     Ts                                                   linkedRoot = 0;
     std::vector<std::pair<Ts, Context::AgentLinkAction>> actions;
+    std::string                                          quote;
     e.ctx.agentLink = [&](ConvRef, const model::Message &m) {
         Context::AgentLink a;
         a.offered  = true;
@@ -2666,8 +2667,9 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
         a.canAllow = a.linked;
         return a;
     };
-    e.ctx.agentLinkAction = [&](ConvRef, Ts ts, Context::AgentLinkAction a) {
+    e.ctx.agentLinkAction = [&](ConvRef, Ts ts, Context::AgentLinkAction a, const std::string &q) {
         actions.push_back({ts, a});
+        quote = q;
     };
     e.list->showConversation(design);
     pump(10);
@@ -2688,6 +2690,18 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     robot->activate();
     REQUIRE(actions.size() == 1);
     CHECK(actions[0].first == last.ts && actions[0].second == Context::AgentLinkAction::Ask);
+    // Quoted for an external agent: the message, or what is selected in it.
+    CHECK(quote.starts_with("> " + plainText(e.store, last.text).substr(0, 5)));
+    CHECK(quote.find(e.store.permalink(design, last.ts, last.threadTs)) != std::string::npos);
+    e.list->select({last.ts, 1}, {last.ts, 4});
+    robot->activate();
+    // Trimmed: which message is the newest, and so what is selected, depends
+    // on the time of day.
+    const std::string selected = e.list->selectedText();
+    REQUIRE(!str::trim(selected).empty());
+    CHECK(quote.starts_with(str::concat({"> ", str::trim(selected), "\n"})));
+    e.list->clearSelection();
+    actions.pop_back();
     // Asking is the robot's alone; the menu doesn't repeat it.
     std::string labels = menuLabels(e.list->menuItems(last.ts));
     CHECK(labels.find("Ask agent") == std::string::npos);
@@ -2710,6 +2724,46 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     e.list->refreshToolbar();
     CHECK_FALSE(robot->visible());
     CHECK(menuLabels(e.list->menuItems(last.ts)).find("agent") == std::string::npos);
+}
+
+TEST("actions: an alert that is all attachment is quoted for the agent with what it says") {
+    Env               e(false);
+    const int64_t     t0 = sameDayStart(3600);
+    // Slack's app alerts: no text, a card of a title and fields, a card of blocks.
+    model::Attachment card;
+    card.title  = "Disk almost full";
+    card.fields = {{"Host", "db-1"}};
+    model::Attachment structured;
+    structured.blocks.resize(2);
+    structured.blocks[0].kind = model::Block::Kind::Header;
+    structured.blocks[0].text = "Deploy failed";
+    structured.blocks[1].text = "Exit code *3*";
+    model::Message m          = msg(1, t0, "");
+    m.extras().attachments    = {card, structured};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    std::string quote;
+    e.ctx.agentLink = [](ConvRef, const model::Message &) {
+        Context::AgentLink a;
+        a.offered = true;
+        return a;
+    };
+    e.ctx.agentLinkAction = [&](ConvRef, Ts, Context::AgentLinkAction, const std::string &q) {
+        quote = q;
+    };
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    ui::View *row = e.row(t0 * 1000000);
+    REQUIRE(row != nullptr);
+    const ui::RectF r = row->windowRect();
+    app().platform().testHooks()->injectPointerMove(e.win->native(), {r.x + 300, r.y + 20});
+    pump(4);
+    auto *robot = static_cast<IconButton *>(findByTooltip(e.win->root().child(0), "Ask agent"));
+    REQUIRE(robot != nullptr);
+    robot->activate();
+    CHECK(
+        quote.starts_with("> Disk almost full\n> Host: db-1\n> Deploy failed\n> Exit code 3\n\n")
+    );
 }
 
 TEST("actions: the file bar on hovered files; right click opens the message menu") {

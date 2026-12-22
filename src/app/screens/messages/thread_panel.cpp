@@ -60,7 +60,7 @@ ThreadPanel::ThreadPanel(Context &ctx) : _ctx(ctx) {
     _linkChip->setVisible(false);
     _linkChip->onClick = [this] {
         if (_ctx.agentLinkAction && root())
-            _ctx.agentLinkAction(conversation(), root(), Context::AgentLinkAction::OpenSource);
+            _ctx.agentLinkAction(conversation(), root(), Context::AgentLinkAction::OpenSource, {});
     };
     _mute          = header->add<RoundButton>(gfx::Icon::Bell, tr("Mute thread"));
     _mute->onClick = [this] { toggleMuted(); };

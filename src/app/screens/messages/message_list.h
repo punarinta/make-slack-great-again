@@ -331,6 +331,7 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
+    std::string agentQuote(Ts ts) const;
     // A drag's end: the nearest message text to a window point (a header,
     // a gap, a picture or past the list's edge too).
     TextPos     dragPosAt(ui::PointF windowPos) const;

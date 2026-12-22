@@ -615,11 +615,17 @@ private:
     void                        wireAgentUi();
     // Agent thread links (shell_links.cpp).
     screens::Context::AgentLink agentLink(model::ConvRef conv, const model::Message &m) const;
-    void agentLinkAction(model::ConvRef conv, model::Ts ts, screens::Context::AgentLinkAction a);
-    void agentLinksChanged();
+    void                        agentLinkAction(
+        model::ConvRef                    conv,
+        model::Ts                         ts,
+        screens::Context::AgentLinkAction a,
+        const std::string                &quote
+    );
+    bool                     sessionsAskable() const;
+    void                     agentLinksChanged();
     // The workspace whose Store is `st` comes on screen (switched to when
     // it isn't); true once its Store is the open one.
-    bool showWorkspaceOf(const model::Store *st);
+    bool                     showWorkspaceOf(const model::Store *st);
     // Context::quickReactions: only emoji the open workspace has (another
     // workspace's custom one would fail), and the most used keep their
     // places as their order changes.
