@@ -946,18 +946,37 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
             if (f.name == "atlas-dashboard.png")
                 shared = m.ts;
     REQUIRE(shared != 0);
-    model::Ts  jumped      = 0;
+    model::Ts  jumped = 0, jumpedThread = 0;
     const auto openMessage = h.ctx.openMessage;
     h.ctx.openMessage      = [&](ConvRef c, model::Ts ts, model::Ts thread) {
-        jumped = ts;
+        jumped = ts, jumpedThread = thread;
         openMessage(c, ts, thread);
     };
     fp.goToMessage(png);
-    pump();
+    REQUIRE(until([&] { return jumped != 0; }));
     CHECK(jumped == shared);
+    CHECK(jumpedThread == 0);
     CHECK_FALSE(fp.visible());
     CHECK(h.sh->tabs().active() == shell::ConvTabs::kMessages);
     CHECK(h.sh->composer().visible());
+    model::Message reply;
+    reply.ts       = h.store.conversation(general).messages.back().ts + 1000000;
+    reply.threadTs = shared;
+    reply.user     = h.store.me;
+    model::File inThread;
+    inThread.id   = "FREPLY";
+    inThread.name = "in-thread.txt";
+    reply.extras().files.push_back(inThread);
+    const model::Ts replyTs = reply.ts;
+    h.store.addMessage(general, std::move(reply));
+    h.sh->showTab(shell::ConvTabs::kFiles);
+    // A file in a reply: the reply, in its thread.
+    REQUIRE(until([&] { return !fp.loading() && fp.file(0).id == "FREPLY"; }));
+    fp.goToMessage(0);
+    REQUIRE(until([&] { return jumped != shared; }));
+    CHECK(jumped == replyTs);
+    CHECK(jumpedThread == shared);
+    CHECK(h.sh->threadOpen());
     h.sh->showTab(shell::ConvTabs::kFiles);
     REQUIRE(until([&] { return fp.rowCount() >= 2; }));
 #endif
