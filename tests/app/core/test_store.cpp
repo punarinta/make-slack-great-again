@@ -657,6 +657,16 @@ TEST("store: a thread root older than the loaded history is kept beside its repl
     CHECK(f.s.replies(f.c, 100)->size() == 2);
 }
 
+TEST("store: a saved message kept beside the history has its saved mark") {
+    Fixture f;
+    f.s.addPage(f.c, page({500, 600}, f.mira));
+    f.s.setSaved(f.c, 100, true, 0, 5); // before the message is loaded
+    f.s.setThreadRoot(f.c, msg(100, f.mira, "old"));
+    f.s.setThreadRoot(f.c, msg(200, f.mira, "not saved"));
+    CHECK(f.s.findMessage(f.c, 100)->saved);
+    CHECK_FALSE(f.s.findMessage(f.c, 200)->saved);
+}
+
 TEST("store: removing a detached thread root takes its replies, not a history message") {
     Fixture f;
     f.s.addPage(f.c, page({500, 600}, f.mira));
