@@ -4585,6 +4585,10 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
     CHECK(e.win->topPopup() == viewer); // a URL keeps the viewer open
+    vdown.button = vup.button = plat::Button::Middle;
+    viewer->onEvent(vdown);
+    viewer->onEvent(vup);
+    CHECK(urls.size() == 2);
     viewer->close();
     pump(2);
 }
