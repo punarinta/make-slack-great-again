@@ -1,6 +1,7 @@
 #include "screens/shell/slack_deep_link.h"
 
 #include "app/mrkdwn/mrkdwn.h"
+#include "app/slack/session.h"
 #include "base/str.h"
 #include "net/net.h"
 
@@ -115,6 +116,16 @@ SlackDeepLink parseRedirect(std::string_view query) {
 
 bool isSlackUrl(std::string_view url) {
     return str::iequals(url.substr(0, kSlackScheme.size()), kSlackScheme);
+}
+
+std::string slackSigninWorkspace(std::string_view url) {
+    net::Url u;
+    if (!u.parse(url) || u.scheme != "https" || u.port != 443 ||
+        u.target.substr(0, u.target.find('?')) != "/ssb/redirect")
+        return {};
+    // A workspace's own host, by the rules sign-in has for them.
+    const auto teams = slack::teamsFromHosts({u.host});
+    return teams.size() == 1 && teams[0].workspaceUrl == "https://" + u.host ? u.host : "";
 }
 
 SlackDeepLink parseSlackDeepLink(std::string_view url) {

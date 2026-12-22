@@ -29,6 +29,8 @@
 #include "screens/shell/shell.h"
 #include "screens/shell/shell_dialogs.h"
 #include "screens/shell/signin_dialogs.h"
+#include "screens/shell/slack_deep_link.h"
+#include "ui/controls.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -133,6 +135,8 @@ Accounts::Accounts(
 }
 
 Accounts::~Accounts() {
+    if (_signinPrompt)
+        _win.closePopup(_signinPrompt);
     plat::App &pa = _ctx.app.platform();
     // The screens let go first (their observers move to the blank Store):
     // as on every switch, nothing may point into the old Store when the slot
@@ -378,7 +382,66 @@ void Accounts::networkChanged(bool online) {
 }
 
 bool Accounts::handleUrl(std::string_view url) {
-    return _oauth && _oauth->handleCallback(url);
+    if (_oauth && _oauth->handleCallback(url))
+        return true;
+    const std::string host = slackSigninWorkspace(url);
+    if (host.empty())
+        return false;
+
+    if (_signinPrompt) {
+        if (host == _signinHost)
+            return true;
+        _win.closePopup(_signinPrompt); // it names another workspace
+    }
+    _signinHost = host;
+    resolveSignin();
+    return true;
+}
+
+void Accounts::resolveSignin() {
+    if (_signinHost.empty())
+        return;
+    bool connecting = false;
+    for (const auto &rec : _store.all()) {
+        if (rec.service != slack::kService)
+            continue;
+        const std::string key = rec.key();
+        const Running    *r   = find(key);
+        // Neither running nor about to: its credentials are dead, sign in again.
+        if (!r && std::find(_pending.begin(), _pending.end(), key) == _pending.end())
+            continue;
+        // The server's own once auth.test has answered, what sign-in stored until then.
+        const std::string url = r && !r->store.workspaceUrl.empty()
+                                    ? r->store.workspaceUrl
+                                    : slack::fromRecord(rec).workspaceUrl;
+        net::Url          workspace;
+        if (workspace.parse(url) && workspace.host == _signinHost) {
+            _signinHost.clear();
+            _win.closePopup(_signinPrompt); // signed in while it was up
+            switchTo(key);
+            return;
+        }
+        // An OAuth workspace's record has no address: only the server's.
+        connecting = connecting || (url.empty() && !(r && r->live));
+    }
+    if (connecting || _signinPrompt)
+        return; // asked again as each one connects or goes away
+    // A browser sign-in can be cancelled or belong to another workspace.
+    // Keep the active workspace until Slack completes our own OAuth flow. One
+    // already under way may have been abandoned in the browser: offer a new one.
+    auto d = ui::Dialog::confirm(
+        tr("Sign in to Slack"),
+        i18n::arg(tr("Choose %1 when Slack asks which workspace to authorize."), _signinHost),
+        tr("Continue to Slack"),
+        ui::Button::Kind::Primary,
+        ui::themed(ui::C::FormText)
+    );
+    d->onAccepted = [this] { loginWithAppKeys(); };
+    d->onClosed   = [this] {
+        _signinPrompt = nullptr;
+        _signinHost.clear();
+    };
+    _signinPrompt = _win.showPopup(std::move(d));
 }
 
 namespace {
@@ -721,6 +784,7 @@ void Accounts::connect(uint64_t serial) {
                 if (first && _shell.current() == model::kNoConv)
                     restoreLast(*r);
             }
+            resolveSignin();
             return;
         }
         if (slack::SlackBackend::authError(error)) {
@@ -753,6 +817,7 @@ void Accounts::authLost(uint64_t serial, const std::string &error) {
     LOG_WARN("accounts", "%s: signed out (%s)", r->key.c_str(), error.c_str());
     _shell.notifySessionExpired(r->store.workspaceName);
     drop(r, true);
+    resolveSignin();
 }
 
 void Accounts::fetchIcon(Running &r) {
@@ -1062,6 +1127,7 @@ void Accounts::signOut(const std::string &key) {
         activate(_store.active());
     else
         refreshRail();
+    resolveSignin();
 }
 
 void Accounts::signOut() {

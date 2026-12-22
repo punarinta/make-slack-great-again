@@ -232,6 +232,7 @@ bool parseNotificationClick(std::string_view s, uint64_t *id, std::string *actio
 
 bool linkArg(std::string_view arg) {
     return str::startsWith(arg, "msga://") || shell::isSlackUrl(arg) ||
+           !shell::slackSigninWorkspace(arg).empty() ||
            shell::parseSlackDeepLink(arg).kind != shell::SlackDeepLink::Kind::None;
 }
 
@@ -633,7 +634,7 @@ int main(int argc, char **argv) {
 
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
-        if (sh.openLink(url)) {
+        if ((accounts && accounts->handleUrl(url)) || sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
             sh.restore(token);
             return true;
