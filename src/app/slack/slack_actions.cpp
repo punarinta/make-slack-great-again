@@ -1560,13 +1560,13 @@ std::string signInPage(const net::Response &r, std::string_view head) {
 
 } // namespace
 
-// The bytes with the workspace's token (and, for session auth, its d
-// cookie), streamed to disk (model::downloadToFile).
+// The bytes, on Slack's hosts with the workspace's token (and, for session
+// auth, its d cookie), streamed to disk (model::downloadToFile).
 void SlackBackend::downloadFile(const std::string &url, std::string toPath, Done done) {
     net::Request req;
     req.url       = url;
     req.timeoutMs = kUploadTimeoutMs;
-    addAuthHeaders(req.headers, _auth);
+    addFileAuthHeaders(req.headers, _auth, url);
     model::downloadToFile(
         transfers(),
         std::move(req),
@@ -2601,7 +2601,7 @@ void SlackBackend::loadCanvasContent(const std::string &fileId, CanvasHtmlDone d
             }
             net::Request req;
             req.url = url;
-            addAuthHeaders(req.headers, _auth);
+            addFileAuthHeaders(req.headers, _auth, url);
             _write->raw(std::move(req), [done](net::Response r) {
                 if (r.error == "cancelled")
                     return;
