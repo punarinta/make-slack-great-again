@@ -784,6 +784,11 @@ File toFile(const Value &o) {
         f.thumb  = owned(o["thumb_pdf"]);
         f.width  = int32_t(o["thumb_pdf_w"].integer());
         f.height = int32_t(o["thumb_pdf_h"].integer());
+    } else if (str::startsWith(f.mime, "video/")) {
+        // A still from it; none until Slack has processed the upload.
+        f.thumb  = owned(o["thumb_video"]);
+        f.width  = int32_t(o["thumb_video_w"].integer());
+        f.height = int32_t(o["thumb_video_h"].integer());
     }
     if (f.isCanvas())
         f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped

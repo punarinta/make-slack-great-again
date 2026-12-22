@@ -443,6 +443,29 @@ TEST("slack json: a feed thread's replies by people new to the Store still know 
     CHECK(std::count(t.parentIsMe.begin(), t.parentIsMe.end(), 1) == 40);
 }
 
+TEST("slack json: a video's still and length; none while Slack processes it, or for sound") {
+    model::Store   store;
+    json::Document doc;
+    REQUIRE(doc.parse(R"({"ts": "1.0", "user": "U1", "text": "", "files": [
+      {"id": "F1", "name": "clip.mp4", "mimetype": "video/mp4", "subtype": "slack_video",
+       "url_private": "https://f/clip.mp4", "duration_ms": 83400, "original_w": 1920,
+       "original_h": 1080, "thumb_video": "https://f/t.jpeg", "thumb_video_w": 640,
+       "thumb_video_h": 360},
+      {"id": "F2", "name": "new.mp4", "mimetype": "video/mp4",
+       "url_private": "https://f/new.mp4"},
+      {"id": "F3", "name": "voice", "mimetype": "video/webm", "subtype": "slack_audio",
+       "url_private": "https://f/voice.webm", "thumb_video": "https://f/v.jpeg",
+       "thumb_video_w": 640, "thumb_video_h": 360}]})"));
+    const model::Message m = slack::mapjson::toMessage(doc.root(), store);
+    REQUIRE(m.files().size() == 3);
+    const model::File &clip = m.files()[0];
+    CHECK_STR(clip.thumb, "https://f/t.jpeg");
+    CHECK(clip.width == 640 && clip.height == 360 && clip.durationMs == 83400);
+    CHECK(clip.hasPoster() && !clip.hasPreview()); // never in the picture viewer
+    CHECK(m.files()[1].thumb.empty() && !m.files()[1].hasPoster());
+    CHECK(m.files()[2].isAudio() && !m.files()[2].hasPoster());
+}
+
 TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas titles") {
     model::Store   store;
     json::Document doc;

@@ -4387,6 +4387,86 @@ TEST("blocks: headers, dividers, images and tables; ten rows and the pill; cards
     CHECK(findLeaf(row2, "quoted words") == nullptr);
 }
 
+TEST("image: a video shows its still under a play badge, and opens as a file") {
+    Env           e(false);
+    const int64_t t0 = sameDayStart(3600);
+    model::File   v;
+    v.id             = "FVID";
+    v.name           = "demo.mp4";
+    v.mime           = "video/mp4";
+    v.path           = "https://files.slack.com/files-pri/T1-FVID/demo.mp4";
+    v.thumb          = asset("images/atlas-dashboard.png");
+    v.width          = 1200;
+    v.height         = 760;
+    v.durationMs     = 83400;
+    model::File bare = v; // no still yet
+    bare.name        = "new.mp4";
+    bare.thumb.clear();
+    bare.width = bare.height = 0;
+    model::File pic;
+    pic.name         = "pic.png";
+    pic.mime         = "image/png";
+    pic.path         = asset("images/blog-hero.png");
+    pic.width        = 1200;
+    pic.height       = 630;
+    model::Message m = msg(1, t0, "one"), g = msg(1, t0 + 60, "both");
+    m.extras().files = {v, bare};
+    g.extras().files = {pic, v};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    ms.push_back(std::move(g));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts                                           ts = t0 * 1000000;
+    prim::Fn<ui::View *(ui::View *, std::string_view)> find =
+        [&](ui::View *at, std::string_view name) -> ui::View * {
+        if (at->role() == ui::Role::Button && at->accessibleName() == name)
+            return at;
+        for (size_t i = 0; i < at->childCount(); ++i)
+            if (ui::View *f = find(at->child(i), name))
+                return f;
+        return nullptr;
+    };
+    ui::View *row = e.row(ts), *both = e.row(ts + 60 * 1000000);
+    REQUIRE(row != nullptr);
+    REQUIRE(both != nullptr);
+    ui::View *still = find(row, "demo.mp4"), *card = find(row, "new.mp4");
+    REQUIRE(still != nullptr);
+    REQUIRE(card != nullptr);
+    CHECK(card->height() == 60 && card->childCount() == 0); // the file card
+    REQUIRE(still->childCount() == 1);
+    CHECK_STR(static_cast<CachedImage *>(still->child(0))->path(), v.thumb);
+    CHECK(still->width() == 400 && still->height() == 253);
+    ui::View *tile = find(both, "demo.mp4"); // beside a picture: a gallery tile
+    REQUIRE(tile != nullptr);
+    CHECK(tile->height() == 180);
+    CHECK(e.backend.asked.empty()); // nothing but stills until a click
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    dump(e, "video");
+    auto *h = app().platform().testHooks();
+    e.list->list().scrollToItem(0, ui::VirtualList::ItemAlign::Start, false);
+    pump(4);
+    still = find(e.row(ts), "demo.mp4");
+    REQUIRE(still != nullptr);
+    const ui::RectF r = still->windowRect();
+    h->injectPointerMove(e.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+    pump(2);
+    ui::View *save = findByTooltip(e.list, "Download"); // the file bar
+    CHECK(save != nullptr && save->parent()->visible());
+    CHECK_STR(menuLabels(e.list->fileMenuItems(ts, v.path)), "Copy link to file");
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump(4);
+    CHECK(e.win->topPopup() == nullptr);  // not the picture viewer
+    REQUIRE(e.backend.asked.size() == 1); // the video itself (which the fake has not)
+    CHECK_STR(e.backend.asked[0].url, v.path);
+    e.win->setFocus(still); // Enter opens it too
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK(e.backend.asked.size() == 2);
+}
+
 TEST("blocks: a click on the × beside a link preview hides it") {
     Env                         e(false);
     auto                       *h  = app().platform().testHooks();

@@ -163,7 +163,7 @@ private:
 
 // A picture shown inline (a canvas is a card).
 bool isInlinePreview(const model::File &f) {
-    return f.hasPreview() && !(f.isCanvas() && !f.id.empty());
+    return (f.hasPreview() || f.hasPoster()) && !(f.isCanvas() && !f.id.empty());
 }
 
 // The multi-image gallery (2+ previews): equal
@@ -209,7 +209,7 @@ private:
 // the type's colour with the extension (or a code glyph); the name in bold
 // (middle-elided), 2 px, then "type · size" at 0.82×. As wide as the text
 // needs, 220…640. No buttons: hovering shows the file bar.
-class FileChip final : public ui::Clickable {
+class FileChip : public ui::Clickable {
 public:
     FileChip(MessageList *list, Ts ts, const model::File &f)
         : _list(list), _ts(ts), _path(f.path), _name(f.name) {
@@ -278,7 +278,7 @@ public:
             s->paint(p, snapPx({60, top + n->height() + 2}));
     }
 
-private:
+protected:
     static text::Style nameStyle() {
         return ui::pxFont(15, text::Weight::Bold, ui::color(C::FormText));
     }
@@ -320,6 +320,45 @@ private:
     float                         _cutW = 0, _scale = 0;
     gfx::Color                    _color = 0;
     bool                          _code  = false;
+};
+
+// A video's still under a play badge and its length, white on dark so they
+// show on any picture. Otherwise the file chip: a click opens the video.
+class VideoThumb final : public FileChip {
+public:
+    VideoThumb(MessageList &list, Ts ts, const model::File &f)
+        : FileChip(ts ? &list : nullptr, ts, f), _w(float(f.width)), _h(float(f.height)) {
+        const float s = std::min({1.f, kImgMaxW / _w, kImgMaxH / _h});
+        _w *= s, _h *= s;
+        _label = f.durationMs > 0 ? formatDuration(f.durationMs, true) : std::string();
+        style().noShrink();
+        add<CachedImage>(list.ctx().images, f.thumb, ImageCache::Shape::Rounded, 8)
+            ->setHitTransparent(true);
+        onClick = [&list, f] { list.openFile(f); };
+    }
+    ui::SizeF measureContent(float aw, float) override {
+        const float s = aw > 0 && aw < _w ? aw / _w : 1.f;
+        return {std::floor(_w * s), std::floor(_h * s)};
+    }
+    void layout() override { child(0)->setFrame(bounds()); }
+    void paint(gfx::Painter &) override {}
+    void paintOver(gfx::Painter &p) override {
+        const ui::RectF b = bounds();
+        const float     d = std::min({48.f, b.w, b.h}), g = std::floor(d / 2);
+        p.fillCircle({b.w / 2, b.h / 2}, d / 2, 0xb3000000U);
+        const ui::PointF at = snapPx({(b.w - g) / 2 + 1, (b.h - g) / 2});
+        gfx::drawIcon(p, gfx::Icon::Play, {at.x, at.y, g, g}, 0xffffffffU);
+        if (!_label.empty() && b.w > 100) { // clear of the badge
+            build();
+            const float w = std::ceil(_l->width()) + 10, h = std::ceil(_l->height()) + 4;
+            p.fillRoundRect({b.w - w - 6, b.h - h - 6, w, h}, 4, 0xb3000000U);
+            _l->paint(p, snapPx({b.w - w - 1, b.h - h - 4}));
+        }
+        ui::paintFocusRing(*this, p, b, 8);
+    }
+
+private:
+    float _w, _h; // the size shown
 };
 
 // A message author's avatar: hovering it shows the profile card.
@@ -1689,6 +1728,10 @@ void MessageRow::buildGallery(ui::View *col, const std::vector<const model::File
     auto *g = col->add<Gallery>();
     g->style().alignSelf(Align::Start).margins(0, 6, 0, 2);
     for (const model::File *f : files) {
+        if (f->hasPoster()) {
+            g->add<VideoThumb>(_list, ts, *f);
+            continue;
+        }
         const std::string &src = f->isImage() ? f->path : f->thumb;
         auto              *t   = g->add<Thumb>(
             _list,
@@ -1715,7 +1758,7 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
         col->add<CanvasCard>(_list, f)->style().alignSelf(Align::Start).margins(0, 6, 0, 2);
         return;
     }
-    if (f.hasPreview()) {
+    if (isInlinePreview(f)) {
         // The name in a 14-px band right above the picture, 0.82× in
         // fileNameDim, nothing else (the file bar does the rest). A PDF
         // shows its first page; the viewer opens on the file either way.
@@ -1724,6 +1767,10 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
         auto *name = ui::styledLabel(col, f.name, st, 1);
         name->style().height(14).margins(0, 6, 0, 0);
         name->setLineHeight(1.0f);
+        if (f.hasPoster()) {
+            col->add<VideoThumb>(_list, ts, f)->style().alignSelf(Align::Start).margins(0, 0, 0, 2);
+            return;
+        }
         auto             *img  = static_cast<Thumb *>(addThumb(
             col,
             f.isImage() ? f.path : f.thumb,
