@@ -1176,7 +1176,7 @@ msgstr "スレッドで返信"
 msgid "Forward message"
 msgstr "メッセージを転送"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Save for later"
 msgstr "後で見るために保存"
 

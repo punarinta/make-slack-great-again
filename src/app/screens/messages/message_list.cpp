@@ -1655,10 +1655,11 @@ void MessageList::toggleQuickReaction(const std::string &name) {
     react(ts, add, true);
 }
 
-bool MessageList::askAgent() {
-    if (!_toolbarRow || !_tbAgent || !_tbAgent->visible())
+bool MessageList::pressTool(uint16_t id) {
+    ActionButton *b = id == kSave ? _tbSave : _tbAgent;
+    if (!_toolbarRow || !_toolbar || !_toolbar->visible() || !b || !b->visible())
         return false;
-    _tbAgent->onClick();
+    b->onClick();
     return true;
 }
 
@@ -2029,12 +2030,12 @@ constexpr ui::MenuDef kItemDefs[] = {
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},
-    {MessageList::kSave, uint16_t(gfx::Icon::Bookmark), N_("Save for later"), nullptr, nullptr},
+    {MessageList::kSave, uint16_t(gfx::Icon::Bookmark), N_("Save for later"), nullptr, "A"},
     {MessageList::kUnsave,
      uint16_t(gfx::Icon::BookmarkMinus),
      N_("Remove from saved"),
      nullptr,
-     nullptr},
+     "A"},
     {MessageList::kRemind, uint16_t(gfx::Icon::AlarmClock), N_("Remind me"), nullptr, nullptr},
     {MessageList::kRemoveReminder,
      uint16_t(gfx::Icon::AlarmClock),

@@ -284,7 +284,8 @@ public:
 
     // Something the toolbar shows changed elsewhere (an agent link came).
     void refreshToolbar() { placeToolbar(); }
-    bool askAgent(); // the toolbar's robot, pressed; false when it isn't shown
+    // Presses the toolbar's bookmark (kSave) or robot (kAskAgent); false when it isn't shown.
+    bool pressTool(uint16_t id);
 
     void      layout() override;
     bool      onEvent(ui::Event &e) override;

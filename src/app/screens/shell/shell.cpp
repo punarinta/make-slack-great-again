@@ -1122,13 +1122,17 @@ Shell::Shell(
             showPage(Page::Threads);
     });
 #ifdef MSGA_HAVE_MESSAGES
-    shortcuts::install(win, Id::AskAgent, [this] {
-        if (topDialog() || settingsOverWindow())
-            return;
-        auto *thread = static_cast<screens::ThreadPanel *>(threadPanel());
-        if (!(thread && thread->list().askAgent()) && _messages)
-            static_cast<screens::MessageList *>(_messages)->askAgent();
-    });
+    using screens::MessageList;
+    for (const auto &[id, tool] :
+         {std::pair{Id::SaveMessage, MessageList::kSave},
+          std::pair{Id::AskAgent, MessageList::kAskAgent}})
+        shortcuts::install(win, id, [this, tool] {
+            if (topDialog() || settingsOverWindow())
+                return;
+            auto *thread = static_cast<screens::ThreadPanel *>(threadPanel());
+            if (!(thread && thread->list().pressTool(tool)) && _messages)
+                static_cast<MessageList *>(_messages)->pressTool(tool);
+        });
 #endif
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)

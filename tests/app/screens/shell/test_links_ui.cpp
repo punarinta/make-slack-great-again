@@ -202,6 +202,24 @@ TEST("links ui: no Claude Code workspace, no robot") {
     CHECK(Harness::find(&h.win->root(), "More actions") != nullptr);
 }
 
+TEST("links ui: Ctrl+Shift+A saves the message under the pointer, and unsaves it") {
+    Harness h;
+    h.startLinks();
+    Ts ts = 0;
+    REQUIRE(h.hoverNewest(&ts) != nullptr);
+    h.sh->composer().edit().focus(); // a text field leaves the key alone
+    plat::Event key;
+    key.type = plat::EventType::KeyDown;
+    key.key  = plat::Key::A;
+    key.mods = plat::primaryMod() | plat::ModShift;
+    for (bool saved : {true, false}) {
+        h.win->handle(key);
+        for (int i = 0; i < 6; ++i)
+            app().pump(2);
+        CHECK(h.store.findMessage(h.design, ts)->saved == saved);
+    }
+}
+
 TEST("links ui: the robot opens the session picker; a pick links the thread and asks") {
     Harness h;
     h.startLinks();

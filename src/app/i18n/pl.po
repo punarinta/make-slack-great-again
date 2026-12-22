@@ -1192,7 +1192,7 @@ msgstr "Odpowiedz w wątku"
 msgid "Forward message"
 msgstr "Przekaż wiadomość"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Save for later"
 msgstr "Zapisz na później"
 
