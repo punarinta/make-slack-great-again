@@ -1,9 +1,11 @@
 #include "app/agent_cli/catalog.h"
+#include "app/agent_cli/grants.h"
 #include "app/agent_cli/mentions.h"
 
 #include "app/model/store.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/slack/web_api.h"
+#include "base/file.h"
 #include "base/sort.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -45,6 +47,7 @@ enum Op {
     GroupsMine,
     FilesList,
     FilesInfo,
+    FilesDownload,
     OpCount
 };
 
@@ -73,6 +76,7 @@ constexpr Operation operations[OpCount] = {
      "query cursor limit include_users include_disabled include_count"},
     {"files list", "files.list", "channel cursor limit type"},
     {"files info", "files.info", "file"},
+    {"files download", "files.info", "file"},
 };
 
 int lookup(S action) {
@@ -1136,6 +1140,16 @@ int run(Ctx &c) {
     const V info = doc.root()["file"];
     if (text(info, "id") != file)
         return c.fail(16, "file_identity_mismatch");
+    if (op == FilesDownload) {
+        const auto     result = c.access.downloadFile(info);
+        json::Document returned;
+        returned.parse(result.json);
+        const V answer = returned.root();
+        if (result.code)
+            return c.end(result.code, textOr(answer, "reason", "download_failed"));
+        copyFields(out, answer, "id name mime size filetype");
+        return c.end();
+    }
     out.key("file").beginObject();
     fileFields(out, info);
     out.endObject();
@@ -1381,4 +1395,111 @@ Result executeCatalog(
     const int code = run(c);
     return {code, c.out.take()};
 }
+namespace {
+
+bool fileLocation(S url, S expectedId) {
+    constexpr S prefix = "https://files.slack.com/files-pri/";
+    if (!url.starts_with(prefix) || !plain(url, 4096) || url.find('#') != S::npos)
+        return false;
+    auto path        = url.substr(prefix.size());
+    path             = path.substr(0, path.find('?'));
+    const auto slash = path.find('/');
+    if (slash == S::npos || slash + 1 >= path.size())
+        return false;
+    const auto key  = path.substr(0, slash);
+    const auto dash = key.find('-');
+    if (dash == S::npos || !validId(key.substr(0, dash), "TE") ||
+        key.substr(dash + 1) != expectedId)
+        return false;
+    str::Splitter parts(path.substr(slash + 1), '/');
+    for (S part; parts.next(&part);) {
+        const auto decoded = net::percentDecode(part);
+        if (decoded.empty() || decoded == "." || decoded == ".." || !plain(decoded, 1024) ||
+            decoded.find_first_of("/\\") != S::npos)
+            return false;
+    }
+    return true;
+}
+
+// The byte sink of one download, and what its answer is checked against.
+class FileBody final : public net::Handler {
+public:
+    explicit FileBody(const std::string &path) : _file(path, 0600) {}
+
+    bool body(const char *chunk, size_t count) override {
+        received += int64_t(count);
+        return received <= size && _file.write(chunk, count);
+    }
+
+    // The reason the answer is not the file Slack described, or null with the file in place.
+    const char *problem(const net::Response &response) {
+        if (received > size)
+            return "file_size_mismatch";
+        if (response.status != 200 || !response.error.empty())
+            return "file_download_failed";
+        if (received != size)
+            return "file_size_mismatch";
+        // Slack answers a sign-in page when it does not accept the token.
+        if (str::asciiLower(response.header("Content-Type")).starts_with("text/html") &&
+            !str::asciiLower(mime).starts_with("text/html"))
+            return "unexpected_file_content_type";
+        return _file.commit(false) ? nullptr : "file_write_failed";
+    }
+
+    std::string id, name, mime, type;
+    int64_t     size = 0, received = 0;
+
+private:
+    file::PartWriter _file;
+};
+
+} // namespace
+
+void fetchCatalogFile(
+    json::Value                           file,
+    const CatalogFetch                   &fetch,
+    std::shared_ptr<const DownloadAccess> access,
+    prim::Fn<void(Result)>                done
+) {
+    const auto  size = file["size"];
+    const S     id   = text(file, "id"),
+                url  = file["url_private_download"].str(text(file, "url_private"));
+    const char *why  = nullptr;
+    if (!access || !access->allowed(file))
+        return reply(done, 30, "local_file_permission_required");
+    if (!size.isInt() || size.integer() < 0 || size.integer() > kMaxDownloadBytes)
+        why = "file_size_unavailable_or_too_large";
+    else if (size.integer() > access->limit)
+        why = "file_exceeds_download_limit";
+    else if (!fileLocation(url, id) || flag(file, "is_external"))
+        why = "unrecognized_private_file_location";
+    if (why)
+        return reply(done, 16, why);
+    auto sink             = std::make_shared<FileBody>(access->path);
+    sink->streamBody      = true;
+    sink->maxStreamedBody = size_t(size.integer()); // beyond the transport's buffered limit
+    sink->size            = size.integer();
+    sink->id              = id;
+    sink->name            = text(file, "name");
+    sink->mime            = text(file, "mimetype");
+    sink->type            = text(file, "filetype");
+    net::Request req;
+    req.url          = url;
+    req.timeoutMs    = downloadMs(size.integer());
+    req.maxRedirects = 0;
+    req.handler      = sink;
+    fetch(std::move(req), [sink, done = std::move(done)](net::Response response) {
+        if (const char *why = sink->problem(response))
+            return reply(done, 16, why);
+        W out;
+        out.beginObject();
+        put(out, "id", sink->id);
+        put(out, "name", sink->name);
+        put(out, "mime", sink->mime);
+        put(out, "filetype", sink->type);
+        putInt(out, "size", sink->size);
+        done({0, out.endObject().take()});
+    });
+}
+
 } // namespace agent_cli

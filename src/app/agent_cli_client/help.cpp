@@ -47,6 +47,8 @@ std::optional<Reply> help(const Args &args) {
     else if (action == "open")
         text =
             "Usage: msga-slack open PERMALINK --change-operator-view [--workspace TEAM] [--live]\n";
+    else if (action == "capabilities")
+        text = "Usage: msga-slack capabilities --workspace TEAM\n";
     else if (action == "status" || action == "workspaces")
         text = "Usage: msga-slack status [--live] [--workspace TEAM] [--timeout SECONDS]\n"
                "       msga-slack workspaces [--timeout SECONDS]\n";
@@ -54,8 +56,9 @@ std::optional<Reply> help(const Args &args) {
         text = "Usage: msga-slack COMMAND [OPTIONS]\n"
                "  msga-slack read '#channel' [--since 7d] [--limit N] [--thread TS]\n"
                "  msga-slack search 'words' [--in '#channel'] [--from-user @handle] [--since 30d]\n"
+               "  msga-slack files download --file-id FILE_ID   (prints the saved path)\n"
                "No setup is needed with one signed-in workspace.\n"
-               "Commands: status, workspaces, find, read, search, open,\n"
+               "Commands: status, workspaces, capabilities, find, read, search, open,\n"
                "          directory, channels, users, unreads, saved, groups, files, session\n"
                "Use msga-slack COMMAND --help for command options.\n";
     Reply reply(0, std::move(text));

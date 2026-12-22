@@ -1,3 +1,4 @@
+#include "app/agent_cli/grants.h"
 #include "app/agent_cli/request.h"
 #include "base/file.h"
 #include "base/time.h"
@@ -58,6 +59,11 @@ TEST("agent CLI request: a private request is claimed once, cancellation prevent
     json::Document parsed;
     REQUIRE(parsed.parse(answer));
     CHECK_STR(parsed.root()["result"]["status"].str(), "done");
+    // A refused download leaves no bytes behind.
+    REQUIRE(file::writeAtomic(req->attachment(), "bytes", 0600));
+    REQUIRE(file::writeAtomic(file::join(dir, "response.part"), "", 0600));
+    REQUIRE(req->finish({30, "{}"}));
+    CHECK(!file::exists(req->attachment()));
 #ifndef _WIN32
     ::close(caller);
     CHECK(!req->active());
@@ -80,4 +86,70 @@ TEST("agent CLI request: expired and insecure inputs fail closed") {
     REQUIRE(::chmod(input.c_str(), 0644) == 0);
     CHECK(!agent_cli::takeRequest(cache, id));
 #endif
+}
+
+TEST("agent CLI grants: attachments check the verified file ID and every Slack share") {
+    const auto     cfg  = base::test::makeTempDir("cli-file-grants-");
+    const auto     path = file::join(cfg, "agent-cli-permissions.json");
+    json::Document shared;
+    REQUIRE(shared.parse(
+        R"({"id":"F01","groups":["G1"],"shares":{"public":{"C1":[]},"private":{"D1":[]}}})"
+    ));
+    const auto grants  = [&] { return agent_cli::Grants(cfg, "T01"); };
+    const auto allowed = [&] { return grants().mayDownload(shared.root()); };
+    CHECK(!allowed());
+    const auto set = [&](std::string grant) {
+        return file::writeAtomic(path, R"({"v":1,"workspaces":{"T01":{)" + grant + "}}}", 0600);
+    };
+    REQUIRE(set(R"("files download":["C1"])"));
+    CHECK(allowed());
+    REQUIRE(set(R"("files download":["F01"])"));
+    CHECK(allowed());
+    REQUIRE(set(R"("files download":["C2"])"));
+    CHECK(!allowed());
+    REQUIRE(set(R"("files download":{"deny":["D1"]})"));
+    CHECK(!allowed());
+    REQUIRE(set(R"("files download":{"deny":["C2"]})"));
+    CHECK(allowed());
+    REQUIRE(set(R"("files download":true,"enabled_actions":["status"])"));
+    CHECK(!grants().enabled("files download") && grants().enabled("status"));
+    REQUIRE(file::writeAtomic(path, R"({"v":1,"workspaces":{"*":{"files download":true}}})", 0600));
+    CHECK(allowed());
+    REQUIRE(
+        file::writeAtomic(
+            path,
+            R"({"v":1,"workspaces":{"*":{"files download":true},"T01":{"files download":false}}})",
+            0600
+        )
+    );
+    CHECK(!allowed());
+    base::test::removeTree(cfg);
+}
+
+TEST("agent CLI grants: the attachment size limit comes from the grants file") {
+    const auto     cfg   = base::test::makeTempDir("cli-download-limit-");
+    const auto     path  = file::join(cfg, "agent-cli-permissions.json");
+    constexpr auto mib   = agent_cli::kMiB;
+    const auto     limit = [&] { return agent_cli::Grants(cfg, "T01").downloadLimit(); };
+    const auto     set   = [&](std::string workspaces) {
+        return file::writeAtomic(path, R"({"v":1,"workspaces":{)" + workspaces + "}}", 0600);
+    };
+    CHECK(limit() == 5 * mib);
+    REQUIRE(set(R"("*":{"download_limit_mib":20})"));
+    CHECK(limit() == 20 * mib);
+    REQUIRE(set(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":1024})"));
+    CHECK(limit() == 1024 * mib);
+    for (const char *bad : {"0", "1025", "-1", "1.5", "\"64\"", "true"}) {
+        REQUIRE(set(
+            std::string(R"("*":{"download_limit_mib":20},"T01":{"download_limit_mib":)") + bad + "}"
+        ));
+        CHECK(limit() == 5 * mib);
+    }
+#ifndef _WIN32
+    // A grants file others can write is not trusted, so the default applies.
+    REQUIRE(set(R"("T01":{"download_limit_mib":64})"));
+    ::chmod(path.c_str(), 0666);
+    CHECK(limit() == 5 * mib);
+#endif
+    base::test::removeTree(cfg);
 }

@@ -56,7 +56,11 @@ struct Desktop {
             R"([{"ok":true,"team_id":"T01","user_id":"U01","url":"https://example.slack.com/"}])"
         );
     }
-    void start(std::string_view args, prim::Fn<bool()> active = {}) {
+    void start(
+        std::string_view                                 args,
+        prim::Fn<bool()>                                 active = {},
+        std::shared_ptr<const agent_cli::DownloadAccess> files  = {}
+    ) {
         json::Document request;
         REQUIRE(request.parse(std::string(R"({"workspace":"T01",)") + std::string(args) + "}"));
         agent_cli::runLive(
@@ -67,7 +71,8 @@ struct Desktop {
                 result = std::move(r);
                 done   = true;
             },
-            std::move(active)
+            std::move(active),
+            std::move(files)
         );
     }
     bool finish() {
@@ -293,3 +298,23 @@ TEST("agent_cli_live: the command line reads history and lists channels") {
 }
 #endif
 #endif
+
+TEST("agent_cli_live: a file download checks real files.info before any byte request") {
+    REQUIRE(!fakeslack::server().empty());
+    Desktop desktop;
+    script(
+        "files.info",
+        R"([{"ok":true,"file":{"id":"F1","size":6,"channels":["COTHER"],"url_private_download":"https://files.slack.com/files-pri/T01-F1/download/hello.txt"}}])"
+    );
+    bool checked   = false;
+    auto files     = std::make_shared<agent_cli::DownloadAccess>();
+    files->allowed = [&](json::Value file) {
+        checked = true;
+        CHECK(file["id"].str() == "F1" && file["channels"][0].str() == "COTHER");
+        return false;
+    };
+    desktop.start(R"("action":"files download","file":"F1")", {}, std::move(files));
+    REQUIRE(desktop.finish());
+    CHECK(checked && calls("files.info") == 1);
+    CHECK(desktop.result.code == 30);
+}

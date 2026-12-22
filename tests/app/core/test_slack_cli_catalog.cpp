@@ -2,6 +2,8 @@
 #include "app/slack/slack_json.h"
 #include "app/agent_cli/catalog.h"
 #include "app/model/store.h"
+#include "app/agent_cli/grants.h"
+#include "base/file.h"
 #include "net/net.h"
 #include "support/fake_slack_server.h"
 #include "support/test.h"
@@ -125,6 +127,89 @@ TEST("catalog: unread snapshots respect mentions, muted channels, pagination and
     CHECK(!mentions.root()["channels"][0].has("messages"));
 }
 
+namespace {
+struct Fetched {
+    Result       result{-1, {}};
+    int          requests = 0;
+    net::Request request;
+    std::string  bytes;
+};
+// One download of `file`, answered with `status` and `received` bytes.
+Fetched fetchFile(
+    const std::string &file,
+    size_t             received,
+    int                status  = 200,
+    bool               granted = true,
+    int64_t            limit   = 1 << 20
+) {
+    const auto     dir = base::test::makeTempDir("cli-download-");
+    json::Document meta;
+    CHECK(meta.parse(file));
+    auto access     = std::make_shared<agent_cli::DownloadAccess>();
+    access->path    = file::join(dir, "attachment.bin");
+    access->limit   = limit;
+    access->allowed = [granted](json::Value) { return granted; };
+    Fetched out;
+    agent_cli::fetchCatalogFile(
+        meta.root(),
+        [&](net::Request req, auto reply) {
+            ++out.requests;
+            const std::string bytes(received, 'a');
+            net::Response     response;
+            response.status = status;
+            if (status == 200 && !req.handler->body(bytes.data(), bytes.size()))
+                response.error = "sink";
+            out.request = std::move(req);
+            reply(std::move(response));
+        },
+        access,
+        [&](Result r) { out.result = std::move(r); }
+    );
+    out.request.handler = nullptr;
+    CHECK(file::exists(access->path) == (out.result.code == 0));
+    file::readAll(access->path, &out.bytes);
+    base::test::removeTree(dir);
+    return out;
+}
+std::string fileJson(std::string_view url, int64_t size) {
+    return R"({"id":"F1","name":"sample.txt","mimetype":"text/plain","url_private_download":")" +
+           std::string(url) + R"(","size":)" + std::to_string(size) + "}";
+}
+} // namespace
+
+TEST("catalog: file downloads validate metadata and bound the real streamed bytes") {
+    const S    good = "https://files.slack.com/files-pri/T1-F1/download/sample.txt";
+    const auto ok   = fetchFile(fileJson(good, 3), 3);
+    CHECK(ok.result.code == 0 && ok.bytes == "aaa" && ok.requests == 1);
+    CHECK(ok.request.url == good && ok.request.method == "GET" && ok.request.maxRedirects == 0);
+    CHECK(ok.request.timeoutMs == agent_cli::downloadMs(3));
+    CHECK(fetchFile(fileJson(good, 0), 0).result.code == 0);
+    for (S bad :
+         {"https://files.slack.com.evil.invalid/files-pri/T1-F1/f",
+          "https://files.slack.com@evil.invalid/files-pri/T1-F1/f",
+          "http://files.slack.com/files-pri/T1-F1/f",
+          "https://files.slack.com/files-pri/T1-F10/f",
+          "https://files.slack.com/files-pri/T1-F1/%2e%2e/file",
+          "https://files.slack.com/files-pri/T1-F1/a%2Fb"}) {
+        const auto refused = fetchFile(fileJson(bad, 3), 3);
+        CHECK(refused.result.code == 16 && refused.requests == 0);
+    }
+    // Refused before any request: no grant, over the user's limit, over Slack's own.
+    const auto refused = [&](Fetched f, int code, S why) {
+        CHECK(f.requests == 0 && f.result.code == code && f.result.json.find(why) != S::npos);
+    };
+    refused(fetchFile(fileJson(good, 3), 3, 200, false), 30, "local_file_permission_required");
+    refused(fetchFile(fileJson(good, 2 << 20), 1), 16, "file_exceeds_download_limit");
+    refused(
+        fetchFile(fileJson(good, agent_cli::kMaxDownloadBytes + 1), 1, 200, true, INT64_MAX),
+        16,
+        "file_size_unavailable_or_too_large"
+    );
+    CHECK(fetchFile(fileJson(good, 2), 3).result.code == 16);
+    CHECK(fetchFile(fileJson(good, 3), 2).result.code == 16);
+    CHECK(fetchFile(fileJson(good, 3), 0, 302).result.code == 16);
+}
+
 #ifndef _WIN32
 TEST("catalog: live search uses the local Slack HTTP fixture") {
     REQUIRE(!fakeslack::server().empty());
@@ -171,6 +256,12 @@ TEST("catalog: reads keep stable file IDs and group membership pages") {
     auto metadata = resultJson(f.run("files info", R"("file":"F1")"));
     CHECK(metadata.root()["file"]["id"].str() == "F1");
     CHECK(!metadata.root()["file"].has("url_private_download"));
+    f.access.downloadFile = [](json::Value file) {
+        CHECK(file["id"].str() == "F1");
+        return Result{0, R"({"id":"F1","name":"sample","mime":"text/plain","size":0})"};
+    };
+    f.expected.push_back(f.expected[0]); // the download asks for the description again
+    CHECK(resultJson(f.run("files download", R"("file":"F1")")).root()["name"].str() == "sample");
     const std::string groups =
         R"({"usergroups":[{"id":"S1","users":["U1"]},{"id":"S2","users":["U2"]}]})";
     Fixture paging{

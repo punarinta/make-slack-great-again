@@ -2,6 +2,7 @@
 #pragma once
 
 #include "base/json.h"
+#include "prim/fn.h"
 
 #include <chrono>
 #include <optional>
@@ -43,8 +44,14 @@ void        appendCsvField(std::string &out, std::string_view text, bool forceQu
 
 // Has the running desktop do one request. Codes 0 and up are the desktop's own answer;
 // 31 says that a change may have reached Slack.
-Reply askDesktop(std::string_view request, Deadline deadline, bool change = false);
-Reply runDesktop(const Command &command, Deadline deadline);
+// `takeFile` makes the reply of a download from its details and the file, while it is there.
+using TakeFile = prim::Fn<Reply(json::Value details, const std::string &path)>;
+Reply askDesktop(
+    std::string_view request, Deadline deadline, bool change = false, const TakeFile &takeFile = {}
+);
+// A new directory only this user can enter, in <cache>/`under`. Older ones there are removed.
+std::string newPrivateDirectory(std::string_view under, int64_t maxAge);
+Reply       runDesktop(const Command &command, Deadline deadline);
 
 // An error that lists what the caller could have meant.
 Reply candidates(int code, std::string_view reason, const auto &rows) {

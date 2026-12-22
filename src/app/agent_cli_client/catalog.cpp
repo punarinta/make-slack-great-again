@@ -1,5 +1,8 @@
 #include "app/agent_cli_client/catalog.h"
+#include "app/agent_cli/grants.h"
 #include "app/agent_cli_client/cache.h"
+#include "app/agent_cli_client/download.h"
+#include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/input.h"
 
 #include "base/str.h"
@@ -34,6 +37,7 @@ constexpr Schema options[] = {
     {"groups mine", "cursor limit query include_users include_disabled include_count"},
     {"files list", "cursor limit channel type"},
     {"files info", "file", false, false},
+    {"files download", "file", false, false},
     {"search",
      "query cursor limit filter_in_channel filter_in_im_or_mpim filter_users_with "
      "filter_users_from filter_date_before filter_date_after filter_date_on "
@@ -102,7 +106,7 @@ bool positive(View input, int64_t &value) {
 }
 
 struct Parsed {
-    std::string    action, workspace;
+    std::string    action, workspace, out;
     int            timeout = 120;
     json::Document fields;
     bool           allPages = false, csv = false;
@@ -122,7 +126,7 @@ std::optional<Parsed> parse(const Args &args) {
     const auto *definition = schema(action);
     if (!definition)
         return {};
-    bool         live = false, positional = false, done = false;
+    bool         live = false, positional = false, done = false, timed = false;
     bool         haveLimit = false, haveCursor = false, haveCount = false, haveMessages = false;
     Parsed       result{.action = action};
     json::Writer fields;
@@ -174,6 +178,9 @@ std::optional<Parsed> parse(const Args &args) {
             if (!positive(value, count))
                 return {};
             result.timeout = int(std::min<int64_t>(count, 3600));
+            timed          = true;
+        } else if (action == "files download" && (key == "output" || key == "out")) {
+            result.out = value;
         } else if (key == "format" && action.starts_with("directory ")) {
             if (value != "json" && value != "csv")
                 return {};
@@ -220,6 +227,9 @@ std::optional<Parsed> parse(const Args &args) {
         fields.key("include_messages").value(false);
     if ((action == "groups list" || action == "groups mine") && !haveCount)
         fields.key("include_count").value(true);
+    // A 1 GiB file at 1 MiB/s, with room to spare.
+    if (action == "files download" && !timed)
+        result.timeout = 1200;
     result.fields.parse(fields.endObject().take());
     return result;
 }
@@ -320,7 +330,9 @@ Reply runCatalog(const Command &command, Deadline until) {
     std::string team;
     if (auto failure = selectLiveWorkspace(parsed->workspace, until, team))
         return std::move(*failure);
-    const auto     fields = parsed->fields.root();
+    const auto fields = parsed->fields.root();
+    if (parsed->action == "files download")
+        return download(team, fields["file"].str(), parsed->out, until);
     json::Document doc;
     const auto     fetch = [&](View cursor) -> std::optional<Reply> {
         json::Writer w;
@@ -395,6 +407,42 @@ Reply runCatalog(const Command &command, Deadline until) {
     return converted;
 }
 
+std::optional<Reply> capabilities(const Args &args) {
+    if (args.empty() || args[0] != "capabilities")
+        return {};
+    View       team;
+    size_t     i    = 1;
+    const auto word = args.size() > 1 ? View(args[1]) : View();
+    if (word.substr(0, word.find('=')) != "--workspace" ||
+        !optionValue(args, i, word.find('='), team) || i + 1 != args.size())
+        return error(2, "invalid-arguments");
+    if (!validId(team, "TE"))
+        return error(2, "exact-team-id-required");
+    const agent_cli::Grants grants(configDirectory(), team);
+    if (!grants.usable())
+        return error(30, "invalid-cli-permission-file");
+    std::set<View> actions{"status", "read"};
+    for (const auto &definition : options)
+        actions.insert(definition.action);
+    json::Writer w;
+    w.beginObject().key("workspace").value(team).key("actions").beginArray();
+    for (const auto action : actions) {
+        if (!grants.enabled(action))
+            continue;
+        w.beginObject().key("action").value(action);
+        if (action == "files download") {
+            w.key("grant");
+            if (const auto grant = grants.downloads(); grant.exists())
+                w.value(grant);
+            else
+                w.value(false);
+            w.key("download_limit_mib").value(grants.downloadLimit() / agent_cli::kMiB);
+        }
+        w.endObject();
+    }
+    return Reply(0, w.endArray().endObject().take());
+}
+
 std::string catalogHelp(View action) {
     const auto *definition = schema(action);
     if (!definition)
@@ -416,6 +464,8 @@ std::string catalogHelp(View action) {
     }
     if (action.starts_with("directory "))
         usage += "  --format json|csv\n";
+    if (action == "files download")
+        usage += "  --out PATH (or - for base64 JSON)\n";
     if (action == "search")
         usage += "  --live (ask Slack even when the cache has matches)\n"
                  "  --allow-stale (cache only)\n"

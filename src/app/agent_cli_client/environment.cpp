@@ -33,6 +33,17 @@ std::string cacheDirectory() {
 #endif
 }
 
+std::string configDirectory() {
+#if defined(__APPLE__)
+    return file::join(base::homeDir(), "Library/Application Support/msga/MSGA");
+#elif defined(_WIN32)
+    return file::join(base::env("APPDATA"), "msga/MSGA");
+#else
+    const auto xdg = base::env("XDG_CONFIG_HOME");
+    return file::join(xdg.empty() ? file::join(base::homeDir(), ".config") : xdg, "msga");
+#endif
+}
+
 std::string desktopExecutable() {
     // This program is the desktop. MSGA_EXECUTABLE names another one.
     auto exe = base::env("MSGA_EXECUTABLE");

@@ -586,6 +586,46 @@ class Skill(unittest.TestCase):
         path.chmod(0o755)
         self.cli("status", "--live", code=12)
 
+    def test_capabilities_respect_workspace_override_and_default_read_grant(self):
+        root = (self.root / "Library/Application Support/msga/MSGA"
+                if sys.platform == "darwin" else self.root / "config/msga")
+        root.mkdir(parents=True)
+        rules = root / "agent-cli-permissions.json"
+        rules.write_text(
+            json.dumps(
+                {
+                    "v": 1,
+                    "workspaces": {
+                        "*": {
+                            "files download": True,
+                            "download_limit_mib": 32,
+                        },
+                        "TSECOND": {
+                            "files download": False,
+                            "enabled_actions": ["read", "files download"],
+                            "download_limit_mib": 1025,
+                        },
+                    },
+                }
+            )
+        )
+        rules.chmod(0o600)
+        actions = {
+            a["action"]: a
+            for a in self.cli("capabilities", "--workspace", TEAM)["actions"]
+        }
+        self.assertTrue(actions["files download"]["grant"])
+        self.assertEqual(actions["files download"]["download_limit_mib"], 32)
+        self.assertNotIn("grant", actions["read"])
+        limited = {
+            a["action"]: a
+            for a in self.cli("capabilities", "--workspace", "TSECOND")["actions"]
+        }
+        self.assertEqual(set(limited), {"read", "files download"})
+        self.assertFalse(limited["files download"]["grant"])
+        # Out of range (1 to 1024) falls back to the default, never to the wildcard.
+        self.assertEqual(limited["files download"]["download_limit_mib"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

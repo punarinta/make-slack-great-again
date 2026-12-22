@@ -1,4 +1,5 @@
 #include "app/agent_cli/live.h"
+#include "app/agent_cli/grants.h"
 #include "app/agent_cli/catalog.h"
 
 #include "app/model/jobs.h"
@@ -37,6 +38,7 @@ struct Session {
     prim::Fn<bool()>                        requestActive;
     prim::Fn<void(Result)>                  done;
     std::shared_ptr<const CatalogDirectory> directory;
+    std::shared_ptr<const DownloadAccess>   files;
     std::string                             args;
     std::string                             signIn, checkedSignIn; // auth.test: reused, fresh
     Result                                  result{};
@@ -62,8 +64,9 @@ struct Exchange {
     base::Mutex    mutex;
     base::CondVar  ready;
     bool           finished = false;
-    std::string    subject, form; // a Slack method and its form
+    std::string    subject, form; // a Slack method and its form, or a file as JSON
     json::Document document;
+    Result         result{};
     std::string    error;
 
     void finish(std::string why) {
@@ -129,12 +132,42 @@ std::string exchange(
     return std::move(state->error);
 }
 
+void startDownload(const SessionRef &session, int, const ExchangeRef &state) {
+    state->document.parse(std::move(state->subject));
+    fetchCatalogFile(
+        state->document.root(),
+        [session](net::Request req, prim::Fn<void(net::Response)> answer) {
+            slack::addAuthHeaders(req.headers, session->backend->auth());
+            session->backend->client().send(std::move(req), std::move(answer));
+        },
+        session->files,
+        [session, state](Result result) {
+            if (!session->current())
+                result = session->closed();
+            else if (!session->files->allowed(state->document.root()))
+                result = error(30, "local_file_permission_required"); // taken back meanwhile
+            state->result = std::move(result);
+            state->finish({});
+        }
+    );
+}
+
+Result download(const SessionRef &session, json::Value file) {
+    const auto state = std::make_shared<Exchange>();
+    state->subject   = json::write(file);
+    const Wait wait  = onAccount(session, downloadMs(kMaxDownloadBytes), state, startDownload);
+    if (wait == Finished && state->error.empty())
+        return std::move(state->result);
+    return error(wait == TimedOut ? 15 : 16, "file_read_unavailable");
+}
+
 void work(const SessionRef &session) {
     json::Document argsDoc;
     argsDoc.parse(std::move(session->args));
     CatalogAccess catalog;
-    catalog.directory = session->directory;
-    session->result   = execute(
+    catalog.directory    = session->directory;
+    catalog.downloadFile = [&](json::Value file) { return download(session, file); };
+    session->result      = execute(
         argsDoc.root(),
         session->team,
         [&](std::string_view method, std::string form, json::Document &doc, int timeoutMs) {
@@ -168,11 +201,12 @@ void deliver(Session &session) {
 } // namespace
 
 void runLive(
-    slack::SlackBackend   &backend,
-    std::string_view       exactTeam,
-    json::Value            request,
-    prim::Fn<void(Result)> done,
-    prim::Fn<bool()>       requestActive
+    slack::SlackBackend                  &backend,
+    std::string_view                      exactTeam,
+    json::Value                           request,
+    prim::Fn<void(Result)>                done,
+    prim::Fn<bool()>                      requestActive,
+    std::shared_ptr<const DownloadAccess> files
 ) {
     using detail::flag;
     using detail::text;
@@ -201,8 +235,9 @@ void runLive(
     session->messages =
         action == "read" || action == "search" ||
         ((action == "unreads" || action == "saved list") && flag(request, "include_messages"));
-    session->args = json::write(request);
-    session->done = std::move(done);
+    session->files = std::move(files);
+    session->args  = json::write(request);
+    session->done  = std::move(done);
     model::runInBackground(
         backend.app(), [session] { work(session); }, [session] { deliver(*session); }
     );

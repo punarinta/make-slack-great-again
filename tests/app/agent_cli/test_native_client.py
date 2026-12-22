@@ -15,6 +15,8 @@ from test_skill import ROOM, announced, finish, record_args, write_cache
 
 BINARY = str(Path(sys.argv.pop(1)).absolute())  # msga-slack is a link to msga
 TEAM = "TFIXTURE"
+FILE = "FSAMPLE"
+DATA = bytes(range(256)) * 4097
 LIST = [{"id": TEAM, "name": "Example", "host": "example.slack.com", "active": True}]
 
 
@@ -35,6 +37,7 @@ class ClientTest(unittest.TestCase):
             MSGA_CACHE_DIR=str(self.cache),
             PATH=str(self.path) + os.pathsep + os.environ["PATH"],
         )
+        self.dest = root / "download"
         self.jobs = []
         self.live_job = None
         self.requests = []
@@ -97,7 +100,41 @@ class ClientTest(unittest.TestCase):
             self.answer(folder, packet)
 
     def answer(self, folder, packet):
-        finish(folder, {"code": 0, "result": self.live_job(packet)})
+        if self.live_job is not None:
+            finish(folder, {"code": 0, "result": self.live_job(packet)})
+            return
+        assert packet == {
+            "workspace": TEAM,
+            "action": "files download",
+            "file": FILE,
+        }
+        spool = folder / "attachment.bin"
+        if self.mode == "symlink":
+            spool.symlink_to(Path(self.temp.name) / "unrelated")
+        else:
+            spool.write_bytes(DATA)
+            spool.chmod(0o644 if self.mode == "public" else 0o600)
+        result = {
+            "workspace": TEAM,
+            "status": "done",
+            "id": FILE,
+            "name": "fixture.bin",
+            "size": len(DATA),
+        }
+        code = 0
+        if self.mode == "short":
+            result["size"] += 1
+        if self.mode == "wrong-id":
+            result["id"] = "FOTHER"
+        if self.mode == "wrong-team":
+            result["workspace"] = "TOTHER"
+        if self.mode == "denied":
+            code, result = 33, {
+                "workspace": TEAM,
+                "status": "not_done",
+                "reason": "permission_denied",
+            }
+        finish(folder, {"code": code, "result": result})
 
     def call(self, *args, stdin=None):
         if "--help" not in args:
@@ -114,6 +151,18 @@ class ClientTest(unittest.TestCase):
     def assert_ok(self, proc):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return json.loads(proc.stdout)
+
+    def file_args(self, output=None):
+        return [
+            "files",
+            "download",
+            "--workspace",
+            TEAM,
+            "--file-id",
+            FILE,
+            "--out",
+            str(output or self.dest),
+        ]
 
     def test_live_catalog_and_history_use_native_claims_without_python(self):
         self.env["PATH"] = str(self.path)
@@ -371,6 +420,64 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(proc.stdout, "")
         self.assertTrue(json.loads(proc.stderr)["untrusted_slack_content"])
 
+    def test_binary_download_is_private_complete_and_never_replaces(self):
+        data = self.assert_ok(self.call(*self.file_args()))
+        self.assertEqual(
+            (data["id"], data["bytes"], data["path"]), (FILE, len(DATA), str(self.dest))
+        )
+        self.assertTrue(data["untrusted_slack_content"])
+        self.assertNotIn("data_base64", data)
+        self.assertEqual(self.dest.read_bytes(), DATA)
+        self.assertEqual(self.dest.stat().st_mode & 0o077, 0)
+        self.assertEqual(list((self.cache / "agent-cli").iterdir()), [])
+        self.dest.write_bytes(b"keep")
+        proc = self.call(*self.file_args())
+        self.assertEqual(
+            (proc.returncode, json.loads(proc.stderr)["error"]),
+            (2, "output-already-exists"),
+        )
+        self.assertEqual(self.dest.read_bytes(), b"keep")
+
+    def test_download_to_standard_output_is_base64(self):
+        import base64
+
+        data = self.assert_ok(self.call(*self.file_args("-")))
+        self.assertEqual(base64.b64decode(data["data_base64"]), DATA)
+        self.assertNotIn("path", data)
+
+    def test_download_without_out_saves_to_a_private_place_of_its_own(self):
+        import time
+
+        args = self.file_args()[:-2]
+        first = self.assert_ok(self.call(*args))
+        again = self.assert_ok(self.call(*args))
+        root = self.cache / "agent-cli" / "downloads"
+        for data in (first, again):
+            path = Path(data["path"])
+            self.assertEqual((path.parent.parent, path.name), (root, FILE + ".bin"))
+            self.assertRegex(path.parent.name, "^[0-9a-f]{32}$")
+            self.assertEqual(path.read_bytes(), DATA)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertEqual(path.parent.stat().st_mode & 0o077, 0)
+        self.assertNotEqual(first["path"], again["path"])
+        # A later download removes what is a day old, and nothing it did not make.
+        stale = time.time() - 90000
+        os.utime(Path(first["path"]).parent, (stale, stale))
+        (root / "kept").mkdir()
+        os.utime(root / "kept", (stale, stale))
+        self.assert_ok(self.call(*args))
+        self.assertFalse(Path(first["path"]).parent.exists())
+        self.assertTrue(Path(again["path"]).exists())
+        self.assertTrue((root / "kept").is_dir())
+
+    def test_rejects_invalid_spool(self):
+        for mode in ("short", "wrong-id", "wrong-team", "symlink", "public", "denied"):
+            with self.subTest(mode=mode):
+                self.mode = mode
+                proc = self.call(*self.file_args())
+                self.assertEqual(proc.returncode, 33 if mode == "denied" else 16, proc)
+                self.assertFalse(self.dest.exists())
+
     def test_session_recovers_from_invalid_commands_without_python(self):
         self.env["PATH"] = str(self.path)
         lines = [
@@ -406,6 +513,11 @@ class ClientTest(unittest.TestCase):
         self.busy = 4
         row = self.assert_ok(self.call("status", "--live", "--workspace", TEAM))
         self.assertEqual(row["workspaces"], [TEAM])
+
+    def test_native_capabilities_without_desktop(self):
+        row = self.assert_ok(self.call("capabilities", "--workspace", TEAM))
+        self.assertEqual(row["workspace"], TEAM)
+        self.assertTrue(any(r["action"] == "read" for r in row["actions"]))
 
 
 if __name__ == "__main__":

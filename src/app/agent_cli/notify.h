@@ -8,6 +8,7 @@
 namespace agent_cli {
 
 inline constexpr std::string_view kNotifyArg  = "--agent-cli-notify=";
+inline constexpr std::string_view kAttachment = "attachment.bin"; // a downloaded file
 inline constexpr size_t           kMaxRequest = 96 * 1024;
 
 inline bool validRequestId(std::string_view id) {

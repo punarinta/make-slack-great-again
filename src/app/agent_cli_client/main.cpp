@@ -406,6 +406,8 @@ Reply route(Args args, bool start) {
         else
             return std::move(*cached);
     }
+    if (auto rules = capabilities(args))
+        return std::move(*rules);
     if (auto cached = runCached(args))
         return std::move(*cached);
     const auto command = desktopCommand(args);
@@ -465,7 +467,9 @@ Reply dispatch(const Args &words) {
     // MSGA_SLACK_WORKSPACE stands in for --workspace on commands that take one.
     if (const auto chosen = base::env("MSGA_SLACK_WORKSPACE"); !chosen.empty() && !args.empty()) {
         bool given = !oneOf(
-            args[0], "read search find status unreads files channels users saved groups directory"
+            args[0],
+            "read search find status unreads files channels users saved groups directory"
+            " capabilities"
         );
         auto end = args.begin();
         for (; end != args.end() && *end != "--"; ++end)

@@ -33,6 +33,8 @@ std::optional<Reply> liveExchange(
     std::string_view team, std::string_view request, Deadline deadline, json::Document &doc
 );
 
+// What the grants file lets the command line do in one workspace.
+std::optional<Reply>   capabilities(const Args &args);
 std::optional<Command> catalogCommand(const Args &args);
 Reply                  runCatalog(const Command &command, Deadline deadline);
 

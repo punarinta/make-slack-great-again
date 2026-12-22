@@ -1,6 +1,7 @@
 #include "screens/shell/accounts.h"
 
 #ifndef MSGA_PORT
+#include "app/agent_cli/grants.h"
 #include "app/agent_cli/live.h"
 #include "app/agent_cli/request.h"
 #endif
@@ -140,9 +141,28 @@ void Accounts::handleAgentRequest(std::string_view id) {
         return;
     }
     const auto workspace = data["workspace"].str();
+    const auto grants    = [config = identity::configDir(_ctx.app.platform()), workspace] {
+        return agent_cli::Grants(config, workspace);
+    };
+    const auto permitted = [req, grants] {
+        return grants().enabled(req->document.root()["args"]["action"].str());
+    };
+    if (!permitted())
+        return done(agent_cli::error(30, "local_write_permission_required"));
     for (const auto &r : _running) {
         if (r->slack && r->live && r->store.workspaceId == workspace && !workspace.empty()) {
-            agent_cli::runLive(*r->slack, workspace, data, done, [req] { return req->active(); });
+            auto files     = std::make_shared<agent_cli::DownloadAccess>();
+            files->path    = req->attachment();
+            files->limit   = grants().downloadLimit();
+            files->allowed = [grants](json::Value file) { return grants().mayDownload(file); };
+            agent_cli::runLive(
+                *r->slack,
+                workspace,
+                data,
+                done,
+                [req, permitted] { return req->active() && permitted(); },
+                std::move(files)
+            );
             return;
         }
     }

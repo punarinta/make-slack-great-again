@@ -59,7 +59,7 @@ endif()
 # Both "app/model/…" and "model/…" resolve (screens use the short form).
 target_include_directories(msga_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_SOURCE_DIR})
 if(NOT MSGA_PORT)
-    target_sources(msga_app_core PRIVATE agent_cli/notify.cpp)
+    target_sources(msga_app_core PRIVATE agent_cli/notify.cpp agent_cli/grants.cpp)
 endif()
 target_link_libraries(msga_app_core PUBLIC msga_base plat msga_flags PRIVATE msga_net msga_stb)
 

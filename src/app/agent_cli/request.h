@@ -1,9 +1,11 @@
 // A short-lived same-user command, announced to the desktop with an opaque ID.
-// Its private directory holds bounded JSON.
+// Its private directory holds bounded JSON and, for a download, the file.
 // The caller owns cleanup.
 #pragma once
 
 #include "app/agent_cli/commands.h"
+#include "app/agent_cli/notify.h"
+#include "base/file.h"
 
 #include <memory>
 #include <string>
@@ -22,8 +24,9 @@ struct Request {
     ~Request();
 
     // A timeout or the caller going away cancels further Slack calls.
-    bool active() const;
-    bool finish(const Result &result) const;
+    bool        active() const;
+    std::string attachment() const { return file::join(directory, std::string(kAttachment)); }
+    bool        finish(const Result &result) const;
 };
 
 // Claims a request exactly once under <cacheDir>/agent-cli. The ID is never a path.

@@ -69,23 +69,11 @@ public:
             ::close(_lock);
 #endif
     }
+    // What a killed caller left behind goes after two hours: a request lives one at most.
     bool prepare() {
-        const auto cache = cacheDirectory(), root = file::join(cache, "agent-cli");
-        if (!file::makeDirs(cache) || (!makeDir(root) && !file::exists(root)) ||
-            !agent_cli::privatePath(root, true))
-            return false;
-        // What a killed caller left behind. A request lives an hour at most.
-        std::vector<file::DirEntry> entries;
-        file::listDir(root, &entries);
-        for (const auto &entry : entries)
-            if (agent_cli::validRequestId(entry.name) && entry.mtime < base::nowSecs() - 7200)
-                file::removeTree(file::join(root, entry.name));
-        id              = crypto::randomHex(16);
-        const auto path = file::join(root, id);
-        if (id.empty() || !makeDir(path))
-            return false;
-        _path = path;
-        return true;
+        _path = newPrivateDirectory("agent-cli", 7200);
+        id    = file::baseName(_path);
+        return !_path.empty();
     }
     bool publish(const std::string &request) {
         if (!file::writeAtomic(file::join(_path, "response.part"), "", 0600, false) ||
@@ -108,14 +96,9 @@ public:
     }
     std::string id;
 
+    std::string attachment() const { return file::join(_path, agent_cli::kAttachment); }
+
 private:
-    static bool makeDir(const std::string &path) {
-#ifdef _WIN32
-        return file::makeDirs(path);
-#else
-        return file::makeDir(path, 0700);
-#endif
-    }
     std::string requestFile() const { return file::join(_path, "request.json"); }
 
     std::string _path;
@@ -136,7 +119,29 @@ bool announce(const std::string &id, Deadline until) {
 }
 } // namespace
 
-Reply askDesktop(std::string_view args, Deadline until, bool change) {
+std::string newPrivateDirectory(std::string_view under, int64_t maxAge) {
+    const auto makeDir = [](const std::string &path) {
+#ifdef _WIN32
+        return file::makeDirs(path);
+#else
+        return file::makeDir(path, 0700);
+#endif
+    };
+    const auto root = file::join(cacheDirectory(), under);
+    if (!file::makeDirs(file::dirName(root)) || (!makeDir(root) && !file::exists(root)) ||
+        !agent_cli::privatePath(root, true))
+        return {};
+    std::vector<file::DirEntry> entries;
+    file::listDir(root, &entries);
+    for (const auto &entry : entries)
+        if (agent_cli::validRequestId(entry.name) && entry.mtime < base::nowSecs() - maxAge)
+            file::removeTree(file::join(root, entry.name));
+    const auto id   = crypto::randomHex(16);
+    const auto path = file::join(root, id);
+    return !id.empty() && makeDir(path) ? path : std::string();
+}
+
+Reply askDesktop(std::string_view args, Deadline until, bool change, const TakeFile &takeFile) {
     const auto left = std::chrono::ceil<std::chrono::seconds>(until - Clock::now()).count();
     if (left <= 0)
         return error(15, "deadline-expired-before-request");
@@ -162,6 +167,8 @@ Reply askDesktop(std::string_view args, Deadline until, bool change) {
         bytes.size() <= maxReply && doc.parse(std::move(bytes)) ? doc.root() : json::Value();
     if (root["v"].integer() != 1 || !root["code"].isInt() || !root["result"].isObject())
         return error(change ? 31 : 16, "invalid-desktop-reply");
+    if (takeFile && !root["code"].integer())
+        return takeFile(root["result"], job.attachment());
     return {int(root["code"].integer()), json::write(root["result"])};
 }
 Reply commandError(int code, json::Value data) {

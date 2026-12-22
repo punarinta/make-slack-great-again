@@ -9,11 +9,16 @@
 namespace model {
 class Store;
 }
+namespace net {
+struct Request;
+struct Response;
+} // namespace net
 namespace agent_cli {
 
 struct CatalogDirectory;
 struct CatalogAccess {
     std::shared_ptr<const CatalogDirectory> directory;
+    prim::Fn<Result(json::Value file)>      downloadFile;
 
     // Capture on the UI loop so the background request never touches Store.
     std::string unreads;
@@ -39,6 +44,26 @@ Result      executeCatalog(
     const CatalogAccess &access,
     std::string_view     workspaceHost = {},
     bool                 enterprise    = false
+);
+
+// Where the bytes of a download go and what the user's grants say about it.
+struct DownloadAccess {
+    std::string                 path;
+    int64_t                     limit = 0;
+    prim::Fn<bool(json::Value)> allowed; // asked about Slack's own description of the file
+};
+// A file may take 30 s plus 1 s per MiB: about 18 minutes for 1 GiB.
+constexpr int downloadMs(int64_t bytes) {
+    return 30000 + int(bytes / 1024);
+}
+
+// Fetches the file that files.info described; `fetch` adds the credentials and sends.
+using CatalogFetch = prim::Fn<void(net::Request, prim::Fn<void(net::Response)>)>;
+void fetchCatalogFile(
+    json::Value                           file,
+    const CatalogFetch                   &fetch,
+    std::shared_ptr<const DownloadAccess> access,
+    prim::Fn<void(Result)>                done
 );
 
 } // namespace agent_cli

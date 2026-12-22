@@ -75,6 +75,8 @@ bool Request::finish(const Result &result) const {
     json::Document parsed;
     if (!parsed.parse(result.json))
         return false;
+    if (result.code)
+        file::remove(attachment());
     json::Writer out;
     out.beginObject();
     detail::putInt(out, "v", 1);
