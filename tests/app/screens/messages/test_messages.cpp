@@ -4558,6 +4558,12 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     tv->onEvent(up);
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
+    // So does a middle click.
+    down.button = up.button = plat::Button::Middle;
+    CHECK(tv->onEvent(down));
+    tv->onEvent(up);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[1], "https://example.com/paper");
     // Off the link: no tooltip, a press there is the list's (selection).
     ui::Event off{ui::EventType::PointerMove, {14, 40}, tv->mapToWindow({14, 40})};
     tv->onEvent(off);

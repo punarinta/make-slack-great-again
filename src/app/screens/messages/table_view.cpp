@@ -497,10 +497,10 @@ bool TableView::onEvent(ui::Event &e) {
         return false;
     }
     case ui::EventType::PointerDown:
-        if (e.button != plat::Button::Left)
+        if (e.button != plat::Button::Left && e.button != plat::Button::Middle)
             return false;
         _pressedLink = linkAt(e.pos);
-        return _pressedLink || pillRect().contains(e.pos);
+        return _pressedLink || (e.button == plat::Button::Left && pillRect().contains(e.pos));
     case ui::EventType::PointerUp: {
         const uint32_t    pressed = std::exchange(_pressedLink, 0);
         ui::RectF         cell;
