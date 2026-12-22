@@ -860,13 +860,14 @@ bool Composer::keyDown(const Event &e) {
     if (_pick && _pick->handleKey(e))
         return true;
     // The editor has no use for PageUp/PageDown: they scroll the messages. So
-    // do Home/End while it is empty, and the messages take the focus with them.
+    // do Home/End while it is empty, and the messages take the focus with them
+    // (not from a file or an edit, which Enter and Escape are still for).
     const bool jump = (e.key == plat::Key::Home || e.key == plat::Key::End) && _edit->empty();
     if ((e.key == plat::Key::PageUp || e.key == plat::Key::PageDown || jump) && !mods &&
         pageTarget && pageTarget->visible()) {
         ui::Event  page  = e;
         const bool taken = pageTarget->onEvent(page);
-        if (jump && taken)
+        if (jump && taken && _files.empty() && !_editTs)
             pageTarget->focus();
         return taken;
     }

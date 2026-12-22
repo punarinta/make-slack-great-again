@@ -847,6 +847,31 @@ TEST("shortcuts: Home/End in an empty composer move the messages, which take the
     CHECK(list.atEnd());
 }
 
+TEST("shortcuts: Home with a file attached or a message being edited leaves the composer focused") {
+    Harness h;
+    fillHistory(h, "Attached fixture");
+    auto &c    = h.composer();
+    auto &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    REQUIRE(list.atEnd());
+    // Enter has to send the file: it stays the composer's.
+    REQUIRE(c.addAttachments({MSGA_TEST_ASSETS "/images/blog-hero.png"}) == 1);
+    h.key(K::Home);
+    CHECK(!list.atEnd());
+    CHECK(h.edit().focused());
+    c.removeAttachment(0);
+    h.key(K::End);
+    CHECK(list.focused());
+    // So has Escape to end the edit.
+    h.edit().focus();
+    c.beginEdit(h.store.conversation(h.sh->current()).messages.back().ts);
+    h.edit().setText("");
+    REQUIRE(c.editing() != 0);
+    h.key(K::Home);
+    CHECK(h.edit().focused());
+    h.key(K::Escape);
+    CHECK(c.editing() == 0);
+}
+
 TEST("shortcuts: a paste after Home goes to the composer, like typing") {
     Harness h;
     fillHistory(h, "Paste fixture");
