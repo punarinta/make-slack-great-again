@@ -1,12 +1,14 @@
 #include "screens/shell/overview_page.h"
 
 #include "screens/shell/shell_text.h"
+#include "base/i18n.h"
 #include "prim/fn.h"
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/message_list.h"
 #endif
 
 using namespace ui;
+using i18n::tr;
 
 namespace shell {
 
@@ -103,6 +105,7 @@ void OverviewPage::setStatus(std::string text) {
 
 void OverviewPage::messageMenu(model::ConvRef conv, model::Ts ts, model::Ts thread, PointF at) {
 #ifdef MSGA_HAVE_MESSAGES
+    const uint32_t ask = ++_menuAsk;
     if (const model::Message *m = _ctx.store().findMessage(conv, ts)) {
         std::vector<model::Message> copy;
         copy.push_back(m->clone());
@@ -118,12 +121,16 @@ void OverviewPage::messageMenu(model::ConvRef conv, model::Ts ts, model::Ts thre
     auto loaded = [=, this, alive = std::weak_ptr(_alive), ws = _ctx.store().workspaceId](
                       bool ok, model::Message m
                   ) {
-        if (!ok || alive.expired() || !visible() || _ctx.store().workspaceId != ws)
-            return;
-        if (m.ts && !m.isReply()) // on its own, as a jump to an old message keeps it
+        if (alive.expired() || ask != _menuAsk || _ctx.store().workspaceId != ws ||
+            window()->topPopup([](const Popup &p) { return p.modal(); }))
+            return; // too late: something else is on screen, or was asked for
+        const model::Ts root = m.isReply() ? m.threadTs : thread; // the page may not know it
+        if (ok && m.ts && !m.isReply()) // on its own, as a jump to an old message keeps it
             _ctx.store().setThreadRoot(conv, std::move(m));
-        if (_ctx.store().findMessage(conv, ts))
-            messageMenu(conv, ts, thread, at);
+        if (ok && (root != thread || _ctx.store().findMessage(conv, ts)))
+            messageMenu(conv, ts, root, at);
+        else if (_ctx.backend.onError)
+            _ctx.backend.onError(tr("Couldn't find the message."));
     };
     if (thread && thread != ts)
         _ctx.backend().loadThread(conv, thread, [loaded](bool ok, const std::string &) {
@@ -137,7 +144,10 @@ void OverviewPage::messageMenu(model::ConvRef conv, model::Ts ts, model::Ts thre
 // Hidden (another page, conversation or workspace): lets go of the message.
 void OverviewPage::visibilityChanged(bool on) {
 #ifdef MSGA_HAVE_MESSAGES
-    if (_menu && !on)
+    if (on)
+        return;
+    ++_menuAsk;
+    if (_menu)
         static_cast<screens::MessageList *>(_menu)->clear();
 #endif
 }

@@ -6273,6 +6273,117 @@ TEST("activity and saved pages: a right click opens the message's menu, loading 
     CHECK(w.sh->pageOpen(shell::Shell::Page::Activity)); // not the click's jump
 }
 
+// The Saved messages page with one message on it that isn't loaded, right
+// clicked: `asked` holds the lookup until the test answers it.
+struct ColdSaved {
+    TwoWorkspaces               w;
+    const ConvRef               conv = w.a.findConversation("C0DESIGN");
+    const Ts                    old  = w.a.conversation(conv).messages.front().ts - 1000000000;
+    model::Backend::MessageDone asked;
+
+    ColdSaved() {
+        save(old);
+        w.fa.onLookupMessage = [this](ConvRef, Ts, model::Backend::MessageDone done) {
+            asked = std::move(done);
+        };
+        w.sh->showPage(shell::Shell::Page::Saved);
+        pump();
+    }
+    Message message(Ts ts, Ts thread = 0) const {
+        Message m;
+        m.ts       = ts;
+        m.threadTs = thread;
+        m.user     = w.a.me;
+        m.text     = "An old message";
+        return m;
+    }
+    void save(Ts ts) {
+        const Message m = message(ts); // the page doesn't learn of a thread
+        w.a.setSavedItem(conv, ts, true, 0, 5);
+        w.a.setSavedPreview(conv, ts, &m);
+    }
+    void rightClick(size_t card) {
+        const ui::RectF r = w.sh->savedPage()->card(card)->windowRect();
+        auto           *h = app().platform().testHooks();
+        h->injectPointerMove(w.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+        h->injectButton(w.win->native(), plat::Button::Right, true);
+        h->injectButton(w.win->native(), plat::Button::Right, false);
+        pump();
+    }
+};
+
+TEST("saved page: a right click finds the thread of a reply the page doesn't know as one") {
+    ColdSaved s;
+    const Ts  root      = s.old - 1000;
+    s.w.fa.onLoadThread = [&](ConvRef c, Ts ts) {
+        CHECK(ts == root);
+        s.w.a.setThreadRoot(c, s.message(root));
+        s.w.a.addMessage(c, s.message(s.old, root));
+    };
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    s.asked(true, s.message(s.old, root));
+    until([&] { return s.w.win->topPopup() != nullptr; });
+    CHECK(s.w.win->topPopup() != nullptr);
+}
+
+TEST("saved page: a message's menu that comes late doesn't open over what came after it") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    const auto first = std::exchange(s.asked, {});
+    // Another card's menu.
+    s.save(s.w.a.conversation(s.conv).messages.back().ts);
+    pump();
+    shell::SavedPage &page = *s.w.sh->savedPage();
+    REQUIRE(page.cardCount() == 2);
+    s.rightClick(0);
+    if (s.asked) // the cards' order: the loaded one is the other
+        s.rightClick(1);
+    ui::Popup *open = s.w.win->topPopup();
+    REQUIRE(open != nullptr);
+    first(true, s.message(s.old));
+    pump();
+    CHECK(s.w.win->topPopup() == open);
+}
+
+TEST("saved page: a message's menu that comes after the page was left doesn't open") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    s.w.sh->open(s.conv);
+    s.w.sh->showPage(shell::Shell::Page::Saved);
+    pump();
+    s.asked(true, s.message(s.old));
+    pump();
+    CHECK(s.w.win->topPopup() == nullptr);
+}
+
+TEST("saved page: a message's menu that comes late doesn't open over a dialog") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    s.w.ctx.forwardMessage(s.conv, s.w.a.conversation(s.conv).messages.back().ts, {});
+    pump();
+    ui::Popup *dialog = s.w.win->topPopup();
+    REQUIRE(dialog != nullptr);
+    s.asked(true, s.message(s.old));
+    pump();
+    CHECK(s.w.win->topPopup() == dialog);
+}
+
+TEST("saved page: a right click on a message that is gone says so") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    CHECK_FALSE(s.w.sh->errorBanner()->visible());
+    s.asked(false, {});
+    pump();
+    CHECK(s.w.win->topPopup() == nullptr);
+    CHECK(s.w.sh->errorBanner()->visible());
+    CHECK_STR(s.w.sh->errorBanner()->text(), "Couldn't find the message.");
+}
+
 TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {
     TwoWorkspaces w;
     const ConvRef conv   = w.a.findConversation("C0DESIGN");

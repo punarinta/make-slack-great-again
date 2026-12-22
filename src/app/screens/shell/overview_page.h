@@ -79,6 +79,7 @@ protected:
 private:
     std::string              _statusText;
     bool                     _rebuildQueued = false;
+    uint32_t                 _menuAsk       = 0; // the last messageMenu: an older load opens none
     model::Store::ObserverId _observer      = 0;
 };
 

@@ -3658,6 +3658,10 @@ msgstr "このチャットのみ"
 msgid "No results found."
 msgstr "結果が見つかりませんでした。"
 
+#: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "メッセージが見つかりませんでした。"
+
 #: src/app/screens/shell/profile_card.cpp
 msgid "Workspace Owner"
 msgstr "ワークスペースのオーナー"
@@ -3913,10 +3917,6 @@ msgstr "チャットを開けませんでした。"
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
 msgstr "このSlackファイルには共有できるリンクがありません。"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't find the message."
-msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Keep looking"

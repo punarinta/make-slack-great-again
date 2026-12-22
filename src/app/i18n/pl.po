@@ -3694,6 +3694,10 @@ msgstr "Tylko w tym czacie"
 msgid "No results found."
 msgstr "Nie znaleziono wyników."
 
+#: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "Nie udało się znaleźć wiadomości."
+
 #: src/app/screens/shell/profile_card.cpp
 msgid "Workspace Owner"
 msgstr "Właściciel workspace’a"
@@ -3949,10 +3953,6 @@ msgstr "Nie udało się otworzyć czatu."
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
 msgstr "Ten plik Slack nie ma linku do udostępnienia."
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't find the message."
-msgstr "Nie udało się znaleźć wiadomości."
 
 #: src/app/screens/shell/shell.cpp
 msgid "Keep looking"
