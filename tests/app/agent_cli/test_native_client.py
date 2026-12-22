@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless native client with an isolated same-user desktop."""
+"""Headless native client with an isolated same-user desktop and SSH peer."""
 
 import json
 import os
@@ -35,6 +35,7 @@ class ClientTest(unittest.TestCase):
             XDG_CACHE_HOME=str(root),
             XDG_CONFIG_HOME=str(root / "config"),
             MSGA_CACHE_DIR=str(self.cache),
+            MSGA_SSH_HOST="",
             PATH=str(self.path) + os.pathsep + os.environ["PATH"],
         )
         self.dest = root / "download"
@@ -513,6 +514,70 @@ class ClientTest(unittest.TestCase):
         self.busy = 4
         row = self.assert_ok(self.call("status", "--live", "--workspace", TEAM))
         self.assertEqual(row["workspaces"], [TEAM])
+
+    def ssh(self, answer='exec env MSGA_SSH_HOST= "$NATIVE_FIXTURE" session'):
+        log = f'printf "%s\\n" "$*" >> "{self.temp.name}/ssh-calls"\n'
+        copy = 'for last; do from=$to; to=$last; done; exec cp "${from#*:}" "$to"\n'
+        for name, body in (("ssh", answer + "\n"), ("scp", copy)):
+            script = self.path / name
+            script.write_text("#!/bin/sh\n" + log + body)
+            script.chmod(0o755)
+        self.env.update(MSGA_SSH_HOST="fixture@desktop", NATIVE_FIXTURE=BINARY)
+
+    def ssh_calls(self):
+        return (Path(self.temp.name) / "ssh-calls").read_text().splitlines()
+
+    def test_ssh_runs_commands_there_and_saves_files_here(self):
+        expected = self.assert_ok(self.call("status", "--live"))
+        self.ssh()
+        self.assertEqual(self.assert_ok(self.call("status", "--live")), expected)
+        self.assertIn("-oStrictHostKeyChecking=yes", self.ssh_calls()[0])
+        saved = self.assert_ok(self.call(*self.file_args()))
+        self.assertEqual(saved["path"], str(self.dest))
+        self.assertEqual(self.dest.read_bytes(), DATA)
+        self.assertEqual(self.dest.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(str(self.dest), str(self.ssh_calls()) + str(self.jobs))
+        again = self.call(*self.file_args())
+        self.assertEqual((again.returncode, self.dest.read_bytes()), (2, DATA))
+        lines = [["status", "--live"], ["status", "--workspace", TEAM, "--live"]]
+        proc = self.call("session", stdin="\n".join(map(json.dumps, lines)) + "\n")
+        self.assertEqual([json.loads(s)["code"] for s in proc.stdout.splitlines()], [0, 0])
+
+    def test_ssh_sends_file_contents_and_reports_an_uncertain_change(self):
+        sent = Path(self.temp.name) / "sent"
+        self.ssh(f'cat > "{sent}"; echo \'{{"code":0,"result":{{}}}}\'')
+        note = Path(self.temp.name) / "note"
+        note.write_text("two lines\nand a quote '")
+        blocks = Path(self.temp.name) / "blocks"
+        blocks.write_text('[{"type":"divider"}]')
+        send = ["send", "--workspace", TEAM, "--to", ROOM, "--file", str(note)]
+        self.assert_ok(self.call(*send))
+        line = json.loads(sent.read_text())
+        self.assertEqual(line, {"argv": [*send[:-2], "--file=-"], "stdin": note.read_text()})
+        self.assert_ok(self.call(*send, "--blocks-file", str(blocks)))
+        line = json.loads(sent.read_text())
+        self.assertEqual(line["argv"], [*send[:-2], "--blocks-file=-"])
+        self.assertEqual(
+            json.loads(line["stdin"]),
+            {"blocks": [{"type": "divider"}], "text": note.read_text()},
+        )
+        self.ssh("exit 255")
+        self.assertEqual(self.call(*send).returncode, 10)
+        self.assertEqual(self.call(*send, "--send").returncode, 31)
+
+    def test_ssh_host_file_must_be_private(self):
+        self.ssh()
+        del self.env["MSGA_SSH_HOST"]
+        config = Path(self.env["XDG_CONFIG_HOME"]) / "msga-slack" / "ssh-host"
+        config.parent.mkdir(parents=True)
+        config.write_text("fixture@desktop\n")
+        config.chmod(0o600)
+        self.assert_ok(self.call("status", "--live"))
+        self.assertEqual(len(self.ssh_calls()), 1)
+        config.chmod(0o644)
+        self.assertEqual(self.call("status", "--live").returncode, 10)
+        self.env["MSGA_SSH_HOST"] = "-invalid"
+        self.assertEqual(self.call("status", "--live").returncode, 2)
 
     def test_native_capabilities_without_desktop(self):
         row = self.assert_ok(self.call("capabilities", "--workspace", TEAM))

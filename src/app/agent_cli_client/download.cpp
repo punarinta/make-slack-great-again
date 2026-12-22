@@ -2,6 +2,7 @@
 
 #include "app/agent_cli/notify.h"
 #include "app/agent_cli_client/catalog.h"
+#include "app/agent_cli_client/input.h"
 #include "base/crypto.h"
 #include "base/file.h"
 #include "base/str.h"
@@ -44,14 +45,17 @@ bool publish(const std::string &staging, const std::string &path, bool &exists) 
     return done;
 }
 
-Reply save(json::Value details, const std::string &from, const std::string &out) {
+} // namespace
+
+Reply saveFile(json::Value details, const std::string &from, const std::string &out) {
     const auto size = details["size"].integer(-1);
     if (!agent_cli::privatePath(from, false) || file::size(from) != size)
         return error(16, "invalid-file-response");
     json::Writer w;
     w.beginObject();
     for (const auto field : details)
-        w.key(field.key()).value(field);
+        if (!oneOf(field.key(), "path bytes untrusted_slack_content"))
+            w.key(field.key()).value(field);
     w.key("untrusted_slack_content").value(true);
     if (out == "-") {
         std::string bytes;
@@ -81,7 +85,6 @@ Reply save(json::Value details, const std::string &from, const std::string &out)
     w.key("path").value(path).key("bytes").value(size);
     return {0, w.endObject().take()};
 }
-} // namespace
 
 Reply download(
     std::string_view team, std::string_view file, const std::string &out, Deadline until
@@ -98,7 +101,7 @@ Reply download(
     auto reply =
         askDesktop(request.take(), until, false, [&](json::Value details, const auto &path) {
             return details["id"].str() == file && details["workspace"].str() == team
-                       ? save(details, path, out)
+                       ? saveFile(details, path, out)
                        : error(16, "invalid-file-response");
         });
     json::Document failure;

@@ -10,4 +10,7 @@ Reply download(
     std::string_view team, std::string_view file, const std::string &out, Deadline deadline
 );
 
+// Saves the finished copy `from` of the file in `details` the same way.
+Reply saveFile(json::Value details, const std::string &from, const std::string &out);
+
 } // namespace cli

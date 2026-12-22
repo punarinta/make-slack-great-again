@@ -280,9 +280,9 @@ TEST("agent_cli_live: the command line reads history and writes one verified dra
     );
     const auto run = [&](std::vector<std::string> arguments, std::string input = {}) {
         base::RunOptions options;
-        options.input            = std::move(input);
-        options.timeoutMs        = 10000;
-        options.env              = {"MSGA_CACHE_DIR=" + dir, "XDG_RUNTIME_DIR=" + dir};
+        options.input     = std::move(input);
+        options.timeoutMs = 10000;
+        options.env = {"MSGA_CACHE_DIR=" + dir, "XDG_RUNTIME_DIR=" + dir, "XDG_CONFIG_HOME=" + dir};
         std::atomic<bool> exited = false;
         base::RunResult   result;
         std::thread       child([&] {

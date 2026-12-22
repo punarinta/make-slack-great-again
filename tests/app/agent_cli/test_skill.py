@@ -171,6 +171,7 @@ class Skill(unittest.TestCase):
         self.env["PATH"] = str(self.root)
         self.env.update(
             MSGA_CACHE_DIR=str(self.root),
+            MSGA_SSH_HOST="",
             XDG_CONFIG_HOME=str(self.root / "config"),
         )
 

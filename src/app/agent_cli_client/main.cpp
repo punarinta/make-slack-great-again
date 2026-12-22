@@ -5,6 +5,7 @@
 #include "app/agent_cli_client/environment.h"
 #include "app/agent_cli_client/help.h"
 #include "app/agent_cli_client/input.h"
+#include "app/agent_cli_client/ssh.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/agent_cli_client/history.h"
 #include "base/process.h"
@@ -394,7 +395,22 @@ std::optional<Reply> startDesktop(Deadline until) {
     }
     return error(15, "desktop-start-timeout");
 }
+bool printsRows(std::string_view command) {
+    return oneOf(command, "read search channels users unreads saved groups files");
+}
 Reply route(Args args, bool start, std::optional<std::string> input) {
+    std::string host;
+    if (auto failure = desktopHost(host))
+        return std::move(*failure);
+    if (!host.empty() && !args.empty()) {
+        const auto command = desktopCommand(args);
+        // Rows are shaped on this side.
+        if (printsRows(args[0]))
+            args.insert(args.begin() + 1, "--json");
+        if (start)
+            args.insert(args.begin() + 1, "--start-app");
+        return runOverSsh(host, std::move(args), command ? command->timeout : 120, input);
+    }
     searchSince(args);
     // read and search answer from the cache while it can and from Slack otherwise.
     if (auto live = liveForm(args); !live.empty()) {
@@ -429,7 +445,7 @@ Reply dispatch(const Args &words, std::optional<std::string> input = {}) {
     Args       args;
     bool       start = false, positional = false;
     // Reads, searches and lists print rows; directory keeps its own --format.
-    const bool rows = oneOf(words[0], "read search channels users unreads saved groups files");
+    const bool rows = printsRows(words[0]);
     Shape      shape;
     bool       badShape = false;
     for (size_t i = 0; i < words.size(); ++i) {

@@ -48,6 +48,12 @@ printf '%s\n' '["workspaces"]' '["status","--live"]' | msga-slack session
 
 Pass an object such as `{"argv":["find","@alice"]}` when using the object form. Its optional `stdin` string supplies text for commands that read from standard input.
 
+### From another computer
+
+Install MSGA on both computers and set `MSGA_SSH_HOST` to the desktop's SSH alias on the calling one. The host key must already be trusted, login must work by key, and `msga-slack` must be on the remote login's noninteractive `PATH`. The command runs on the desktop's computer with its settings and grants. Message files and downloads stay on the calling computer: their contents travel over SSH, downloads with `scp`. To reuse one connection for many commands, set `ControlMaster` for the alias in `~/.ssh/config`.
+
+For agents launched outside your shell, put the alias in `${XDG_CONFIG_HOME:-$HOME/.config}/msga-slack/ssh-host`, with file mode `0600` on POSIX. `MSGA_SSH_HOST` takes precedence, and an empty value selects the local desktop.
+
 ### Attachment and write permissions
 
 The CLI previews changes by default. To permit an applied change, create `agent-cli-permissions.json` in the desktop's config directory. On Linux this is `${XDG_CONFIG_HOME:-$HOME/.config}/msga`. On macOS it is `~/Library/Application Support/msga/MSGA`; on Windows it is `%APPDATA%\msga\MSGA`. On POSIX set the file mode to `0600`. Use real IDs obtained from `status` and `find`; the following example grants one operation in one channel.
@@ -152,7 +158,7 @@ msga-slack draft show
 | --- | --- |
 | 0 | A completed read, preview or verified operation. Check the JSON `status` for a live operation. |
 | 2 | Invalid arguments or input. |
-| 11–16 | Desktop unavailable (11), account or authorization missing (12), no match (13), ambiguous (14), timeout (15), or an invalid/incomplete response (16). |
+| 10–16 | SSH unavailable (10), desktop unavailable (11), account or authorization missing (12), no match (13), ambiguous (14), timeout (15), or an invalid/incomplete response (16). |
 | 21 / 22 | Confirmation found no definite single delivery, or found duplicates. |
 | 30 | Operation refused before making the requested change. |
 | 31 / 32 | The outcome is unknown, or Slack accepted a change that could not be verified. Inspect drafts or confirm delivery before considering another attempt. |
