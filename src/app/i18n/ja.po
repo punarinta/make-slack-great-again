@@ -1517,6 +1517,10 @@ msgstr "スレッドを閉じる"
 msgid "View thread"
 msgstr "スレッドを表示"
 
+#: src/app/screens/messages/rows.cpp
+msgid "Sent using %1"
+msgstr "%1 を使用して送信"
+
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
 msgstr "ハドルが行われました"

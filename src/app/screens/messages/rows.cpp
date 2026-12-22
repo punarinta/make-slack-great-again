@@ -586,6 +586,18 @@ private:
     model::Button::Style _style;
 };
 
+// Stands for a message's "Sent using Claude" line, which its tooltip says.
+class SentUsingIcon final : public ui::IconView {
+public:
+    explicit SentUsingIcon(std::string line)
+        : IconView(gfx::Icon::Sparkles, 14, C::TextMuted), _line(std::move(line)) {}
+    std::string tooltip() const override { return _line; }
+    std::string accessibleName() const override { return _line; }
+
+private:
+    std::string _line;
+};
+
 // Its children painted at `alpha` (as a pending send's row): msga's
 // "inactive" look; it has no greyscale filter.
 class Faded final : public ui::View {
@@ -1111,8 +1123,10 @@ attachmentBodyOptions(const model::Attachment &attachment, bool expanded, int &c
 
 } // namespace
 
-std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m) {
+std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &full) {
     Context                 &ctx = list.ctx();
+    model::Message           copy;
+    const model::Message    &m = withoutSentUsing(ctx.store, full, copy);
     std::vector<std::string> out;
     auto                     appendBody = [&](std::string_view text, const RichOptions &options) {
         for (std::string &part : bodyTexts(ctx, text, options))
@@ -1326,6 +1340,18 @@ void MessageRow::buildSystem(const model::Message &m) {
     );
 }
 
+void MessageRow::addSentUsing(ui::View *parent, const model::Message &m, float left, float top) {
+    const Store    &st = _list.ctx().store;
+    const SentUsing s  = sentUsing(st, m);
+    if (s.app == model::kNoUser)
+        return;
+    parent->add<SentUsingIcon>(arg(tr("Sent using %1"), st.user(s.app).mentionLabel()))
+        ->style()
+        .size(14, 14)
+        .margins(left, top, 0, 0)
+        .noShrink();
+}
+
 void MessageRow::buildHeader(ui::View *col, const model::Message &m, bool tight) {
     Context     &ctx = _list.ctx();
     const Store &st  = ctx.store;
@@ -1354,6 +1380,7 @@ void MessageRow::buildHeader(ui::View *col, const model::Message &m, bool tight)
         addTagBadge(hdr, TagKind::App)->style().margins(6, 0, 0, 0);
     if (m.user != model::kNoUser && st.user(m.user).stranger)
         addTagBadge(hdr, TagKind::Ext)->style().margins(6, 0, 0, 0);
+    addSentUsing(hdr, m, 6, 0);
     hdr->add<ui::Label>(base::formatTime(model::tsSecs(m.ts)), Font::Small, C::TextFaint)
         ->style()
         .margins(8, 0, 0, 0);
@@ -1409,6 +1436,8 @@ void MessageRow::buildMessage(const model::Message &m, bool grouped) {
         buildBroadcastLine(col, m.extra->broadcastRoot);
     buildContent(col, m, true);
     _col = col;
+    if (grouped) // no name line: at the end of the first line
+        addSentUsing(this, m, 0, 4);
     rememberBody(m);
     buildTail(col, m);
 }
@@ -1475,10 +1504,12 @@ ui::View *MessageRow::addAvatar(ui::View *parent, const model::Message &m) {
     return parent->add<LetterAvatar>(ctx.images, avatar, authorName(st, m));
 }
 
-void MessageRow::buildContent(ui::View *col, const model::Message &m, bool root) {
-    Context    &ctx  = _list.ctx();
-    const auto &x    = m.extra;
-    auto       *body = col->add<ui::View>();
+void MessageRow::buildContent(ui::View *col, const model::Message &full, bool root) {
+    Context              &ctx = _list.ctx();
+    model::Message        copy;
+    const model::Message &m    = withoutSentUsing(ctx.store, full, copy);
+    const auto           &x    = m.extra;
+    auto                 *body = col->add<ui::View>();
     body->style().spacing(2).margins(0, root && _kind != kRowGrouped ? 1 : 0, 0, 0);
     // The root's text is what the list selects across (not inline replies').
     std::vector<SelectableText *> *labels = root ? &_sel : nullptr;
@@ -2123,6 +2154,8 @@ void MessageRow::buildInlineThread(ui::View *col, const model::Message &root) {
             if (!grouped)
                 buildHeader(rc, r, false);
             buildContent(rc, r, false);
+            if (grouped)
+                addSentUsing(rr, r, 0, 4);
         }
     }
     auto    *foot = box->add<FooterLink>(tr("Reply to thread"));
