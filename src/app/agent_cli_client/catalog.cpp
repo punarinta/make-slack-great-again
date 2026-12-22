@@ -26,6 +26,7 @@ struct Schema {
     bool defaultLimit    = true;
     View required        = {};
 
+    // Changes Slack once --apply or --send is given.
     bool writes() const { return oneOf("apply", fields) || oneOf("send", fields); }
 };
 
@@ -69,6 +70,24 @@ constexpr Schema options[] = {
      false,
      false,
      "workspace channel ts"},
+    {"reaction add", "channel ts emoji apply", false, false, "workspace channel ts emoji"},
+    {"reaction remove", "channel ts emoji apply", false, false, "workspace channel ts emoji"},
+    {"channel join", "channel apply", false, false, "workspace channel"},
+    {"channel leave", "channel apply", false, false, "workspace channel"},
+    {"channel mark", "channel ts apply", false, false, "workspace channel"},
+    {"saved update", "item ts mark date_due apply", false, false, "workspace item ts"},
+    {"saved add", "item ts apply", false, false, "workspace item ts"},
+    {"saved remove", "item ts apply", false, false, "workspace item ts"},
+    {"saved clear-completed", "apply", false, false, "workspace"},
+    {"groups join", "group apply", false, false, "workspace group"},
+    {"groups leave", "group apply", false, false, "workspace group"},
+    {"groups create", "name handle description channels apply", false, false, "workspace name"},
+    {"groups update",
+     "group name handle description channels apply",
+     false,
+     false,
+     "workspace group"},
+    {"groups members", "group users apply", false, false, "workspace group users"},
     {"search",
      "query cursor limit filter_in_channel filter_in_im_or_mpim filter_users_with "
      "filter_users_from filter_date_before filter_date_after filter_date_on "
@@ -120,7 +139,7 @@ View optionName(View option) {
 }
 
 View helpName(View field, View action) {
-    if ((field == "channel" && action == "files list") ||
+    if ((field == "channel" && !action.starts_with("draft ") && !oneOf(action, "send edit")) ||
         (field == "type" && action != "saved list"))
         return field;
     for (const auto &alias : aliases) {
@@ -233,6 +252,16 @@ std::optional<Parsed> parse(const Args &args) {
                     return {};
                 fields.key(key).value(count);
                 haveLimit |= key == "limit";
+            } else if (key == "date_due") {
+                int64_t epoch = 0;
+                if (!parseInteger(value, epoch))
+                    return {};
+                fields.key(key).value(epoch);
+            } else if (key == "channels" || key == "users") {
+                fields.key(key).beginArray().value(value);
+                for (; eq == View::npos && optionValue(args, i, eq, value);)
+                    fields.value(value);
+                fields.endArray();
             } else {
                 if (key == "sort" && value != "name" && value != "popularity")
                     return {};
@@ -377,16 +406,20 @@ Reply runCatalog(const Command &command, Deadline until) {
     const auto  parsed = parse(command.arguments);
     const bool  writes = schema(parsed->action)->writes();
     std::string team;
-    if ((writes || parsed->action.starts_with("draft ")) && !validId(parsed->workspace, "T"))
+    const bool  drafts = parsed->action.starts_with("draft ");
+    if ((writes || drafts) &&
+        !validId(parsed->workspace, drafts || oneOf(parsed->action, "send edit") ? "T" : "TE"))
         return error(2, "exact-team-id-required");
     if (auto failure = selectLiveWorkspace(parsed->workspace, until, team))
         return std::move(*failure);
     const auto fields = parsed->fields.root();
     if (parsed->action == "files download")
         return download(team, fields["file"].str(), parsed->out, until);
-    Message     message;
-    std::string peer, channel;
-    if (writes || parsed->action.starts_with("draft ")) {
+    Message                                  message;
+    std::string                              peer, channel;
+    std::string                              item;
+    std::map<View, std::vector<std::string>> lists; // --channels and --users as IDs
+    if (writes || drafts) {
         if (auto failure = message.read(
                 fields["input_file"].str(), fields["blocks_file"].str(), command.input
             ))
@@ -399,6 +432,16 @@ Reply runCatalog(const Command &command, Deadline until) {
         if (const auto expected = fields["expect_user"].str(peer);
             !peer.empty() && expected != peer)
             return error(2, "dm-peer-mismatch");
+        std::string ignored;
+        if (const auto name = fields["item"].str(); name.starts_with('#') || name.starts_with('@'))
+            if (auto failure = resolveLiveTarget(team, name, until, item, ignored))
+                return std::move(*failure);
+        for (const View key : {"channels", "users"})
+            for (const auto entry : fields[key])
+                if (auto failure = resolveLiveTarget(
+                        team, entry.str(), until, lists[key].emplace_back(), ignored, key == "users"
+                    ))
+                    return std::move(*failure);
     }
     json::Document doc;
     const auto     fetch = [&](View cursor) -> std::optional<Reply> {
@@ -410,7 +453,14 @@ Reply runCatalog(const Command &command, Deadline until) {
                 continue;
             if (key == "channel" && !channel.empty())
                 w.key(key).value(channel);
-            else if (key != "expect_user" || peer.empty())
+            else if (key == "item" && !item.empty())
+                w.key(key).value(item);
+            else if (const auto ids = lists.find(key); ids != lists.end()) {
+                w.key(key).beginArray();
+                for (const auto &id : ids->second)
+                    w.value(id);
+                w.endArray();
+            } else if (key != "expect_user" || peer.empty())
                 w.key(key).value(value);
         }
         if (!peer.empty() && writes)

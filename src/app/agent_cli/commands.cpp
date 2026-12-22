@@ -1460,7 +1460,11 @@ Result execute(
     json::Document auth;
     const auto     err = api.call("auth.test", {}, auth);
     if (!err.empty())
-        return finish(out, reading || catalog ? readError(err) : NotDone, "sign_in_check_failed");
+        return finish(
+            out,
+            reading || (catalog && !isCatalogMutation(action)) ? readError(err) : NotDone,
+            "sign_in_check_failed"
+        );
     const auto sender = auth.root()["user_id"].str();
     opts.sender       = sender;
     if (auth.root()["team_id"].str() != workspace || !validId(sender, "UW"))

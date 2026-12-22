@@ -130,7 +130,8 @@ void startExchange(const SessionRef &session, int left, const ExchangeRef &state
     const auto &method = state->subject;
     if (detail::hasWord(
             "chat.postMessage chat.update drafts.create drafts.update drafts.delete", method
-        ))
+        ) ||
+        isCatalogWriteMethod(method))
         session->dispatchedChange = true;
     session->backend->apiOnce(
         method, std::move(state->form), left, [state](json::Document reply, std::string error) {
@@ -272,7 +273,7 @@ void runLive(
     }
     if (needsCatalogDirectory(request))
         session->directory = snapshotCatalogDirectory(store);
-    if (action == "read" || isCatalogAction(action)) {
+    if (action == "read" || (isCatalogAction(action) && !isCatalogMutation(action))) {
         const auto known = signIns().find(session->team);
         if (known != signIns().end() && known->second.account.lock() == session->alive)
             session->signIn = known->second.answer;

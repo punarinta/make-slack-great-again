@@ -208,3 +208,56 @@ TEST("catalog parity: group count and member output are independently controllab
     CHECK(!group.has("user_count"));
     CHECK(group["users"].size() == 2);
 }
+
+TEST(
+    "catalog parity: marking a channel finds its actual newest timestamp and skips empty histories"
+) {
+    Fixture f{
+        {{"conversations.history",
+          R"({"messages":[{"ts":"123.000001"}]})",
+          {{"channel", "C1"}, {"limit", "1"}}},
+         {"conversations.mark", R"({"ok":true})", {{"channel", "C1"}, {"ts", "123.000001"}}},
+         {"conversations.history", R"({"messages":[]})"},
+         {"conversations.history", R"({"messages":[{"ts":"bad"}]})"}}
+    };
+    CHECK(
+        resultJson(f.run("channel mark", R"("channel":"C1")")).root()["status"].str() == "dry_run"
+    );
+    auto applied = resultJson(f.run("channel mark", R"("channel":"C1","apply":true)"));
+    CHECK(applied.root()["ts"].str() == "123.000001");
+    auto empty = resultJson(f.run("channel mark", R"("channel":"C1","apply":true)"));
+    CHECK(!empty.root()["changed"].boolean(true));
+    CHECK(f.run("channel mark", R"("channel":"C1","apply":true)").code == 30);
+    CHECK(f.index == f.expected.size());
+}
+
+TEST(
+    "catalog parity: Grid leave tries the native Slack form and only retries definitive argument "
+    "errors"
+) {
+    Fixture f{
+        {{"conversations.leave",
+          R"({"ok":false,"error":"invalid_arguments"})",
+          {{"channel", "C1"},
+           {"_x_reason", "channel-leave"},
+           {"_x_mode", "online"},
+           {"_x_sonic", "true"},
+           {"_x_app_name", "client"}},
+          "invalid_arguments"},
+         {"conversations.leave",
+          R"({"ok":true,"not_in_channel":true})",
+          {{"channel", "C1"}, {"_x_reason", ""}}},
+         {"conversations.leave", {}, {{"_x_reason", "channel-leave"}}, "timeout"},
+         {"conversations.join", R"({"ok":true,"channel":{"id":"C1","name":"platform"}})"},
+         {"conversations.join", R"({"ok":true,"channel":{"id":"C2","name":"wrong"}})"}}
+    };
+    f.enterprise = true;
+    auto left    = resultJson(f.run("channel leave", R"("channel":"C1","apply":true)"));
+    CHECK(left.root()["not_in_channel"].boolean());
+    auto unknown = resultJson(f.run("channel leave", R"("channel":"C1","apply":true)"), 31);
+    CHECK(unknown.root()["status"].str() == "unknown");
+    auto joined = resultJson(f.run("channel join", R"("channel":"C1","apply":true)"));
+    CHECK(joined.root()["name"].str() == "platform");
+    CHECK(f.run("channel join", R"("channel":"C1","apply":true)").code == 32);
+    CHECK(f.index == f.expected.size());
+}

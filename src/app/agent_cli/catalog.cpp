@@ -8,6 +8,7 @@
 #include "base/file.h"
 #include "base/sort.h"
 #include "base/str.h"
+#include "base/thread.h"
 #include "base/time.h"
 #include "base/utf8.h"
 #include "net/net.h"
@@ -33,7 +34,7 @@ using V = json::Value;
 using W = json::Writer;
 using S = std::string_view;
 
-// The order is the index.
+// The order is the index: reads first, then every operation that changes Slack.
 enum Op {
     ChannelsList,
     ChannelsMine,
@@ -48,6 +49,20 @@ enum Op {
     FilesList,
     FilesInfo,
     FilesDownload,
+    SavedUpdate, // the first write
+    SavedAdd,
+    SavedRemove,
+    SavedClear,
+    GroupsCreate,
+    GroupsUpdate,
+    GroupsMembers,
+    GroupsJoin,
+    GroupsLeave,
+    ReactionAdd,
+    ReactionRemove,
+    ChannelMark,
+    ChannelJoin,
+    ChannelLeave,
     OpCount
 };
 
@@ -77,6 +92,20 @@ constexpr Operation operations[OpCount] = {
     {"files list", "files.list", "channel cursor limit type"},
     {"files info", "files.info", "file"},
     {"files download", "files.info", "file"},
+    {"saved update", "saved.update", "item channel ts mark date_due"},
+    {"saved add", "saved.add", "item channel ts"},
+    {"saved remove", "saved.delete", "item channel ts"},
+    {"saved clear-completed", "saved.clearCompleted", ""},
+    {"groups create", "usergroups.create", "name handle description channels"},
+    {"groups update", "usergroups.update", "group name handle description channels"},
+    {"groups members", "usergroups.users.update", "group users"},
+    {"groups join", "usergroups.users.update", "group"},
+    {"groups leave", "usergroups.users.update", "group"},
+    {"reaction add", "reactions.add", "channel ts emoji"},
+    {"reaction remove", "reactions.remove", "channel ts emoji"},
+    {"channel mark", "conversations.mark", "channel ts"},
+    {"channel join", "conversations.join", "channel"},
+    {"channel leave", "conversations.leave", "channel"},
 };
 
 int lookup(S action) {
@@ -95,6 +124,16 @@ bool plain(S value, size_t max) {
            std::ranges::none_of(value, [](unsigned char c) { return c < 0x20 || c == 0x7f; });
 }
 
+bool idArray(V a, const char *prefixes, bool allowEmpty) {
+    if (!a.isArray() || (!allowEmpty && !a.size()) || a.size() > 10000)
+        return false;
+    Ids seen;
+    for (const auto v : a)
+        if (!validId(v.str(), prefixes) || !addId(seen, v.str()))
+            return false;
+    return true;
+}
+
 bool validFields(int op, V r) {
     const bool wide =
         op == ChannelsList || op == ChannelsMine || op == DirectoryChannels || op == DirectoryUsers;
@@ -105,6 +144,11 @@ bool validFields(int op, V r) {
             return false;
         if (k == "workspace" || k == "action")
             continue;
+        if (k == "apply") {
+            if (op < SavedUpdate || !v.isBool())
+                return false;
+            continue;
+        }
         if (!hasWord(operations[op].fields, k))
             return false;
         if (hasWord(
@@ -118,10 +162,18 @@ bool validFields(int op, V r) {
             const int max = k == "limit" && wide ? 999 : 100;
             if (!v.isInt() || v.integer() < 1 || v.integer() > max)
                 return false;
+        } else if (k == "date_due") {
+            if (!v.isInt() || v.integer() < 0 || v.integer() > 253402300799LL)
+                return false;
+        } else if (k == "channels" || k == "users") {
+            if (!idArray(v, k == "channels" ? "CG" : "UW", k == "channels"))
+                return false;
         } else if (!v.isString() || !plain(v.str(), k == "query" ? 2048 : 1024)) {
             return false;
         } else if (
-            (k == "file" && !validId(v.str(), "F")) || (k == "channel" && !validId(v.str(), "CGD"))
+            (k == "group" && !validId(v.str(), "S")) || (k == "file" && !validId(v.str(), "F")) ||
+            ((k == "channel" || k == "item") && !validId(v.str(), "CGD")) ||
+            (k == "ts" && !validTs(v.str()))
         ) {
             return false;
         }
@@ -1113,11 +1165,229 @@ int unreads(Ctx &c) {
     return c.end();
 }
 
+// Slack replaces the entire member list. Two CLI requests editing the same
+// group must not compute replacements from the same old roster.
+base::Mutex membershipMutex;
+Ids         editingGroups;
+struct MembershipEdit {
+    std::string key;
+    bool        begin(S workspace, S group) {
+        auto       target = str::concat({workspace, "/", group});
+        base::Lock lock(membershipMutex);
+        if (!addId(editingGroups, target))
+            return false;
+        key = std::move(target);
+        return true;
+    }
+    ~MembershipEdit() {
+        base::Lock lock(membershipMutex);
+        editingGroups.erase(key);
+    }
+};
+
+int writeAction(Ctx &c, int op) {
+    const V     r     = c.r;
+    const S     group = text(r, "group"), channel = text(r, "channel"), ts = text(r, "ts");
+    const S     item = r["item"].str(channel), emoji = text(r, "emoji"), user = c.user;
+    const char *method     = operations[op].method;
+    const bool  groupWrite = op >= GroupsCreate && op <= GroupsLeave;
+    const bool  membership = op >= GroupsMembers && op <= GroupsLeave;
+    std::string form;
+    if (op == ReactionAdd || op == ReactionRemove) {
+        auto base = emoji;
+        if (const auto tone = base.find("::"); tone != S::npos) {
+            const auto suffix = base.substr(tone);
+            if (!hasWord(
+                    "::skin-tone-2 ::skin-tone-3 ::skin-tone-4 ::skin-tone-5 ::skin-tone-6", suffix
+                ))
+                return c.fail(2, "invalid_reaction_target");
+            base = base.substr(0, tone);
+        }
+        if (channel.empty() || ts.empty() || base.empty() || emoji.size() > 100 ||
+            !std::ranges::all_of(base, [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                       c == '+';
+            }))
+            return c.fail(2, "invalid_reaction_target");
+        addForm(form, "channel", channel);
+        addForm(form, "timestamp", ts);
+        addForm(form, "name", emoji);
+    } else if (op >= ChannelMark) {
+        if (channel.empty() || (op == ChannelJoin && !validId(channel, "C")) ||
+            (op == ChannelLeave && !validId(channel, "CG")))
+            return c.fail(2, "invalid_channel");
+        addForm(form, "channel", channel);
+        if (op == ChannelMark && !ts.empty())
+            addForm(form, "ts", ts);
+    } else if (op >= SavedUpdate && op <= SavedRemove) {
+        if (item.empty() || ts.empty() || (!channel.empty() && item != channel) ||
+            (op == SavedUpdate && !r.has("mark") && !r.has("date_due")) ||
+            (r.has("mark") && text(r, "mark") != "completed"))
+            return c.fail(2, "invalid_saved_update");
+        addForm(form, "item_type", "message");
+        addForm(form, "item_id", item);
+        addForm(form, "ts", ts);
+        param(form, r, "mark");
+        if (r.has("date_due"))
+            addNumber(form, "date_due", integer(r, "date_due"));
+    } else if (groupWrite) {
+        if ((op != GroupsCreate && group.empty()) || (r.has("name") && text(r, "name").empty()) ||
+            (op == GroupsCreate && text(r, "name").empty()) ||
+            (op == GroupsUpdate && !r.has("name") && !r.has("handle") && !r.has("description") &&
+             !r.has("channels")) ||
+            (op == GroupsMembers && !r.has("users")))
+            return c.fail(2, "invalid_group_update");
+        if (!group.empty())
+            addForm(form, "usergroup", group);
+        param(form, r, "name");
+        param(form, r, "handle");
+        param(form, r, "description");
+        if (r.has("channels"))
+            addForm(form, "channels", csv(r["channels"]));
+        if (r.has("users"))
+            addForm(form, "users", csv(r["users"]));
+    }
+    auto &out = c.out;
+    copyFields(
+        out,
+        r,
+        "action channel item ts file group emoji name handle description users channels mark "
+        "date_due"
+    );
+    if (!flag(r, "apply"))
+        return c.end(0, {}, true);
+    if (op == ChannelMark && ts.empty()) {
+        json::Document history;
+        std::string    query;
+        addForm(query, "channel", channel);
+        addForm(query, "limit", "1");
+        if (!c.api("conversations.history", std::move(query), history))
+            return c.failed(30);
+        const auto messages = history.root()["messages"];
+        if (!messages.isArray())
+            return c.fail(30, "malformed_history");
+        if (!messages.size()) {
+            putBool(out, "changed", false);
+            return c.end();
+        }
+        const S newest = text(messages[0], "ts");
+        if (!validTs(newest))
+            return c.fail(30, "invalid_mark_timestamp");
+        addForm(form, "ts", newest);
+        put(out, "ts", newest);
+    }
+    MembershipEdit edit;
+    Ids            members;
+    if (membership) {
+        if (!edit.begin(text(r, "workspace"), group))
+            return c.fail(30, "group_membership_busy");
+        for (auto value : r["users"])
+            addId(members, value.str());
+    }
+    if (op == GroupsJoin || op == GroupsLeave) {
+        json::Document pre;
+        if (!c.api("usergroups.users.list", std::string(form), pre))
+            return c.failed(30);
+        const auto users = pre.root()["users"];
+        if (!idArray(users, "UW", true))
+            return c.fail(30, "malformed_group_members");
+        for (auto v : users)
+            addId(members, v.str());
+        const bool join = op == GroupsJoin;
+        if ((findId(members, user) != nullptr) == join) {
+            putBool(out, "changed", false);
+            return c.end();
+        }
+        if (join)
+            addId(members, user);
+        else
+            members.erase(members.find(user));
+        if (members.empty())
+            return c.fail(30, "group_requires_a_member");
+        std::string usersCsv;
+        for (const auto &[id, _] : members)
+            usersCsv += (usersCsv.empty() ? "" : ",") + id;
+        addForm(form, "users", usersCsv);
+    }
+    json::Document response;
+    bool           sent;
+    if (op == ChannelLeave && c.enterprise) {
+        // Grid supports the Web client's leave form. Retry plain only after
+        // Slack definitively rejects those arguments, never after an uncertain write.
+        auto gridForm = form;
+        addForm(gridForm, "_x_reason", "channel-leave");
+        addForm(gridForm, "_x_mode", "online");
+        addForm(gridForm, "_x_sonic", "true");
+        addForm(gridForm, "_x_app_name", "client");
+        sent = c.api(method, std::move(gridForm), response);
+        const bool unsupported =
+            !response.root()["ok"].boolean(true) &&
+            hasWord("invalid_arguments invalid_arg_name invalid_form_data", c.error);
+        if (unsupported) {
+            response = {};
+            sent     = c.api(method, std::move(form), response);
+        }
+    } else
+        sent = c.api(method, std::move(form), response);
+    const V answer = response.root(), ok = answer["ok"];
+    if (!sent) {
+        // Slack's explicit rejection is definitive. A transport failure after
+        // dispatch must not cause a retry of an operation that may have landed.
+        const bool rejected = ok.isBool() && !ok.boolean();
+        return c.end(rejected || c.error == "ratelimited" ? 30 : 31, c.error);
+    }
+    if (!ok.boolean())
+        return c.end(32, "missing_acknowledgement");
+    if (op == ChannelJoin) {
+        const auto joined = answer["channel"];
+        if (joined.has("id") && text(joined, "id") != channel)
+            return c.end(32, "channel_identity_unverified");
+        put(out, "name", text(joined, "name"));
+    } else if (op == ChannelLeave)
+        putBool(out, "not_in_channel", flag(answer, "not_in_channel"));
+    const V usergroup = answer["usergroup"];
+    if (membership) {
+        json::Document after;
+        auto           actual = usergroup["users"];
+        if (!actual.isArray()) {
+            std::string query;
+            addForm(query, "usergroup", group);
+            if (!c.api("usergroups.users.list", std::move(query), after))
+                return c.end(32, "group_membership_unverified");
+            actual = after.root()["users"];
+        }
+        bool matchesRoster = idArray(actual, "UW", false) && actual.size() == members.size();
+        for (auto u : actual)
+            matchesRoster = matchesRoster && findId(members, u.str());
+        if (!matchesRoster)
+            return c.end(32, "group_membership_changed");
+    }
+    if (groupWrite) {
+        const auto id = text(usergroup, "id");
+        if ((!id.empty() && !group.empty() && id != group) ||
+            (op == GroupsCreate && !validId(id, "S")))
+            return c.end(32, "group_identity_unverified");
+        if (!id.empty()) {
+            put(out, "group_id", id);
+            out.key("usergroup").beginObject();
+            copyFields(
+                out,
+                usergroup,
+                "id name handle description user_count users is_external date_delete"
+            );
+            out.endObject();
+        }
+    }
+    return c.end();
+}
+
 int run(Ctx &c) {
     const V   r  = c.r;
     const int op = lookup(text(r, "action"));
     if (op < 0 || !validFields(op, r) || !validId(c.user, "UW"))
         return c.fail(2, "invalid_catalog_request");
+    if (op >= SavedUpdate)
+        return writeAction(c, op);
     if (op <= DirectoryUsers)
         return directories(c, op);
     if (op == Search || op == FilesList)
@@ -1312,6 +1582,15 @@ std::shared_ptr<const CatalogDirectory> snapshotCatalogDirectory(const model::St
 
 bool isCatalogAction(std::string_view action) {
     return lookup(action) >= 0;
+}
+bool isCatalogMutation(std::string_view action) {
+    return lookup(action) >= SavedUpdate;
+}
+bool isCatalogWriteMethod(std::string_view method) {
+    for (int op = SavedUpdate; op < OpCount; ++op)
+        if (method == operations[op].method)
+            return true;
+    return false;
 }
 
 std::string snapshotUnreads(const model::Store &store, bool includeMessages) {

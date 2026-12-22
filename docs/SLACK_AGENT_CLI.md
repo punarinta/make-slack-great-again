@@ -49,7 +49,7 @@ The CLI previews changes by default. To permit an applied change, create `agent-
 {"v": 1, "workspaces": {"T0123": {"draft create": ["C0456"]}}}
 ```
 
-Each key is an exact CLI action such as `send`, `edit` or `draft update`. Its values name allowed channel or DM IDs. Removing a grant takes effect for the next requested change. The per-call `--apply` or `--send` is still required.
+Each key is an exact CLI action such as `send`, `edit`, `draft update`, `reaction add` or `channel mark`. Its values name allowed channel or DM IDs. A user-group edit uses the group ID. A saved-item edit uses the item ID. Creating a user group and clearing completed saved items each require the literal scope `"workspace"`. Removing a grant takes effect for the next requested change. The per-call `--apply` or `--send` is still required.
 
 Message reads include attachment metadata. Downloading the bytes requires a separate `files download` grant. Give it a list of file or channel IDs, or set it to `true` to permit all files the signed-in account can read in that workspace. The app checks the exact file and its Slack shares before downloading. A rule of the form `{"deny":["C0456"]}` excludes files shared in that channel. Use `false` to turn downloads off.
 
@@ -94,16 +94,17 @@ Use the file ID from the row whose `ts` equals `target_ts`. Each message lists i
 | `confirm --to CHANNEL --file PATH --after UNIX_SECONDS` | Checks every available page after the cutoff for exactly one matching message by the signed-in user, in the selected conversation or thread. |
 | `open PERMALINK --change-operator-view` | Hands the verified link to MSGA’s existing message navigation. |
 
-Other live commands cover the workspace directory. Append `--help` to a command to see its filters, pagination and required IDs.
+Other live commands cover the workspace directory and day-to-day Slack actions. Append `--help` to a command to see its filters, pagination and required IDs.
 
 | CLI | Operations |
 | --- | --- |
 | `channels list`, `channels mine`, `users search` | Browse the Slack directory and your channel memberships. |
 | `directory channels`, `directory users` | Export the whole directory, including remaining pages. Add `--format csv` for CSV or `--limit N` for a single page. |
 | `search --live 'query'`, `unreads` | Use Slack search operators such as `from:` and `after:`, or list unread conversations and mentions. `search --since 30d` (or a date; `d`, `w`, `m` = 30 days, `y` = 365 days) starts on that day like `read --since`: it is sent as `after:` the day before. |
-| `saved list` | Inspect saved items. |
+| `saved list`, `saved add/remove`, `saved update`, `saved clear-completed` | Inspect saved items, save or unsave a message (`--item CHANNEL --ts TS`), change completion or due dates, or clear completed items. |
 | `files list`, `files info`, `files download` | Inspect file metadata or download by file ID into a new local file. The download limit is 5 MiB unless the grants file sets `download_limit_mib` (up to 1024). |
-| `groups list`, `groups mine` | Inspect user groups. |
+| `reaction add/remove`, `channel mark/join/leave` | Change a reaction, read position, or your channel membership. |
+| `groups list/mine/join/leave/create/update/members` | Inspect user groups and manage group definitions or membership. |
 
 Reads accept a workspace ID, name or slug. With multiple signed-in workspaces, live reads use the active Slack workspace or ask for an explicit choice. Drafts and sends require an exact team ID. The CLI resolves named destinations before checking the grant. For a DM addressed by conversation ID, supply `--expect-user USER`. `--file -` reads UTF-8 text from stdin. Use `--content-type text/markdown` for formatted sends or `--blocks-file PATH` for Slack Block Kit. The latter accepts a block array or a JSON object containing `blocks` and optional fallback `text`. The preview checks mentions and membership. Broadcasts require `--allow-broadcast`. For a thread, pass `--thread TS` consistently to draft, send and confirm.
 

@@ -176,6 +176,114 @@ std::string fileJson(std::string_view url, int64_t size) {
            std::string(url) + R"(","size":)" + std::to_string(size) + "}";
 }
 } // namespace
+TEST("catalog: every fixed mutation previews without dispatch and submits once on apply") {
+    struct Op {
+        S action, method, fields, key, value;
+    };
+    for (const auto &[action, method, fields, key, value] : std::vector<Op>{
+             {"reaction add",
+              "reactions.add",
+              R"("channel":"C1","ts":"123.000001","emoji":"+1")",
+              "name",
+              "+1"},
+             {"reaction remove",
+              "reactions.remove",
+              R"("channel":"C1","ts":"123.000001","emoji":"eyes")",
+              "timestamp",
+              "123.000001"},
+             {"channel mark",
+              "conversations.mark",
+              R"("channel":"C1","ts":"123.000001")",
+              "ts",
+              "123.000001"},
+             {"channel join", "conversations.join", R"("channel":"C1")", "channel", "C1"},
+             {"channel leave", "conversations.leave", R"("channel":"G1")", "channel", "G1"},
+             {"saved update",
+              "saved.update",
+              R"("item":"C1","ts":"123.000001","date_due":0,"mark":"completed")",
+              "date_due",
+              "0"},
+             {"saved add", "saved.add", R"("item":"C1","ts":"123.000001")", "item_id", "C1"},
+             {"saved remove", "saved.delete", R"("item":"C1","ts":"123.000001")", "item_id", "C1"},
+             {"saved clear-completed", "saved.clearCompleted", "", "", ""},
+             {"groups create",
+              "usergroups.create",
+              R"("name":"On call","handle":"on-call","channels":["C1","C2"])",
+              "channels",
+              "C1,C2"},
+             {"groups update",
+              "usergroups.update",
+              R"("group":"S1","description":"changed")",
+              "description",
+              "changed"},
+             {"groups members",
+              "usergroups.users.update",
+              R"("group":"S1","users":["UME","U2"])",
+              "users",
+              "UME,U2"}
+         }) {
+        CHECK(agent_cli::isCatalogMutation(action));
+        CHECK(agent_cli::isCatalogWriteMethod(method));
+        Fixture f;
+        auto    preview = resultJson(f.run(action, fields));
+        CHECK(preview.root()["status"].str() == "dry_run");
+        std::string ack =
+            action == "groups create" ? R"({"ok":true,"usergroup":{"id":"S9"}})" : R"({"ok":true})";
+        if (action == "groups members")
+            ack = R"({"ok":true,"usergroup":{"id":"S1","users":["U2","UME"]}})";
+        f.expected.push_back({std::string(method), ack, {}});
+        if (!key.empty())
+            f.expected.back().parameters.emplace(key, value);
+        std::string apply(fields);
+        if (!apply.empty())
+            apply += ",";
+        apply += R"("apply":true)";
+        CHECK(resultJson(f.run(action, apply)).root()["status"].str() == "done");
+        CHECK(f.index == 1);
+    }
+}
+
+TEST("catalog: self-membership preserves other users and rejects uncertain or invalid writes") {
+    Fixture join{
+        {{"usergroups.users.list", R"({"users":["U2"]})", {{"usergroup", "S1"}}},
+         {"usergroups.users.update", R"({"ok":true})", {{"users", "U2,UME"}}},
+         {"usergroups.users.list", R"({"users":["U2","UME"]})"}}
+    };
+    CHECK(join.run("groups join", R"("group":"S1","apply":true)").code == 0);
+    Fixture leave{{{"usergroups.users.list", R"({"users":["UME"]})"}}};
+    CHECK(leave.run("groups leave", R"("group":"S1","apply":true)").code == 30);
+    Fixture noSideEffects;
+    CHECK(
+        noSideEffects
+            .run(
+                "saved update",
+                R"("channel":"C1","item":"COTHER","ts":"123.000001","mark":"completed","apply":true)"
+            )
+            .code == 2
+    );
+    CHECK(
+        noSideEffects.run("groups members", R"("group":"S1","users":["U1","U1"],"apply":true)")
+            .code == 2
+    );
+    CHECK(
+        noSideEffects.run("files download", R"("file":"F1","url":"https://example.invalid")")
+            .code == 2
+    );
+    CHECK(noSideEffects.run("files info", R"("file":"F1","apply":true)").code == 2);
+    Fixture timeout{{{"conversations.join", "", {}, "timeout"}}};
+    CHECK(
+        resultJson(timeout.run("channel join", R"("channel":"C1","apply":true)"), 31)
+            .root()["status"]
+            .str() == "unknown"
+    );
+    Fixture refused{
+        {{"conversations.join",
+          R"({"ok":false,"error":"restricted_action"})",
+          {},
+          "restricted_action"}}
+    };
+    CHECK(refused.run("channel join", R"("channel":"C1","apply":true)").code == 30);
+}
 
 TEST("catalog: file downloads validate metadata and bound the real streamed bytes") {
     const S    good = "https://files.slack.com/files-pri/T1-F1/download/sample.txt";
@@ -273,6 +381,14 @@ TEST("catalog: reads keep stable file IDs and group membership pages") {
     auto second = resultJson(paging.run("groups list", R"("limit":1,"cursor":"o:1")"));
     CHECK(second.root()["groups"][0]["id"].str() == "S2");
     CHECK(!second.root()["groups"][0].has("users"));
+    Fixture re{{{"reactions.add", R"({"ok":true})", {{"name", "wave::skin-tone-4"}}}}};
+    CHECK(
+        re.run(
+              "reaction add",
+              R"("apply":true,"channel":"C1","ts":"123.000001","emoji":"wave::skin-tone-4")"
+        )
+            .code == 0
+    );
 }
 
 TEST("catalog: a file-only search, permalink and saved message expose only safe file handles") {

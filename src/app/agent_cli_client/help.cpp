@@ -63,7 +63,7 @@ std::optional<Reply> help(const Args &args) {
                "No setup is needed with one signed-in workspace.\n"
                "Commands: status, workspaces, capabilities, find, read, search, confirm, open,\n"
                "          draft, send, edit, directory, channels, users, unreads, saved,\n"
-               "          groups, files, session\n"
+               "          groups, files, reaction, channel, session\n"
                "Use msga-slack COMMAND --help for command options.\n";
     Reply reply(0, std::move(text));
     reply.raw = true;

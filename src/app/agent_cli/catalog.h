@@ -36,6 +36,8 @@ void resolveMessageAuthors(Result &result, const model::Store &store);
 bool                                    needsCatalogDirectory(json::Value request);
 std::shared_ptr<const CatalogDirectory> snapshotCatalogDirectory(const model::Store &store);
 bool                                    isCatalogAction(std::string_view action);
+bool                                    isCatalogMutation(std::string_view action);
+bool                                    isCatalogWriteMethod(std::string_view method);
 std::string snapshotUnreads(const model::Store &store, bool includeMessages = false);
 Result      executeCatalog(
     json::Value          request,

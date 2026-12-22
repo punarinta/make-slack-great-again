@@ -18,6 +18,25 @@ bool shared(json::Value file, std::string_view id) {
     return false;
 }
 
+// What an applied request changes; empty for an unknown action.
+std::string_view changed(json::Value request) {
+    constexpr struct {
+        std::string_view actions, field;
+    } targets[] = {
+        {"|send|edit|draft create|draft update|draft delete|reaction add|reaction remove|"
+         "channel mark|channel join|channel leave|",
+         "channel"},
+        {"|groups join|groups leave|groups update|groups members|", "group"},
+        {"|saved update|saved add|saved remove|", "item"},
+    };
+    const auto name = "|" + std::string(request["action"].str()) + "|";
+    for (const auto &target : targets)
+        if (target.actions.find(name) != std::string_view::npos)
+            return request[target.field].str();
+    // The whole workspace's: its grant lists the word "workspace".
+    return name == "|groups create|" || name == "|saved clear-completed|" ? "workspace" : "";
+}
+
 // `rule` is true, a list of IDs or {"deny": [IDs]}.
 bool inScope(json::Value rule, const prim::Fn<bool(std::string_view id)> &named) {
     if (rule.isBool())
@@ -69,13 +88,14 @@ json::Value Grants::changes(std::string_view action) const {
 }
 
 bool Grants::permits(json::Value request) const {
-    const auto action = request["action"].str(), channel = request["channel"].str();
+    const auto action = request["action"].str();
     if (!enabled(action))
         return false;
     if (!request["apply"].boolean() && !request["send"].boolean())
         return true;
-    return !channel.empty() &&
-           inScope(changes(action), [&](std::string_view id) { return id == channel; });
+    const auto target = changed(request);
+    return !target.empty() &&
+           inScope(changes(action), [&](std::string_view id) { return id == target; });
 }
 
 bool Grants::mayDownload(json::Value file) const {

@@ -743,8 +743,15 @@ class Skill(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertTrue(recent.exists())
 
-    def test_directory_command_arguments(self):
+    def test_directory_and_action_command_arguments(self):
         def serve(args):
+            if args["action"] in (
+                "reaction add",
+                "channel mark",
+                "saved update",
+                "groups members",
+            ) and not args.get("apply"):
+                return {"code": 0, "result": {"workspace": TEAM, "status": "dry_run"}}
             return response(rows=[])
 
         with desktop(self.root, serve) as calls:
@@ -759,6 +766,16 @@ class Skill(unittest.TestCase):
                 ("groups mine", []),
                 ("files list", ["--channel", ROOM]),
                 ("files info", ["--file-id", "F01"]),
+                (
+                    "reaction add",
+                    ["--channel", ROOM, "--ts", PARENT, "--emoji", "wave"],
+                ),
+                ("channel mark", ["--channel", ROOM, "--ts", PARENT]),
+                (
+                    "saved update",
+                    ["--item", ROOM, "--ts", PARENT, "--mark", "completed"],
+                ),
+                ("groups members", ["--group", "S01", "--users", PEER, "UOTHER"]),
             ]:
                 self.cli(
                     *action.split(), "--workspace", TEAM, *flags
@@ -766,6 +783,21 @@ class Skill(unittest.TestCase):
                 self.assertEqual(calls[-1]["action"], action)
                 self.assertEqual(calls[-1]["workspace"], TEAM)
                 self.assertFalse(calls[-1].get("apply"))
+            self.assertEqual(calls[-1]["users"], [PEER, "UOTHER"])
+            self.cli(
+                "reaction",
+                "add",
+                "--workspace",
+                TEAM,
+                "--channel",
+                ROOM,
+                "--ts",
+                PARENT,
+                "--emoji",
+                "wave",
+                "--apply",
+            )
+            self.assertTrue(calls[-1]["apply"])
 
     @unittest.skipUnless(os.name == "posix", "POSIX permissions")
     def test_reject_shared_request_directory(self):

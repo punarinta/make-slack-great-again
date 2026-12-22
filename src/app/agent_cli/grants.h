@@ -21,7 +21,7 @@ public:
     // "enabled_actions" can narrow the actions.
     bool        enabled(std::string_view action) const;
     // Previews need no grant. A change needs the workspace's own one for exactly this
-    // action and conversation.
+    // action and conversation, group or saved item, or for "workspace".
     bool        permits(json::Value request) const;
     json::Value changes(std::string_view action) const;
     // The grant for downloads, the workspace's own before the one under "*".
