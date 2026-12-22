@@ -136,6 +136,8 @@ struct Settings {
     std::string             aiLanguage;    // "" = follow the app language
     std::string             voiceGlossary; // one term per line
     bool                    voiceCleanup = true;
+    // Ask agent's own commands, "Name: Bash command" a line.
+    std::string             externalAgents;
 
     // ── Storage / System ────────────────────────────────────────────────────
     int         cacheLimitMb = 250;

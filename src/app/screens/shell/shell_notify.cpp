@@ -44,24 +44,10 @@ std::string preview(const model::Store &st, const model::Message &m) {
     std::string text(str::trim(screens::plainText(st, m.text)));
     if (!text.empty())
         return text;
-    std::vector<std::string> parts;
-    auto                     add = [&](std::string_view mrkdwn) {
-        std::string t(str::trim(screens::plainText(st, mrkdwn)));
-        if (!t.empty())
-            parts.push_back(std::move(t));
-    };
-    for (const model::Attachment &a : m.attachments()) {
-        add(a.pretext);
-        add(a.title);
-        add(a.text);
-        for (const model::AttachmentField &f : a.fields)
-            add(str::concat({f.title, ": ", f.value}));
-        for (const model::Block &b : a.blocks)
-            add(b.text);
-    }
     std::string out;
-    for (const std::string &p : parts)
-        out += (out.empty() ? "" : " \xC2\xB7 ") + p;
+    for (const model::Attachment &a : m.attachments())
+        for (const std::string &p : screens::attachmentTexts(st, a))
+            out += (out.empty() ? "" : " \xC2\xB7 ") + p;
     return out;
 }
 

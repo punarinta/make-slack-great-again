@@ -2346,6 +2346,14 @@ msgid "Removes filler words and false starts using your AI provider."
 msgstr "Usuwa wypełniacze i urwane początki przy użyciu Twojego dostawcy AI."
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "External agents"
+msgstr "Agenci zewnętrzni"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "More choices for Ask agent, one per line: a name, a colon, then a Bash command. It gets your text on standard input."
+msgstr "Dodatkowe pozycje dla „Zapytaj agenta”, po jednej w wierszu: nazwa, dwukropek, polecenie Bash. Tekst trafia na jego standardowe wejście."
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Connect"
 msgstr "Podłącz"
 
@@ -2833,15 +2841,15 @@ msgstr "Logowanie nieudane"
 
 #: src/app/screens/shell/accounts.cpp
 msgid "Sign in to Slack"
-msgstr ""
+msgstr "Zaloguj się do Slacka"
 
 #: src/app/screens/shell/accounts.cpp
 msgid "Choose %1 when Slack asks which workspace to authorize."
-msgstr ""
+msgstr "Wybierz %1, gdy Slack zapyta, który workspace autoryzować."
 
 #: src/app/screens/shell/accounts.cpp
 msgid "Continue to Slack"
-msgstr ""
+msgstr "Przejdź do Slacka"
 
 #: src/app/screens/shell/accounts.cpp
 msgid "This workspace needs msga Multibackend, the build with more services. Download it from msga.app to open it."
@@ -3817,6 +3825,38 @@ msgstr "Dodaj członka zespołu"
 #: src/app/screens/shell/session_dialogs.cpp
 msgid "In the list"
 msgstr "Na liście"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Ask %1"
+msgstr "Zapytaj: %1"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Why?"
+msgstr "Dlaczego?"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Explain why we're seeing this, why it matters, and what you need from me."
+msgstr "Wyjaśnij, dlaczego to widzimy, dlaczego to ważne i czego potrzebujesz ode mnie."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sure"
+msgstr "Jasne"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "I agree with the quoted proposal. Go ahead with it and tell me the result."
+msgstr "Zgadzam się z cytowaną propozycją. Zrób to i daj znać, jaki jest wynik."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Send"
+msgstr "Wyślij"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sending…"
+msgstr "Wysyłanie…"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "The agent's command failed."
+msgstr "Polecenie agenta nie powiodło się."
 
 #: src/app/screens/shell/session_dialogs.cpp
 msgid "Remove teammate"

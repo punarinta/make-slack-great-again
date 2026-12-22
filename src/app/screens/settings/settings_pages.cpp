@@ -265,6 +265,21 @@ void SettingsDialog::buildAi() {
         check(g, tr("Clean up with AI"), &_s.voiceCleanup);
         caption(g, tr("Removes filler words and false starts using your AI provider."));
     }
+
+    heading(_content, tr("External agents"));
+    {
+        auto *g = group(_content, 2);
+        caption(
+            g,
+            tr("More choices for Ask agent, one per line: a name, a colon, then a Bash command. "
+               "It gets your text on standard input.")
+        );
+        _p->externalAgents = g->add<TextField>("Notes: cat >> ~/agent-inbox.txt", true);
+        _p->externalAgents->setText(_s.externalAgents);
+        _p->externalAgents->edit().onChange = [this] {
+            saveTextSoon(&SettingsDialog::saveExternalAgents);
+        };
+    }
     refreshAiList();
 }
 
@@ -546,6 +561,13 @@ void SettingsDialog::saveGlossary() {
         _s.voiceGlossary = out;
         changed();
     }
+}
+
+void SettingsDialog::saveExternalAgents() {
+    if (!_p || !_p->externalAgents || _p->externalAgents->text() == _s.externalAgents)
+        return;
+    _s.externalAgents = _p->externalAgents->text();
+    changed();
 }
 
 // ── Storage ─────────────────────────────────────────────────────────────────
