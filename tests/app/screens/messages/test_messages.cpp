@@ -864,6 +864,57 @@ TEST("actions: Copy message is the text as read, with full URLs, and asks the ba
     );
 }
 
+TEST("rows: a \"Sent using\" line is an icon by the name, or beside a grouped message") {
+    Env         e(false);
+    model::User claude;
+    claude.id = "U9", claude.displayName = "Claude", claude.bot = true;
+    const int64_t               t0 = sameDayStart(3600);
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "First\n*Sent using* <@U9>"));
+    ms.push_back(msg(0, t0 + 1, "Second\n*Sent using* <@U9>"));
+    ms.push_back(msg(0, t0 + 2, "Typed by me"));
+    const ConvRef c = addConv(e.store, std::move(ms));
+    e.list->showConversation(c);
+    pump(8);
+    CHECK(findByTooltip(e.row(t0 * 1000000), "Sent using") == nullptr);
+    e.store.addUser(claude); // known only now: the rows follow
+    e.store.usersTouched();
+    REQUIRE(until([&] { return findByTooltip(e.row(t0 * 1000000), "Sent using") != nullptr; }));
+    const auto shown = [](ui::View *v, auto &&self) -> std::string {
+        std::string out = v->tooltip().empty() ? v->accessibleName() + "|" : "";
+        for (size_t i = 0; i < v->childCount(); ++i)
+            out += self(v->child(i), self);
+        return out;
+    };
+    for (int i = 0; i < 2; ++i) {
+        ui::View *row = e.row((t0 + i) * 1000000);
+        REQUIRE(row);
+        CHECK(shown(row, shown).find("Sent using") == std::string::npos);
+        ui::View *icon = findByTooltip(row, "Sent using Claude");
+        REQUIRE(icon);
+        CHECK(icon->width() > 0 && icon->windowRect().x + icon->width() <= 800);
+    }
+    CHECK(findByTooltip(e.row((t0 + 2) * 1000000), "Sent using") == nullptr);
+    // The message itself is untouched: a copy has the line.
+    CHECK_STR(e.store.findMessage(c, t0 * 1000000)->text, "First\n*Sent using* <@U9>");
+    e.list->runMenuAction(t0 * 1000000, MessageList::kCopyText);
+    std::string got;
+    bool        done = false;
+    app().platform().requestClipboard(
+        "text/plain;charset=utf-8", [&](std::optional<std::string> s) {
+            got  = s.value_or("");
+            done = true;
+        }
+    );
+    REQUIRE(until([&] { return done; }));
+    CHECK_STR(got, "First\nSent using @Claude");
+    // So has a selection of all of it; one of a part is that part.
+    e.list->select({t0 * 1000000, 0}, {t0 * 1000000, 5});
+    CHECK_STR(e.list->selectedText(), "First\nSent using @Claude");
+    e.list->select({t0 * 1000000, 1}, {t0 * 1000000, 5});
+    CHECK_STR(e.list->selectedText(), "irst");
+}
+
 TEST("rows: a mention shows the display name in either Names mode") {
     model::Store s;
     model::User  meg, tom;
