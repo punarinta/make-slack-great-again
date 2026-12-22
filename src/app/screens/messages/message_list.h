@@ -282,6 +282,9 @@ public:
 
     // Something the toolbar shows changed elsewhere (an agent link came).
     void refreshToolbar() { placeToolbar(); }
+    // The focused list's keys, before it scrolls: Up/Down choose a message.
+    bool selectKey(const ui::Event &e);
+    bool keyChosen() const; // the toolbar's row, and the pointer has not moved since
 
     void      layout() override;
     bool      onEvent(ui::Event &e) override;
@@ -331,6 +334,7 @@ private:
     void        loadInline(Ts root);
     void        copySelection();
     std::string agentQuote(Ts ts) const;
+    ui::PointF  _keyPointer{-1, -1}; // where the pointer was when a key chose the row
     // A drag's end: the nearest message text to a window point (a header,
     // a gap, a picture or past the list's edge too).
     TextPos     dragPosAt(ui::PointF windowPos) const;

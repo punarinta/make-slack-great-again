@@ -586,6 +586,20 @@ public:
     bool tooltipImmediate() const override { return true; }
 };
 
+class RowList final : public ui::VirtualList {
+public:
+    RowList(Adapter *a, MessageList &owner) : VirtualList(a), _owner(owner) {}
+    bool onEvent(ui::Event &e) override { return _owner.selectKey(e) || VirtualList::onEvent(e); }
+    void layout() override {
+        VirtualList::layout();
+        if (_owner.keyChosen())
+            _owner.refreshToolbar(); // it goes with its row
+    }
+
+private:
+    MessageList &_owner;
+};
+
 // ── MessageList ─────────────────────────────────────────────────────────────
 
 MessageList::MessageList(Context &ctx)
@@ -595,7 +609,7 @@ MessageList::MessageList(Context &ctx)
     setBackground(C::Surface);
     setLayoutBoundary(true);
     style().dir = ui::Dir::None;
-    _list       = add<ui::VirtualList>(_adapter.get());
+    _list       = add<RowList>(_adapter.get(), *this);
     // The list takes focus on click, so PageUp/PageDown
     // and the arrows scroll it from then on.
     _list->setClickFocus(true);
@@ -608,7 +622,8 @@ MessageList::MessageList(Context &ctx)
     _list->setBackground(C::Surface); // opaque: scrolling blits instead of repainting
     _state          = add<ListState>();
     _list->onScroll = [this] {
-        hideToolbar();
+        if (!keyChosen())
+            hideToolbar();
         hideFileBar();
         scheduleEdgeCheck();
     };
@@ -1669,7 +1684,59 @@ void MessageList::hideFileBar() {
         _fileBar->setVisible(false);
 }
 
+// Up/Down move the toolbar's row, as the pointer does; Enter replies, the
+// Menu key or Shift+F10 opens its menu. Coming in by Tab chooses the last one.
+bool MessageList::selectKey(const ui::Event &e) {
+    using K             = plat::Key;
+    const uint32_t mods = e.mods & ui::kModMask;
+    const bool     in   = e.type == ui::EventType::FocusIn;
+    if (in ? !window()->focusVisible() || (_toolbarRow && keyChosen())
+           : e.type != ui::EventType::KeyDown || !_list->focused())
+        return false;
+    if (e.key == K::Escape) // the ring goes too (Shell::closeThreadOnEscape)
+        hideToolbar();
+    if (_toolbarRow && (e.key == K::Menu || (e.key == K::F10 && mods == plat::ModShift))) {
+        const ui::RectF r = _toolbarRow->windowRect();
+        return openMenu(_toolbarRow->ts(), {r.x + 24, std::max(r.y, _list->windowRect().y) + 24});
+    }
+    if (_toolbarRow && e.key == K::Enter && !mods && _toolbar && _toolbar->visible() &&
+        _tbReply->visible()) {
+        _tbReply->onClick();
+        return true;
+    }
+    const bool up = in || e.key == K::Up;
+    if (mods || (!up && e.key != K::Down))
+        return false;
+    const ui::RectF view = _list->windowRect();
+    int             i    = up ? _list->lastVisible() + 1 : _list->firstVisible() - 1;
+    if (!in && _toolbarRow && _list->indexOf(_toolbarRow) >= 0) {
+        const ui::RectF r = _toolbarRow->windowRect();
+        if (up ? r.y < view.y : r.bottom() > view.bottom())
+            return false; // more of it to scroll to first
+        i = _list->indexOf(_toolbarRow);
+    }
+    do
+        i += up ? -1 : 1;
+    while (i >= 0 && i < int(_items.size()) && _items[size_t(i)].kind != Kind::Message);
+    auto *row = static_cast<MessageRow *>(_list->viewFor(i));
+    if (!row)
+        return false;
+    _keyPointer = {-1, -1};
+    rowHovered(row, true);
+    _keyPointer = window()->pointerPos();
+    using Align = ui::VirtualList::ItemAlign; // a tall one from its top
+    _list->scrollToItem(i, row->height() > view.h ? Align::Start : Align::Nearest, false);
+    return true;
+}
+
+bool MessageList::keyChosen() const {
+    const ui::PointF p = window() ? window()->pointerPos() : _keyPointer;
+    return p.x == _keyPointer.x && p.y == _keyPointer.y;
+}
+
 void MessageList::rowHovered(MessageRow *row, bool on) {
+    if (keyChosen())
+        return; // the rows moved under a pointer at rest
     if (on) {
         if (_toolbarRow == row)
             return;
@@ -1677,6 +1744,7 @@ void MessageList::rowHovered(MessageRow *row, bool on) {
             _toolbarRow->update();
         }
         _toolbarRow = row;
+        row->update();
         placeToolbar();
         return;
     }

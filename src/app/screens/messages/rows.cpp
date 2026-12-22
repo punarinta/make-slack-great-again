@@ -2131,8 +2131,10 @@ void MessageRow::paint(gfx::Painter &p) {
         p.fillRect(bounds(), bannerColor(2));
     if (_list.flashing(_ts))
         p.fillRect(bounds(), ui::color(C::MentionBg));
-    else if (hovered() || _list.toolbarRow() == this)
+    else if (_list.toolbarRow() == this)
         p.fillRect(bounds(), ui::color(C::SurfaceHover));
+    if (_list.toolbarRow() == this && _list.keyChosen()) // inside the list's own ring
+        ui::paintFocusRing(_list.list(), p, {4, 1, width() - 8, height() - 2}, 6);
     const float scale  = windowScale();
     auto        banner = [&](std::unique_ptr<text::Layout> &l,
                              const std::string             &s,

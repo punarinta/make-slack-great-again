@@ -2766,6 +2766,45 @@ TEST("actions: an alert that is all attachment is quoted for the agent with what
     );
 }
 
+TEST("actions: Up/Down choose a message; Enter replies, Shift+F10 opens its menu") {
+    Env           e(true);
+    const ConvRef design = e.conv("C0DESIGN");
+    e.list->showConversation(design);
+    pump(10);
+    const auto press = [&](plat::Key k, uint32_t mods = 0) {
+        plat::Event ev;
+        ev.type = plat::EventType::KeyDown;
+        ev.key  = k;
+        ev.mods = mods;
+        e.win->handle(ev);
+        pump(4);
+    };
+    std::vector<Ts> shown;
+    for (const auto &it : e.list->items())
+        if (it.kind == Kind::Message)
+            shown.push_back(it.ts);
+    const auto chosen = [&] { return e.list->toolbarRow() ? e.list->toolbarRow()->ts() : Ts(0); };
+    e.win->setFocus(&e.list->list(), true); // as Tab does
+    pump(4);
+    CHECK(chosen() == shown.back());
+    Ts ts = 0;
+    for (size_t i = 2; i <= 6 && i <= shown.size(); ++i) { // past the viewport's top
+        ts = shown[shown.size() - i];
+        for (int n = 0; n < 20 && chosen() != ts; ++n)
+            press(plat::Key::Up); // a tall one scrolls first
+        REQUIRE(chosen() == ts);
+    }
+    press(plat::Key::Enter);
+    REQUIRE(e.threads.size() == 1);
+    CHECK(e.threads[0].second == ts);
+    press(plat::Key::F10, plat::ModShift);
+    CHECK(e.win->topPopup() != nullptr);
+    press(plat::Key::Escape); // the menu, then the choice
+    CHECK(e.win->topPopup() == nullptr && chosen() == ts);
+    press(plat::Key::Escape);
+    CHECK(chosen() == 0);
+}
+
 TEST("actions: the file bar on hovered files; right click opens the message menu") {
     Env           e(true);
     const ConvRef general = e.conv("C0GENERAL");
