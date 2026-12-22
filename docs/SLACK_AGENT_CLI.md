@@ -27,7 +27,14 @@ On macOS the link is inside the bundle: `msga.app/Contents/MacOS/msga-slack`. Li
 
 ### Give the skill to your coding agents
 
-Copy the [skill directory](skills/msga-slack/SKILL.md) `docs/skills/msga-slack/` to `~/.claude/skills/` for Claude Code, or to `~/.agents/skills/` for Codex, OMP, pi, Gemini CLI, opencode and Cursor.
+Settings → System → Agent skill → **Install or update** writes the [skill instructions](skills/msga-slack/SKILL.md), which are compiled into the executable, for the agents found on the computer:
+
+| Agent | File |
+| --- | --- |
+| Claude Code (when `~/.claude` or `$CLAUDE_CONFIG_DIR` exists) | `~/.claude/skills/msga-slack/SKILL.md` |
+| Codex, OMP, pi, Gemini CLI, opencode, Cursor (when the agent's own settings directory or `~/.agents` exists) | `~/.agents/skills/msga-slack/SKILL.md` |
+
+When `msga-slack` on `PATH` is not this executable, the installed text names the full command. A copy you edited, or a skill of the same name you wrote yourself, is left alone unless you tick **Also replace copies I edited**. **Remove** deletes the copies it installed. To install by hand, copy `docs/skills/msga-slack/` to one of the directories above.
 
 With MSGA open, run `msga-slack workspaces` to read the desktop's signed-in workspace list. Use `status --live` when you need Slack to verify the current account identity. Plain `status` reads the cache. Live commands use the signed-in desktop's per-user instance channel. The CLI writes a request to a private directory in the cache and sends its ID over that channel; the desktop writes the answer, or a downloaded file, there. Cached reads can also run with the desktop closed.
 
