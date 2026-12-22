@@ -61,6 +61,12 @@ if(TARGET msga_app_llm)
         FAKE_LLM_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/support/fake_llm.py")
 endif()
 
+# This suite runs the msga executable under its command-line name.
+if(Python3_Interpreter_FOUND AND TARGET msga_agent_cli_client AND TARGET msga AND NOT WIN32)
+    add_test(NAME slack_agent_cli COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/app/agent_cli/test_skill.py $<TARGET_FILE_DIR:msga>/msga-slack)
+endif()
+
 # ── Suites, bottom-up ───────────────────────────────────────────────────────
 foreach(dir base net gfx text ui app)
     if(TARGET msga_${dir} OR (dir STREQUAL "app" AND TARGET msga_app_core))
