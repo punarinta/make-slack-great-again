@@ -677,12 +677,12 @@ public:
             static_cast<Composer *>(panel->setComposer(std::make_unique<Composer>(ctx, drafts)));
         composer->setThreadMode(true);
         composer->pageTarget           = &panel->list().list();
-        // "Also send to channel": one reply's worth; an edit or attachments
-        // untick it until they are gone.
+        // "Also send to channel": one reply's worth; an edit unticks it
+        // until it is done.
         composer->broadcastWanted      = [this] { return panel->broadcastWanted(); };
         composer->onSent               = [this] { panel->setBroadcastWanted(false); };
         composer->onCompositionChanged = [this] {
-            panel->setBroadcastBlocked(composer->editing() || !composer->attachments().empty());
+            panel->setBroadcastBlocked(composer->editing());
         };
 #else
         auto *head = add<View>();

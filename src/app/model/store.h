@@ -207,12 +207,17 @@ public:
     // (and mention) count; a reply updates its root's replyCount,
     // latestReply and replyUsers. Clears that user's typing indicator.
     void addMessage(ConvRef c, Message m);
+    // My reply also sent to the channel: the thread's message and, at once,
+    // the channel's copy of it (MessageExtras::broadcastRoot).
+    void addBroadcast(ConvRef c, Message m);
     // A thread's root as conversations.replies returns it. One the history
     // holds gets its thread fields refreshed; one older than the loaded
     // history is kept beside the thread's replies (Thread::detachedRoot), so
     // the thread view can show it. Fires Update.
     void setThreadRoot(ConvRef c, Message root);
-    // Edits a message in place (top-level or reply), then fires Update.
+    // Edits a message in place (top-level or reply), then fires Update. A
+    // reply also sent to the channel changes in both lists (and goes from
+    // both, below).
     bool updateMessage(ConvRef c, Ts ts, prim::FnRef<void(Message &)> fn);
     bool removeMessage(ConvRef c, Ts ts); // a removed reply also decrements its root
 
@@ -506,6 +511,7 @@ private:
     const Thread         *findThread(const Conversation &c, Ts root) const;
     std::vector<Message> *listFor(Conversation &c, Ts thread, bool create);
     void                  recountUnread(Conversation &c);
+    void                  addOne(ConvRef c, Message m); // addPage with one message
     void                  emit(const Change &ch);
     void                  noteUserRevisions(); // before a Users emit
     ConvRef               mergeConversation(Conversation c, bool *added);

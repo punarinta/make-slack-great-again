@@ -747,6 +747,28 @@ void Store::addMessage(ConvRef ref, Message m) {
         emit({ChangeKind::Typing, ref, thread});
 }
 
+void Store::addOne(ConvRef ref, Message m) {
+    std::vector<Message> page;
+    page.push_back(std::move(m));
+    addPage(ref, std::move(page));
+}
+
+void Store::addBroadcast(ConvRef ref, Message m) {
+    if (ref >= _convs.size())
+        return;
+    m.extras().subtype          = "thread_broadcast"; // as the server marks it
+    Message copy                = m.clone();
+    copy.extras().broadcastRoot = std::exchange(copy.threadTs, 0);
+    // A poll may have brought the channel's copy first: addMessage would
+    // take it for this one and replace it.
+    if (indexOf(ref, m.ts) != SIZE_MAX)
+        addOne(ref, std::move(m));
+    else
+        addMessage(ref, std::move(m));
+    addOne(ref, std::move(copy)); // mine: nothing to count as unread
+    emit({ChangeKind::Meta, ref});
+}
+
 void Store::setThreadRoot(ConvRef ref, Message root) {
     if (ref >= _convs.size() || !root.ts)
         return;
@@ -780,7 +802,16 @@ bool Store::updateMessage(ConvRef ref, Ts ts, prim::FnRef<void(Message &)> fn) {
     if (!m)
         return false;
     fn(*m);
-    emit({ChangeKind::Update, ref, m->isReply() ? m->threadTs : 0, ts});
+    // Also sent to the channel: that was the channel's copy, and the thread's
+    // follows it.
+    const Ts thread = m->isReply() ? m->threadTs : 0;
+    if (const Ts root = m->extra ? m->extra->broadcastRoot : 0;
+        root && indexOf(ref, ts, root) != SIZE_MAX) {
+        Message reply  = m->clone();
+        reply.threadTs = std::exchange(reply.extra->broadcastRoot, 0);
+        addOne(ref, std::move(reply));
+    }
+    emit({ChangeKind::Update, ref, thread, ts});
     return true;
 }
 
@@ -790,6 +821,7 @@ bool Store::removeMessage(ConvRef ref, Ts ts) {
         return false;
     Conversation &c      = _convs[ref];
     const Ts      thread = m->isReply() ? m->threadTs : 0;
+    const Ts      root   = m->extra ? m->extra->broadcastRoot : 0;
     auto         &list   = *listFor(c, thread, false);
     if (!thread && indexOf(ref, ts) == SIZE_MAX) {
         // A detached root (setThreadRoot): it goes with its replies.
@@ -815,6 +847,9 @@ bool Store::removeMessage(ConvRef ref, Ts ts) {
     emit({ChangeKind::Remove, ref, thread, ts});
     if (!thread)
         emit({ChangeKind::Meta, ref});
+    // Also sent to the channel, and that was the channel's copy: the thread's.
+    if (root && indexOf(ref, ts, root) != SIZE_MAX)
+        removeMessage(ref, ts);
     return true;
 }
 
