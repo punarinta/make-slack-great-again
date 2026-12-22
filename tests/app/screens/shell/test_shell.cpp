@@ -4531,6 +4531,11 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
+    void loadThread(ConvRef c, Ts root, Done done) override {
+        if (onLoadThread)
+            onLoadThread(c, root);
+        fake::FakeBackend::loadThread(c, root, std::move(done));
+    }
     void loadHistory(ConvRef c, Ts before, Done done) override {
         if (onLoadHistory)
             onLoadHistory(c, before, std::move(done));
@@ -4547,6 +4552,7 @@ struct LiveFake : fake::FakeBackend {
     std::vector<SearchHit>                                 searchHits;
     prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
     prim::Fn<void(ConvRef, Ts, Done)>                      onLoadHistory;
+    prim::Fn<void(ConvRef, Ts)>                            onLoadThread;
     prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
     std::string                                            requestedFile;
     File                                                   fileForLink;
@@ -6185,6 +6191,86 @@ TEST("search jumps: past five pages it asks before looking back further") {
     CHECK_FALSE(w.sh->threadOpen());
     CHECK(w.a.indexOf(conv, target) != SIZE_MAX);
     CHECK(asked >= 5);
+}
+
+TEST("activity and saved pages: a right click opens the message's menu, loading an old one") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts      old  = w.a.conversation(conv).messages.front().ts - 1000000000;
+    const auto    make = [&](Ts ts, Ts thread) {
+        Message m;
+        m.ts       = ts;
+        m.threadTs = thread;
+        m.user     = w.a.me;
+        m.text     = "An old message";
+        return m;
+    };
+    w.fa.onLookupMessage = [&](ConvRef, Ts ts, model::Backend::MessageDone done) {
+        done(true, make(ts, 0));
+    };
+    w.fa.onLoadThread = [&](ConvRef c, Ts root) {
+        w.a.setThreadRoot(c, make(root, 0));
+        w.a.addMessage(c, make(root + 1, root));
+    };
+    const auto menu = [&](ui::View *v) {
+        const ui::RectF r = v->windowRect();
+        auto           *h = app().platform().testHooks();
+        h->injectPointerMove(w.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+        h->injectButton(w.win->native(), plat::Button::Right, true);
+        h->injectButton(w.win->native(), plat::Button::Right, false);
+        until([&] { return w.win->topPopup() != nullptr; });
+        return static_cast<ui::Menu *>(w.win->topPopup());
+    };
+    const auto pick = [&](ui::Menu *m, std::string_view label) {
+        REQUIRE(m != nullptr);
+        const auto &items = m->items();
+        const auto  it    = std::find_if(items.begin(), items.end(), [&](const ui::MenuItem &i) {
+            return i.label == label;
+        });
+        REQUIRE(it != items.end());
+        m->setCurrent(int(it - items.begin()));
+        ui::Event enter{ui::EventType::KeyDown};
+        enter.key = plat::Key::Enter;
+        m->onEvent(enter);
+        pump();
+    };
+
+    w.a.setSavedItem(conv, old, true, 0, 5);
+    w.sh->showPage(shell::Shell::Page::Saved);
+    pump();
+    shell::SavedPage &saved = *w.sh->savedPage();
+    REQUIRE(saved.cardCount() == 1);
+    ui::Menu *m = menu(saved.card(0));
+    REQUIRE(m != nullptr);
+    for (const ui::MenuItem &i : m->items())
+        CHECK(i.label != "Edit message" && i.label != "Summarize down");
+    pick(m, "Pin to channel");
+    REQUIRE(w.a.findMessage(conv, old) != nullptr);
+    CHECK(w.a.findMessage(conv, old)->pinned);
+    CHECK(w.a.indexOf(conv, old) == SIZE_MAX); // no gap in the channel
+    pick(menu(saved.card(0)), "Remove from saved");
+    CHECK(saved.cardCount() == 0);
+
+    // A reply comes with its thread.
+    w.a.setSavedItem(conv, old - 999, true, 0, 5); // its thread: old - 1000
+    const Message reply = make(old - 999, old - 1000);
+    w.a.setSavedPreview(conv, reply.ts, &reply);
+    pump();
+    REQUIRE(saved.cardCount() == 1);
+    pick(menu(saved.card(0)), "Delete message\xE2\x80\xA6");
+    CHECK(w.a.findMessage(conv, old - 999) != nullptr);
+    REQUIRE(w.win->topPopup() != nullptr); // asks first
+    w.win->topPopup()->close();
+
+    w.sh->showPage(shell::Shell::Page::Activity);
+    shell::ActivityPage &page = *w.sh->activityPage();
+    waitForActivity(page);
+    const size_t dm = firstOf(page, model::Backend::ActivityItem::Kind::Dm);
+    REQUIRE(dm != SIZE_MAX);
+    pump();
+    pick(menu(&page.row(dm)), "Save for later");
+    CHECK(w.a.findSaved(page.item(dm).conv, page.item(dm).ts) != nullptr);
+    CHECK(w.sh->pageOpen(shell::Shell::Page::Activity)); // not the click's jump
 }
 
 TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {

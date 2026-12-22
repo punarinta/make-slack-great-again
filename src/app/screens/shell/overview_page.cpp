@@ -2,6 +2,9 @@
 
 #include "screens/shell/shell_text.h"
 #include "prim/fn.h"
+#ifdef MSGA_HAVE_MESSAGES
+#include "app/screens/messages/message_list.h"
+#endif
 
 using namespace ui;
 
@@ -96,6 +99,49 @@ void OverviewPage::setStatus(std::string text) {
     _statusText = std::move(text);
     _status->setText(_statusText);
     _status->setVisible(!_statusText.empty());
+}
+
+void OverviewPage::messageMenu(model::ConvRef conv, model::Ts ts, model::Ts thread, PointF at) {
+#ifdef MSGA_HAVE_MESSAGES
+    if (const model::Message *m = _ctx.store().findMessage(conv, ts)) {
+        std::vector<model::Message> copy;
+        copy.push_back(m->clone());
+        if (!_menu) {
+            _menu = add<screens::MessageList>(_ctx);
+            _menu->setVisible(false);
+        }
+        auto *list = static_cast<screens::MessageList *>(_menu);
+        list->showFixed(conv, std::move(copy));
+        list->openMenu(ts, at);
+        return;
+    }
+    auto loaded = [=, this, alive = std::weak_ptr(_alive), ws = _ctx.store().workspaceId](
+                      bool ok, model::Message m
+                  ) {
+        if (!ok || alive.expired() || !visible() || _ctx.store().workspaceId != ws)
+            return;
+        if (m.ts && !m.isReply()) { // on its own, as a jump to an old message keeps it
+            m.saved = _ctx.store().findSaved(conv, ts) != nullptr;
+            _ctx.store().setThreadRoot(conv, std::move(m));
+        }
+        if (_ctx.store().findMessage(conv, ts))
+            messageMenu(conv, ts, thread, at);
+    };
+    if (thread && thread != ts)
+        _ctx.backend().loadThread(conv, thread, [loaded](bool ok, const std::string &) {
+            loaded(ok, {});
+        });
+    else
+        _ctx.backend().loadMessage(conv, ts, loaded);
+#endif
+}
+
+// Hidden (another page, conversation or workspace): lets go of the message.
+void OverviewPage::visibilityChanged(bool on) {
+#ifdef MSGA_HAVE_MESSAGES
+    if (_menu && !on)
+        static_cast<screens::MessageList *>(_menu)->clear();
+#endif
 }
 
 // ── Card parts ──────────────────────────────────────────────────────────────

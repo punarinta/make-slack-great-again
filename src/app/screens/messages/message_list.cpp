@@ -2188,8 +2188,9 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (_root == 0 && canDelete && !agent && !m->isReply() && m->replyCount == 0 && !isSystem(*m))
         addItem(items, kMoveToThread);
     // Always offered where AI is wired: without a provider it says so (and
-    // links to Settings → AI assistance).
-    addItem(items, kSummarize, _ctx.ai != nullptr);
+    // links to Settings → AI assistance). A lone copy has nothing below it.
+    if (_fixed.size() != 1)
+        addItem(items, kSummarize, _ctx.ai != nullptr);
     if (!isSystem(*m) && !(agent && m->user == st.me))
         addItem(items, kAddReaction);
     // Agent thread links (asking is the toolbar's robot): let the author

@@ -124,6 +124,7 @@ Message Message::clone() const {
     m.text        = text;
     m.edited      = edited;
     m.pinned      = pinned;
+    m.saved       = saved;
     m.pending     = pending;
     m.replyUsers  = replyUsers;
     m.reactions   = reactions;
