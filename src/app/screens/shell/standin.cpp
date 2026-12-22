@@ -29,7 +29,6 @@ MessageStandIn::~MessageStandIn() {
 void MessageStandIn::setTarget(model::ConvRef conv, model::Ts thread) {
     _conv   = conv;
     _thread = thread;
-    setHomeKeyEnabled(thread != 0);
     rebuild();
 }
 
