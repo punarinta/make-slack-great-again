@@ -915,7 +915,6 @@ void MessageList::showConversation(ConvRef conv) {
         if (_openAnchor.conv.empty())
             _openLastRead = _ctx.store().conversation(conv).lastRead;
     }
-    _list->setHomeKeyEnabled(false); // Channel history can extend above the loaded page.
     _list->setBottomAligned(true);
     rebuild(false);
     resetRows();
@@ -941,7 +940,6 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _loadingThread = _refreshingThread &&
                      (!_ctx.store().replies(conv, root) || !_ctx.store().findMessage(conv, root));
     // A thread reads from its root down; a short one sits at the top.
-    _list->setHomeKeyEnabled(root != 0);
     _list->setBottomAligned(false);
     rebuild(false);
     resetRows();
@@ -1479,10 +1477,11 @@ void MessageList::checkEdges() {
     if (_root != 0) {
         // An open thread reads itself — on load and on each new reply
         // (markThreadRead: its cursor, the Threads entry) — unless it was
-        // marked unread here.
+        // marked unread here, or nobody is looking (setReading).
         const auto *replies = _ctx.store().replies(_conv, _root);
-        if (!_loadingThread && replies && !replies->empty() && !replies->back().pending &&
-            replies->back().ts != _markedTs && !_ctx.unreadHeld(_conv, _root)) {
+        if (_reading && !_loadingThread && replies && !replies->empty() &&
+            !replies->back().pending && replies->back().ts != _markedTs &&
+            !_ctx.unreadHeld(_conv, _root)) {
             _markedTs = replies->back().ts;
             _ctx.backend().markThreadRead(_conv, _root, _markedTs);
         }
@@ -2188,8 +2187,9 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (_root == 0 && canDelete && !agent && !m->isReply() && m->replyCount == 0 && !isSystem(*m))
         addItem(items, kMoveToThread);
     // Always offered where AI is wired: without a provider it says so (and
-    // links to Settings → AI assistance).
-    addItem(items, kSummarize, _ctx.ai != nullptr);
+    // links to Settings → AI assistance). A lone copy has nothing below it.
+    if (_fixed.size() != 1)
+        addItem(items, kSummarize, _ctx.ai != nullptr);
     if (!isSystem(*m) && !(agent && m->user == st.me))
         addItem(items, kAddReaction);
     // Agent thread links (asking is the toolbar's robot): let the author

@@ -103,9 +103,8 @@ public:
     // "Close thread". The shell keeps it current.
     void setOpenThreadRoot(Ts root);
     // Reading: off while the window is unfocused, hidden or
-    // minimized, so the open conversation builds up unreads; back on, its
-    // newest message is marked read once on screen. A thread reads itself
-    // either way.
+    // minimized, so the open conversation or thread builds up unreads; back
+    // on, its newest message is marked read once on screen.
     void setReading(bool on);
 
     // ── Selection ───────────────────────────────────────────────────────────

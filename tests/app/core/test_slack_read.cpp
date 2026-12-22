@@ -444,6 +444,8 @@ TEST("slack read: a thread loads every replies page and refreshes its root") {
         {"type": "message", "ts": "1700000400.000000", "thread_ts": "1700000200.000200",
          "user": "UMIRA", "text": "two", "subtype": "thread_broadcast"}]}
     ])");
+    // One saved before it was loaded.
+    e.store.setSaved(c, model::parseTs("1700000300.000000"), true, 0, 5);
     bool called = false, ok = false;
     e.be->loadThread(c, root, [&](bool o, const std::string &) {
         called = true;
@@ -453,6 +455,7 @@ TEST("slack read: a thread loads every replies page and refreshes its root") {
     const std::vector<model::Message> *replies = e.store.replies(c, root);
     REQUIRE(replies && replies->size() == 2);
     CHECK_STR((*replies)[0].text, "one");
+    CHECK((*replies)[0].saved && !(*replies)[1].saved);
     CHECK_STR((*replies)[1].text, "two");
     CHECK((*replies)[1].threadTs == root);
     const model::Message *r = e.store.findMessage(c, root);

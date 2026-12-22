@@ -1516,7 +1516,7 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 } // namespace
 
-TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
+TEST("thread: Home jumps to the root in a thread, to the oldest loaded message in a channel") {
     Env                         e(false);
     const int64_t               start = sameDayStart(7200);
     const Ts                    root  = start * 1000000;
@@ -1554,10 +1554,10 @@ TEST("thread: Home jumps to the root in a thread but leaves channel history alon
     pump();
     list.scrollToBottom();
     pump();
-    const float channelEnd = list.scrollOffset();
-    REQUIRE(channelEnd > 0);
+    REQUIRE(list.scrollOffset() > 0);
     pressHome();
-    CHECK(list.scrollOffset() == channelEnd);
+    CHECK(list.scrollOffset() == 0);
+    CHECK(e.row(root) != nullptr);
 }
 
 TEST("thread: download fetches the thread and writes it in the background, past the panel") {
@@ -4387,6 +4387,86 @@ TEST("blocks: headers, dividers, images and tables; ten rows and the pill; cards
     CHECK(findLeaf(row2, "quoted words") == nullptr);
 }
 
+TEST("image: a video shows its still under a play badge, and opens as a file") {
+    Env           e(false);
+    const int64_t t0 = sameDayStart(3600);
+    model::File   v;
+    v.id             = "FVID";
+    v.name           = "demo.mp4";
+    v.mime           = "video/mp4";
+    v.path           = "https://files.slack.com/files-pri/T1-FVID/demo.mp4";
+    v.thumb          = asset("images/atlas-dashboard.png");
+    v.width          = 1200;
+    v.height         = 760;
+    v.durationMs     = 83400;
+    model::File bare = v; // no still yet
+    bare.name        = "new.mp4";
+    bare.thumb.clear();
+    bare.width = bare.height = 0;
+    model::File pic;
+    pic.name         = "pic.png";
+    pic.mime         = "image/png";
+    pic.path         = asset("images/blog-hero.png");
+    pic.width        = 1200;
+    pic.height       = 630;
+    model::Message m = msg(1, t0, "one"), g = msg(1, t0 + 60, "both");
+    m.extras().files = {v, bare};
+    g.extras().files = {pic, v};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    ms.push_back(std::move(g));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts                                           ts = t0 * 1000000;
+    prim::Fn<ui::View *(ui::View *, std::string_view)> find =
+        [&](ui::View *at, std::string_view name) -> ui::View * {
+        if (at->role() == ui::Role::Button && at->accessibleName() == name)
+            return at;
+        for (size_t i = 0; i < at->childCount(); ++i)
+            if (ui::View *f = find(at->child(i), name))
+                return f;
+        return nullptr;
+    };
+    ui::View *row = e.row(ts), *both = e.row(ts + 60 * 1000000);
+    REQUIRE(row != nullptr);
+    REQUIRE(both != nullptr);
+    ui::View *still = find(row, "demo.mp4"), *card = find(row, "new.mp4");
+    REQUIRE(still != nullptr);
+    REQUIRE(card != nullptr);
+    CHECK(card->height() == 60 && card->childCount() == 0); // the file card
+    REQUIRE(still->childCount() == 1);
+    CHECK_STR(static_cast<CachedImage *>(still->child(0))->path(), v.thumb);
+    CHECK(still->width() == 400 && still->height() == 253);
+    ui::View *tile = find(both, "demo.mp4"); // beside a picture: a gallery tile
+    REQUIRE(tile != nullptr);
+    CHECK(tile->height() == 180);
+    CHECK(e.backend.asked.empty()); // nothing but stills until a click
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    dump(e, "video");
+    auto *h = app().platform().testHooks();
+    e.list->list().scrollToItem(0, ui::VirtualList::ItemAlign::Start, false);
+    pump(4);
+    still = find(e.row(ts), "demo.mp4");
+    REQUIRE(still != nullptr);
+    const ui::RectF r = still->windowRect();
+    h->injectPointerMove(e.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+    pump(2);
+    ui::View *save = findByTooltip(e.list, "Download"); // the file bar
+    CHECK(save != nullptr && save->parent()->visible());
+    CHECK_STR(menuLabels(e.list->fileMenuItems(ts, v.path)), "Copy link to file");
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump(4);
+    CHECK(e.win->topPopup() == nullptr);  // not the picture viewer
+    REQUIRE(e.backend.asked.size() == 1); // the video itself (which the fake has not)
+    CHECK_STR(e.backend.asked[0].url, v.path);
+    e.win->setFocus(still); // Enter opens it too
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK(e.backend.asked.size() == 2);
+}
+
 TEST("blocks: a click on the × beside a link preview hides it") {
     Env                         e(false);
     auto                       *h  = app().platform().testHooks();
@@ -4558,6 +4638,12 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     tv->onEvent(up);
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
+    // So does a middle click.
+    down.button = up.button = plat::Button::Middle;
+    CHECK(tv->onEvent(down));
+    tv->onEvent(up);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[1], "https://example.com/paper");
     // Off the link: no tooltip, a press there is the list's (selection).
     ui::Event off{ui::EventType::PointerMove, {14, 40}, tv->mapToWindow({14, 40})};
     tv->onEvent(off);
@@ -4579,8 +4665,46 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
     CHECK(e.win->topPopup() == viewer); // a URL keeps the viewer open
+    vdown.button = vup.button = plat::Button::Middle;
+    viewer->onEvent(vdown);
+    viewer->onEvent(vup);
+    CHECK(urls.size() == 2);
     viewer->close();
     pump(2);
+}
+
+TEST("blocks: only a left click on a table's pill opens the full table") {
+    Env                                   e(false);
+    std::vector<std::vector<std::string>> cells{{"*Name*", "Uses"}};
+    for (int i = 0; i < 12; ++i)
+        cells.push_back({"Cove", "A framework"});
+    auto *tv = e.win->root().add<TableView>(e.ctx, cells);
+    pump(3);
+    REQUIRE(tv->clipped());
+    int opened     = 0;
+    tv->onOpenFull = [&] { ++opened; };
+    // The pill shows on hover.
+    auto *hk       = app().platform().testHooks();
+    REQUIRE(hk);
+    const ui::PointF in = tv->mapToWindow({14, 40});
+    hk->injectPointerMove(e.win->native(), {in.x, in.y});
+    pump(3);
+    // No links in the cells: the hand is over the pill only.
+    ui::PointF at{-1, -1};
+    for (float y = 1; y < tv->height() && at.x < 0; y += 4)
+        for (float x = 1; x < tv->width() && at.x < 0; x += 4)
+            if (tv->cursorAt({x, y}) == uint8_t(plat::Cursor::Hand))
+                at = tv->mapToWindow({x + 4, y + 4});
+    REQUIRE(at.x >= 0);
+    hk->injectPointerMove(e.win->native(), {at.x, at.y});
+    pump(2);
+    for (plat::Button b : {plat::Button::Middle, plat::Button::Right, plat::Button::Left}) {
+        CHECK(opened == 0);
+        hk->injectButton(e.win->native(), b, true);
+        hk->injectButton(e.win->native(), b, false);
+        pump(2);
+    }
+    CHECK(opened == 1);
 }
 
 TEST("blocks: the full table is rich; a canvas card names mentions and draws emoji") {

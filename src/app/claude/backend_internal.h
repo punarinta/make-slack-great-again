@@ -167,6 +167,7 @@ struct Backend::Tracked {
     std::map<model::Ts, Seen> announced;
     bool                      announcedInit     = false;
     bool                      announcedAsThread = false; // how `announced` was taken
+    bool                      announcedRooted   = false; // … its thread's start known then
     bool                      lastBusy          = false;
     int64_t busySinceMs = 0; // epoch ms the turn under way began (pumpTyping); 0 = not busy
     // Since when it works (a turn, or a background command), epoch ms; 0 = idle.
