@@ -34,7 +34,8 @@ public:
     const std::string &statusText() const { return _statusText; }
     bool               loading() const { return _loading; }
     void               activate(size_t i); // a click on row i
-    void               loadMore();         // the next page, if there is one
+    void               goToMessage(size_t i);
+    void               loadMore(); // the next page, if there is one
 
     void layout() override;
 

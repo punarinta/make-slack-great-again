@@ -118,8 +118,11 @@ public:
     void    searchGifs(std::string query, prim::Fn<void(std::vector<Gif>)> done) override;
     // Canvases in memory: the fixture's HTML until an edit, then the saved
     // markdown rendered back to the HTML Slack would serve.
+    void    findFileMessage(
+        model::ConvRef conv, const std::string &id, prim::Fn<void(model::Ts, model::Ts)> done
+    ) override;
     // The fixture's bookmarks; the files come from the Store (the default).
-    void    loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
+    void loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
     // The fixture's workflows: a start shows its form a moment later (none:
     // it posts that it ran); a submit posts the answers as its author in the
     // conversation it started from.

@@ -169,6 +169,16 @@ void FakeBackend::markThreadUnread(ConvRef conv, Ts root, Ts ts) {
     publishUnreadThreads();
 }
 
+void FakeBackend::findFileMessage(
+    ConvRef conv, const std::string &id, prim::Fn<void(Ts, Ts)> done
+) {
+    for (const model::Message &m : _store.conversation(conv).messages)
+        for (const model::File &f : m.files())
+            if (f.id == id)
+                return done(m.ts, 0);
+    done(0, 0);
+}
+
 void FakeBackend::loadThread(ConvRef conv, Ts root, Done done) {
     later(kReadLatencyMs * 2 + slowMs(), [this, conv, root, done = std::move(done)] {
         const bool ok = _store.findMessage(conv, root) != nullptr;

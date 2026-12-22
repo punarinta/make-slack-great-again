@@ -3445,12 +3445,20 @@ msgid "Sort"
 msgstr "Sortuj"
 
 #: src/app/screens/shell/files_page.cpp
+msgid "Go to message"
+msgstr "Przejdź do wiadomości"
+
+#: src/app/screens/shell/files_page.cpp
 msgid "Couldn't load the files."
 msgstr "Nie udało się załadować plików."
 
 #: src/app/screens/shell/files_page.cpp
 msgid "No files have been shared here yet."
 msgstr "Nie udostępniono tu jeszcze żadnych plików."
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't find the message with this file."
+msgstr "Nie udało się znaleźć wiadomości z tym plikiem."
 
 #: src/app/screens/shell/gif_search.cpp
 msgid "GIPHY rate limit reached. Try again shortly."

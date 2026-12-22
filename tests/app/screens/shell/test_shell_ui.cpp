@@ -924,6 +924,42 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
     CHECK(opened.empty());
     h.win->topPopup()->close();
     pump();
+    // The hovered row's button goes to the message with the file.
+    const auto buttonIn = [](auto &self, ui::View *v) -> ui::View * {
+        if (v->accessibleName() == "Go to message")
+            return v;
+        for (size_t i = 0; i < v->childCount(); ++i)
+            if (ui::View *f = self(self, v->child(i)))
+                return f;
+        return nullptr;
+    };
+    ui::View *goTo = buttonIn(buttonIn, &fp);
+    REQUIRE(goTo != nullptr);
+    CHECK_FALSE(goTo->visible());
+    const ui::RectF row = goTo->parent()->windowRect();
+    app().platform().testHooks()->injectPointerMove(h.win->native(), {row.x + 80, row.y + 10});
+    pump();
+    CHECK(goTo->visible());
+    model::Ts shared = 0;
+    for (const auto &m : h.store.conversation(general).messages)
+        for (const auto &f : m.files())
+            if (f.name == "atlas-dashboard.png")
+                shared = m.ts;
+    REQUIRE(shared != 0);
+    model::Ts  jumped      = 0;
+    const auto openMessage = h.ctx.openMessage;
+    h.ctx.openMessage      = [&](ConvRef c, model::Ts ts, model::Ts thread) {
+        jumped = ts;
+        openMessage(c, ts, thread);
+    };
+    fp.goToMessage(png);
+    pump();
+    CHECK(jumped == shared);
+    CHECK_FALSE(fp.visible());
+    CHECK(h.sh->tabs().active() == shell::ConvTabs::kMessages);
+    CHECK(h.sh->composer().visible());
+    h.sh->showTab(shell::ConvTabs::kFiles);
+    REQUIRE(until([&] { return fp.rowCount() >= 2; }));
 #endif
     // Back to Messages.
     h.sh->showTab(shell::ConvTabs::kMessages);
