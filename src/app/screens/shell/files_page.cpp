@@ -98,9 +98,10 @@ public:
     bool onEvent(Event &e) override {
         const bool taken = Clickable::onEvent(e);
         if (e.type == EventType::PointerEnter || e.type == EventType::PointerLeave)
-            _goTo->setVisible(hovered());
+            refreshHover();
         return taken;
     }
+    void        refreshHover() { _goTo->setVisible(hovered()); }
     std::string accessibleName() const override { return _name->text(); }
     std::string text() const { return _name->text() + "\n" + _sub->text(); }
 
@@ -133,6 +134,8 @@ FilesPage::~FilesPage() {
 }
 
 void FilesPage::open(model::ConvRef conv) {
+    for (Row *r : _rows) // hidden under the pointer, a row gets no PointerLeave
+        r->refreshHover();
     if (conv != _conv) {
         clear();
         _conv = conv;

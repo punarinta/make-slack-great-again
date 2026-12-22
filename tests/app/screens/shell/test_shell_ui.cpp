@@ -959,6 +959,9 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
     CHECK_FALSE(fp.visible());
     CHECK(h.sh->tabs().active() == shell::ConvTabs::kMessages);
     CHECK(h.sh->composer().visible());
+    // Back with the pointer elsewhere: the row it left hovered has no button.
+    app().platform().testHooks()->injectPointerMove(h.win->native(), {20, 400});
+    pump();
     model::Message reply;
     reply.ts       = h.store.conversation(general).messages.back().ts + 1000000;
     reply.threadTs = shared;
@@ -970,6 +973,7 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
     const model::Ts replyTs = reply.ts;
     h.store.addMessage(general, std::move(reply));
     h.sh->showTab(shell::ConvTabs::kFiles);
+    CHECK_FALSE(goTo->visible());
     // A file in a reply: the reply, in its thread.
     REQUIRE(until([&] { return !fp.loading() && fp.file(0).id == "FREPLY"; }));
     fp.goToMessage(0);
