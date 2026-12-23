@@ -871,7 +871,7 @@ bool Composer::keyDown(const Event &e) {
         ui::ScrollArea *target = wheel ? wheel : pageTarget;
         const bool      taken  = target->onEvent(page);
         if (jump && taken && target == pageTarget && _files.empty() && !_editTs)
-            pageTarget->focus();
+            window()->setFocus(pageTarget, true); // by a key: with its ring
         return taken;
     }
     // A suggested reply is taken with → or Tab from the empty editor.

@@ -320,6 +320,7 @@ public:
     void paintOver(gfx::Painter &p) override {
         if (checked())
             p.fillRect({0, height() - 2, width(), 2}, color(C::Accent));
+        IconButton::paintOver(p);
     }
 };
 

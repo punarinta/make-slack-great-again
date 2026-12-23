@@ -232,6 +232,7 @@ public:
         image->setHitTransparent(true);
     }
     void paintOver(gfx::Painter &p) override {
+        Clickable::paintOver(p);
         if (!hovered())
             return;
         p.fillRoundRect(bounds(), 20, 0x6e000000U);

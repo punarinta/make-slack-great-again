@@ -11,6 +11,7 @@
 #include "prim/fn.h"
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ui {
@@ -609,7 +610,6 @@ private:
     std::vector<View *>                _hoverNext;            // updateHover's scratch
     std::vector<View *>                _ticking, _tickScratch;
     std::vector<View *>                _hideWatchers; // watchAncestorHide()
-    std::vector<View *>                _focusStack;   // focus to restore per popup
     std::vector<std::unique_ptr<View>> _graveyard;
     std::vector<Shortcut>              _shortcuts;
     std::vector<RectF>                 _damage, _movedScratch;
@@ -642,6 +642,9 @@ private:
     int   _depth = 0; // handle() nesting, for the graveyard
     RectF _textCaret;
     Stats _stats;
+
+    // Focus to restore per popup, and whether it showed.
+    std::vector<std::pair<View *, bool>> _focusStack;
 };
 
 // ── App ─────────────────────────────────────────────────────────────────────
