@@ -965,8 +965,13 @@ RunResult run(const std::string &exe, const std::vector<std::string> &args, cons
     r.started = true;
 #ifdef __linux__
     if (o.maxMemory && !onHost) {
-        const rlimit limit{o.maxMemory, o.maxMemory};
-        ::prlimit(pid, RLIMIT_AS, &limit, nullptr);
+        const rlimit memory{o.maxMemory, o.maxMemory};
+        ::prlimit(pid, RLIMIT_AS, &memory, nullptr);
+        // Should we be gone before its timeout, nobody else kills it.
+        const rlim_t seconds = rlim_t(o.timeoutMs / 1000 + 1);
+        const rlimit cpu{seconds, seconds};
+        if (o.timeoutMs > 0)
+            ::prlimit(pid, RLIMIT_CPU, &cpu, nullptr);
     }
 #endif
     // Written before the program starts, so ahead of any output of its own.

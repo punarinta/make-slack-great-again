@@ -58,7 +58,9 @@ struct RunOptions {
     // kill the group as the timeout does (timedOut).
     const std::atomic<bool> *stop        = nullptr; // set by another thread
     size_t                   maxOutput   = SIZE_MAX;
-    size_t                   maxMemory   = 0; // > 0: its address space (Linux only)
+    // > 0: its address space, and timeoutMs as its CPU time too, which holds
+    // even once we are gone (Linux only).
+    size_t                   maxMemory   = 0;
 };
 struct RunResult {
     bool        started  = false; // false: it could not be started at all

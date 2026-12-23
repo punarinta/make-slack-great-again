@@ -308,6 +308,13 @@ TEST("process: the address space limit is the child's") {
     // Once the limit is on it (set just after the start).
     CHECK_STR(sh("sleep 0.2; ulimit -v", o).output, "512000\n");
 }
+
+TEST("process: a limited child can't outlive its timeout by much, even without us") {
+    base::RunOptions o;
+    o.maxMemory = size_t(500) << 20;
+    o.timeoutMs = 20000;
+    CHECK_STR(sh("sleep 0.2; ulimit -t", o).output, "21\n");
+}
 #endif
 
 TEST("process: a background process holding the output does not keep run() waiting") {
