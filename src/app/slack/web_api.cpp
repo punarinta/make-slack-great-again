@@ -97,6 +97,15 @@ downloadAuth(std::string_view url, const std::vector<TeamAuth> &signedIn, const 
     return onScreen;
 }
 
+void addFileAuthHeaders(std::vector<net::Header> &headers, const Auth &auth, std::string_view url) {
+    net::Url   file, api;
+    const bool apiOrigin = file.parse(url) && api.parse(apiBase(auth)) &&
+                           file.scheme == api.scheme && file.host == api.host &&
+                           file.port == api.port;
+    if (apiOrigin || downloadAuth(url, {}, &auth))
+        addAuthHeaders(headers, auth);
+}
+
 namespace {
 
 // The answer parsed on the net worker (a users.list page or a history

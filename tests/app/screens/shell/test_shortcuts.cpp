@@ -765,6 +765,24 @@ TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
 }
 
 #ifdef MSGA_HAVE_MESSAGES
+namespace {
+// Enough messages in the open conversation for its list to scroll.
+void fillHistory(Harness &h, const char *text) {
+    const ConvRef        conv  = h.sh->current();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = text;
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+}
+} // namespace
+
 TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation") {
     Harness              h;
     const ConvRef        conv  = h.sh->current();
@@ -792,6 +810,110 @@ TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation")
     h.key(K::H);
     CHECK(h.edit().focused());
     CHECK_STR(h.edit().text(), "h");
+}
+
+TEST("shortcuts: Home/End in an empty composer move the messages, which take the focus") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Home and End fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(h.edit().focused());
+    REQUIRE(list.atEnd());
+    h.key(K::Home);
+    CHECK(!list.atEnd());
+    CHECK(list.scrollOffset() < list.height());
+    CHECK(list.focused());
+    CHECK(h.win->focusVisible()); // a key moved it there
+    CHECK(!h.edit().focused());
+    h.key(K::End); // the list's own now
+    CHECK(list.atEnd());
+    CHECK(list.focused());
+    // Typing goes on in the composer, where Home and End are the caret's again.
+    h.key(K::H);
+    CHECK(h.edit().focused());
+    CHECK_STR(h.edit().text(), "h");
+    h.key(K::Home);
+    CHECK(h.edit().focused());
+    CHECK(h.edit().caret() == 0);
+    CHECK(list.atEnd());
+}
+
+TEST("shortcuts: Home with a file attached or a message being edited leaves the composer focused") {
+    Harness h;
+    fillHistory(h, "Attached fixture");
+    auto &c    = h.composer();
+    auto &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    REQUIRE(list.atEnd());
+    // Enter has to send the file: it stays the composer's.
+    REQUIRE(c.addAttachments({MSGA_TEST_ASSETS "/images/blog-hero.png"}) == 1);
+    h.key(K::Home);
+    CHECK(!list.atEnd());
+    CHECK(h.edit().focused());
+    c.removeAttachment(0);
+    h.key(K::End);
+    CHECK(list.focused());
+    // So has Escape to end the edit.
+    h.edit().focus();
+    c.beginEdit(h.store.conversation(h.sh->current()).messages.back().ts);
+    h.edit().setText("");
+    REQUIRE(c.editing() != 0);
+    h.key(K::Home);
+    CHECK(h.edit().focused());
+    h.key(K::Escape);
+    CHECK(c.editing() == 0);
+}
+
+TEST("shortcuts: a paste after Home goes to the composer, like typing") {
+    Harness h;
+    fillHistory(h, "Paste fixture");
+    auto &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    h.key(K::Home);
+    REQUIRE(list.focused());
+    app().platform().setClipboardText("pasted");
+    h.chord(kCtrl, K::V);
+    CHECK(h.edit().focused());
+    for (int i = 0; i < 100 && h.edit().text().empty(); ++i)
+        pump(10);
+    CHECK_STR(h.edit().text(), "pasted");
+}
+
+TEST("shortcuts: Home in an empty composer moves the pane the wheel was used over, like PageUp") {
+    Harness h;
+    fillHistory(h, "Wheel fixture");
+    const ConvRef conv = h.sh->current();
+    auto         &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    pump();
+    auto &reply = h.sh->threadComposer()->edit();
+    reply.focus();
+    list.scrollToBottom();
+    pump();
+    const ui::RectF r   = list.windowRect();
+    const float     end = list.scrollOffset();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w / 2, r.y + 20});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    for (int i = 0; i < 100 && list.scrollOffset() > end - 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(reply.focused());
+    h.key(K::PageUp);
+    list.stopScrolling();
+    const float paged = list.scrollOffset();
+    REQUIRE(paged < end);
+    h.key(K::Home);
+    CHECK(list.scrollOffset() < std::min(paged, 1.f));
+    // Typing there would go to the channel: the reply keeps the focus.
+    CHECK(reply.focused());
 }
 #endif
 

@@ -113,7 +113,8 @@ struct File {
     std::string transcript;    // voice clips: Slack's preview line
     std::string transcriptVtt; // …and its WebVTT (an auth download); "" = none
     // A non-image file's prerendered picture (a PDF's first page, Slack's
-    // thumb_pdf): shown and opened like an image; width/height are its size.
+    // thumb_pdf): shown and opened like an image; or a video's still
+    // (thumb_video). width/height are its size.
     std::string thumb;
     // A canvas's display title (Slack: the file's title, emoji and mentions
     // kept); "" = the name.
@@ -142,6 +143,11 @@ struct File {
     // kept, else its Slack page, else the content.
     const std::string &webUrl() const {
         return !external.empty() ? external : !permalink.empty() ? permalink : path;
+    }
+    // A video with its still: shown with a play badge, opened as the file.
+    bool hasPoster() const {
+        return mime.compare(0, 6, "video/") == 0 && !isAudio() && !thumb.empty() && width > 0 &&
+               height > 0;
     }
 };
 
@@ -188,11 +194,13 @@ struct Attachment {
     std::vector<File>            files;               // the quoted message's files
     bool                         operator==(const Attachment &) const;
 
+#ifdef MSGA_MULTIBACKEND
     // Where the quoted message lives as its service named it ("#town-square"),
     // for a channel this workspace doesn't have (Mattermost: another team's on
     // the server). Not in the disk cache: only Mattermost sets it, whose
     // messages aren't kept there.
     std::string place;
+#endif
 };
 
 // A button under a message (Claude Code's permission question: its options);
@@ -249,6 +257,9 @@ struct MessageExtras {
     // A thread reply also sent to the channel (subtype "thread_broadcast"),
     // in the channel's list: its thread's root ("Replied to a thread: …").
     Ts                      broadcastRoot = 0;
+    // subtype "channel_join": who added them, when it wasn't their own doing
+    // ("X was added to #channel by Y" instead of the raw join text).
+    UserRef                 inviter       = kNoUser;
 
     // Out of line (store.cpp): the implicit ones would inline a dozen string
     // and vector destructors into every function that drops a message.
@@ -349,6 +360,8 @@ struct Conversation {
     bool                 hasMoreBefore = true; // older history exists on the server
 
     bool        isDirect() const { return kind == ConvKind::Dm || kind == ConvKind::Group; }
+    // Its last activity: the later of the newest message and my read mark.
+    Ts          activity() const { return latest > lastRead ? latest : lastRead; }
     // The one rule for notifications and badge
     // colours: muted is Nothing, Default is `fallback` (the global level).
     NotifyLevel effectiveNotify(NotifyLevel fallback) const {
@@ -447,21 +460,24 @@ struct SharedFile {
 };
 
 // A long job an agent session runs on the side: a command it started in the
-// background, or a job it reports on itself (`msga --claude-status`). Shown
-// in the conversation header while it runs, and briefly once it ended.
+// background, or a job it reports on itself (`msga --claude-status`); or a
+// send with files going up (UploadJobs). Shown in the conversation header
+// while it runs, and briefly once it ended.
 struct BackgroundJob {
     enum class State : uint8_t { Running, Done, Failed, Stopped };
     std::string id;             // stable for its life (a task id, or "report:<name>")
     std::string name;           // short: "fuzz-checkout", "npm test"
-    std::string command;        // its command line; "" for a report
+    std::string command;        // its command line; "" for a report; an upload's files
     std::string line;           // its latest output line, or the report's text
     std::string ratio;          // "6200/10000" when the line or report said so
     float       progress  = -1; // 0…1; < 0 = not known
     int64_t     startedMs = 0;  // epoch ms
     int64_t     endedMs   = 0;  // epoch ms, once it ended
     State       state     = State::Running;
-    int         exitCode  = 0;     // Failed: what it exited with
-    bool        report    = false; // the agent's own report, not a command
+    int         exitCode  = 0;  // Failed: what it exited with
+    std::string error;          // Failed: why, in words (instead of the exit code)
+    bool        report = false; // the agent's own report, not a command
+    bool        upload = false; // a send's files going up, not an agent's job
     bool        operator==(const BackgroundJob &) const = default;
 };
 

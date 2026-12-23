@@ -8,11 +8,11 @@
 #include <hb.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -561,28 +561,43 @@ void perf() {
     gfx::Painter p(bmp.view(), 2);
     for (int i = 0; i < 50; ++i) // warm caches (fonts, fallback, glyphs)
         Layout::build(t, o, 2)->paint(p, {0, 0});
-    double best = 1e9;
-    for (int round = 0; round < 5; ++round) {
-        const int  n  = 2000;
-        const auto t0 = std::chrono::steady_clock::now();
+    // Against shaping the same text once with bare HarfBuzz, in turns: a busy
+    // machine slows both, so the ratio holds where microseconds don't.
+    hb_font_t   *font   = fonts::hbFont(fonts::primary(Style{}), 0);
+    hb_buffer_t *buf    = hb_buffer_create();
+    const auto   timeUs = [](int n, auto &&fn) {
+        const std::clock_t t0 = std::clock();
         for (int i = 0; i < n; ++i)
-            Layout::build(t, o, 2);
-        const double us =
-            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0)
-                .count() /
-            n;
-        best = std::min(best, us);
+            fn();
+        return double(std::clock() - t0) * 1e6 / CLOCKS_PER_SEC / n;
+    };
+    std::vector<double> layouts, ratios;
+    for (int round = 0; round < 41; ++round) {
+        const double layoutUs = timeUs(100, [&] { Layout::build(t, o, 2); });
+        const double shapeUs  = timeUs(400, [&] {
+            hb_buffer_reset(buf);
+            hb_buffer_add_utf8(buf, t.text.data(), int(t.text.size()), 0, int(t.text.size()));
+            hb_buffer_guess_segment_properties(buf);
+            hb_shape(font, buf, nullptr, 0);
+        });
+        layouts.push_back(layoutUs);
+        ratios.push_back(layoutUs / std::max(shapeUs, 1e-3));
     }
-    auto       l  = Layout::build(t, o, 2);
-    const int  np = 2000;
-    const auto t1 = std::chrono::steady_clock::now();
-    for (int i = 0; i < np; ++i)
-        l->paint(p, {0, 0});
-    const double paintUs =
-        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t1).count() /
-        np;
-    std::printf("  layout %.1f us, paint %.1f us (scale 2)\n", best, paintUs);
-    CHECK(best < 200);
+    hb_buffer_destroy(buf);
+    std::sort(layouts.begin(), layouts.end());
+    std::sort(ratios.begin(), ratios.end());
+    const double ratio   = ratios[ratios.size() / 2];
+    const auto   l       = Layout::build(t, o, 2);
+    const double paintUs = timeUs(2000, [&] { l->paint(p, {0, 0}); });
+    std::printf(
+        "  layout %.1f us, %.2fx its shaping (%.2f-%.2f); paint %.1f us (scale 2)\n",
+        layouts[layouts.size() / 2],
+        ratio,
+        ratios.front(),
+        ratios.back(),
+        paintUs
+    );
+    CHECK(ratio < 12); // 7-8 in a debug build, less in an optimized one
 }
 
 // The colour emoji font renders in colour: CBDT (Noto Color Emoji, Linux),

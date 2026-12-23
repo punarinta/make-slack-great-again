@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace shell::recent_folders {
 
@@ -86,7 +87,7 @@ std::vector<Choice> rank(
             out.end()
         );
     // Stable: equal times keep the remembered (MRU) order, then first-seen.
-    std::stable_sort(out.begin(), out.end(), [](const Choice &a, const Choice &b) {
+    prim::sort(out.begin(), out.end(), [](const Choice &a, const Choice &b) {
         return a.lastUsed > b.lastUsed;
     });
     if (cap >= 0 && int(out.size()) > cap)

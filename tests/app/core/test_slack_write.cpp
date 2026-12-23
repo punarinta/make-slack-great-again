@@ -3,6 +3,7 @@
 // reconcile that must never post twice, uploads, search mapping. Nothing
 // here talks to the real Slack: MSGA_SLACK_API_BASE points every call at
 // the fake before the first one is made.
+#include "app/model/jobs.h"
 #include "app/slack/slack_backend.h"
 #include "support/fake_slack_server.h"
 #include "base/file.h"
@@ -77,7 +78,7 @@ struct Env {
     model::UserRef                       me = model::kNoUser, mira = model::kNoUser;
     Ts                                   old = 0; // my message in #general
 
-    Env() {
+    explicit Env(bool session = true) {
         ctl("POST", "/_ctl/reset");
         model::User u;
         u.id     = "UME";
@@ -104,14 +105,23 @@ struct Env {
         page.push_back(std::move(m));
         store.addPage(general, std::move(page));
         slack::Credentials cr;
-        cr.token  = "xoxc-test";
-        cr.cookie = "xoxd-test";
+        cr.token = session ? "xoxc-test" : "xoxp-test";
+        if (session)
+            cr.cookie = "xoxd-test";
         cr.teamId = "T1";
         be        = std::make_unique<slack::SlackBackend>(store, app(), client, cr);
     }
     const model::Message *last(ConvRef c) const {
         const auto &ms = store.conversation(c).messages;
         return ms.empty() ? nullptr : &ms.back();
+    }
+    // The newest upload job in `c` (Store::jobs), or null.
+    const model::BackgroundJob *upload(ConvRef c) const {
+        const auto &js = store.jobs(c);
+        for (auto it = js.rbegin(); it != js.rend(); ++it)
+            if (it->upload)
+                return &*it;
+        return nullptr;
     }
 };
 
@@ -171,6 +181,17 @@ TEST("slack write: a broadcast reply carries thread_ts and reply_broadcast") {
     Env    e;
     Result r;
     e.be->sendBroadcast(e.general, "also here", e.old, r.cb());
+    // In the thread and, at once, in the channel, naming its thread.
+    const auto inBoth = [&](bool pending) {
+        const auto           *rs = e.store.replies(e.general, e.old);
+        const model::Message *c  = e.last(e.general);
+        return rs && rs->size() == 1 && rs->front().pending == pending &&
+               rs->front().threadTs == e.old &&
+               e.store.conversation(e.general).messages.size() == 2 && c->ts == rs->front().ts &&
+               !c->threadTs && c->pending == pending && c->extra &&
+               c->extra->broadcastRoot == e.old && c->text == "also here";
+    };
+    CHECK(inBoth(true));
     REQUIRE(pumpUntil([&] { return r.called; }));
     CHECK(r.ok);
     Log         log;
@@ -180,6 +201,164 @@ TEST("slack write: a broadcast reply carries thread_ts and reply_broadcast") {
     const auto *replies = e.store.replies(e.general, e.old);
     REQUIRE(replies && replies->size() == 1);
     CHECK(!replies->front().pending && replies->front().threadTs == e.old);
+    CHECK(inBoth(false)); // the server's message, still in both
+    CHECK(e.store.findMessage(e.general, e.old)->replyCount == 1);
+    CHECK(e.store.conversation(e.general).unread == 0);
+    // Deleted: from both.
+    e.be->remove(e.general, e.last(e.general)->ts);
+    CHECK(e.store.conversation(e.general).messages.size() == 1);
+    CHECK(e.store.replies(e.general, e.old)->empty());
+}
+
+TEST("slack write: a broadcast reply that fails leaves neither the thread nor the channel a copy") {
+    if (!haveServer())
+        return;
+    Env e;
+    script("chat.postMessage", R"([{"ok":false,"error":"restricted_action"}])");
+    Result r;
+    e.be->sendBroadcast(e.general, "also here", e.old, r.cb());
+    CHECK(e.store.conversation(e.general).messages.size() == 2);
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    CHECK(!r.ok);
+    CHECK(e.store.conversation(e.general).messages.size() == 1);
+    CHECK(e.store.replies(e.general, e.old)->empty());
+}
+
+TEST("slack write: a broadcast reply with files — a session shares them once, to both") {
+    if (!haveServer())
+        return;
+    Env               e;
+    const std::string path = file::join(base::env("HOME"), "both.txt");
+    REQUIRE(file::writeAtomic(path, "both"));
+    Result r;
+    e.be->sendFilesBroadcast(e.general, "see *this*", e.old, {path}, r.cb());
+    const model::Message *p = e.last(e.general);
+    REQUIRE(p && p->pending && p->files().size() == 1);
+    CHECK(p->extra->broadcastRoot == e.old);
+    const Ts    local   = p->ts;
+    const auto *replies = e.store.replies(e.general, e.old);
+    REQUIRE(replies && replies->size() == 1);
+    CHECK(replies->front().files().size() == 1); // the thread's shows them too
+    REQUIRE(pumpUntil([&] { return !e.store.findMessage(e.general, local); }));
+    CHECK(r.ok);
+    Log         log;
+    json::Value done = log.get("files.completeUploadExternal")["form"];
+    CHECK(!done.has("channel_id") && !done.has("thread_ts") && !done.has("initial_comment"));
+    REQUIRE(log.count("files.share") == 1);
+    json::Value share = log.get("files.share")["form"];
+    CHECK_STR(share["files"].str(), "F0001");
+    CHECK_STR(share["channel"].str(), "C1");
+    CHECK(share["thread_ts"].str() == model::formatTs(e.old));
+    CHECK_STR(share["broadcast"].str(), "true");
+    CHECK(share["blocks"].str().find(R"("bold":true)") != std::string_view::npos);
+    CHECK(log.count("chat.postMessage") == 0);
+    CHECK(log.count("chat.update") == 0);
+    const model::Message *m = e.last(e.general);
+    REQUIRE(m && !m->pending && m->extra);
+    CHECK(m->extra->broadcastRoot == e.old);
+    replies = e.store.replies(e.general, e.old);
+    REQUIRE(replies->size() == 1);
+    CHECK(replies->front().ts == m->ts && !replies->front().pending);
+    // A lost answer is not asked again: the files could be posted twice.
+    script("files.share", R"([{"__partial": true}])");
+    Result lost;
+    e.be->sendFilesBroadcast(e.general, "again", e.old, {path}, lost.cb());
+    REQUIRE(pumpUntil([&] { return lost.called; }));
+    CHECK(!lost.ok);
+    pumpFor(300);
+    CHECK(Log().count("files.share") == 2);
+}
+
+TEST(
+    "slack write: a broadcast reply with files — an app shares in the thread, then broadcasts it"
+) {
+    if (!haveServer())
+        return;
+    Env               e(false);
+    const std::string path = file::join(base::env("HOME"), "both.txt");
+    REQUIRE(file::writeAtomic(path, "both"));
+    std::vector<std::string> errors;
+    e.be->onError = [&](const std::string &msg) { errors.push_back(msg); };
+    script("chat.update", R"([{"ok": true}, {"ok": false, "error": "cant_update_message"}])");
+    e.be->sendFilesBroadcast(e.general, "look", e.old, {path}, nullptr);
+    REQUIRE(pumpUntil([&] { return Log().count("chat.update") == 1; }));
+    pumpFor(100);
+    Log log;
+    CHECK(log.count("files.share") == 0);
+    CHECK(log.count("files.completeUploadExternal") == 1);
+    json::Value done = log.get("files.completeUploadExternal")["form"];
+    CHECK(done["thread_ts"].str() == model::formatTs(e.old));
+    const model::Message *m = e.last(e.general);
+    REQUIRE(m && !m->pending && m->extra);
+    CHECK(m->extra->broadcastRoot == e.old);
+    json::Value up = log.get("chat.update")["form"];
+    CHECK(up["ts"].str() == model::formatTs(m->ts));
+    CHECK(!up.has("text")); // no content change may ride a broadcast
+    CHECK_STR(up["reply_broadcast"].str(), "true");
+    CHECK(errors.empty());
+    // Refused: the reply stays in its thread only, and the banner says so.
+    e.be->sendFilesBroadcast(e.general, "more", e.old, {path}, nullptr);
+    REQUIRE(pumpUntil([&] { return !errors.empty(); }));
+    CHECK(errors.size() == 1);
+    pumpFor(50);
+    CHECK(e.store.conversation(e.general).messages.size() == 2);
+    const auto *replies = e.store.replies(e.general, e.old);
+    REQUIRE(replies && replies->size() == 2);
+    CHECK_STR(replies->back().text, "more");
+    CHECK(replies->back().subtype().empty());
+    CHECK(e.store.findMessage(e.general, e.old)->replyCount == 2);
+    // Slack wants the text after all: once more, with it.
+    script("chat.update", R"([{"ok": false, "error": "no_text"}, {"ok": true}])");
+    e.be->sendFilesBroadcast(e.general, "third", e.old, {path}, nullptr);
+    REQUIRE(pumpUntil([&] { return Log().count("chat.update") == 4; }));
+    pumpFor(50);
+    CHECK_STR(Log().get("chat.update", 3)["form"]["text"].str(), "third");
+    CHECK(errors.size() == 1);
+    CHECK(e.store.conversation(e.general).messages.size() == 3);
+    // Deleted before Slack answered: gone, and no banner about the channel.
+    script("chat.update", R"([{"ok": false, "error": "message_not_found"}])");
+    e.be->sendFilesBroadcast(e.general, "fourth", e.old, {path}, nullptr);
+    REQUIRE(pumpUntil([&] {
+        const model::Message *x = e.last(e.general);
+        return x->text == "fourth" && !x->pending;
+    }));
+    e.be->remove(e.general, e.last(e.general)->ts);
+    REQUIRE(pumpUntil([&] { return Log().count("chat.update") == 5; }));
+    pumpFor(100);
+    CHECK(errors.size() == 1);
+    CHECK(e.store.conversation(e.general).messages.size() == 3);
+}
+
+TEST("slack write: a refused delete puts a broadcast reply back where it was") {
+    if (!haveServer())
+        return;
+    Env    e;
+    Result r;
+    e.be->sendBroadcast(e.general, "both", e.old, r.cb());
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    const Ts ts = e.last(e.general)->ts;
+    script("chat.delete", R"([{"ok":false,"error":"cant_delete_message"}])");
+    e.be->remove(e.general, ts);
+    CHECK(e.store.findMessage(e.general, e.old)->replyCount == 0);
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(e.general, ts) != nullptr; }));
+    CHECK(e.store.conversation(e.general).messages.size() == 2);
+    CHECK(e.store.replies(e.general, e.old)->size() == 1);
+    CHECK(e.store.findMessage(e.general, e.old)->replyCount == 1);
+    // Its thread not loaded: only the channel's copy was here.
+    std::vector<model::Message> page;
+    model::Message              copy;
+    copy.ts                     = ts + 1;
+    copy.user                   = e.me;
+    copy.text                   = "older";
+    copy.extras().broadcastRoot = ts - 5;
+    page.push_back(std::move(copy));
+    e.store.addPage(e.general, std::move(page));
+    script("chat.delete", R"([{"ok":false,"error":"cant_delete_message"}])");
+    e.be->remove(e.general, ts + 1);
+    CHECK(!e.store.findMessage(e.general, ts + 1));
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(e.general, ts + 1) != nullptr; }));
+    CHECK(!e.store.replies(e.general, ts - 5)); // no one-reply thread made up
+    CHECK(e.last(e.general)->extra->broadcastRoot == ts - 5);
 }
 
 TEST("slack write: replying in a thread follows it") {
@@ -530,10 +709,20 @@ TEST("slack write: an upload goes URL, bytes, complete, then replaces the pendin
     const model::Message *p = e.last(e.general);
     REQUIRE(p && p->pending && p->files().size() == 1);
     CHECK_STR(p->files()[0].name, "upload-test.txt");
-    const Ts local = p->ts;
+    const Ts                    local = p->ts;
+    // Its job, in the header and the footer, at once.
+    const model::BackgroundJob *job   = e.upload(e.general);
+    REQUIRE(job);
+    CHECK_STR(job->name, "upload-test.txt");
+    CHECK(job->state == model::BackgroundJob::State::Running);
+    CHECK(model::jobs().count() == 1);
     REQUIRE(pumpUntil([&] { return r.called; }));
     CHECK(r.ok);
     REQUIRE(pumpUntil([&] { return !e.store.findMessage(e.general, local); }));
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Done);
+    CHECK(model::jobs().count() == 0);
     Log log;
     CHECK_STR(
         log.order(),
@@ -560,7 +749,87 @@ TEST("slack write: an upload goes URL, bytes, complete, then replaces the pendin
     REQUIRE(pumpUntil([&] { return bad.called; }));
     CHECK(!bad.ok);
     REQUIRE(errors.size() == 1);
-    CHECK_STR(errors[0], "Upload failed: not_in_channel");
+    CHECK_STR(errors[0], "Upload failed: You're not a member of this channel.");
+    // Its job stays, failed, saying why.
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Failed);
+    CHECK_STR(job->error, "You're not a member of this channel.");
+    CHECK(model::jobs().count() == 0);
+}
+
+TEST("slack write: an upload's job fills its bar and says which files weren't sent") {
+    if (!haveServer())
+        return;
+    Env               e;
+    const std::string a = file::join(base::env("HOME"), "a.txt");
+    const std::string b = file::join(base::env("HOME"), "b.txt");
+    REQUIRE(file::writeAtomic(a, std::string(200 * 1024, 'a')));
+    REQUIRE(file::writeAtomic(b, "small"));
+    std::vector<std::string> errors;
+    e.be->onError = [&](const std::string &msg) { errors.push_back(msg); };
+    script("upload", R"([{"__len": 5, "__status": 413}])"); // a goes up, b is refused
+    std::vector<float> bar;
+    const auto         watch = e.store.observe(model::Store::kAnyConv, [&](const model::Change &c) {
+        if (c.kind == model::ChangeKind::Jobs)
+            if (const model::BackgroundJob *j = e.upload(e.general); j && j->progress >= 0)
+                bar.push_back(j->progress);
+    });
+    Result             r;
+    e.be->sendWithFiles(e.general, "two", 0, {a, b}, r.cb());
+    const model::BackgroundJob *job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK_STR(job->name, "2 files");
+    CHECK_STR(job->command, "a.txt, b.txt");
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    e.store.unobserve(watch);
+    CHECK(r.ok); // a was shared
+    const std::string shared(Log().get("files.completeUploadExternal")["form"]["files"].str());
+    CHECK(shared.find("\"title\":\"a.txt\"") != std::string::npos);
+    CHECK(shared.find("b.txt") == std::string::npos);
+    REQUIRE(!bar.empty());
+    bool rising = true;
+    for (size_t i = 1; i < bar.size(); ++i)
+        rising = rising && bar[i] >= bar[i - 1];
+    CHECK(rising);
+    CHECK(bar.back() > 0.99f);
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Failed);
+    CHECK_STR(job->error, "Some files weren't sent: b.txt: the file is too large");
+    REQUIRE(errors.size() == 1);
+    CHECK_STR(errors[0], job->error);
+}
+
+TEST("slack write: Stop on an upload's job stops its bytes, and nothing is shared") {
+    if (!haveServer())
+        return;
+    Env               e;
+    const std::string path = file::join(base::env("HOME"), "slow.txt");
+    REQUIRE(file::writeAtomic(path, "slow bytes"));
+    script("upload", R"([{"__delay": 2}])");
+    Result r;
+    e.be->sendWithFiles(e.general, "wait", 0, {path}, r.cb());
+    const model::Message *p = e.last(e.general);
+    REQUIRE(p && p->pending);
+    const Ts                    local = p->ts;
+    const model::BackgroundJob *job   = e.upload(e.general);
+    REQUIRE(job);
+    const std::string id = job->id;
+    CHECK(e.be->canStopJob(e.general, id));
+    CHECK_FALSE(e.be->canStopJob(e.general, "upload:999"));
+    REQUIRE(pumpUntil([&] { return Log().count("upload") == 1; })); // the bytes are going
+    e.be->stopJob(e.general, id);
+    CHECK(r.called);
+    CHECK(!r.ok);
+    CHECK(!e.store.findMessage(e.general, local));
+    job = e.upload(e.general);
+    REQUIRE(job);
+    CHECK(job->state == model::BackgroundJob::State::Stopped);
+    CHECK_FALSE(e.be->canStopJob(e.general, id));
+    CHECK(model::jobs().count() == 0);
+    pumpFor(2500); // the held answer would have come by now
+    CHECK(Log().count("files.completeUploadExternal") == 0);
 }
 
 TEST("slack write: a forwarded file is downloaded with the workspace's auth, then uploaded") {
@@ -1294,6 +1563,56 @@ TEST("slack: a conversation's files come a page at a time, newest first") {
     CHECK(page.files[0].user != model::kNoUser); // someone the roster doesn't have yet
     CHECK(page.nextPage == 0);
     CHECK_STR(Log().get("files.list", 1)["form"]["page"].str(), "2");
+}
+
+TEST("slack write: a file on another host is downloaded without the workspace's credentials") {
+    if (!haveServer())
+        return;
+    // The same fake, by a name that isn't the API's: a remote file's address.
+    std::string  other = server();
+    const size_t at    = other.find("127.0.0.1");
+    REQUIRE(at != std::string::npos);
+    other.replace(at, 9, "localhost");
+    const std::string dir = file::join(base::env("HOME"), "remote-file-test");
+    REQUIRE(file::makeDirs(dir));
+    Env    e;
+    Result r;
+    e.be->downloadFile(other + "/files-pri/T1-F1/photo.bin", file::join(dir, "photo.bin"), r.cb());
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    CHECK(r.ok);
+    Log log;
+    CHECK_STR(log.get("download")["auth"].str(), "");
+    CHECK_STR(log.get("download")["cookie"].str(), "");
+}
+
+TEST("slack: a file's message is its first share in the conversation") {
+    if (!haveServer())
+        return;
+    Env e;
+    script("files.info", R"([{"ok":true,"file":{"id":"F1","name":"a.png","shares":{
+        "public":{"C9":[{"ts":"1700000001.000100"}],
+                  "C1":[{"ts":"1700000300.000100"},
+                        {"ts":"1700000200.000100","thread_ts":"1700000100.000100"}]}}}},
+        {"ok":true,"file":{"id":"F2","shares":{
+        "private":{"C1":[{"ts":"1700000400.000100","thread_ts":"1700000400.000100"}]}}}},
+        {"ok":true,"file":{"id":"F3","shares":{"public":{"C9":[{"ts":"1700000001.000100"}]}}}}])");
+    model::Ts  ts = 0, thread = 0;
+    const auto find = [&](const char *id) {
+        bool called = false;
+        e.be->findFileMessage(e.general, id, [&](model::Ts t, model::Ts root) {
+            called = true, ts = t, thread = root;
+        });
+        REQUIRE(pumpUntil([&] { return called; }));
+    };
+    find("F1"); // a reply
+    CHECK(ts == model::parseTs("1700000200.000100"));
+    CHECK(thread == model::parseTs("1700000100.000100"));
+    CHECK_STR(Log().get("files.info")["form"]["file"].str(), "F1");
+    find("F2"); // a thread's root is a message of the channel
+    CHECK(ts == model::parseTs("1700000400.000100"));
+    CHECK(thread == 0);
+    find("F3"); // shared elsewhere only
+    CHECK(ts == 0);
 }
 
 TEST("slack write: downloadFile fetches with the workspace's credentials, streams to disk") {

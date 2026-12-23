@@ -6,6 +6,7 @@
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/i18n.h"
 #include "base/str.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cmath>
@@ -126,7 +127,9 @@ void richText(std::string &out, const Value &block) {
         if (stype == "rich_text_preformatted") {
             std::string body;
             richInlines(body, section["elements"]);
-            out.append(str::concat({"```", body, "```\n"}));
+            std::string fence = str::concat({"```", body, "```\n"});
+            mrkdwn::keepFenceHints(fence);
+            out += fence;
         } else if (stype == "rich_text_quote") {
             std::string body;
             richInlines(body, section["elements"]);
@@ -782,6 +785,11 @@ File toFile(const Value &o) {
         f.thumb  = owned(o["thumb_pdf"]);
         f.width  = int32_t(o["thumb_pdf_w"].integer());
         f.height = int32_t(o["thumb_pdf_h"].integer());
+    } else if (str::startsWith(f.mime, "video/")) {
+        // A still from it; none until Slack has processed the upload.
+        f.thumb  = owned(o["thumb_video"]);
+        f.width  = int32_t(o["thumb_video_w"].integer());
+        f.height = int32_t(o["thumb_video_h"].integer());
     }
     if (f.isCanvas())
         f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
@@ -850,6 +858,7 @@ model::Attachment toAttachment(const Value &o) {
     };
     model::Attachment a;
     readStrings(o, a, kStrings);
+    mrkdwn::keepFenceHints(a.text);
     a.color = hexColor(o["color"].str());
     if (a.link.empty())
         a.link = owned(o.has("original_url") ? o["original_url"] : o["from_url"]);
@@ -955,7 +964,7 @@ std::vector<model::Bookmark> toBookmarks(const json::Value &list) {
         ranked.push_back({owned(o["rank"]), std::move(b)});
     }
     // Slack's order: rank, a string compared bytewise.
-    std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
+    prim::sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
         return a.rank < b.rank;
     });
     std::vector<model::Bookmark> out;
@@ -1008,6 +1017,7 @@ model::Message toMessage(const json::Value &in, model::Store &store) {
     std::string_view          fallback  = o["text"].str();
     std::vector<model::Block> structure = toBlocks(blocks, &fallback);
     m.text                              = owned(o["text"]);
+    mrkdwn::keepFenceHints(m.text);
     if (richer || m.text.empty()) {
         std::string fromBlocks =
             structure.empty() ? blocksToMrkdwn(blocks, &fallback) : structureMrkdwn(structure);
@@ -1029,6 +1039,8 @@ model::Message toMessage(const json::Value &in, model::Store &store) {
         o["attachments"].size() || !structure.empty()) {
         model::MessageExtras &x = m.extras();
         x.subtype               = std::string(subtype);
+        if (subtype == "channel_join" && o.has("inviter"))
+            x.inviter = store.internUser(o["inviter"].str());
         if (bot) {
             // username (a custom per-post name) > bot_profile.name; icons
             // image_72 > 48 > 36 > the post's icon_url.

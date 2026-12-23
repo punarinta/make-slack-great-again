@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 namespace mention = screens::mention;
@@ -859,11 +860,20 @@ bool Composer::keyDown(const Event &e) {
     // The pick list takes its navigation keys first.
     if (_pick && _pick->handleKey(e))
         return true;
-    // The editor has no use for PageUp/PageDown: they scroll the messages.
-    if ((e.key == plat::Key::PageUp || e.key == plat::Key::PageDown) && !mods && pageTarget &&
-        pageTarget->visible()) {
-        ui::Event page = e;
-        return pageTarget->onEvent(page);
+    // The editor has no use for PageUp/PageDown: they scroll the messages. So
+    // do Home/End while it is empty, and the messages take the focus with them
+    // (not from a file or an edit, which Enter and Escape are still for). The
+    // wheel over another pane picks that one, as it does for PageUp/PageDown.
+    const bool jump = (e.key == plat::Key::Home || e.key == plat::Key::End) && _edit->empty();
+    if ((e.key == plat::Key::PageUp || e.key == plat::Key::PageDown || jump) && !mods &&
+        pageTarget && pageTarget->visible()) {
+        ui::Event       page   = e;
+        ui::ScrollArea *wheel  = jump ? window()->scrollKeys() : nullptr;
+        ui::ScrollArea *target = wheel ? wheel : pageTarget;
+        const bool      taken  = target->onEvent(page);
+        if (jump && taken && target == pageTarget && _files.empty() && !_editTs)
+            window()->setFocus(pageTarget, true); // by a key: with its ring
+        return taken;
     }
     // A suggested reply is taken with → or Tab from the empty editor.
     if ((e.key == plat::Key::Right || e.key == plat::Key::Tab) && !mods && acceptSuggestion())
@@ -1264,8 +1274,10 @@ void Composer::setSuggestion(std::string text) {
 
 void Composer::setLockReason(std::string reason) {
     // Unlocked, "Message <name>" follows a rename of the session.
-    if (reason == _lock && !_lock.empty())
+    if (reason == _lock && !_lock.empty()) {
+        setEnabled(false); // shown again, it was enabled for the same conversation
         return;
+    }
     const bool changed = reason != _lock;
     _lock              = std::move(reason);
     if (changed)
@@ -1392,6 +1404,8 @@ void Composer::stashNow() {
 }
 
 void Composer::beginEdit(model::Ts ts) {
+    if (!_lock.empty())
+        return;
     const model::Message *m = _ctx.store().findMessage(_key.conv, ts);
     if (!m || !screens::isMyEditableMessage(_ctx.store(), *m))
         return;
@@ -1554,10 +1568,12 @@ bool Composer::send() {
         }
     }
     withdrawUndo(); // a new send supersedes the offer
-    const std::string              html  = _edit->empty() ? std::string() : _edit->html();
-    const std::vector<std::string> files = _files;
-    const bool broadcast = _files.empty() && _key.thread && broadcastWanted && broadcastWanted();
-    if (!_files.empty())
+    const std::string              html      = _edit->empty() ? std::string() : _edit->html();
+    const std::vector<std::string> files     = _files;
+    const bool                     broadcast = _key.thread && broadcastWanted && broadcastWanted();
+    if (!_files.empty() && broadcast)
+        _ctx.backend().sendFilesBroadcast(_key.conv, text, _key.thread, std::move(_files), nullptr);
+    else if (!_files.empty())
         _ctx.backend().sendWithFiles(_key.conv, text, _key.thread, std::move(_files), nullptr);
     else if (!composed.blocks.empty())
         _ctx.backend().sendBlocks(
@@ -2901,7 +2917,7 @@ void Composer::refreshCommands() {
     _cmdNames.clear();
     for (const auto &c : cmds)
         _cmdNames.push_back(c.name);
-    std::sort(cmds.begin(), cmds.end(), [](const auto &a, const auto &b) {
+    prim::sort(cmds.begin(), cmds.end(), [](const auto &a, const auto &b) {
         return a.name < b.name;
     });
     _cmdFolded.clear();

@@ -82,6 +82,11 @@ std::vector<BareUrl> bareUrls(std::string_view text);
 // A code fence's info string that is a language name ("js", "c++",
 // "objective-c"): ^[A-Za-z][A-Za-z0-9_+#.-]{0,29}$.
 bool                 isLanguageHint(std::string_view info);
+// Slack's ``` takes no language hint: "```SELECT\n…```" is code from SELECT
+// on, which parse() and the composer would skip as a hint. A line break
+// after each such opener keeps the word as the first code line (parse and
+// Slack both drop that break). For text from Slack, not from markdown.
+void                 keepFenceHints(std::string &mrkdwn);
 
 // Slack renders a single quote level; deeper '>' stays literal text. It also
 // keeps pathological input ("> > > > …") from building deep layouts.
@@ -92,6 +97,7 @@ constexpr int kMaxParseDepth = 32;
 // ── Message permalinks ──────────────────────────────────────────────────────
 struct MessageRef {
     std::string host, conv, ts, threadTs, author;
+#ifdef MSGA_MULTIBACKEND
     // Another service's own link to the message (Mattermost's
     // <server>/<team>/pl/<post id>): its permalink, as it is.
     std::string url;
@@ -99,23 +105,27 @@ struct MessageRef {
     // for a chip whose channel the workspace showing it doesn't have (a
     // Mattermost post of another team on the same server).
     std::string place;
-    bool        valid() const { return !conv.empty() && !ts.empty(); }
+#endif
+    bool valid() const { return !conv.empty() && !ts.empty(); }
 };
 // https://<team>.slack.com/archives/<conv>/p<16 digits>[?thread_ts=…]
 MessageRef  parseMessageLink(std::string_view url);
-// '/'-joined, 5 fields; the url and then the place percent-encoded as a
-// sixth and seventh when set.
+// '/'-joined, 5 fields; Multibackend: the url and then the place
+// percent-encoded as a sixth and seventh when set.
 std::string refToToken(const MessageRef &ref);
 MessageRef  refFromToken(std::string_view token);
 // The permalink a ref came from (a link of a workspace we can't open goes to
-// the browser): its url when set, else Slack's shape. "" without a host.
+// the browser): its url when set (Multibackend), else Slack's shape. ""
+// without a host.
 std::string messagePermalink(const MessageRef &ref);
+#ifdef MSGA_MULTIBACKEND
 // A backend's chip for another service's message link (Mattermost's, which
 // the server named the channel and post of): "<msga://message/…|label>"
 // parses to a MessageLink of `ref`, a chip like a Slack permalink's. Its
 // host must be set (a chip has one), its url the link it opens.
 std::string serviceMessageLink(const MessageRef &ref);
 MessageRef  parseServiceMessageLink(std::string_view url);
+#endif
 // msga's own link to a thread, for a backend's words of its own
 // ("<msga://thread/<conv>/<root ts>|its thread>"): it parses to a MessageLink
 // that keeps its label and opens the thread in place. No host: there is no

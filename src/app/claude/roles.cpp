@@ -16,6 +16,7 @@
 #include <cstring>
 #include <iterator>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace claude {
 namespace {
@@ -389,7 +390,7 @@ std::string subagentsJson(const std::vector<Role> &roles) {
     }
     if (picked.empty())
         return {};
-    std::sort(picked.begin(), picked.end(), [](const Role *a, const Role *b) {
+    prim::sort(picked.begin(), picked.end(), [](const Role *a, const Role *b) {
         return a->id < b->id;
     });
     json::Writer w;
@@ -605,9 +606,11 @@ void Team::load() {
     std::vector<file::DirEntry> entries;
     file::listDir(_dir, &entries);
     // In name order, as a directory listing comes on every OS.
-    std::sort(entries.begin(), entries.end(), [](const file::DirEntry &a, const file::DirEntry &b) {
-        return a.name < b.name;
-    });
+    prim::sort(
+        entries.begin(), entries.end(), [](const file::DirEntry &a, const file::DirEntry &b) {
+            return a.name < b.name;
+        }
+    );
     for (const file::DirEntry &de : entries) {
         if (de.isDir || !str::endsWith(de.name, ".md"))
             continue;
@@ -653,7 +656,7 @@ void Team::load() {
             added.push_back(std::move(r));
         }
     }
-    std::sort(added.begin(), added.end(), [](const Role &a, const Role &b) {
+    prim::sort(added.begin(), added.end(), [](const Role &a, const Role &b) {
         return a.created != b.created ? a.created < b.created : a.id < b.id;
     });
     for (auto &r : added)

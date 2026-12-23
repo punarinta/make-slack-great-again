@@ -8,6 +8,7 @@ add_library(msga_app_core STATIC
     model/backend.cpp
     model/jobs.cpp
     model/download.cpp
+    model/upload_jobs.cpp
     model/timers.cpp
     cache/workspace_cache.cpp
     auth/workspaces.cpp
@@ -126,14 +127,15 @@ endif()
 set_source_files_properties(slack/credentials.cpp PROPERTIES COMPILE_DEFINITIONS
     "MSGA_CLIENT_ID=\"${MSGA_CLIENT_ID}\";MSGA_CLIENT_SECRET=\"${MSGA_CLIENT_SECRET}\";MSGA_XAPP=\"${MSGA_XAPP}\"")
 
-# Translations: i18n/<code>.po -> i18n/languages_generated.cpp (checked in, so
-# normal builds need no Python). After changing UI strings or a .po:
+# Translations: i18n/<code>.po -> the downloadable tables i18n/<code>.bin and
+# the known-language list i18n/languages_generated.cpp (checked in, so normal
+# builds need no Python). After changing UI strings or a .po:
 #   cmake --build <dir> --target translations      (== tools/i18n.py update)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
     add_custom_target(translations
         COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/../tools/i18n.py update
-        COMMENT "Updating the .po files and the compiled-in translation tables"
+        COMMENT "Updating the .po files and the translation tables"
         VERBATIM)
 endif()
 
@@ -164,19 +166,6 @@ foreach(group common messages settings shell)
     endif()
 endforeach()
 # ────────────────────────────────────────────────────────────────────────────
-
-# The upgrade from earlier versions' data (legacy/legacy.h): delete this block and the
-# directory to drop it.
-# Not in the Flatpak, whose data starts afresh in its own folder.
-if(MSGA_FLATPAK)
-    set(_legacy_default OFF)
-else()
-    set(_legacy_default ON)
-endif()
-option(MSGA_LEGACY_IMPORT "Import the settings and caches of earlier versions" ${_legacy_default})
-if(MSGA_LEGACY_IMPORT)
-    add_subdirectory(legacy)
-endif()
 
 # A size probe: an executable that pulls in every public entry point of
 # msga_base + msga_app_core, so the linker map shows what the libraries cost

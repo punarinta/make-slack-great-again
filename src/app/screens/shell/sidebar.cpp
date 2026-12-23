@@ -22,6 +22,7 @@
 #include <numeric>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -55,7 +56,7 @@ C ink(bool selected, bool bright) {
 // A row on the list's pill: inset kPill from the edges, the content at
 // kContentX; selected, the selected pill.
 void pillRow(Clickable *r) {
-    r->setLook({C::None, C::SidebarHover, C::SidebarHover, C::SidebarSelected, 6});
+    r->setLook({C::None, C::SidebarHover, C::SidebarHover, C::SidebarSelected, 6, C::SidebarText});
     r->setRole(Role::ListItem);
     r->style().row().height(rowH()).margins(kPill, 0, kPill, 0).items(Align::Center);
     r->style().padding(kContentX - kPill, 0, 6, 0);
@@ -103,16 +104,18 @@ public:
             p, icon, {kPadH - kPill + 0.5f, y, s, s}, color(ink(checked(), hovered() || unread))
         );
     }
+#ifdef MSGA_MULTIBACKEND
     // Threads: unread mentions in followed threads, a red count at the end
-    // (made on first use; defined after CountBadge).
+    // (made on first use; defined after CountBadge). Mattermost's alone.
     void              setMentions(int n);
-    Icon              icon;
-    Label            *label  = nullptr;
+    class CountBadge *badge = nullptr;
+#endif
+    Icon   icon;
+    Label *label  = nullptr;
     // Threads: followed threads with unread replies (Store::unreadThreads),
     // or mentions in them; Activity: unread items in the feed
     // (Store::unreadActivity).
-    bool              unread = false;
-    class CountBadge *badge  = nullptr;
+    bool   unread = false;
 };
 
 // The "+" and the "⋮" (More actions) on a section header: shown while the
@@ -122,7 +125,7 @@ class HeaderButton final : public Clickable {
 public:
     HeaderButton(Icon i, const char *tip) : icon(i) {
         style().size(14, 14).noShrink();
-        setLook({C::None, C::None, C::None, C::None, 0});
+        setLook({C::None, C::None, C::None, C::None, 0, C::SidebarText});
         setTooltip(tip);
     }
     void paint(gfx::Painter &p) override {
@@ -247,6 +250,7 @@ private:
     int _shown = -1; // what set() last drew: 0 the dot, 1..99, 100 "99+"
 };
 
+#ifdef MSGA_MULTIBACKEND
 void NavRow::setMentions(int n) {
     if (n > 0 && !badge) {
         add<View>()->style().flex(1); // the badge at the far end
@@ -255,6 +259,7 @@ void NavRow::setMentions(int n) {
     if (badge)
         badge->set(n, false);
 }
+#endif
 
 // Slack's group DM tile: the number of other people in it.
 class GroupTile final : public CentredCount {
@@ -289,7 +294,8 @@ class SectionHeader final : public HoverRow {
 public:
     SectionHeader(Sidebar &sb, Sidebar::Kind k, Icon i, std::string text)
         : sidebar(sb), images(sb._ctx.images), kind(k), icon(i), title(text) {
-        setLook({C::None, C::SidebarHover, C::SidebarHover, C::None, 0}); // full width
+        // Full width.
+        setLook({C::None, C::SidebarHover, C::SidebarHover, C::None, 0, C::SidebarText});
         setRole(k == Sidebar::Vip ? Role::Text : Role::Button); // VIP unreads takes no click
         // VIP's "VIP" pill is a real row child, not painted in the icon's
         // padding like every other kind's icon -- it needs more room than
@@ -389,7 +395,7 @@ public:
     ~SectionHeader() override { images.forget(this); }
     void refreshLook() override {
         const C bg = dropTarget ? C::SidebarSelected : lit() ? C::SidebarHover : C::None;
-        setLook({bg, bg, C::SidebarHover, C::None, 0});
+        setLook({bg, bg, C::SidebarHover, C::None, 0, C::SidebarText});
         label->setColor(labelInk());
         if (plus)
             plus->setVisible(lit());
@@ -461,7 +467,7 @@ namespace {
 class ActionRow final : public HoverRow {
 public:
     ActionRow(std::string text, bool withPlus) : _plus(withPlus) {
-        setLook({C::None, C::SidebarHover, C::SidebarHover, C::None, 0});
+        setLook({C::None, C::SidebarHover, C::SidebarHover, C::None, 0, C::SidebarText});
         setRole(Role::Button);
         style().row().height(rowH()).items(Align::Center);
         style().padding(withPlus ? kContentX + 14 + 6 : kContentX, 0, kPadH, 0);
@@ -534,7 +540,7 @@ private:
 class HuddlePill final : public Clickable {
 public:
     HuddlePill() {
-        setLook({C::None, C::None, C::None, C::None, 0});
+        setLook({C::None, C::None, C::None, C::None, 0, C::SidebarText});
         style().row().items(Align::Center).spacing(6).margins(6, 0, 0, 0).noShrink();
         avatar = smallAvatar(this);
         avatar->setHitTransparent(true);
@@ -950,7 +956,9 @@ Sidebar::Sidebar(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(
                 // A mention in a thread lights it even where the server
                 // counts no unread thread (the rail's red dot points here).
                 r->unread              = st.unreadThreads() > 0 || st.unreadThreadMentions() > 0;
+#ifdef MSGA_MULTIBACKEND
                 r->setMentions(st.unreadThreadMentions());
+#endif
                 r->refreshLook();
             }
             if (ch.conv == model::kNoConv && _activityRow) { // the Activity entry's
@@ -1191,7 +1199,9 @@ void Sidebar::rebuild() {
     if (caps.threadsView) {
         auto *r   = nav(Icon::Split, tr("Threads"), &onThreads);
         r->unread = store.unreadThreads() > 0 || store.unreadThreadMentions() > 0;
+#ifdef MSGA_MULTIBACKEND
         r->setMentions(store.unreadThreadMentions());
+#endif
         _threadsRow = r;
     }
     if (caps.messageReminders)
@@ -1612,11 +1622,11 @@ std::vector<size_t> Sidebar::sortedOrder(SectionSort sort, const std::vector<Con
         keys[i].mention = sort.mentionsFirst && redCount(cv) > 0;
         keys[i].unread  = sort.unreadsFirst && paintsUnread(cv);
         if (sort.by == SectionSort::By::Recent)
-            keys[i].recent = std::max(cv.latest, cv.lastRead);
+            keys[i].recent = cv.activity();
         else if (sort.by == SectionSort::By::Alpha)
             keys[i].name = utf8::foldCase(store.displayName(rows[i]));
     }
-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    prim::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         const Key &x = keys[a], &y = keys[b];
         if (x.mention != y.mention)
             return x.mention;
@@ -2047,10 +2057,12 @@ ConvRow *Sidebar::rowFor(ConvRef conv) const {
     return conv < _rowOf.size() ? _rowOf[conv] : nullptr;
 }
 
+#ifdef MSGA_MULTIBACKEND
 int Sidebar::navMentions(Nav n) const {
     const auto *r = static_cast<const NavRow *>(navRow(n));
     return r && r->badge && r->badge->visible() ? std::max(0, r->badge->shown()) : 0;
 }
+#endif
 
 View *Sidebar::navRow(Nav n) const {
     switch (n) {

@@ -210,9 +210,22 @@ public:
         ConvRef                                          open = kNoConv;
         std::string                                      error;
     };
-    virtual LocalResult
-    runLocalCommand(ConvRef, Ts thread, const std::string &name, const std::string &args) {
+    // Called exactly once, always, even though most commands have nothing
+    // to answer with: done(form, "") when it opens a form to fill in (show
+    // it; then submitForm or closeForm) — a workspace or app command, not
+    // only msga's own, can answer this way; done({}, "") otherwise, once
+    // it's run (or failed — LocalResult::error is still how that's shown).
+    using FormDone = prim::Fn<void(Form form, std::string error)>;
+    virtual LocalResult runLocalCommand(
+        ConvRef,
+        Ts                 thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           done = nullptr
+    ) {
         (void)thread, (void)name, (void)args;
+        if (done)
+            done({}, {});
         return {};
     }
     // The prompts ↑ steps through (newest first): the conversation's, or a
@@ -406,7 +419,7 @@ public:
         bool phantomAway() const { return loaded && !active && !online && !manualAway; }
     };
     virtual SelfPresence selfPresence() const { return {}; }
-    // Someone's presence asked for now (the DM just
+    // Someone's presence asked for now (a DM or their profile card just
     // opened), not on the poll's next round; the Store follows.
     virtual void         requestPresence(UserRef u) { (void)u; }
     // away = true forces "away" (the footer's toggle); false = automatic.
@@ -489,6 +502,12 @@ public:
     // A thread reply that also appears in the channel ("Also send to channel").
     virtual void sendBroadcast(ConvRef conv, std::string text, Ts threadTs, Done done) {
         send(conv, std::move(text), threadTs, std::move(done));
+    }
+    // The same with files attached.
+    virtual void sendFilesBroadcast(
+        ConvRef conv, std::string text, Ts threadTs, std::vector<std::string> files, Done done
+    ) {
+        sendWithFiles(conv, std::move(text), threadTs, std::move(files), std::move(done));
     }
     // Posts at `postAt` (epoch secs) instead of now; a thread reply when
     // `threadTs` is set.
@@ -653,7 +672,6 @@ public:
     // fill in (show it; then submitForm or closeForm); done({}, "") when it
     // runs without one; done({}, error) when it didn't start (error says
     // why, for the banner).
-    using FormDone = prim::Fn<void(Form form, std::string error)>;
     virtual void startWorkflow(ConvRef conv, const std::string &trigger, FormDone done) {
         (void)conv, (void)trigger;
         if (done)
@@ -698,6 +716,14 @@ public:
             done({}, "not_supported");
     }
 
+    // The message in conv that first shared the file (thread: its root when it
+    // is a reply); ts 0: none found.
+    virtual void findFileMessage(
+        ConvRef /*conv*/, const std::string & /*id*/, prim::Fn<void(Ts ts, Ts thread)> done
+    ) {
+        done(0, 0);
+    }
+
     // One message by ts — top-level, a thread root or a reply — as a copy, for
     // what the loaded history may not hold (the Saved messages page's
     // previews). ok = false: gone, or not readable.
@@ -716,11 +742,12 @@ public:
     virtual std::string messageLink(ConvRef conv, Ts ts, Ts thread) const {
         return _store.permalink(conv, ts, thread);
     }
+#ifdef MSGA_MULTIBACKEND
     // Where a link into this workspace leads: a channel (ts 0), or a message
     // and its thread's root (0: not a reply). False, `done` never called,
     // when the URL isn't one of this workspace's; else `done` once, with an
     // error when it can't be found. Default: none are (Slack's links go
-    // through the shell's own parser).
+    // through the shell's own parser; only Mattermost resolves its own).
     struct LinkTarget {
         ConvRef conv = kNoConv;
         Ts      ts = 0, thread = 0;
@@ -731,6 +758,7 @@ public:
         (void)done;
         return false;
     }
+#endif
 
     // ── Agent thread links ──────────────────────────────────────────────────
     // A thread of this workspace answered by an agent session of another

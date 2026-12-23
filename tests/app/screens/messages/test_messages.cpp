@@ -864,6 +864,55 @@ TEST("actions: Copy message is the text as read, with full URLs, and asks the ba
     );
 }
 
+TEST("rows: a \"Sent using\" line is an icon by the name, or beside a grouped message") {
+    Env         e(false);
+    model::User claude;
+    claude.id = "U9", claude.displayName = "Claude", claude.bot = true;
+    const int64_t               t0 = sameDayStart(3600);
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "First\n*Sent using* <@U9>"));
+    ms.push_back(msg(0, t0 + 1, "Second\n*Sent using* <@U9>"));
+    ms.push_back(msg(0, t0 + 2, "Typed by me"));
+    const ConvRef c = addConv(e.store, std::move(ms));
+    e.list->showConversation(c);
+    pump(8);
+    CHECK(findByTooltip(e.row(t0 * 1000000), "Sent using") == nullptr);
+    e.store.addUser(claude); // known only now: the rows follow
+    e.store.usersTouched();
+    REQUIRE(until([&] { return findByTooltip(e.row(t0 * 1000000), "Sent using") != nullptr; }));
+    const auto shown = [](ui::View *v, auto &&self) -> std::string {
+        std::string out = v->tooltip().empty() ? v->accessibleName() + "|" : "";
+        for (size_t i = 0; i < v->childCount(); ++i)
+            out += self(v->child(i), self);
+        return out;
+    };
+    for (int i = 0; i < 2; ++i) {
+        ui::View *row = e.row((t0 + i) * 1000000);
+        REQUIRE(row);
+        CHECK(shown(row, shown).find("Sent using") == std::string::npos);
+        ui::View *icon = findByTooltip(row, "Sent using Claude");
+        REQUIRE(icon);
+        CHECK(icon->width() > 0 && icon->windowRect().x + icon->width() <= 800);
+    }
+    CHECK(findByTooltip(e.row((t0 + 2) * 1000000), "Sent using") == nullptr);
+    // The message itself is untouched: a copy has the line.
+    CHECK_STR(e.store.findMessage(c, t0 * 1000000)->text, "First\n*Sent using* <@U9>");
+    e.list->runMenuAction(t0 * 1000000, MessageList::kCopyText);
+    std::string got;
+    bool        done = false;
+    app().platform().requestClipboard(
+        "text/plain;charset=utf-8", [&](std::optional<std::string> s) {
+            got  = s.value_or("");
+            done = true;
+        }
+    );
+    REQUIRE(until([&] { return done; }));
+    CHECK_STR(got, "First\nSent using @Claude");
+    // A selection is what is highlighted, without it.
+    e.list->select({t0 * 1000000, 0}, {t0 * 1000000, 5});
+    CHECK_STR(e.list->selectedText(), "First");
+}
+
 TEST("rows: a mention shows the display name in either Names mode") {
     model::Store s;
     model::User  meg, tom;
@@ -1379,7 +1428,7 @@ TEST("thread: an agent's thread of a link has a chip back to the Slack thread") 
     e.ctx.agentLinkSource = [&](ConvRef, Ts r) {
         return r == root ? std::string("#general in Lumen") : std::string();
     };
-    e.ctx.agentLinkAction = [&](ConvRef, Ts r, Context::AgentLinkAction a) {
+    e.ctx.agentLinkAction = [&](ConvRef, Ts r, Context::AgentLinkAction a, const std::string &) {
         CHECK(r == root);
         actions.push_back(a);
     };
@@ -1516,7 +1565,7 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 } // namespace
 
-TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
+TEST("thread: Home jumps to the root in a thread, to the oldest loaded message in a channel") {
     Env                         e(false);
     const int64_t               start = sameDayStart(7200);
     const Ts                    root  = start * 1000000;
@@ -1554,10 +1603,10 @@ TEST("thread: Home jumps to the root in a thread but leaves channel history alon
     pump();
     list.scrollToBottom();
     pump();
-    const float channelEnd = list.scrollOffset();
-    REQUIRE(channelEnd > 0);
+    REQUIRE(list.scrollOffset() > 0);
     pressHome();
-    CHECK(list.scrollOffset() == channelEnd);
+    CHECK(list.scrollOffset() == 0);
+    CHECK(e.row(root) != nullptr);
 }
 
 TEST("thread: download fetches the thread and writes it in the background, past the panel") {
@@ -1982,6 +2031,7 @@ TEST("actions: a message link is a chip; a click jumps there or opens the browse
     CHECK_STR(messageLinkLabel(e.store, ref("D1", "1.000001")), "Mira");
     CHECK_STR(messageLinkLabel(e.store, ref("G1", "1.000001")), "group message");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "1.000001")), "message");
+#ifdef MSGA_MULTIBACKEND
     // A channel this workspace doesn't have, named by its service (a
     // Mattermost post of another team): that name, not "message"; one it
     // has keeps its own.
@@ -1998,6 +2048,7 @@ TEST("actions: a message link is a chip; a click jumps there or opens the browse
     CHECK(mrkdwn::parseServiceMessageLink(mrkdwn::serviceMessageLink(named)).valid());
     named.url = "file:///etc/passwd";
     CHECK_FALSE(mrkdwn::parseServiceMessageLink(mrkdwn::serviceMessageLink(named)).valid());
+#endif
     e.store.setLinkedAuthor("C1", "2.000002", joRef);
     CHECK_STR(messageLinkLabel(e.store, ref("C1", "2.000002")), "Jo in #design");
     CHECK_STR(messageLinkLabel(e.store, ref("C9", "2.000002")), "message");
@@ -2656,6 +2707,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     // The shell's links, stood in for: the newest message's thread linked.
     Ts                                                   linkedRoot = 0;
     std::vector<std::pair<Ts, Context::AgentLinkAction>> actions;
+    std::string                                          quote;
     e.ctx.agentLink = [&](ConvRef, const model::Message &m) {
         Context::AgentLink a;
         a.offered  = true;
@@ -2664,8 +2716,9 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
         a.canAllow = a.linked;
         return a;
     };
-    e.ctx.agentLinkAction = [&](ConvRef, Ts ts, Context::AgentLinkAction a) {
+    e.ctx.agentLinkAction = [&](ConvRef, Ts ts, Context::AgentLinkAction a, const std::string &q) {
         actions.push_back({ts, a});
+        quote = q;
     };
     e.list->showConversation(design);
     pump(10);
@@ -2686,6 +2739,18 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     robot->activate();
     REQUIRE(actions.size() == 1);
     CHECK(actions[0].first == last.ts && actions[0].second == Context::AgentLinkAction::Ask);
+    // Quoted for an external agent: the message, or what is selected in it.
+    CHECK(quote.starts_with("> " + plainText(e.store, last.text).substr(0, 5)));
+    CHECK(quote.find(e.store.permalink(design, last.ts, last.threadTs)) != std::string::npos);
+    e.list->select({last.ts, 1}, {last.ts, 4});
+    robot->activate();
+    // Trimmed: which message is the newest, and so what is selected, depends
+    // on the time of day.
+    const std::string selected = e.list->selectedText();
+    REQUIRE(!str::trim(selected).empty());
+    CHECK(quote.starts_with(str::concat({"> ", str::trim(selected), "\n"})));
+    e.list->clearSelection();
+    actions.pop_back();
     // Asking is the robot's alone; the menu doesn't repeat it.
     std::string labels = menuLabels(e.list->menuItems(last.ts));
     CHECK(labels.find("Ask agent") == std::string::npos);
@@ -2708,6 +2773,46 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     e.list->refreshToolbar();
     CHECK_FALSE(robot->visible());
     CHECK(menuLabels(e.list->menuItems(last.ts)).find("agent") == std::string::npos);
+}
+
+TEST("actions: an alert that is all attachment is quoted for the agent with what it says") {
+    Env               e(false);
+    const int64_t     t0 = sameDayStart(3600);
+    // Slack's app alerts: no text, a card of a title and fields, a card of blocks.
+    model::Attachment card;
+    card.title  = "Disk almost full";
+    card.fields = {{"Host", "db-1"}};
+    model::Attachment structured;
+    structured.blocks.resize(2);
+    structured.blocks[0].kind = model::Block::Kind::Header;
+    structured.blocks[0].text = "Deploy failed";
+    structured.blocks[1].text = "Exit code *3*";
+    model::Message m          = msg(1, t0, "");
+    m.extras().attachments    = {card, structured};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    std::string quote;
+    e.ctx.agentLink = [](ConvRef, const model::Message &) {
+        Context::AgentLink a;
+        a.offered = true;
+        return a;
+    };
+    e.ctx.agentLinkAction = [&](ConvRef, Ts, Context::AgentLinkAction, const std::string &q) {
+        quote = q;
+    };
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    ui::View *row = e.row(t0 * 1000000);
+    REQUIRE(row != nullptr);
+    const ui::RectF r = row->windowRect();
+    app().platform().testHooks()->injectPointerMove(e.win->native(), {r.x + 300, r.y + 20});
+    pump(4);
+    auto *robot = static_cast<IconButton *>(findByTooltip(e.win->root().child(0), "Ask agent"));
+    REQUIRE(robot != nullptr);
+    robot->activate();
+    CHECK(
+        quote.starts_with("> Disk almost full\n> Host: db-1\n> Deploy failed\n> Exit code 3\n\n")
+    );
 }
 
 TEST("actions: the file bar on hovered files; right click opens the message menu") {
@@ -4331,6 +4436,86 @@ TEST("blocks: headers, dividers, images and tables; ten rows and the pill; cards
     CHECK(findLeaf(row2, "quoted words") == nullptr);
 }
 
+TEST("image: a video shows its still under a play badge, and opens as a file") {
+    Env           e(false);
+    const int64_t t0 = sameDayStart(3600);
+    model::File   v;
+    v.id             = "FVID";
+    v.name           = "demo.mp4";
+    v.mime           = "video/mp4";
+    v.path           = "https://files.slack.com/files-pri/T1-FVID/demo.mp4";
+    v.thumb          = asset("images/atlas-dashboard.png");
+    v.width          = 1200;
+    v.height         = 760;
+    v.durationMs     = 83400;
+    model::File bare = v; // no still yet
+    bare.name        = "new.mp4";
+    bare.thumb.clear();
+    bare.width = bare.height = 0;
+    model::File pic;
+    pic.name         = "pic.png";
+    pic.mime         = "image/png";
+    pic.path         = asset("images/blog-hero.png");
+    pic.width        = 1200;
+    pic.height       = 630;
+    model::Message m = msg(1, t0, "one"), g = msg(1, t0 + 60, "both");
+    m.extras().files = {v, bare};
+    g.extras().files = {pic, v};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    ms.push_back(std::move(g));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts                                           ts = t0 * 1000000;
+    prim::Fn<ui::View *(ui::View *, std::string_view)> find =
+        [&](ui::View *at, std::string_view name) -> ui::View * {
+        if (at->role() == ui::Role::Button && at->accessibleName() == name)
+            return at;
+        for (size_t i = 0; i < at->childCount(); ++i)
+            if (ui::View *f = find(at->child(i), name))
+                return f;
+        return nullptr;
+    };
+    ui::View *row = e.row(ts), *both = e.row(ts + 60 * 1000000);
+    REQUIRE(row != nullptr);
+    REQUIRE(both != nullptr);
+    ui::View *still = find(row, "demo.mp4"), *card = find(row, "new.mp4");
+    REQUIRE(still != nullptr);
+    REQUIRE(card != nullptr);
+    CHECK(card->height() == 60 && card->childCount() == 0); // the file card
+    REQUIRE(still->childCount() == 1);
+    CHECK_STR(static_cast<CachedImage *>(still->child(0))->path(), v.thumb);
+    CHECK(still->width() == 400 && still->height() == 253);
+    ui::View *tile = find(both, "demo.mp4"); // beside a picture: a gallery tile
+    REQUIRE(tile != nullptr);
+    CHECK(tile->height() == 180);
+    CHECK(e.backend.asked.empty()); // nothing but stills until a click
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    dump(e, "video");
+    auto *h = app().platform().testHooks();
+    e.list->list().scrollToItem(0, ui::VirtualList::ItemAlign::Start, false);
+    pump(4);
+    still = find(e.row(ts), "demo.mp4");
+    REQUIRE(still != nullptr);
+    const ui::RectF r = still->windowRect();
+    h->injectPointerMove(e.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+    pump(2);
+    ui::View *save = findByTooltip(e.list, "Download"); // the file bar
+    CHECK(save != nullptr && save->parent()->visible());
+    CHECK_STR(menuLabels(e.list->fileMenuItems(ts, v.path)), "Copy link to file");
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump(4);
+    CHECK(e.win->topPopup() == nullptr);  // not the picture viewer
+    REQUIRE(e.backend.asked.size() == 1); // the video itself (which the fake has not)
+    CHECK_STR(e.backend.asked[0].url, v.path);
+    e.win->setFocus(still); // Enter opens it too
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK(e.backend.asked.size() == 2);
+}
+
 TEST("blocks: a click on the × beside a link preview hides it") {
     Env                         e(false);
     auto                       *h  = app().platform().testHooks();
@@ -4502,6 +4687,12 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     tv->onEvent(up);
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
+    // So does a middle click.
+    down.button = up.button = plat::Button::Middle;
+    CHECK(tv->onEvent(down));
+    tv->onEvent(up);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[1], "https://example.com/paper");
     // Off the link: no tooltip, a press there is the list's (selection).
     ui::Event off{ui::EventType::PointerMove, {14, 40}, tv->mapToWindow({14, 40})};
     tv->onEvent(off);
@@ -4523,8 +4714,46 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
     CHECK(e.win->topPopup() == viewer); // a URL keeps the viewer open
+    vdown.button = vup.button = plat::Button::Middle;
+    viewer->onEvent(vdown);
+    viewer->onEvent(vup);
+    CHECK(urls.size() == 2);
     viewer->close();
     pump(2);
+}
+
+TEST("blocks: only a left click on a table's pill opens the full table") {
+    Env                                   e(false);
+    std::vector<std::vector<std::string>> cells{{"*Name*", "Uses"}};
+    for (int i = 0; i < 12; ++i)
+        cells.push_back({"Cove", "A framework"});
+    auto *tv = e.win->root().add<TableView>(e.ctx, cells);
+    pump(3);
+    REQUIRE(tv->clipped());
+    int opened     = 0;
+    tv->onOpenFull = [&] { ++opened; };
+    // The pill shows on hover.
+    auto *hk       = app().platform().testHooks();
+    REQUIRE(hk);
+    const ui::PointF in = tv->mapToWindow({14, 40});
+    hk->injectPointerMove(e.win->native(), {in.x, in.y});
+    pump(3);
+    // No links in the cells: the hand is over the pill only.
+    ui::PointF at{-1, -1};
+    for (float y = 1; y < tv->height() && at.x < 0; y += 4)
+        for (float x = 1; x < tv->width() && at.x < 0; x += 4)
+            if (tv->cursorAt({x, y}) == uint8_t(plat::Cursor::Hand))
+                at = tv->mapToWindow({x + 4, y + 4});
+    REQUIRE(at.x >= 0);
+    hk->injectPointerMove(e.win->native(), {at.x, at.y});
+    pump(2);
+    for (plat::Button b : {plat::Button::Middle, plat::Button::Right, plat::Button::Left}) {
+        CHECK(opened == 0);
+        hk->injectButton(e.win->native(), b, true);
+        hk->injectButton(e.win->native(), b, false);
+        pump(2);
+    }
+    CHECK(opened == 1);
 }
 
 TEST("blocks: the full table is rich; a canvas card names mentions and draws emoji") {
@@ -5543,7 +5772,9 @@ TEST("emoji: a new one's name is one both services take, not one already in use"
         emojiUploadError("api.context.permissions.app_error").find("permission") !=
         std::string::npos
     );
+#ifdef MSGA_MULTIBACKEND
     CHECK(emojiUploadError("api.emoji.disabled.app_error").find("turned off") != std::string::npos);
+#endif
     CHECK(emojiUploadError("model.emoji.name.app_error").find("lowercase") != std::string::npos);
     // Not one it knows: the raw error, so it can still be looked up.
     CHECK(emojiUploadError("something_new").find("something_new") != std::string::npos);

@@ -158,7 +158,9 @@ AttachSession::~AttachSession() {
 bool AttachSession::start(
     const std::string &program, const std::vector<std::string> &args, const std::string &cwd
 ) {
-    if (!_pty->start(program, args, cwd, kRows, kCols))
+    // `attach` finds the worker by its id from anywhere: a session folder
+    // gone (its worktree removed) runs it from msga's own instead.
+    if (!_pty->start(program, args, file::isDir(cwd) ? cwd : std::string(), kRows, kCols))
         return false;
     armLimit(attachMs);
     return true;

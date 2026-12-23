@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace claude {
 
@@ -63,7 +64,7 @@ void LocalHost::probeAlive() {
         _app,
         [want, got] {
             *got = aliveProcesses(*want);
-            std::sort(got->begin(), got->end());
+            prim::sort(got->begin(), got->end());
         },
         [this, alive = std::weak_ptr<bool>(_alive), want, got] {
             const std::shared_ptr<bool> a = alive.lock();

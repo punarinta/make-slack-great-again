@@ -1,5 +1,6 @@
 #include "app/mattermost/api.h"
 
+#include "base/log.h"
 #include "base/str.h"
 
 #include <memory>
@@ -13,7 +14,6 @@ auth::WorkspaceRecord toRecord(const Credentials &c) {
     w.key("server").value(c.server);
     w.key("token").value(c.token);
     w.key("user").value(c.userId);
-    w.key("dms").value(c.dms);
     w.endObject();
     auth::WorkspaceRecord r;
     r.service     = kService;
@@ -21,6 +21,10 @@ auth::WorkspaceRecord toRecord(const Credentials &c) {
     r.displayName = c.teamName;
     r.auth        = w.take();
     return r;
+}
+
+std::string directScope(const Credentials &c) {
+    return str::concat({"mattermost:", c.server, "|", c.userId});
 }
 
 Credentials fromRecord(const auth::WorkspaceRecord &r) {
@@ -31,7 +35,6 @@ Credentials fromRecord(const auth::WorkspaceRecord &r) {
     c.server            = std::string(o["server"].str());
     c.token             = std::string(o["token"].str());
     c.userId            = std::string(o["user"].str());
-    c.dms               = o["dms"].boolean();
     c.teamId            = r.id;
     c.teamName          = r.displayName;
     return c;
@@ -123,6 +126,36 @@ net::RequestId call(
     });
 }
 
+void Calls::run(std::string_view method, std::string path, std::string body, JsonDone done) {
+    auto              slot = std::make_shared<net::RequestId>(0);
+    const std::string m(method);
+    *slot = call(
+        _client,
+        _server,
+        _token,
+        method,
+        path,
+        std::move(body),
+        [this, slot, m, path, done = std::move(done)](json::Document &doc, const std::string &err) {
+            _inflight.erase(*slot);
+            if (err == "invalid_auth") {
+                if (onAuthLost)
+                    onAuthLost();
+            } else if (!err.empty() && err != "cancelled")
+                LOG_INFO("mattermost", "%s %s: %s", m.c_str(), path.c_str(), err.c_str());
+            if (done)
+                done(doc, err);
+        }
+    );
+    _inflight.insert(*slot);
+}
+
+void Calls::cancelAll() {
+    // A cancelled call's captures go with it, and may cancel more.
+    for (net::RequestId id : std::exchange(_inflight, {}))
+        _client.cancel(id);
+}
+
 namespace {
 
 struct SignInRun {
@@ -161,7 +194,6 @@ void loadTeams(const RunPtr &run) {
                 c.teamName = std::string(t["display_name"].str());
                 if (c.teamName.empty())
                     c.teamName = std::string(t["name"].str());
-                c.dms = out.empty();
                 if (!c.teamId.empty())
                     out.push_back(std::move(c));
             }

@@ -1,5 +1,8 @@
 // The Mattermost workspace backend: one team of a Mattermost server (REST
-// API v4 + its WebSocket), written into the Store.
+// API v4 + the account's WebSocket), written into the Store. The teams of
+// one account on a server share a Session (session.h): one socket, one
+// status poll, and the direct messages listed in every team, announced by
+// one.
 //
 // Connect: users/me, the team, its channels with my membership (unread
 // counts, read cursor, notify props) and my preferences (favorites, hidden
@@ -34,9 +37,19 @@ class App;
 
 namespace mattermost {
 
+class Session;
+
 class Backend final : public model::Backend {
 public:
-    Backend(model::Store &store, plat::App &app, net::Client &client, Credentials creds);
+    // `session`: the account's on that server, shared with its other teams
+    // (Session::forAccount); null: one of its own.
+    Backend(
+        model::Store            &store,
+        plat::App               &app,
+        net::Client             &client,
+        Credentials              creds,
+        std::shared_ptr<Session> session = nullptr
+    );
     ~Backend() override; // cancels everything; no callback runs afterwards
 
     const Credentials                       &credentials() const { return _creds; }
@@ -52,9 +65,11 @@ public:
     void         setActiveConversation(model::ConvRef conv, model::Ts thread) override;
     Capabilities capabilities() const override;
     Service      service() const override { return Service::Mattermost; }
-    // A WebSocket frame, as if the server sent it (tests: the fake server has
-    // no socket).
+    // A WebSocket frame, as if the server sent it to the session (every team
+    // sharing it hears; tests: the fake server has no socket).
     void         socketFrameForTest(std::string text);
+    // One round of the regular status refresh now (tests: not a minute on).
+    void         pollStatusesForTest();
 
     // Collapsed threads: the sidebar's Threads page and entry, read marks
     // and following, all kept by the server per team.
@@ -134,8 +149,22 @@ public:
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           formDone = nullptr
     ) override;
+    // A command's dialog (runLocalCommand's open_dialog wait): its answers,
+    // POST actions/dialogs/submit (no next-form step: dialogs are one page).
+    void submitForm(
+        const model::Form             &form,
+        std::vector<model::FormAnswer> answers,
+        prim::Fn<void(FormResult)>     done
+    ) override;
+    // Only sent when the dialog asked to hear about a cancel
+    // (notify_on_cancel): actions/dialogs/submit with cancelled: true.
+    void closeForm(const model::Form &form) override;
 
     // The conversation open when the workspace was last shown (kNoConv:
     // none, or not listed yet): kept across restarts in

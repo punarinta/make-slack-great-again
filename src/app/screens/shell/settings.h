@@ -2,7 +2,6 @@
 // Settings dialog's choices (app/screens/settings), in
 // <configDir>/settings.json (app/identity.h; tests and the demo recorder
 // point HOME/XDG_CONFIG_HOME at a throwaway directory), written owner-only.
-// The first start imports the settings of earlier versions (app/legacy).
 // The secrets — API keys, the Slack app secret and token, the GIPHY key —
 // are not in the file but in the secret store (base/secret.h), unless that
 // store refuses them.
@@ -51,7 +50,9 @@ struct Settings {
     std::string              uiFont; // font family (text::setUiFamily); empty = the default
     int                      fontSize    = 1;   // 0 small, 1 medium, 2 large, 3 custom (fontScale)
     int                      fontPercent = 100; // custom: % of medium
-    std::string              language    = "system"; // "system", "en", "ja"
+    std::string              language    = "system"; // "system", "en", "ja" (app_i18n::known)
+    // The system language whose download offer was turned down (asked once).
+    std::string              declinedLanguage;
     bool                     use24h = false, threadsInline = false, linkPreviews = true;
     // use24h came from the file; without it the clock follows the language
     // (Japanese convention is 24-hour).
@@ -134,6 +135,8 @@ struct Settings {
     std::string             aiLanguage;    // "" = follow the app language
     std::string             voiceGlossary; // one term per line
     bool                    voiceCleanup = true;
+    // Ask agent's own commands, "Name: Bash command" a line.
+    std::string             externalAgents;
 
     // ── Storage / System ────────────────────────────────────────────────────
     int         cacheLimitMb = 250;

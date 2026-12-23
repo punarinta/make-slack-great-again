@@ -394,11 +394,13 @@ TEST("sidebar_model: workspaceAttention — unread followed threads are unread a
     CHECK(att.important == 0);
     CHECK(att.unread && att.anyUnread);
     CHECK(att.dot() == 1); // blue
+#ifdef MSGA_MULTIBACKEND
     // A mention in one, counted apart from the channels' (Mattermost): red.
     s.setUnreadThreadMentions(2);
     att = workspaceAttention(s, NotifyLevel::All, 1'000'000);
     CHECK(att.important == 2);
     CHECK(att.dot() == 2);
+#endif
     // An agent session counts only what needs an answer.
     s.answersAreMentions = true;
     CHECK(workspaceAttention(s, NotifyLevel::All, 1'000'000).dot() == 0);
@@ -418,6 +420,56 @@ TEST("sidebar_model: sumAttention — important adds, unread ORs, empty is quiet
     CHECK(onlyUnread.unread);
     CHECK(onlyUnread.dot() == 1); // no mentions anywhere, but one workspace has unread
 }
+
+#ifdef MSGA_MULTIBACKEND
+TEST("sidebar_model: DMs another workspace shares list in one order, most recent first") {
+    // The same DMs, added in another order (each team's Store its own).
+    Store         s1, s2;
+    const UserRef p1 = s1.internUser("U1"), p2 = s1.internUser("U2"), p3 = s1.internUser("U3");
+    for (const char *id : {"DA", "DB", "DC"})
+        addDm(s1, id, id[1] == 'A' ? p1 : id[1] == 'B' ? p2 : p3);
+    for (const char *id : {"DC", "DA", "DB"})
+        addDm(s2, id, s2.internUser(id[1] == 'A' ? "U1" : id[1] == 'B' ? "U2" : "U3"));
+    for (Store *s : {&s1, &s2}) {
+        s->conversation(s->findConversation("DB")).latest   = 300; // newest
+        s->conversation(s->findConversation("DA")).lastRead = 200;
+        s->conversation(s->findConversation("DC")).lastRead = 200; // a tie with DA: by id
+    }
+    SidebarListFilters f;
+    VisitStamps        visited;
+    const auto         ids = [&](const Store &s) {
+        std::vector<std::string> out;
+        for (ConvRef c :
+             buildSidebarLists(s, f, kNoConv, false, false, 0, visited, false, kNoCustom).direct)
+            out.push_back(s.conversation(c).id);
+        return out;
+    };
+    // Without a scope: each Store's own order.
+    CHECK((ids(s1) == std::vector<std::string>{"DA", "DB", "DC"}));
+    CHECK((ids(s2) == std::vector<std::string>{"DC", "DA", "DB"}));
+    // Shared: the same in both, by activity, then by id.
+    s1.directScope = s2.directScope = "mattermost:x|U1";
+    CHECK((ids(s1) == std::vector<std::string>{"DB", "DA", "DC"}));
+    CHECK(ids(s2) == ids(s1));
+}
+
+TEST("sidebar_model: appShare — DMs announced elsewhere leave the app badge, not the tile") {
+    Store s;
+    addDm(s, "D1", s.internUser("U1"), 2);
+    const ConvRef ch            = addChannel(s, "C1", false, 1);
+    s.conversation(ch).mentions = 1;
+    const Attention att         = workspaceAttention(s, NotifyLevel::All, 1'000'000);
+    CHECK(att.important == 3);
+    CHECK(att.direct == 2);
+    CHECK(railDot(att, false) == 2); // the tile still shows them
+    CHECK(appShare(att, false) == att);
+    const Attention share = appShare(att, true);
+    CHECK(share.important == 1); // the mention alone
+    CHECK(share.direct == 0);
+    // Two teams of a server, the same DM in both: counted once.
+    CHECK(sumAttention({appShare(att, false), appShare(att, true)}).important == 4);
+}
+#endif
 
 TEST("sidebar_model: appBadge — DMs and mentions count; the dot only for \"All unread\"") {
     Store   s;

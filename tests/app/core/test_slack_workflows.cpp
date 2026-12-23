@@ -499,6 +499,44 @@ TEST("slack workflows: a start holds the RTM link, trips, and its form comes as 
     CHECK(count("workflows.triggers.info") == 1);
 }
 
+TEST("slack workflows: a workspace command's form comes as view_opened; no link, it still runs") {
+    if (!haveServer())
+        return;
+    Env e;
+    REQUIRE(e.connect());
+    auto run = [&e](Started &s, const char *args) {
+        e.be->runLocalCommand(e.conv("C1"), 0, "pp", args, [&s](model::Form f, std::string err) {
+            s.called = true;
+            s.form   = std::move(f);
+            s.error  = std::move(err);
+        });
+    };
+    // chat.command carries the client token its view_opened will name.
+    Started s;
+    run(s, "");
+    REQUIRE(pumpUntil([] { return count("chat.command") == 1; }, 5000));
+    const std::string token(Log().get("chat.command")["form"]["client_token"].str());
+    CHECK(token.starts_with("msga-"));
+    CHECK_FALSE(s.called);
+    push(viewOpened(token, kPrForm));
+    REQUIRE(pumpUntil([&] { return s.called; }));
+    CHECK(s.error.empty());
+    CHECK_STR(s.form.id, "V0CM8ETSNES");
+    REQUIRE(pumpUntil([&] { return e.be->presenceLink() == Link::Off; }));
+
+    // The link can't come up: the command still goes, only without a token.
+    script("rtm.connect", R"([{"ok":false,"error":"unknown_method"}])");
+    Started n;
+    run(n, "again");
+    REQUIRE(pumpUntil([&] { return count("chat.command") == 2 && n.called; }, 5000));
+    CHECK(n.error.empty());
+    CHECK(n.form.id.empty());
+    const Log         log; // `again` points into it: keep it alive
+    const json::Value again = log.get("chat.command", 1)["form"];
+    CHECK_STR(again["text"].str(), "again");
+    CHECK(again["client_token"].str().empty());
+}
+
 TEST("slack workflows: submits go once each; the next step, field errors, a failure, done") {
     if (!haveServer())
         return;

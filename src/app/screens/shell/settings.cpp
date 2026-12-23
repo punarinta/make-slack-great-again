@@ -93,12 +93,14 @@ const struct {
     const char            *secret = nullptr;
 } kStrings[] = {
     {"language", &Settings::language},
+    {"declinedLanguage", &Settings::declinedLanguage},
     {"uiFont", &Settings::uiFont},
     {"trayIconPath", &Settings::trayIconPath},
     {"soundId", &Settings::soundId},
     {"aiDefault", &Settings::aiDefault},
     {"aiLanguage", &Settings::aiLanguage},
     {"voiceGlossary", &Settings::voiceGlossary},
+    {"externalAgents", &Settings::externalAgents},
     {"smileyMap", &Settings::smileyMap},
     {"slackClientId", &Settings::slackClientId},
     {"slackClientSecret", &Settings::slackClientSecret, "credentials/slackClientSecret"},
@@ -320,10 +322,6 @@ void fromJson(const json::Value r, Settings &s) {
     for (const json::Value e : r["claudeRecentDirs"])
         if (!e["path"].str().empty())
             s.claudeRecentDirs.push_back({std::string(e["path"].str()), e["usedAt"].integer()});
-    // Earlier builds' one zen toggle: the Claude Code workspace's, the only
-    // one with zen mode (claude::kService:kWorkspaceId).
-    if (r["zenMode"].boolean(false) && s.zenWorkspaces.empty())
-        s.zenWorkspaces.push_back("claude-code:local");
     for (const json::Value e : r["claudeTeammateDirs"])
         if (!e["role"].str().empty() && !e["dir"].str().empty())
             s.claudeTeammateDirs.emplace_back(

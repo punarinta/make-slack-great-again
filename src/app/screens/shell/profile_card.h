@@ -50,10 +50,11 @@ private:
     std::shared_ptr<const gfx::Bitmap> _avatar;
     std::unique_ptr<text::Layout>      _initialLayout; // the placeholder letter
     std::unique_ptr<text::Layout>      _role, _name, _status, _title, _email, _clock, _btn;
-    float         _headerH = 0, _bodyH = 0, _emailH = 0, _clockH = 0, _cardH = 0;
-    uint32_t      _copiedUntil = 0; // ms tick; "Copied" shows until then
-    plat::TimerId _copiedTimer = 0;
-    bool          _btnHover = false, _emailHover = false, _message = false;
+    float                    _headerH = 0, _bodyH = 0, _emailH = 0, _clockH = 0, _cardH = 0;
+    uint32_t                 _copiedUntil = 0; // ms tick; "Copied" shows until then
+    plat::TimerId            _copiedTimer = 0;
+    model::Store::ObserverId _observer    = 0; // the Users changes: repaint
+    bool                     _btnHover = false, _emailHover = false, _message = false;
 
     // _avatar shrunk to the pixels it is painted at.
     struct Shrunk {

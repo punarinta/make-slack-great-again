@@ -151,6 +151,9 @@ struct Attention {
     int  important = 0;
     bool unread    = false;
     bool anyUnread = false;
+#ifdef MSGA_MULTIBACKEND
+    int direct = 0; // of `important`: unread DMs (appShare)
+#endif
     int  dot() const { return important > 0 ? 2 : unread ? 1 : 0; } // 0, 1 blue, 2 red
     bool operator==(const Attention &) const = default;
 };
@@ -166,6 +169,17 @@ Attention workspaceAttention(
 // muted workspace still shows its tile's dot, but doesn't count toward
 // these (the caller excludes it, so it's not in `atts`).
 Attention sumAttention(const std::vector<Attention> &atts);
+
+// A workspace's share of that sum: without its DMs where another workspace
+// announces them (Store::directElsewhere: the other teams of a Mattermost
+// server list the same DMs), so each counts once. Standard: no such DMs.
+#ifdef MSGA_MULTIBACKEND
+Attention appShare(Attention a, bool directElsewhere);
+#else
+inline Attention appShare(const Attention &a, bool) {
+    return a;
+}
+#endif
 
 // The app icon badge (Dock, taskbar, launcher) for the sum of the
 // workspaces: DMs + mentions as the number; with "All unread messages"

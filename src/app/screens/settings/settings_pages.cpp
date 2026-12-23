@@ -258,19 +258,27 @@ void SettingsDialog::buildAi() {
         caption(g, tr("Names, product terms and jargon to spell correctly, one per line."));
         _p->glossary = g->add<TextField>("gRPC\nTerraform\nnginx", true);
         _p->glossary->setText(_s.voiceGlossary);
-        _p->glossary->edit().onChange = [this] {
-            // Saved half a second after typing stops (and on leaving the page).
-            _ctx.app.cancelTimer(_glossaryTimer);
-            _glossaryTimer = _ctx.app.addTimer(500, false, [this] {
-                _glossaryTimer = 0;
-                saveGlossary();
-            });
-        };
+        _p->glossary->edit().onChange = [this] { saveTextSoon(&SettingsDialog::saveGlossary); };
     }
     {
         auto *g = group(_content, 2);
-        check(g, tr("Clean up with AI"), &_s.voiceCleanup, false);
+        check(g, tr("Clean up with AI"), &_s.voiceCleanup);
         caption(g, tr("Removes filler words and false starts using your AI provider."));
+    }
+
+    heading(_content, tr("External agents"));
+    {
+        auto *g = group(_content, 2);
+        caption(
+            g,
+            tr("More choices for Ask agent, one per line: a name, a colon, then a Bash command. "
+               "It gets your text on standard input.")
+        );
+        _p->externalAgents = g->add<TextField>("Notes: cat >> ~/agent-inbox.txt", true);
+        _p->externalAgents->setText(_s.externalAgents);
+        _p->externalAgents->edit().onChange = [this] {
+            saveTextSoon(&SettingsDialog::saveExternalAgents);
+        };
     }
     refreshAiList();
 }
@@ -555,6 +563,13 @@ void SettingsDialog::saveGlossary() {
     }
 }
 
+void SettingsDialog::saveExternalAgents() {
+    if (!_p || !_p->externalAgents || _p->externalAgents->text() == _s.externalAgents)
+        return;
+    _s.externalAgents = _p->externalAgents->text();
+    changed();
+}
+
 // ── Storage ─────────────────────────────────────────────────────────────────
 
 void SettingsDialog::buildStorage() {
@@ -708,7 +723,7 @@ void SettingsDialog::buildSystem() {
         // In a Flatpak, Flatpak updates msga (identity::flatpak).
         if (!identity::flatpak()) {
             auto *g = group(_content);
-            check(g, tr("Check for updates automatically"), &_s.autoUpdates, false);
+            check(g, tr("Check for updates automatically"), &_s.autoUpdates);
             caption(
                 g,
                 tr("When off, msga never contacts the update server on its own \xE2\x80\x94 use "
@@ -799,9 +814,9 @@ void SettingsDialog::buildSystem() {
     {
         auto *g = group(_content);
 #ifdef __APPLE__
-        auto *useTray = check(g, tr("Keep msga in the menu bar"), &_s.useTray, false);
+        auto *useTray = check(g, tr("Keep msga in the menu bar"), &_s.useTray);
 #else
-        auto *useTray = check(g, tr("Use tray"), &_s.useTray, false);
+        auto *useTray = check(g, tr("Use tray"), &_s.useTray);
 #endif
         // These need the tray: greyed out and shown off without one, the
         // choice kept for when it is back.
@@ -813,7 +828,7 @@ void SettingsDialog::buildSystem() {
         std::vector<Dependent> deps;
 #ifndef __APPLE__ // macOS minimizes to the Dock; hiding the window there would surprise
         deps.push_back(
-            {check(g, tr("Minimize to tray"), &_s.minimizeToTray, false),
+            {check(g, tr("Minimize to tray"), &_s.minimizeToTray),
              &_s.minimizeToTray,
              caption(
                  g,
@@ -822,7 +837,7 @@ void SettingsDialog::buildSystem() {
              )}
         );
         deps.push_back(
-            {check(g, tr("Start in tray"), &_s.startInTray, false),
+            {check(g, tr("Start in tray"), &_s.startInTray),
              &_s.startInTray,
              caption(
                  g,
@@ -832,7 +847,7 @@ void SettingsDialog::buildSystem() {
         );
 #else
         deps.push_back(
-            {check(g, tr("Start in the menu bar"), &_s.startInTray, false),
+            {check(g, tr("Start in the menu bar"), &_s.startInTray),
              &_s.startInTray,
              caption(
                  g,
@@ -858,8 +873,8 @@ void SettingsDialog::buildSystem() {
 
     heading(_content, tr("Presence"));
     {
-        auto *g  = group(_content);
-        auto *rg = radios(
+        auto *g = group(_content);
+        radios(
             g,
             {tr("Show me as active while MSGA is running"),
              tr("Show me as active while I use MSGA (away after 30 minutes without "
@@ -867,7 +882,6 @@ void SettingsDialog::buildSystem() {
              tr("Leave my presence to the official Slack apps")},
             &_s.presence
         );
-        andThen(rg, [this](int) { changed(); });
         caption(
             g,
             tr("Slack only shows you as active while a Slack app is connected. MSGA can hold "

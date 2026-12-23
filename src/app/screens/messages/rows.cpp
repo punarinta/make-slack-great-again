@@ -9,6 +9,7 @@
 #include "app/screens/common/message_text.h"
 #include "app/screens/common/tag_badge.h"
 #include "app/screens/messages/audio_card.h"
+#include "app/screens/messages/message_list_model.h"
 #include "app/screens/messages/rich.h"
 #include "app/screens/messages/rows_model.h"
 #include "app/screens/messages/table_view.h"
@@ -162,7 +163,7 @@ private:
 
 // A picture shown inline (a canvas is a card).
 bool isInlinePreview(const model::File &f) {
-    return f.hasPreview() && !(f.isCanvas() && !f.id.empty());
+    return (f.hasPreview() || f.hasPoster()) && !(f.isCanvas() && !f.id.empty());
 }
 
 // The multi-image gallery (2+ previews): equal
@@ -208,7 +209,7 @@ private:
 // the type's colour with the extension (or a code glyph); the name in bold
 // (middle-elided), 2 px, then "type · size" at 0.82×. As wide as the text
 // needs, 220…640. No buttons: hovering shows the file bar.
-class FileChip final : public ui::Clickable {
+class FileChip : public ui::Clickable {
 public:
     FileChip(MessageList *list, Ts ts, const model::File &f)
         : _list(list), _ts(ts), _path(f.path), _name(f.name) {
@@ -277,7 +278,7 @@ public:
             s->paint(p, snapPx({60, top + n->height() + 2}));
     }
 
-private:
+protected:
     static text::Style nameStyle() {
         return ui::pxFont(15, text::Weight::Bold, ui::color(C::FormText));
     }
@@ -319,6 +320,45 @@ private:
     float                         _cutW = 0, _scale = 0;
     gfx::Color                    _color = 0;
     bool                          _code  = false;
+};
+
+// A video's still under a play badge and its length, white on dark so they
+// show on any picture. Otherwise the file chip: a click opens the video.
+class VideoThumb final : public FileChip {
+public:
+    VideoThumb(MessageList &list, Ts ts, const model::File &f)
+        : FileChip(ts ? &list : nullptr, ts, f), _w(float(f.width)), _h(float(f.height)) {
+        const float s = std::min({1.f, kImgMaxW / _w, kImgMaxH / _h});
+        _w *= s, _h *= s;
+        _label = f.durationMs > 0 ? formatDuration(f.durationMs, true) : std::string();
+        style().noShrink();
+        add<CachedImage>(list.ctx().images, f.thumb, ImageCache::Shape::Rounded, 8)
+            ->setHitTransparent(true);
+        onClick = [&list, f] { list.openFile(f); };
+    }
+    ui::SizeF measureContent(float aw, float) override {
+        const float s = aw > 0 && aw < _w ? aw / _w : 1.f;
+        return {std::floor(_w * s), std::floor(_h * s)};
+    }
+    void layout() override { child(0)->setFrame(bounds()); }
+    void paint(gfx::Painter &) override {}
+    void paintOver(gfx::Painter &p) override {
+        const ui::RectF b = bounds();
+        const float     d = std::min({48.f, b.w, b.h}), g = std::floor(d / 2);
+        p.fillCircle({b.w / 2, b.h / 2}, d / 2, 0xb3000000U);
+        const ui::PointF at = snapPx({(b.w - g) / 2 + 1, (b.h - g) / 2});
+        gfx::drawIcon(p, gfx::Icon::Play, {at.x, at.y, g, g}, 0xffffffffU);
+        if (!_label.empty() && b.w > 100) { // clear of the badge
+            build();
+            const float w = std::ceil(_l->width()) + 10, h = std::ceil(_l->height()) + 4;
+            p.fillRoundRect({b.w - w - 6, b.h - h - 6, w, h}, 4, 0xb3000000U);
+            _l->paint(p, snapPx({b.w - w - 1, b.h - h - 4}));
+        }
+        ui::paintFocusRing(*this, p, b, 8);
+    }
+
+private:
+    float _w, _h; // the size shown
 };
 
 // A message author's avatar: hovering it shows the profile card.
@@ -544,6 +584,18 @@ private:
     Ts                   _ts;
     std::string          _id, _url;
     model::Button::Style _style;
+};
+
+// Stands for a message's "Sent using Claude" line, which its tooltip says.
+class SentUsingIcon final : public ui::IconView {
+public:
+    explicit SentUsingIcon(std::string line)
+        : IconView(gfx::Icon::Sparkles, 14, C::TextMuted), _line(std::move(line)) {}
+    std::string tooltip() const override { return _line; }
+    std::string accessibleName() const override { return _line; }
+
+private:
+    std::string _line;
 };
 
 // Its children painted at `alpha` (as a pending send's row): msga's
@@ -1071,8 +1123,10 @@ attachmentBodyOptions(const model::Attachment &attachment, bool expanded, int &c
 
 } // namespace
 
-std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &m) {
+std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &full) {
     Context                 &ctx = list.ctx();
+    model::Message           copy;
+    const model::Message    &m = withoutSentUsing(ctx.store, full, copy);
     std::vector<std::string> out;
     auto                     appendBody = [&](std::string_view text, const RichOptions &options) {
         for (std::string &part : bodyTexts(ctx, text, options))
@@ -1278,11 +1332,24 @@ void MessageRow::buildSystem(const model::Message &m) {
         ctx.images, ctx.store().user(m.user).avatar, ImageCache::Shape::Rounded, 4
     );
     av->style().size(20, 20);
-    std::string text = plainText(ctx.store(), m.text);
-    if (text.empty())
-        text = arg(tr("%1 joined."), ctx.store().user(m.user).label());
-    auto *l = add<ui::Label>(std::move(text), Font::Body, C::TextMuted);
-    l->style().flex(1);
+    auto *col = add<ui::View>();
+    col->style().flex(1);
+    // mrkdwn, not plain text, so a mentioned name gets its hover card.
+    buildBody(
+        ctx, col, systemLineText(ctx.store(), m, _list.conversation()), {.color = C::TextMuted}, col
+    );
+}
+
+void MessageRow::addSentUsing(ui::View *parent, const model::Message &m, float left, float top) {
+    const Store    &st = _list.ctx().store;
+    const SentUsing s  = sentUsing(st, m);
+    if (s.app == model::kNoUser)
+        return;
+    parent->add<SentUsingIcon>(arg(tr("Sent using %1"), st.user(s.app).mentionLabel()))
+        ->style()
+        .size(14, 14)
+        .margins(left, top, 0, 0)
+        .noShrink();
 }
 
 void MessageRow::buildHeader(ui::View *col, const model::Message &m, bool tight) {
@@ -1313,6 +1380,7 @@ void MessageRow::buildHeader(ui::View *col, const model::Message &m, bool tight)
         addTagBadge(hdr, TagKind::App)->style().margins(6, 0, 0, 0);
     if (m.user != model::kNoUser && st.user(m.user).stranger)
         addTagBadge(hdr, TagKind::Ext)->style().margins(6, 0, 0, 0);
+    addSentUsing(hdr, m, 6, 0);
     hdr->add<ui::Label>(base::formatTime(model::tsSecs(m.ts)), Font::Small, C::TextFaint)
         ->style()
         .margins(8, 0, 0, 0);
@@ -1368,6 +1436,8 @@ void MessageRow::buildMessage(const model::Message &m, bool grouped) {
         buildBroadcastLine(col, m.extra->broadcastRoot);
     buildContent(col, m, true);
     _col = col;
+    if (grouped) // no name line: at the end of the first line
+        addSentUsing(this, m, 0, 4);
     rememberBody(m);
     buildTail(col, m);
 }
@@ -1434,10 +1504,12 @@ ui::View *MessageRow::addAvatar(ui::View *parent, const model::Message &m) {
     return parent->add<LetterAvatar>(ctx.images, avatar, authorName(st, m));
 }
 
-void MessageRow::buildContent(ui::View *col, const model::Message &m, bool root) {
-    Context    &ctx  = _list.ctx();
-    const auto &x    = m.extra;
-    auto       *body = col->add<ui::View>();
+void MessageRow::buildContent(ui::View *col, const model::Message &full, bool root) {
+    Context              &ctx = _list.ctx();
+    model::Message        copy;
+    const model::Message &m    = withoutSentUsing(ctx.store, full, copy);
+    const auto           &x    = m.extra;
+    auto                 *body = col->add<ui::View>();
     body->style().spacing(2).margins(0, root && _kind != kRowGrouped ? 1 : 0, 0, 0);
     // The root's text is what the list selects across (not inline replies').
     std::vector<SelectableText *> *labels = root ? &_sel : nullptr;
@@ -1687,6 +1759,10 @@ void MessageRow::buildGallery(ui::View *col, const std::vector<const model::File
     auto *g = col->add<Gallery>();
     g->style().alignSelf(Align::Start).margins(0, 6, 0, 2);
     for (const model::File *f : files) {
+        if (f->hasPoster()) {
+            g->add<VideoThumb>(_list, ts, *f);
+            continue;
+        }
         const std::string &src = f->isImage() ? f->path : f->thumb;
         auto              *t   = g->add<Thumb>(
             _list,
@@ -1713,7 +1789,7 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
         col->add<CanvasCard>(_list, f)->style().alignSelf(Align::Start).margins(0, 6, 0, 2);
         return;
     }
-    if (f.hasPreview()) {
+    if (isInlinePreview(f)) {
         // The name in a 14-px band right above the picture, 0.82× in
         // fileNameDim, nothing else (the file bar does the rest). A PDF
         // shows its first page; the viewer opens on the file either way.
@@ -1722,6 +1798,10 @@ void MessageRow::buildFile(ui::View *col, const model::File &f, Ts ts) {
         auto *name = ui::styledLabel(col, f.name, st, 1);
         name->style().height(14).margins(0, 6, 0, 0);
         name->setLineHeight(1.0f);
+        if (f.hasPoster()) {
+            col->add<VideoThumb>(_list, ts, f)->style().alignSelf(Align::Start).margins(0, 0, 0, 2);
+            return;
+        }
         auto             *img  = static_cast<Thumb *>(addThumb(
             col,
             f.isImage() ? f.path : f.thumb,
@@ -1897,8 +1977,10 @@ void MessageRow::buildUnfurl(ui::View *col, const model::Message &m, size_t inde
             .margins(8, 0, 0, 0);
     // A channel this workspace doesn't have: as the service named it.
     std::string place = placeLabel(ctx.store, a.channel);
+#ifdef MSGA_MULTIBACKEND
     if (place.empty())
         place = a.place;
+#endif
     if (!place.empty()) {
         // A thread reply opens in its thread (Slack's from_url has its thread_ts).
         const mrkdwn::MessageRef ref    = mrkdwn::parseMessageLink(a.link);
@@ -2072,6 +2154,8 @@ void MessageRow::buildInlineThread(ui::View *col, const model::Message &root) {
             if (!grouped)
                 buildHeader(rc, r, false);
             buildContent(rc, r, false);
+            if (grouped)
+                addSentUsing(rr, r, 0, 4);
         }
     }
     auto    *foot = box->add<FooterLink>(tr("Reply to thread"));

@@ -682,15 +682,10 @@ bool WorkspaceCache::load(json::Document *meta) {
                 _store.setDraft(c, d[1].integer(), std::string(d[2].str()), std::move(files));
             }
     }
-    // The user groups: their own file, or where meta.json kept them before.
     std::vector<model::Store::Usergroup> ug;
-    bool                                 migrate = false;
     if (readDoc(file::join(_dir, "usergroups.json"), &groups, &hGroups)) {
         _written["usergroups.json"] = hGroups;
         readUsergroups(groups.root()["g"], &ug);
-    } else if (haveMeta) {
-        readUsergroups(m.root()["x"]["ug"], &ug);
-        migrate = !ug.empty();
     }
     if (!ug.empty())
         _store.setUsergroups(std::move(ug));
@@ -711,8 +706,6 @@ bool WorkspaceCache::load(json::Document *meta) {
         _cursorHash[c]     = h.cursors;
     }
     observe();
-    if (migrate) // the new file now; meta.json drops them with its next write
-        mark(kGroups | kMeta);
     LOG_INFO(
         "cache",
         "%s: %zu conversations, %zu users from the cache",

@@ -107,8 +107,18 @@ public:
         std::vector<std::string> files,
         Done                     done
     ) override;
+    void sendFilesBroadcast(
+        model::ConvRef           conv,
+        std::string              text,
+        model::Ts                threadTs,
+        std::vector<std::string> files,
+        Done                     done
+    ) override;
     void edit(model::ConvRef conv, model::Ts ts, std::string text) override;
     void remove(model::ConvRef conv, model::Ts ts) override;
+    // A send's upload (its background job) stops as undo send does.
+    bool canStopJob(model::ConvRef conv, const std::string &jobId) const override;
+    void stopJob(model::ConvRef conv, const std::string &jobId) override;
     void react(model::ConvRef conv, model::Ts ts, std::string_view name, bool add) override;
     void markRead(model::ConvRef conv, model::Ts ts) override;
     void markUnread(model::ConvRef conv, model::Ts ts) override;
@@ -184,6 +194,9 @@ public:
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
     void loadFile(const std::string &id, FileDone done) override;
+    void findFileMessage(
+        model::ConvRef conv, const std::string &id, prim::Fn<void(model::Ts, model::Ts)> done
+    ) override;
     void
     loadConversationFiles(model::ConvRef conv, int page, prim::Fn<void(FilesPage)> done) override;
     void loadChannelCanvas(model::ConvRef conv, prim::Fn<void(std::string)> done) override;
@@ -199,7 +212,11 @@ public:
     std::vector<Command> commands(model::ConvRef conv) override;
     uint64_t             commandsRevision(model::ConvRef conv) override;
     LocalResult          runLocalCommand(
-        model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &name,
+        const std::string &args,
+        FormDone           formDone = nullptr
     ) override;
     // /dnd: dnd.setSnooze for `minutes`, dnd.endSnooze for 0.
     void setDndSnooze(int minutes, Done done);
@@ -214,7 +231,9 @@ public:
     // token, then the form as the link's view_opened frame with that token;
     // a run that ends (workflow_execution_outcome_changed) or nothing within
     // kFormWaitMs means no form. Forms: views.submit (never retried; the
-    // next step's form comes in its answer) and views.close.
+    // next step's form comes in its answer) and views.close. runLocalCommand
+    // (slack_actions.cpp)'s chat.command branch shares this same hold/token/
+    // view_opened wait, via runServiceCommand below.
     static constexpr int kFormWaitMs = 15'000;
     void
     lookUpWorkflow(const std::string &trigger, prim::Fn<void(model::WorkflowLink)> done) override;
@@ -352,6 +371,16 @@ private:
     static void   deleteFlows(Flows *f);
     // A frame of the presence link's for the workflows (RtmPresence::onWorkflow).
     void          workflowFrame(const json::Value &frame);
+    // runLocalCommand's chat.command branch (slack_workflows.cpp): the
+    // workspace's own or an app's command, with the same client_token /
+    // view_opened wait as a workflow trip, since it can open a modal too.
+    void          runServiceCommand(
+        model::ConvRef     conv,
+        model::Ts          thread,
+        const std::string &cmd,
+        const std::string &args,
+        FormDone           done
+    );
     // The presence link (null: an OAuth token), slack_realtime.cpp.
     RtmPresence  *rtmLink() const;
     static Read  *newRead(SlackBackend &b); // slack_backend.cpp

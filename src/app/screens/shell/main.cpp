@@ -62,9 +62,6 @@
 #include "screens/shell/settings.h"
 #include "screens/shell/shell.h"
 #include "screens/shell/slack_deep_link.h"
-#ifdef MSGA_LEGACY_IMPORT
-#include "app/legacy/legacy.h"
-#endif
 
 #ifdef MSGA_DEMO
 #include "app/claude/backend.h"
@@ -232,6 +229,7 @@ bool parseNotificationClick(std::string_view s, uint64_t *id, std::string *actio
 
 bool linkArg(std::string_view arg) {
     return str::startsWith(arg, "msga://") || shell::isSlackUrl(arg) ||
+           !shell::slackSigninWorkspace(arg).empty() ||
            shell::parseSlackDeepLink(arg).kind != shell::SlackDeepLink::Kind::None;
 }
 
@@ -360,17 +358,8 @@ int main(int argc, char **argv) {
     // (not for a demo run). Notifications are scoped to the instance, so a
     // demo run never posts into or catches the real app's (macOS).
     pa.setAppInfo({identity::kName, appId, {}, demo.empty(), instance});
-    // An earlier version still running takes this launch, as its own second
-    // launches did; then a second launch of ours hands its arguments to the
-    // running one (which raises its window on InstanceActivated) and exits.
-    if (demo.empty() &&
-        std::none_of(
-            urls.begin(),
-            urls.end(),
-            [](const std::string &url) { return !str::startsWith(url, "msga://"); }
-        ) &&
-        identity::handOffToEarlierVersion(urls.empty() ? std::string() : urls.front()))
-        return 0;
+    // A second launch hands its arguments to the running one (which raises its
+    // window on InstanceActivated) and exits.
     std::vector<std::string>   args(argv + 1, argv + argc);
     // macOS: a click on one of our notifications sometimes starts a fresh
     // process instead of waking the running msga, and only this process's
@@ -422,15 +411,13 @@ int main(int argc, char **argv) {
     const std::string notifyPath = identity::configDir(pa).empty()
                                        ? std::string()
                                        : file::join(identity::configDir(pa), "notifications.json");
-#ifdef MSGA_LEGACY_IMPORT
-    // The upgrade from an earlier version: its settings, workspaces and caches.
-    if (demo.empty() && !identity::flatpak())
-        legacy::importOldData(pa, settingsPath, auth::WorkspaceStore::defaultPath(pa));
-#endif
-    shell::Settings settings = shell::Settings::load(settingsPath);
+    shell::Settings   settings   = shell::Settings::load(settingsPath);
     // Before any UI text exists: strings are translated when a view is built,
-    // so a changed language applies at the next start.
-    app_i18n::registerLanguages();
+    // so a changed language applies at the next start. Its table is one
+    // downloaded earlier (below); English until there is one.
+    const std::string i18nDir =
+        identity::dataDir(pa).empty() ? std::string() : file::join(identity::dataDir(pa), "i18n");
+    app_i18n::registerLanguages(i18nDir);
     if (settings.language == "system" || !i18n::setLanguage(settings.language))
         i18n::setPreferredLanguage(pa.preferredLanguages());
     // Dates follow the setting at once (Shell::applySettings re-applies it);
@@ -449,13 +436,15 @@ int main(int argc, char **argv) {
 
     // The demo workspace, or the signed-in one (Accounts points the screens'
     // backend at it, ctx.backend).
-    model::Store       store;
-    model::NullBackend noWorkspace(store);
-    model::Backend    *backend = &noWorkspace;
-    net::Client        client(pa);
+    model::Store         store;
+    model::NullBackend   noWorkspace(store);
+    model::Backend      *backend = &noWorkspace;
+    net::Client          client(pa);
     // Pictures and the update's download on a worker pool of their own, so
     // a screenful of avatars never holds up the workspace's API calls.
-    net::Client        transfers(pa);
+    net::Client          transfers(pa);
+    // The language's table, downloaded again by each new version.
+    app_i18n::Downloader translations(pa, transfers, i18nDir, MSGA_VERSION);
 #ifdef MSGA_SELF_UPDATE
     // The update check (msga.app's manifest; the shell drives it).
     update::Updater updater(pa, transfers, MSGA_VERSION);
@@ -577,6 +566,8 @@ int main(int argc, char **argv) {
         sh.importTheme(importTheme);
     if (startHidden)
         sh.startHidden(settings.maximized);
+    if (!demoMode)
+        sh.setTranslations(&translations);
 #ifdef MSGA_SELF_UPDATE
     // In a Flatpak (FlatPark's, which runs this release binary) Flatpak
     // updates msga: its /app is read-only anyway.
@@ -626,7 +617,7 @@ int main(int argc, char **argv) {
 
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
-        if (sh.openLink(url)) {
+        if ((accounts && accounts->handleUrl(url)) || sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
             sh.restore(token);
             return true;
@@ -692,6 +683,7 @@ int main(int argc, char **argv) {
             acc.reorder(keys);
         };
         sh.onImportSlackSession = [&acc] { acc.importSession(); };
+        sh.onReconnectWorkspace = [&acc] { acc.connectSlack(); };
         sh.onConvertToSession   = [&acc] { acc.convertToSession(); };
         sh.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
         sh.claudeHost           = [&acc](std::string *dest, std::string *msga) {

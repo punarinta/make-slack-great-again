@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using i18n::tr;
@@ -24,11 +25,6 @@ namespace shell {
 namespace {
 
 constexpr float kAvatar = 56, kAvatarRadius = 12;
-
-// Last activity of a conversation, epoch micros: the later of the latest message and the last read.
-model::Ts activityOf(const model::Conversation &c) {
-    return std::max(c.latest, c.lastRead);
-}
 
 } // namespace
 
@@ -183,7 +179,7 @@ void TeammatePage::rebuild(bool fresh) {
         r.item.avatar = u.avatar.empty() ? _mate.avatar : u.avatar;
         r.item.title  = st.displayName(c);
         r.working     = u.active;
-        r.activity    = activityOf(cv);
+        r.activity    = cv.activity();
         std::vector<std::string> sub;
         if (!cv.topic.empty())
             sub.push_back(cv.topic); // the folder (and "no permission checks")
@@ -202,7 +198,7 @@ void TeammatePage::rebuild(bool fresh) {
         rows.push_back(std::move(r));
     }
     // Working ones on top, then the most recent.
-    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+    prim::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
         if (a.working != b.working)
             return a.working;
         return a.activity > b.activity;
@@ -250,7 +246,7 @@ std::vector<MenuItem> TeammatePage::folderMenuItems(std::vector<std::string> *pa
             continue;
         const std::string dir = _ctx.backend().agentSessionFolder(c);
         if (!dir.empty())
-            sessions.push_back({dir, model::tsSecs(activityOf(cv))});
+            sessions.push_back({dir, model::tsSecs(cv.activity())});
     }
     const auto        isDir   = folderCheck();
     auto              choices = recent_folders::rank(_settings.claudeRecentDirs, sessions, isDir);

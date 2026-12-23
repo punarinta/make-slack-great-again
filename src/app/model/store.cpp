@@ -12,6 +12,7 @@
 #include <limits>
 #include <cstdio>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace model {
 
@@ -124,6 +125,7 @@ Message Message::clone() const {
     m.text        = text;
     m.edited      = edited;
     m.pinned      = pinned;
+    m.saved       = saved;
     m.pending     = pending;
     m.replyUsers  = replyUsers;
     m.reactions   = reactions;
@@ -692,7 +694,13 @@ void Store::addMessage(ConvRef ref, Message m) {
         });
     const bool typingChanged = typers.size() != typersBefore;
 
-    if (Message *existing = findMessage(ref, ts)) {
+    Message *existing = findMessage(ref, ts);
+    // The channel's copy of a reply sent to both is not the reply itself.
+    if (thread && existing && existing->extra && existing->extra->broadcastRoot) {
+        const size_t i = indexOf(ref, ts, thread);
+        existing       = i == SIZE_MAX ? nullptr : &(*listFor(c, thread, false))[i];
+    }
+    if (existing) {
         // A push for something we have (our own send echoed back): replace.
         *existing = std::move(m);
         emit({ChangeKind::Update, ref, thread, ts});
@@ -747,6 +755,23 @@ void Store::addMessage(ConvRef ref, Message m) {
         emit({ChangeKind::Typing, ref, thread});
 }
 
+void Store::addOne(ConvRef ref, Message m) {
+    std::vector<Message> page;
+    page.push_back(std::move(m));
+    addPage(ref, std::move(page));
+}
+
+void Store::addBroadcast(ConvRef ref, Message m) {
+    if (ref >= _convs.size())
+        return;
+    m.extras().subtype          = "thread_broadcast"; // as the server marks it
+    Message copy                = m.clone();
+    copy.extras().broadcastRoot = std::exchange(copy.threadTs, 0);
+    addMessage(ref, std::move(m));
+    addOne(ref, std::move(copy)); // mine: nothing to count as unread
+    emit({ChangeKind::Meta, ref});
+}
+
 void Store::setThreadRoot(ConvRef ref, Message root) {
     if (ref >= _convs.size() || !root.ts)
         return;
@@ -770,6 +795,7 @@ void Store::setThreadRoot(ConvRef ref, Message root) {
             return;
         *t->detachedRoot = std::move(root);
     } else {
+        root.saved      = findSaved(ref, ts) != nullptr;
         t->detachedRoot = std::make_unique<Message>(std::move(root));
     }
     emit({ChangeKind::Update, ref, 0, ts});
@@ -780,16 +806,28 @@ bool Store::updateMessage(ConvRef ref, Ts ts, prim::FnRef<void(Message &)> fn) {
     if (!m)
         return false;
     fn(*m);
-    emit({ChangeKind::Update, ref, m->isReply() ? m->threadTs : 0, ts});
+    const Ts thread = m->isReply() ? m->threadTs : 0;
+    syncReply(ref, *m);
+    emit({ChangeKind::Update, ref, thread, ts});
     return true;
 }
 
-bool Store::removeMessage(ConvRef ref, Ts ts) {
+void Store::syncReply(ConvRef ref, const Message &m) {
+    const Ts root = m.extra ? m.extra->broadcastRoot : 0;
+    if (!root || indexOf(ref, m.ts, root) == SIZE_MAX)
+        return;
+    Message reply  = m.clone();
+    reply.threadTs = std::exchange(reply.extra->broadcastRoot, 0);
+    addOne(ref, std::move(reply));
+}
+
+bool Store::removeMessage(ConvRef ref, Ts ts, bool fromThread) {
     Message *m = findMessage(ref, ts);
     if (!m)
         return false;
     Conversation &c      = _convs[ref];
     const Ts      thread = m->isReply() ? m->threadTs : 0;
+    const Ts      root   = m->extra ? m->extra->broadcastRoot : 0;
     auto         &list   = *listFor(c, thread, false);
     if (!thread && indexOf(ref, ts) == SIZE_MAX) {
         // A detached root (setThreadRoot): it goes with its replies.
@@ -815,6 +853,9 @@ bool Store::removeMessage(ConvRef ref, Ts ts) {
     emit({ChangeKind::Remove, ref, thread, ts});
     if (!thread)
         emit({ChangeKind::Meta, ref});
+    // Also sent to the channel, and that was the channel's copy: the thread's.
+    if (fromThread && root && indexOf(ref, ts, root) != SIZE_MAX)
+        removeMessage(ref, ts);
     return true;
 }
 
@@ -1236,8 +1277,10 @@ void Store::setSaved(ConvRef c, Ts ts, bool on, int64_t due, int64_t savedAt) {
     const bool listed   = putSavedItem(c, ts, on, due, savedAt);
     // The message's own Update (in its thread's list) also tells the Saved
     // page; a reply's needs one of the conversation's too.
-    if (flagged)
+    if (flagged) {
+        syncReply(c, *findMessage(c, ts));
         emit({ChangeKind::Update, c, thread, ts});
+    }
     if ((reminded || listed) && !(flagged && thread == 0))
         emit({ChangeKind::Update, c, 0, ts});
 }
@@ -1262,11 +1305,9 @@ void Store::setReminderFired(ConvRef c, Ts ts, bool fired) {
 }
 
 void Store::setScheduled(std::vector<ScheduledItem> items) {
-    std::stable_sort(
-        items.begin(), items.end(), [](const ScheduledItem &a, const ScheduledItem &b) {
-            return a.at < b.at;
-        }
-    );
+    prim::sort(items.begin(), items.end(), [](const ScheduledItem &a, const ScheduledItem &b) {
+        return a.at < b.at;
+    });
     const auto same = [](const ScheduledItem &a, const ScheduledItem &b) {
         return a.id == b.id && a.version == b.version && a.conv == b.conv && a.thread == b.thread &&
                a.threadKnown == b.threadKnown && a.at == b.at && a.text == b.text;
@@ -1413,6 +1454,7 @@ void Store::setUnreadThreads(int n) {
     emit({ChangeKind::Meta, kNoConv});
 }
 
+#ifdef MSGA_MULTIBACKEND
 void Store::setUnreadThreadMentions(int n) {
     n = std::max(n, 0);
     if (n == _unreadThreadMentions)
@@ -1420,6 +1462,7 @@ void Store::setUnreadThreadMentions(int n) {
     _unreadThreadMentions = n;
     emit({ChangeKind::Meta, kNoConv});
 }
+#endif
 
 void Store::setUnreadActivity(int n) {
     n = std::max(n, 0);
@@ -1428,6 +1471,15 @@ void Store::setUnreadActivity(int n) {
     _unreadActivity = n;
     emit({ChangeKind::Meta, kNoConv});
 }
+
+#ifdef MSGA_MULTIBACKEND
+void Store::setDirectElsewhere(bool on) {
+    if (on == _directElsewhere)
+        return;
+    _directElsewhere = on;
+    emit({ChangeKind::Meta, kNoConv});
+}
+#endif
 
 std::string Store::workspaceLink() const {
     if (!workspaceUrl.empty())
@@ -1478,7 +1530,7 @@ void Store::setMentionKeywords(
         for (std::string &w : v)
             w = std::string(str::trim(w));
         std::erase_if(v, [](const std::string &w) { return w.empty(); });
-        std::sort(v.begin(), v.end());
+        prim::sort(v.begin(), v.end());
         v.erase(std::unique(v.begin(), v.end()), v.end());
     };
     clean(anyCase);
@@ -1664,8 +1716,8 @@ void Store::sortCustomEmoji() const {
         if (value.compare(0, 6, "alias:") != 0)
             _emojiImages.push_back({name, value});
     }
-    std::sort(_emojiNames.begin(), _emojiNames.end());
-    std::sort(_emojiImages.begin(), _emojiImages.end(), [](const auto &a, const auto &b) {
+    prim::sort(_emojiNames.begin(), _emojiNames.end());
+    prim::sort(_emojiImages.begin(), _emojiImages.end(), [](const auto &a, const auto &b) {
         return a.name < b.name;
     });
 }

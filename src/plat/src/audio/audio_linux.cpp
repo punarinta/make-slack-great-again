@@ -30,6 +30,7 @@
 #include "freedesktop/process.h"
 #include "plat/plat.h"
 #include "pcm_decoder.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -1303,7 +1304,7 @@ std::vector<SystemSound> systemSounds() {
         }
         ::closedir(d);
     }
-    std::sort(files.begin(), files.end());
+    prim::sort(files.begin(), files.end());
     for (const std::string &f : files) {
         const std::string name = f.substr(0, f.rfind('.'));
         bool              seen = false;

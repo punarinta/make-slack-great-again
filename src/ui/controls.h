@@ -53,6 +53,7 @@ public:
     void                activate() override;
     SizeF               measureContent(float availW, float availH) override;
     void                paint(gfx::Painter &p) override;
+    void                paintOver(gfx::Painter &) override {} // the ring is the box's
     void                styleChanged() override;
     std::string         accessibleName() const override { return _label; }
     // The label's current layout (null before the first measure or paint).
@@ -128,7 +129,6 @@ public:
     explicit Dropdown(std::vector<std::string> options, int selected = 0);
     SizeF measureContent(float availW, float availH) override;
     void  paint(gfx::Painter &p) override;
-    void  paintOver(gfx::Painter &p) override;
     void  activate() override; // opens the menu
     Menu *menu() const { return _menu; }
     // A divider in the open menu after option `index` (-1 = none), between
@@ -296,7 +296,7 @@ public:
     );
 
     void             accept(); // closes, then onAccepted
-    void             reject(); // closes, then onRejected
+    virtual void     reject(); // closes, then onRejected; virtual so a subclass can intercept first
     // The panel fills the window, square, with no backdrop or shadow: the
     // dialog is the whole content of a window of its own (Escape still
     // rejects). The fixed-size form (Dialog(w, h)) only.

@@ -28,6 +28,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 #if !defined(_WIN32) && !defined(__PEOS__) // PEOS: no child processes, no rusage
 #include <csignal>
@@ -665,6 +666,51 @@ TEST("http: download progress — throttled, in order, never after done") {
     CHECK(!late);
 }
 
+TEST("http: upload progress — throttled, in order, ends at the body's size") {
+    NEED_SERVER();
+    const int64_t n = 3 * 1000 * 1000;
+    struct Tick {
+        int64_t sent, total;
+    };
+    std::vector<Tick> ticks;
+    bool              done = false, late = false, down = false;
+    net::Client       c(app());
+    net::Request      req;
+    req.method         = "POST";
+    req.url            = srv.base + "/count";
+    req.body           = std::string(size_t(n), 'x');
+    req.onSendProgress = [&](int64_t sent, int64_t total) {
+        late = late || done;
+        ticks.push_back({sent, total});
+    };
+    req.onProgress = [&](int64_t, int64_t) { down = true; }; // the answer: its own hook
+    net::Response out;
+    c.send(std::move(req), [&](net::Response r) {
+        out  = std::move(r);
+        done = true;
+    });
+    REQUIRE(pumpUntil([&] { return done; }, 40000));
+    pumpFor(50);
+    CHECK_STR(out.error, "");
+    CHECK_STR(out.body, std::to_string(n));
+    CHECK(!late);
+    CHECK(down);
+#ifdef MSGA_PORT // the port contract sends the body whole: never counted
+    CHECK(ticks.empty());
+#else
+    REQUIRE(!ticks.empty());
+    CHECK(ticks.size() <= 110); // about once a percent
+    bool ordered = true, sized = true;
+    for (size_t i = 0; i < ticks.size(); ++i) {
+        ordered = ordered && (i == 0 || ticks[i].sent > ticks[i - 1].sent);
+        sized   = sized && ticks[i].total == n;
+    }
+    CHECK(ordered);
+    CHECK(sized);
+    CHECK(ticks.back().sent == n);
+#endif
+}
+
 TEST("http: a handler hears a 2xx body as it comes, on the worker; other answers fill body") {
     NEED_SERVER();
     struct Collect final : net::Handler {
@@ -828,11 +874,22 @@ TEST("http: repeated headers keep order") {
 TEST("http: keep-alive reuses the connection") {
     NEED_SERVER();
     net::Client c(app());
-    std::string first, second;
-    c.send({.url = srv.base + "/keepalive"}, [&](net::Response r) { first = r.body; });
-    REQUIRE(pumpUntil([&] { return !first.empty(); }));
-    c.send({.url = srv.base + "/keepalive"}, [&](net::Response r) { second = r.body; });
-    REQUIRE(pumpUntil([&] { return !second.empty(); }));
+    const auto  port = [&] { // the connection's, as the server sees it
+        std::string body;
+        c.send({.url = srv.base + "/keepalive"}, [&](net::Response r) { body = r.body; });
+        CHECK(pumpUntil([&] { return !body.empty(); }));
+        return body;
+    };
+    std::string first = port(), second = port();
+    REQUIRE(!first.empty());
+#ifdef __APPLE__
+    // NSURLSession pools a connection in its own time, now and then after the
+    // answer is in: a later request finds one then.
+    for (int i = 0; i < 8 && second != first; ++i) {
+        std::printf("  keep-alive: %s, then %s\n", first.c_str(), second.c_str());
+        first = std::exchange(second, port());
+    }
+#endif
     CHECK_STR(second, first);
 }
 

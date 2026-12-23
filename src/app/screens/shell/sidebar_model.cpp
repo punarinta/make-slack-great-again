@@ -1,4 +1,5 @@
 #include "screens/shell/sidebar_model.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 
@@ -146,7 +147,7 @@ bool sidebarRelevant(
     const auto    v      = visited.find(c.id);
     if (v != visited.end() && v->second >= cutoff)
         return true;
-    const model::Ts activity = std::max(c.latest, c.lastRead);
+    const model::Ts activity = c.activity();
     if (activity)
         return tsSecs(activity) >= cutoff;
     return !c.isDirect();
@@ -230,6 +231,16 @@ SidebarLists buildSidebarLists(
             break;
         }
     }
+#ifdef MSGA_MULTIBACKEND
+    // DMs every team of a server lists: in one order in all of them, most
+    // recent first (the Mattermost apps' order), not each Store's own. Ids
+    // differ, so the order is total: no stable sort needed.
+    if (!store.directScope.empty())
+        prim::sort(out.direct.begin(), out.direct.end(), [&](ConvRef a, ConvRef b) {
+            const auto &x = store.conversation(a), &y = store.conversation(b);
+            return x.activity() != y.activity() ? x.activity() > y.activity() : x.id < y.id;
+        });
+#endif
     if (showAllChannels) {
         out.channels.insert(
             out.channels.end(), out.hiddenChannels.begin(), out.hiddenChannels.end()
@@ -257,9 +268,12 @@ Attention workspaceAttention(
         a.anyUnread = a.anyUnread || sidebarPaintsUnread(cv, fallback, highlightMentionsOnly);
         if (st.answersAreMentions) // an agent session: only what needs you
             a.important += int(cv.mentions);
-        else if (cv.isDirect())
+        else if (cv.isDirect()) {
             a.important += int(cv.unread);
-        else {
+#ifdef MSGA_MULTIBACKEND
+            a.direct += int(cv.unread);
+#endif
+        } else {
             a.important += int(cv.mentions);
             a.unread = a.unread || (level == model::NotifyLevel::All && cv.unread > cv.mentions);
         }
@@ -280,11 +294,24 @@ Attention sumAttention(const std::vector<Attention> &atts) {
     Attention sum;
     for (const Attention &a : atts) {
         sum.important += a.important;
+#ifdef MSGA_MULTIBACKEND
+        sum.direct += a.direct;
+#endif
         sum.unread    = sum.unread || a.unread;
         sum.anyUnread = sum.anyUnread || a.anyUnread;
     }
     return sum;
 }
+
+#ifdef MSGA_MULTIBACKEND
+Attention appShare(Attention a, bool directElsewhere) {
+    if (directElsewhere) {
+        a.important -= a.direct;
+        a.direct = 0;
+    }
+    return a;
+}
+#endif
 
 AppBadge appBadge(const Attention &sum, bool allUnread) {
     return {sum.important, sum.important == 0 && allUnread && sum.anyUnread};

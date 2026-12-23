@@ -2,6 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: msga\n"
 "Language: ja\n"
+"X-Language-Name: 日本語\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -84,7 +85,7 @@ msgstr "ファイルを開く"
 msgid "Save file"
 msgstr "ファイルを保存"
 
-#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Save"
 msgstr "保存"
 
@@ -473,6 +474,10 @@ msgid "Skill"
 msgstr "スキル"
 
 #: src/app/claude/launcher.cpp
+msgid "This session's folder, %1, no longer exists, and msga can't tell which project it belongs to. Start a new session instead."
+msgstr "このセッションのフォルダー %1 はもう存在せず、msga にはどのプロジェクトのセッションか分かりません。新しいセッションを開始してください。"
+
+#: src/app/claude/launcher.cpp
 msgid "Couldn't start %1: %2"
 msgstr "%1 を起動できませんでした: %2"
 
@@ -598,6 +603,10 @@ msgstr "チームメイトには名前が必要です。"
 msgid "That teammate is gone."
 msgstr "そのチームメイトはもういません。"
 
+#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
+msgid "Downloading %1"
+msgstr "%1をダウンロード中"
+
 #: src/app/llm/service.cpp
 msgid "No AI provider connected — connect one in Settings → AI assistance"
 msgstr "AIプロバイダーが接続されていません — 設定→「AIアシスタンス」で接続してください"
@@ -654,7 +663,7 @@ msgstr "このサーバーには音声文字起こしのエンドポイントが
 msgid "No chat endpoint at this URL (HTTP 404) — most servers expect it to end in /v1"
 msgstr "このURLにチャットエンドポイントがありません（HTTP 404）— 多くのサーバーでは末尾が /v1 である必要があります"
 
-#: src/app/llm/wire.cpp
+#: src/app/llm/wire.cpp src/app/slack/slack_actions.cpp
 msgid "HTTP %1"
 msgstr "HTTP %1"
 
@@ -705,6 +714,10 @@ msgstr "サーバーのURLが無効です"
 #: src/app/llm/wire.cpp
 msgid "network error"
 msgstr "ネットワークエラー"
+
+#: src/app/mattermost/backend.cpp src/app/slack/slack_actions.cpp
+msgid "Upload failed: %1"
+msgstr "アップロードに失敗しました: %1"
 
 #: src/app/mattermost/backend.cpp
 msgid "Couldn't open the conversation: %1"
@@ -786,6 +799,19 @@ msgstr "マイクからの録音に失敗しました"
 msgid "msga chime"
 msgstr "msga チャイム"
 
+#: src/app/model/upload_jobs.cpp
+msgid "%n file"
+msgid_plural "%n files"
+msgstr[0] "%n 個のファイル"
+
+#: src/app/model/upload_jobs.cpp
+msgid "Uploading %1"
+msgstr "%1 をアップロード中"
+
+#: src/app/model/upload_jobs.cpp
+msgid "%1 of %2"
+msgstr "%2 中 %1"
+
 #: src/app/mrkdwn/emoji_categories.inc
 msgid "Smileys & people"
 msgstr "スマイリーと人"
@@ -829,10 +855,6 @@ msgstr "Slackのファイルを開けませんでした。"
 #: src/app/screens/common/downloads.cpp src/app/screens/messages/message_list.cpp
 msgid "file"
 msgstr "ファイル"
-
-#: src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
-msgid "Downloading %1"
-msgstr "%1をダウンロード中"
 
 #: src/app/screens/common/file_dialogs.cpp
 msgid "Attach files"
@@ -966,7 +988,7 @@ msgstr "一時停止"
 msgid "Play"
 msgstr "再生"
 
-#: src/app/screens/messages/audio_card.cpp
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/shell_language.cpp
 msgid "Download failed"
 msgstr "ダウンロードに失敗しました"
 
@@ -1117,6 +1139,14 @@ msgstr "前へ"
 #: src/app/screens/messages/message_list.cpp src/app/screens/shell/channel_dialogs.cpp
 msgid "Next"
 msgstr "次へ"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Page %1 of %2"
+msgstr "%2 ページ中 %1 ページ目"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Couldn't show this page"
+msgstr "このページを表示できませんでした"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "No messages yet"
@@ -1358,6 +1388,14 @@ msgstr "%1をコピー中"
 msgid "Couldn't remove the preview (%1)."
 msgstr "プレビューを削除できませんでした（%1）。"
 
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> was added to <#%2> by <@%3>"
+msgstr "<@%1> が <@%3> によって <#%2> に追加されました"
+
+#: src/app/screens/messages/message_list_model.cpp
+msgid "<@%1> joined."
+msgstr "<@%1> が参加しました。"
+
 #: src/app/screens/messages/rich.cpp
 msgid "group message"
 msgstr "グループメッセージ"
@@ -1488,8 +1526,8 @@ msgid "View thread"
 msgstr "スレッドを表示"
 
 #: src/app/screens/messages/rows.cpp
-msgid "%1 joined."
-msgstr "%1 が参加しました。"
+msgid "Sent using %1"
+msgstr "%1 を使用して送信"
 
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
@@ -1700,10 +1738,6 @@ msgid "Green"
 msgstr "グリーン"
 
 #: src/app/screens/settings/settings_dialog.cpp
-msgid "System default"
-msgstr "システムのデフォルト"
-
-#: src/app/screens/settings/settings_dialog.cpp
 msgid "Dark %1"
 msgstr "ダーク %1"
 
@@ -1770,6 +1804,10 @@ msgstr "言語"
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "App language"
 msgstr "アプリの言語"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "System default"
+msgstr "システムのデフォルト"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid ""
@@ -2302,6 +2340,14 @@ msgid "Removes filler words and false starts using your AI provider."
 msgstr "AIプロバイダーを使って、「えー」などのつなぎ言葉や言い直しを取り除きます。"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "External agents"
+msgstr "外部エージェント"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "More choices for Ask agent, one per line: a name, a colon, then a Bash command. It gets your text on standard input."
+msgstr "「エージェントに質問」の追加の選択肢。1行に1つ、名前、コロン、Bashコマンドの順に書きます。テキストは標準入力に渡されます。"
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Connect"
 msgstr "接続"
 
@@ -2784,6 +2830,18 @@ msgid "Login failed"
 msgstr "ログインに失敗しました"
 
 #: src/app/screens/shell/accounts.cpp
+msgid "Sign in to Slack"
+msgstr "Slack にサインイン"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Choose %1 when Slack asks which workspace to authorize."
+msgstr "Slack で認証するワークスペースを選ぶときに %1 を選択してください。"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Continue to Slack"
+msgstr "Slack に進む"
+
+#: src/app/screens/shell/accounts.cpp
 msgid "This workspace needs msga Multibackend, the build with more services. Download it from msga.app to open it."
 msgstr "このワークスペースには、より多くのサービスに対応したビルド msga Multibackend が必要です。msga.app からダウンロードして開いてください。"
 
@@ -3148,7 +3206,7 @@ msgstr "ここにいるオンラインの全メンバーに通知します"
 msgid "Disabled in threads"
 msgstr "スレッドでは無効"
 
-#: src/app/screens/shell/composer.cpp
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/workflow_form.cpp
 msgid "(you)"
 msgstr "(あなた)"
 
@@ -3375,12 +3433,20 @@ msgid "Sort"
 msgstr "並べ替え"
 
 #: src/app/screens/shell/files_page.cpp
+msgid "Go to message"
+msgstr "メッセージに移動"
+
+#: src/app/screens/shell/files_page.cpp
 msgid "Couldn't load the files."
 msgstr "ファイルを読み込めませんでした。"
 
 #: src/app/screens/shell/files_page.cpp
 msgid "No files have been shared here yet."
 msgstr "ここではまだファイルが共有されていません。"
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't find the message with this file."
+msgstr "このファイルを含むメッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/gif_search.cpp
 msgid "GIPHY rate limit reached. Try again shortly."
@@ -3507,8 +3573,16 @@ msgid_plural "%n done"
 msgstr[0] "%n件完了"
 
 #: src/app/screens/shell/header_jobs.cpp
+msgid "Stop upload"
+msgstr "アップロードを中止"
+
+#: src/app/screens/shell/header_jobs.cpp
 msgid "Stop background job"
 msgstr "バックグラウンドジョブを停止"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop uploading “%1”? Its message isn't sent."
+msgstr "“%1” のアップロードを中止しますか？メッセージは送信されません。"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid ""
@@ -3531,8 +3605,16 @@ msgid "failed · exit code %1"
 msgstr "失敗 · 終了コード %1"
 
 #: src/app/screens/shell/header_jobs.cpp
+msgid "failed"
+msgstr "失敗"
+
+#: src/app/screens/shell/header_jobs.cpp
 msgid "stopped"
 msgstr "停止"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "Stop this upload"
+msgstr "このアップロードを中止"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid "Stop this background job"
@@ -3547,10 +3629,6 @@ msgid "done"
 msgstr "完了"
 
 #: src/app/screens/shell/header_jobs.cpp
-msgid "failed"
-msgstr "失敗"
-
-#: src/app/screens/shell/header_jobs.cpp
 msgid "running"
 msgstr "実行中"
 
@@ -3561,6 +3639,10 @@ msgstr "%1で完了"
 #: src/app/screens/shell/header_jobs.cpp
 msgid "failed, exit code %1"
 msgstr "失敗、終了コード %1"
+
+#: src/app/screens/shell/header_jobs.cpp
+msgid "failed: %1"
+msgstr "失敗: %1"
 
 #: src/app/screens/shell/header_jobs.cpp
 msgid "%n background job"
@@ -3595,6 +3677,10 @@ msgstr "このチャットのみ"
 #: src/app/screens/shell/message_search.cpp
 msgid "No results found."
 msgstr "結果が見つかりませんでした。"
+
+#: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/profile_card.cpp
 msgid "Workspace Owner"
@@ -3729,6 +3815,38 @@ msgid "In the list"
 msgstr "リストにあり"
 
 #: src/app/screens/shell/session_dialogs.cpp
+msgid "Ask %1"
+msgstr "%1 に質問"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Why?"
+msgstr "なぜ？"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Explain why we're seeing this, why it matters, and what you need from me."
+msgstr "これが起きている理由、なぜ重要なのか、私に何をしてほしいのかを説明してください。"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sure"
+msgstr "了解"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "I agree with the quoted proposal. Go ahead with it and tell me the result."
+msgstr "引用した提案に賛成です。進めて、結果を教えてください。"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Send"
+msgstr "送信"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sending…"
+msgstr "送信中…"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "The agent's command failed."
+msgstr "エージェントのコマンドが失敗しました。"
+
+#: src/app/screens/shell/session_dialogs.cpp
 msgid "Remove teammate"
 msgstr "チームメイトを外す"
 
@@ -3747,6 +3865,10 @@ msgstr "キーボードショートカット"
 #: src/app/screens/shell/shell.cpp
 msgid "Log in to workspace"
 msgstr "ワークスペースにログイン"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect to send messages"
+msgstr "メッセージを送信するには再接続してください"
 
 #: src/app/screens/shell/shell.cpp
 msgid "msga"
@@ -3771,6 +3893,14 @@ msgstr "ウィンドウの固定を解除"
 #: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
 msgid "Add workspace"
 msgstr "ワークスペースを追加"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Slack sign-in expired. Showing cached messages."
+msgstr "Slack のサインインの有効期限が切れました。キャッシュされたメッセージを表示しています。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect"
+msgstr "再接続"
 
 #: src/app/screens/shell/shell.cpp
 msgid "The same app keys are running on another device and keep interrupting your Slack connection."
@@ -3819,10 +3949,6 @@ msgstr "チャットを開けませんでした。"
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
 msgstr "このSlackファイルには共有できるリンクがありません。"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't find the message."
-msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Keep looking"
@@ -4052,6 +4178,38 @@ msgstr "セクションを削除"
 #: src/app/screens/shell/shell_dialogs.cpp
 msgid "Delete \"%1\"? Its conversations go back to where they were listed before."
 msgstr "「%1」を削除しますか？ 中の会話は元の場所に戻ります。"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 is available"
+msgstr "%1 を利用できます"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Your system language is %1, and MSGA is available in it. Download it and restart MSGA in %1?"
+msgstr "システムの言語は %1 で、MSGA は %1 に対応しています。ダウンロードして、%1 で MSGA を再起動しますか？"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Download and restart"
+msgstr "ダウンロードして再起動"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "%1 could not be downloaded. Check the connection and try again."
+msgstr "%1 をダウンロードできませんでした。接続を確認して、もう一度お試しください。"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Try again"
+msgstr "もう一度試す"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "Restart MSGA?"
+msgstr "MSGA を再起動しますか？"
+
+#: src/app/screens/shell/shell_language.cpp
+msgid "MSGA switches to %1 when it starts again."
+msgstr "次回の起動時に MSGA は %1 に切り替わります。"
+
+#: src/app/screens/shell/shell_language.cpp src/app/screens/shell/update_bar.cpp
+msgid "Restart now"
+msgstr "今すぐ再起動"
 
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
@@ -4742,10 +4900,6 @@ msgstr "インストーラーを開く"
 msgid "A new version of msga has been downloaded. Restart to apply."
 msgstr "msgaの新しいバージョンをダウンロードしました。適用するには再起動してください。"
 
-#: src/app/screens/shell/update_bar.cpp
-msgid "Restart now"
-msgstr "今すぐ再起動"
-
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cancel voice input (Esc)"
 msgstr "音声入力をキャンセル（Esc）"
@@ -4813,6 +4967,18 @@ msgstr "Slack で開く"
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Submit"
 msgstr "送信"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Are you sure you want to leave?"
+msgstr "このまま閉じてもよろしいですか？"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
+msgstr "まだ入力の途中のようです。今閉じると、ここまでに入力した内容が失われる可能性があります。"
+
+#: src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "閉じる"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Choose an option"
@@ -4897,8 +5063,28 @@ msgid "Slack has an unsent draft in this conversation. Send or clear it first."
 msgstr "この会話にはSlackの未送信の下書きがあります。先に送信するか削除してください。"
 
 #: src/app/slack/slack_actions.cpp
-msgid "Upload failed: %1"
-msgstr "アップロードに失敗しました: %1"
+msgid "timed out"
+msgstr "タイムアウトしました"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't reach Slack"
+msgstr "Slack に接続できませんでした"
+
+#: src/app/slack/slack_actions.cpp
+msgid "the file is too large"
+msgstr "ファイルが大きすぎます"
+
+#: src/app/slack/slack_actions.cpp
+msgid "couldn't read it"
+msgstr "読み込めませんでした"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Some files weren't sent: %1"
+msgstr "一部のファイルは送信されませんでした: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't also send to the channel: %1"
+msgstr "チャンネルにも送信できませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"
@@ -4996,10 +5182,6 @@ msgstr "使い方: /dnd [時間。例: 30m、2h] — 解除は /dnd off"
 msgid "Could not update notifications: %1"
 msgstr "通知設定を更新できませんでした: %1"
 
-#: src/app/slack/slack_actions.cpp
-msgid "Command /%1 failed: %2"
-msgstr "コマンド /%1 が失敗しました: %2"
-
 #: src/app/slack/slack_backend.cpp
 msgid "Slack is rate-limiting requests (%1) — retrying in %n second."
 msgid_plural "Slack is rate-limiting requests (%1) — retrying in %n seconds."
@@ -5012,6 +5194,10 @@ msgstr "サイドバーのセクションを変更できませんでした: %1"
 #: src/app/slack/slack_json.cpp
 msgid "(A %1 block msga can't show yet)"
 msgstr "（msgaではまだ表示できない%1ブロック）"
+
+#: src/app/slack/slack_workflows.cpp
+msgid "Command /%1 failed: %2"
+msgstr "コマンド /%1 が失敗しました: %2"
 
 #: src/app/update/updater.cpp
 msgid "Cannot write update to %1"
@@ -5044,6 +5230,9 @@ msgstr "ダウンロードに失敗しました: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "ダウンロードした更新ファイルが破損しています（チェックサム不一致）。"
+
+#~ msgid "%1 joined."
+#~ msgstr "%1 が参加しました。"
 
 #~ msgid "That picture is too big for an emoji."
 #~ msgstr "その画像は絵文字には大きすぎます。"

@@ -33,6 +33,9 @@ class SettingsDialog;
 namespace update {
 class Updater;
 }
+namespace app_i18n {
+class Downloader;
+}
 
 namespace shell {
 
@@ -66,6 +69,12 @@ public:
         std::string       notifyPath = {}
     );
     ~Shell();
+
+    // The open workspace is signed out and shown from its cache: a banner
+    // with "Reconnect", locked composers.
+    void             setWorkspaceNeedsSignIn(bool on);
+    bool             workspaceNeedsSignIn() const { return _workspaceNeedsSignIn; }
+    prim::Fn<void()> onReconnectWorkspace;
 
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
@@ -306,9 +315,11 @@ public:
     bool openLink(const std::string &url);
     // A Slack deep link or permalink.
     bool openSlackLink(const std::string &url);
+#ifdef MSGA_MULTIBACKEND
     // A link one of the workspaces resolves itself (Mattermost): true when
     // one took it (opened once resolved, or an error shown).
     bool openServiceLink(const std::string &url);
+#endif
     // App-level plat events: tray, notification clicks, second instances.
     void handleAppEvent(const plat::Event &e);
 
@@ -386,6 +397,10 @@ public:
     // restartArgs (base::relaunchOnExit) — an applied update, Slack app keys.
     void                     restart();
     std::vector<std::string> restartArgs;
+    // The language tables' downloader (main's; null: none). Offers the
+    // system language when msga has it but hasn't downloaded it, fetches a
+    // language picked in Settings, then offers the restart that shows it.
+    void                     setTranslations(app_i18n::Downloader *d);
 #ifdef MSGA_SELF_UPDATE
     // The in-app updater (main's; null: none): the update bar, Settings'
     // "Check for updates", a silent check 5 s in.
@@ -400,7 +415,9 @@ private:
     std::string _pendingSlackLink;
     void        cancelMessageJump();
     uint64_t    _messageJump = 0;
-    uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
+#ifdef MSGA_MULTIBACKEND
+    uint64_t _serviceLink = 0; // openServiceLink: the newest link resolving
+#endif
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
     // The open channel paged back to `ts`, centred and flashed: the last
@@ -534,7 +551,7 @@ private:
     void          waitForTray(int leftMs); // startHidden's: shows the window if none comes
     // The open chat is on screen and the window focused
     // (not hidden, minimized or in the background); updateReading tells the
-    // message list.
+    // message list and the thread panel's.
     bool          reading() const;
     void          updateReading();
     // Agent workspace (shell_agents.cpp): the teammate page's wiring, leaving
@@ -595,17 +612,27 @@ private:
     // composer's lock and suggestion, slash commands that msga runs itself,
     // the footer's zen toggle, the thread panel's "Open as session".
     void applyComposerAccess();
+    void applyThreadAccess();
     void runCommand(
         model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
     );
+    // A workflow's or a service command's form, if it opened one (closed at
+    // once if another workspace is current by the time it arrives).
+    void                        showForm(model::Backend *be, model::Form form);
     void                        wireAgentUi();
     // Agent thread links (shell_links.cpp).
     screens::Context::AgentLink agentLink(model::ConvRef conv, const model::Message &m) const;
-    void agentLinkAction(model::ConvRef conv, model::Ts ts, screens::Context::AgentLinkAction a);
-    void agentLinksChanged();
+    void                        agentLinkAction(
+        model::ConvRef                    conv,
+        model::Ts                         ts,
+        screens::Context::AgentLinkAction a,
+        const std::string                &quote
+    );
+    bool                     sessionsAskable() const;
+    void                     agentLinksChanged();
     // The workspace whose Store is `st` comes on screen (switched to when
     // it isn't); true once its Store is the open one.
-    bool showWorkspaceOf(const model::Store *st);
+    bool                     showWorkspaceOf(const model::Store *st);
     // Context::quickReactions: only emoji the open workspace has (another
     // workspace's custom one would fail), and the most used keep their
     // places as their order changes.
@@ -631,7 +658,7 @@ private:
     std::string            _activeKey;
     bool                   _haveWorkspaces = false; // setWorkspaces was called
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
-    bool                   _signedIn = true;
+    bool                   _signedIn = true, _workspaceNeedsSignIn = false;
 
     // The workspace whose collapsed sections the sidebar holds: they are
     // stored under it, and loaded again only for another one.
@@ -758,6 +785,7 @@ private:
     // The error banner (5 s), and what the composer was last given
     // (applyComposerAccess hands changes on only).
     ui::View                  *_errorBar         = nullptr; // the banner: text + close
+    ui::View                  *_reconnectBar     = nullptr;
     ui::Label                 *_errorBanner      = nullptr;
     bool                       _ownsBackendError = false; // set ctx.backend.onError
     plat::TimerId              _errorTimer       = 0;
@@ -773,6 +801,14 @@ private:
     // Settings' sample notification and where its outcome goes.
     plat::TimerId _visitedTimer = 0;
     plat::TimerId _saveTimer    = 0; // saveSettingsSoon's
+    // shell_language.cpp: what follows the download of _languageCode.
+    enum class LanguageThen : uint8_t { Nothing, OfferRestart, Restart };
+    void                  languageChanged();
+    void                  languageReady(const std::string &code, bool ok);
+    void                  offerLanguageRestart(const std::string &code);
+    app_i18n::Downloader *_translations = nullptr;
+    std::string           _languageCode;
+    LanguageThen          _languageThen = LanguageThen::Nothing;
 #ifdef MSGA_SELF_UPDATE
     plat::TimerId    _updateTimer    = 0;
     UpdateBar       *_updateBar      = nullptr;

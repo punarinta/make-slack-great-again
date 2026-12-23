@@ -71,6 +71,10 @@ struct Request {
     // bytes so far and its whole size (0 when the server doesn't say), on
     // the UI thread, a few times a second at most and never after `done`.
     prim::Fn<void(int64_t received, int64_t total)> onProgress;
+    // Upload progress (a file's bytes going up): `body`'s bytes sent so far
+    // and its size, the same way. Not every platform can tell: then it is
+    // never called.
+    prim::Fn<void(int64_t sent, int64_t total)>     onSendProgress;
     // Worker-side work on the answer (see Handler); the caller keeps its own
     // reference to read the outcome in `done`.
     std::shared_ptr<Handler>                        handler;
