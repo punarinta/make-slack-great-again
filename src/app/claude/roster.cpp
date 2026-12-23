@@ -8,6 +8,7 @@
 #include "base/str.h"
 #include "base/thread.h"
 #include "base/time.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -678,7 +679,7 @@ std::vector<SessionInfo> scanSessions(
     if (hostAlive) {
         std::vector<int64_t> &want = hostAlive->wanted;
         want                       = pids;
-        std::sort(want.begin(), want.end());
+        prim::sort(want.begin(), want.end());
         want.erase(std::unique(want.begin(), want.end()), want.end());
         const auto has = [](const std::vector<int64_t> &v, int64_t p) {
             return std::binary_search(v.begin(), v.end(), p);

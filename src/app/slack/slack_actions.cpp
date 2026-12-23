@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace slack {
 
@@ -2606,7 +2607,7 @@ void SlackBackend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(F
                 for (json::Value f : doc.root()["files"])
                     out.files.push_back(mapjson::toSharedFile(f, _store));
                 // Newest first: the pages are, the files within one not always.
-                std::stable_sort(
+                prim::sort(
                     out.files.begin(),
                     out.files.end(),
                     [](const model::SharedFile &a, const model::SharedFile &b) {

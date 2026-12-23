@@ -72,6 +72,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -4946,7 +4947,7 @@ void Shell::storeVisited() {
     for (const auto &[id, at] : _sidebar->visited())
         if (at >= horizon)
             _settings.visitedAt.emplace_back(id, at);
-    std::sort(_settings.visitedAt.begin(), _settings.visitedAt.end()); // a stable file
+    prim::sort(_settings.visitedAt.begin(), _settings.visitedAt.end()); // a stable file
 }
 
 namespace {
@@ -4957,7 +4958,7 @@ template <class Pref, class Fill>
 void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill fill) {
     std::erase_if(prefs, [&workspace](const Pref &p) { return p.workspace == workspace; });
     fill(prefs);
-    std::sort(prefs.begin(), prefs.end(), [](const Pref &a, const Pref &b) {
+    prim::sort(prefs.begin(), prefs.end(), [](const Pref &a, const Pref &b) {
         return std::tie(a.workspace, a.section) < std::tie(b.workspace, b.section);
     });
 }

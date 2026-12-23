@@ -18,10 +18,11 @@ bool write(std::string_view key, std::string_view value) {
 }
 
 std::string read(std::string_view key, bool *found) {
-    const oldsettings::Value v = oldsettings::get(key);
+    std::string value;
+    const bool  have = oldsettings::get(key, &value);
     if (found)
-        *found = v.kind != oldsettings::Value::Kind::None;
-    return v.text();
+        *found = have;
+    return value;
 }
 
 void remove(std::string_view key) {

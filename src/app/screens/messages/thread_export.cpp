@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using i18n::arg;
 using i18n::tr;
@@ -91,7 +92,7 @@ void collect(Export &x) {
                 msgs.push_back(&m);
     // Bulletproof against pagination quirks: the root, repeated on every
     // page, is deduplicated, and all is re-sorted by time.
-    std::stable_sort(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts < b->ts; });
+    prim::sort(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts < b->ts; });
     msgs.erase(
         std::unique(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts == b->ts; }),
         msgs.end()

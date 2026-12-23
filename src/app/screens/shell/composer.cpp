@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 namespace mention = screens::mention;
@@ -2916,7 +2917,7 @@ void Composer::refreshCommands() {
     _cmdNames.clear();
     for (const auto &c : cmds)
         _cmdNames.push_back(c.name);
-    std::sort(cmds.begin(), cmds.end(), [](const auto &a, const auto &b) {
+    prim::sort(cmds.begin(), cmds.end(), [](const auto &a, const auto &b) {
         return a.name < b.name;
     });
     _cmdFolded.clear();

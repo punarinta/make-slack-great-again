@@ -29,6 +29,7 @@
 #include <unordered_set>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace slack {
 
@@ -1820,7 +1821,7 @@ void SlackBackend::Read::fetchMissingDmUsers() {
         else if (c.kind == model::ConvKind::Group)
             members.insert(members.end(), c.members.begin(), c.members.end());
     }
-    std::stable_sort(dms.begin(), dms.end(), [](const auto &a, const auto &b) {
+    prim::sort(dms.begin(), dms.end(), [](const auto &a, const auto &b) {
         return a.first > b.first;
     });
     for (const auto &[latest, u] : dms)
@@ -1868,10 +1869,10 @@ void SlackBackend::Read::reprobeOffRoster(bool partners) {
         else if (it == probedAt.end() || t - last >= kUsersRefreshGapMs)
             due.emplace_back(last, id);
     }
-    std::sort(due.begin(), due.end());
+    prim::sort(due.begin(), due.end());
     if (due.size() > size_t(kMaxUserReprobes))
         due.resize(kMaxUserReprobes);
-    std::sort(peers.begin(), peers.end());
+    prim::sort(peers.begin(), peers.end());
     if (peers.size() > size_t(kMaxPartnerReprobes))
         peers.resize(kMaxPartnerReprobes);
     due.insert(due.end(), peers.begin(), peers.end());
@@ -1941,7 +1942,7 @@ void SlackBackend::Read::pollDmPresence() {
         if (c.kind == model::ConvKind::Dm && c.dmUser != kNoUser && c.dmUser != s.me)
             dms.emplace_back(c.latest, c.dmUser);
     }
-    std::sort(dms.begin(), dms.end(), [](const auto &a, const auto &b) {
+    prim::sort(dms.begin(), dms.end(), [](const auto &a, const auto &b) {
         return a.first > b.first;
     });
     // Partners users.getPresence won't answer for (Slack Connect): the
@@ -2652,7 +2653,7 @@ void SlackBackend::Read::loadThreadPages(ConvRef c, Ts root, bool live, Backend:
                 fetched.reserve(acc->replies.size());
                 for (const model::Message &x : acc->replies)
                     fetched.push_back(x.ts);
-                std::sort(fetched.begin(), fetched.end());
+                prim::sort(fetched.begin(), fetched.end());
                 for (const model::Message &m : *have)
                     if (!m.pending && !std::binary_search(fetched.begin(), fetched.end(), m.ts))
                         gone.push_back(m.ts);
@@ -3027,7 +3028,7 @@ ConvRef SlackBackend::Read::nextBackgroundTarget() {
             cands.push_back(r);
     if (cands.empty())
         return kNoConv;
-    std::sort(cands.begin(), cands.end(), [this](ConvRef a, ConvRef b2) {
+    prim::sort(cands.begin(), cands.end(), [this](ConvRef a, ConvRef b2) {
         return s.conversation(a).latest > s.conversation(b2).latest;
     });
     bgIdx %= cands.size();
@@ -3145,7 +3146,7 @@ void SlackBackend::Read::applyActivity(
         else
             it->second = c;
     }
-    std::sort(moved.begin(), moved.end(), [](const Moved &a, const Moved &b2) {
+    prim::sort(moved.begin(), moved.end(), [](const Moved &a, const Moved &b2) {
         return a.now.latest > b2.now.latest;
     });
     int budget = kMaxDiffPolls;

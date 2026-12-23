@@ -954,9 +954,6 @@ TEST("settings: round trip through the file") {
     CHECK(l.threadWidth == 500);
     CHECK(l.zenMode("claude-code:local")); // per workspace
     CHECK_FALSE(l.zenMode("slack:T0OTHER"));
-    // Earlier builds' one global toggle goes to the Claude Code workspace.
-    REQUIRE(file::writeAtomic(d + "/old.json", R"({"zenMode":true})"));
-    CHECK(shell::Settings::load(d + "/old.json").zenMode("claude-code:local"));
     const shell::Settings missing = shell::Settings::load(std::string(d) + "/nope.json");
     CHECK(missing.width == 1200);
 }

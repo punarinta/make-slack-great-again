@@ -366,7 +366,7 @@ TEST("slack cache: reminder previews persist, so a restart doesn't fetch them ag
     CHECK(it->thread == 0);
 }
 
-TEST("slack cache: user groups have a file of their own; meta.json's old copy moves there") {
+TEST("slack cache: user groups have a file of their own") {
     if (!haveServer())
         return;
     coldStart();
@@ -378,32 +378,22 @@ TEST("slack cache: user groups have a file of their own; meta.json's old copy mo
     CHECK(text.find("\"S1\"") != std::string::npos);
     REQUIRE(file::readAll(meta, &text));
     CHECK(text.find("\"ug\"") == std::string::npos);
-
-    // A cache from before: the groups only in meta.json's "x"."ug".
-    REQUIRE(file::remove(groups));
-    const size_t x = text.find("\"x\":{");
-    REQUIRE(x != std::string::npos);
-    text.insert(x + 5, R"("ug":[["S7","old","Old",["UME"]]],)");
-    REQUIRE(file::writeAtomic(meta, text));
     {
         Env e(false);
         REQUIRE(e.warm);
-        const model::Store::Usergroup *g = e.store.findUsergroup("S7");
-        REQUIRE(g);
-        CHECK_STR(g->handle, "old");
-        CHECK(e.store.myGroups.size() == 1);
+        CHECK(e.store.findUsergroup("S1") != nullptr);
         // A reminder is app-local: meta.json follows it.
         e.store.setReminderAt(e.conv("C1"), model::parseTs("1700000002.000000"), 1900000000);
-        REQUIRE(pumpUntil([&] { return file::exists(groups); }, 3000));
+        REQUIRE(pumpUntil(
+            [&] {
+                return file::readAll(meta, &text) && text.find("1900000000") != std::string::npos;
+            },
+            3000
+        ));
     }
-    REQUIRE(file::readAll(groups, &text));
-    CHECK(text.find("\"S7\"") != std::string::npos);
-    REQUIRE(file::readAll(meta, &text));
-    CHECK(text.find("\"ug\"") == std::string::npos);
-    CHECK(text.find("1900000000") != std::string::npos);
     Env again(false);
     REQUIRE(again.warm);
-    CHECK(again.store.findUsergroup("S7") != nullptr);
+    CHECK(again.store.findUsergroup("S1") != nullptr);
     CHECK(
         again.store.reminderAt(again.conv("C1"), model::parseTs("1700000002.000000")) == 1900000000
     );

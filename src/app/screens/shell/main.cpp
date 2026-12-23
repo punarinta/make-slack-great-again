@@ -62,9 +62,6 @@
 #include "screens/shell/settings.h"
 #include "screens/shell/shell.h"
 #include "screens/shell/slack_deep_link.h"
-#ifdef MSGA_LEGACY_IMPORT
-#include "app/legacy/legacy.h"
-#endif
 
 #ifdef MSGA_DEMO
 #include "app/claude/backend.h"
@@ -361,17 +358,8 @@ int main(int argc, char **argv) {
     // (not for a demo run). Notifications are scoped to the instance, so a
     // demo run never posts into or catches the real app's (macOS).
     pa.setAppInfo({identity::kName, appId, {}, demo.empty(), instance});
-    // An earlier version still running takes this launch, as its own second
-    // launches did; then a second launch of ours hands its arguments to the
-    // running one (which raises its window on InstanceActivated) and exits.
-    if (demo.empty() &&
-        std::none_of(
-            urls.begin(),
-            urls.end(),
-            [](const std::string &url) { return !str::startsWith(url, "msga://"); }
-        ) &&
-        identity::handOffToEarlierVersion(urls.empty() ? std::string() : urls.front()))
-        return 0;
+    // A second launch hands its arguments to the running one (which raises its
+    // window on InstanceActivated) and exits.
     std::vector<std::string>   args(argv + 1, argv + argc);
     // macOS: a click on one of our notifications sometimes starts a fresh
     // process instead of waking the running msga, and only this process's
@@ -423,12 +411,7 @@ int main(int argc, char **argv) {
     const std::string notifyPath = identity::configDir(pa).empty()
                                        ? std::string()
                                        : file::join(identity::configDir(pa), "notifications.json");
-#ifdef MSGA_LEGACY_IMPORT
-    // The upgrade from an earlier version: its settings, workspaces and caches.
-    if (demo.empty() && !identity::flatpak())
-        legacy::importOldData(pa, settingsPath, auth::WorkspaceStore::defaultPath(pa));
-#endif
-    shell::Settings   settings = shell::Settings::load(settingsPath);
+    shell::Settings   settings   = shell::Settings::load(settingsPath);
     // Before any UI text exists: strings are translated when a view is built,
     // so a changed language applies at the next start. Its table is one
     // downloaded earlier (below); English until there is one.

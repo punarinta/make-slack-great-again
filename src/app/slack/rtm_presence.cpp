@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace slack {
 
@@ -163,7 +164,7 @@ void RtmPresence::noteActivity() {
 }
 
 void RtmPresence::setPresenceSubs(std::vector<std::string> ids) {
-    std::sort(ids.begin(), ids.end());
+    prim::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     if (ids == _subs)
         return;

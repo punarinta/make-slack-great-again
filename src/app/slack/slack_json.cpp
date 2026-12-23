@@ -6,6 +6,7 @@
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/i18n.h"
 #include "base/str.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cmath>
@@ -963,7 +964,7 @@ std::vector<model::Bookmark> toBookmarks(const json::Value &list) {
         ranked.push_back({owned(o["rank"]), std::move(b)});
     }
     // Slack's order: rank, a string compared bytewise.
-    std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
+    prim::sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
         return a.rank < b.rank;
     });
     std::vector<model::Bookmark> out;

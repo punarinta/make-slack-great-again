@@ -1,11 +1,10 @@
 #pragma once
 
 // The 8-bit character sets a Hunspell dictionary may declare with its .aff
-// "SET" line (the list in csutil.cxx's encds[], less ISCII), as the Unicode
-// code points of bytes 0x80–0xFF; 0xFFFD marks a byte the set leaves
-// undefined. ISO-8859-1 is not listed: it maps every byte to itself.
-// Generated with Python's codecs module; the names are normalised the way
-// Hunspell does it (lower case, letters and digits only).
+// "SET" line (the list in csutil.cxx's encds[], less ISCII; its case tables come from these), as
+// the Unicode code points of bytes 0x80–0xFF; 0xFFFD marks a byte the set leaves undefined.
+// ISO-8859-1 is not listed: it maps every byte to itself. Generated with Python's codecs module;
+// the names are normalised the way Hunspell does it (lower case, letters and digits only).
 
 namespace spell {
 

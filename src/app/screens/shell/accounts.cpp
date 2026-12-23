@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 #include "prim/fn.h"
 
 namespace shell {
@@ -73,16 +74,6 @@ std::string iconCachePath(plat::App &app, const std::string &url) {
         dir,
         str::concat({"workspace-icons/", crypto::hex(crypto::bytes(digest)).substr(0, 24), ".img"})
     );
-}
-
-// Destroyed on the next loop turn: these are often dropped from inside one
-// of their own callbacks.
-template <class T>
-void releaseLater(plat::App &app, std::unique_ptr<T> &p) {
-    if (!p)
-        return;
-    std::shared_ptr<T> dying(std::move(p));
-    app.post([dying] {});
 }
 
 // A signed-out workspace: its Store and cached messages, no requests.
@@ -167,6 +158,17 @@ Accounts::Accounts(
     _shell.setAgentLinks(_links.get());
 }
 
+template <class T>
+void Accounts::releaseLater(std::unique_ptr<T> &p) {
+    if (!p)
+        return;
+    _dying->push_back(std::shared_ptr<T>(std::move(p)));
+    _ctx.app.platform().post([weak = std::weak_ptr(_dying)] {
+        if (const auto dying = weak.lock())
+            std::exchange(*dying, {}).clear(); // moved out first: one's end may add another
+    });
+}
+
 Accounts::~Accounts() {
     if (_signinPrompt)
         _win.closePopup(_signinPrompt);
@@ -190,6 +192,7 @@ Accounts::~Accounts() {
     if (_migration && _migration->req)
         _client.cancel(_migration->req);
     _running.clear();
+    std::exchange(*_dying, {}).clear();
     _links.reset();
 }
 
@@ -361,7 +364,7 @@ void Accounts::addSessionWorkspaces(std::vector<slack::Credentials> creds) {
                 _store.save(std::move(rec));
                 restart(key);
             }
-            releaseLater(_ctx.app.platform(), _remint);
+            releaseLater(_remint);
             activate(first);
         }
     );
@@ -371,10 +374,10 @@ void Accounts::loginWithAppKeys() {
     const slack::AppConfig cfg = slack::appConfig(
         _settings.slackClientId, _settings.slackClientSecret, _settings.slackAppToken
     );
-    releaseLater(_ctx.app.platform(), _oauth);
+    releaseLater(_oauth);
     _oauth = std::make_unique<slack::OAuthFlow>(_ctx.app.platform(), _client, cfg);
     _oauth->start([this](slack::Credentials c, std::string error) {
-        releaseLater(_ctx.app.platform(), _oauth);
+        releaseLater(_oauth);
         if (!error.empty()) {
             // A user's cancel is not an error.
             if (error != "cancelled")
@@ -690,12 +693,11 @@ void Accounts::drop(Running *r, bool keepCache) {
     if (r == _active)
         showSignedOut(); // the screens let go of it first
     shutdown(*r, keepCache);
-    plat::App &pa = _ctx.app.platform();
     for (auto it = _running.begin(); it != _running.end(); ++it)
         if (it->get() == r) {
             std::unique_ptr<Running> dying = std::move(*it);
             _running.erase(it);
-            releaseLater(pa, dying); // often from inside one of its own callbacks
+            releaseLater(dying); // often from inside one of its own callbacks
             return;
         }
 }
@@ -864,7 +866,7 @@ void Accounts::authLost(uint64_t serial, const std::string &error) {
     if (r->lastOpen == model::kNoConv)
         r->lastOpen = r->slack->lastConversation();
     shutdown(*r, true);
-    releaseLater(_ctx.app.platform(), r->backend);
+    releaseLater(r->backend);
     r->slack       = nullptr;
     r->retryTimer  = 0;
     r->iconReq     = 0;
@@ -1049,7 +1051,7 @@ void Accounts::migrateNext() {
             m.cookie,
             std::move(m.resolved),
             [this](std::vector<slack::Credentials> valid, std::string error) {
-                releaseLater(_ctx.app.platform(), _remint);
+                releaseLater(_remint);
                 migrateDone(std::move(valid), error);
             }
         );

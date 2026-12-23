@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using i18n::tr;
@@ -197,7 +198,7 @@ void TeammatePage::rebuild(bool fresh) {
         rows.push_back(std::move(r));
     }
     // Working ones on top, then the most recent.
-    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+    prim::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
         if (a.working != b.working)
             return a.working;
         return a.activity > b.activity;

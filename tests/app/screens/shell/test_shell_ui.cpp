@@ -989,6 +989,8 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
     const model::Ts replyTs = reply.ts;
     h.store.addMessage(general, std::move(reply));
     h.sh->showTab(shell::ConvTabs::kFiles);
+    goTo = buttonIn(buttonIn, &fp); // the page loaded again: new rows
+    REQUIRE(goTo != nullptr);
     CHECK_FALSE(goTo->visible());
     // A file in a reply: the reply, in its thread.
     REQUIRE(until([&] { return !fp.loading() && fp.file(0).id == "FREPLY"; }));
