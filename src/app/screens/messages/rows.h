@@ -106,6 +106,8 @@ private:
     // The message's content under the header: body or blocks, buttons,
     // files, attachments (index ≥ 0 cards get the dismiss "×"), reactions.
     void      buildContent(ui::View *col, const model::Message &m, bool root);
+    // The icon for a "Sent using Claude" line (sentUsing), if there is one.
+    void      addSentUsing(ui::View *parent, const model::Message &m, float left, float top);
     void      buildBlocks(
         ui::View                      *col,
         const model::Block            *blocks,

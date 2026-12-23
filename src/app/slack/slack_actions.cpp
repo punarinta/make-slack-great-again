@@ -677,10 +677,11 @@ struct SlackBackend::Write {
         m.user           = store().me;
         m.text           = text;
         m.pending        = true;
-        if (st->broadcast) // the subtype the server gives it, so the channel shows it too
-            m.extras().subtype = "thread_broadcast";
-        st->text = std::move(text);
-        store().addMessage(conv, std::move(m));
+        st->text         = std::move(text);
+        if (st->broadcast) // the channel shows it at once too
+            store().addBroadcast(conv, std::move(m));
+        else
+            store().addMessage(conv, std::move(m));
         sends.push_back(st);
         return st;
     }
@@ -758,6 +759,29 @@ struct SlackBackend::Write {
         );
     }
 
+    // sendWithFiles / sendFilesBroadcast.
+    void sendFiles(
+        ConvRef                  conv,
+        std::string              text,
+        Ts                       thread,
+        bool                     broadcast,
+        std::vector<std::string> files,
+        Done                     done
+    ) {
+        auto st = begin(conv, std::move(text), thread, broadcast, std::move(done));
+        if (!st)
+            return;
+        if (files.empty())
+            return postAttempt(std::move(st));
+        st->withFiles = true;
+        // The pending copy shows the files at once (local previews).
+        store().updateMessage(conv, st->local, [&files](model::Message &m) {
+            for (const std::string &p : files)
+                m.extras().files.push_back(model::fileFromPath(p));
+        });
+        upload(std::move(st), files);
+    }
+
     // The recent messages a send is looked for in: the conversation's (or
     // the thread's) after `oldest`, up to `limit`.
     void scanRecent(const SendPtr &st, std::string_view oldest, const char *limit, ApiDone done) {
@@ -801,12 +825,17 @@ struct SlackBackend::Write {
         st->server       = ts;
         store().removeMessage(st->conv, st->local);
         if (ts) {
-            store().addMessage(st->conv, std::move(m));
+            if (st->broadcast)
+                store().addBroadcast(st->conv, std::move(m));
+            else
+                store().addMessage(st->conv, std::move(m));
             if (confirmed.size() >= 16)
                 confirmed.erase(confirmed.begin());
             confirmed.push_back({st->conv, st->local, ts});
             if (!reply) // my own message reads the conversation up to it
                 store().markRead(st->conv, ts);
+            if (st->broadcast && st->withFiles && !b._creds.sessionAuth())
+                broadcastShared(st);
         }
         st->finish(true, {});
     }
@@ -1065,38 +1094,124 @@ struct SlackBackend::Write {
                 .endObject();
         files.endArray();
         std::string form;
-        addParam(form, "channel_id", b.convId(st->conv));
         addParam(form, "files", files.str());
-        if (!st->text.empty())
-            addParam(form, "initial_comment", st->text);
-        if (st->thread)
-            addParam(form, "thread_ts", model::formatTs(st->thread));
+        // No channel: the files stay mine alone until shareBroadcast posts them.
+        const bool shareNext = st->broadcast && b._creds.sessionAuth();
+        if (!shareNext) {
+            addParam(form, "channel_id", b.convId(st->conv));
+            if (!st->text.empty())
+                addParam(form, "initial_comment", st->text);
+            if (st->thread)
+                addParam(form, "thread_ts", model::formatTs(st->thread));
+        }
         // One share for all files: a retransmit would post them twice, so a
         // failure here is reported, not retried.
         b.api(
             "files.completeUploadExternal",
             std::move(form),
-            [this, st, failures = batch->failures](const json::Document &, const std::string &err) {
-                if (err == "cancelled")
-                    return;
-                if (!err.empty())
-                    return fail(st, err);
-                // Shared. Files that didn't go up are said, here and in the job.
-                if (st->undone) { // taken back while shared: confirm() deletes it
-                    uploads.stopped(st->job);
-                } else if (failures.empty()) {
-                    uploads.done(st->job);
-                } else {
-                    const std::string why =
-                        i18n::arg(i18n::tr("Some files weren't sent: %1"), failures);
-                    uploads.failed(st->job, why);
-                    if (b.onError)
-                        b.onError(why);
-                }
-                // The answer has no message ts: find the share in history.
-                if (!st->awaitShare)
-                    st->finish(true, {});
-                scanUpload(st);
+            [this, st, shareNext, failures = batch->failures](
+                const json::Document &, const std::string &err
+            ) {
+                if (shareNext && err.empty())
+                    shareBroadcast(st, failures);
+                else
+                    shared(st, failures, err);
+            }
+        );
+    }
+
+    // The answer to the call that shares an upload's files.
+    void shared(const SendPtr &st, const std::string &failures, const std::string &err) {
+        if (err == "cancelled")
+            return;
+        if (!err.empty())
+            return fail(st, err);
+        // Shared. Files that didn't go up are said, here and in the job.
+        if (st->undone) { // taken back while shared: confirm() deletes it
+            uploads.stopped(st->job);
+        } else if (failures.empty()) {
+            uploads.done(st->job);
+        } else {
+            const std::string why = i18n::arg(i18n::tr("Some files weren't sent: %1"), failures);
+            uploads.failed(st->job, why);
+            if (b.onError)
+                b.onError(why);
+        }
+        // The answer has no message ts: find the share in history.
+        if (!st->awaitShare)
+            st->finish(true, {});
+        scanUpload(st);
+    }
+
+    // A thread reply with files, also sent to the channel. The public share
+    // (files.completeUploadExternal) can't broadcast; the web client's own
+    // can (session tokens only). Not retried either: it would post twice.
+    void shareBroadcast(const SendPtr &st, const std::string &failures) {
+        if (st->undone) { // taken back: nothing is shared
+            forget(st);
+            uploads.stopped(st->job);
+            return st->finish(false, "message_deleted");
+        }
+        std::string ids;
+        for (const std::string &id : st->fileIds)
+            ids.append(ids.empty() ? "" : ",").append(id);
+        std::string form;
+        addParam(form, "files", ids);
+        addParam(form, "channel", b.convId(st->conv));
+        addParam(form, "thread_ts", model::formatTs(st->thread));
+        addParam(form, "broadcast", "true");
+        if (!st->text.empty())
+            addParam(form, "blocks", mrkdwn::compose(st->text, true).blocks);
+        addParam(form, "client_msg_id", crypto::uuid4());
+        addParam(form, "resharing_aware", "true");
+        b.api(
+            "files.share",
+            std::move(form),
+            [this, st, failures](const json::Document &, const std::string &err) {
+                shared(st, failures, err);
+            }
+        );
+    }
+
+    // The same with an app's token, which has no files.share: the reply is in
+    // its thread, and an update sends that very message to the channel too.
+    // Without the text: Slack won't change a reply's content while it
+    // broadcasts it (no_dual_broadcast_content_update), and there may be no
+    // text at all. With it only if Slack asks for one (no_text). Refused, the
+    // channel's copy goes and the reply stays.
+    void broadcastShared(const SendPtr &st, bool withText = false) {
+        std::string form;
+        addParam(form, "channel", b.convId(st->conv));
+        addParam(form, "ts", model::formatTs(st->server));
+        addParam(form, "reply_broadcast", "true");
+        if (withText) {
+            addParam(form, "text", st->text);
+            addParam(form, "parse", "none"); // as edit(): mrkdwn, not "client"
+        }
+        b.api(
+            "chat.update",
+            std::move(form),
+            [this, st, withText](const json::Document &, const std::string &err) {
+                if (err.empty() || err == "cancelled" || transient(err))
+                    return; // an ambiguous write may have landed: no rollback
+                if (err == "no_text" && !withText && !st->text.empty())
+                    return broadcastShared(st, true);
+                LOG_WARN("slack", "chat.update (broadcast): %s", err.c_str());
+                const model::Message *m = store().findMessage(st->conv, st->server);
+                if (!m)
+                    return; // deleted meanwhile
+                if (!m->isReply())
+                    store().removeMessage(st->conv, st->server, false);
+                store().updateMessage(st->conv, st->server, [](model::Message &x) {
+                    x.extras().subtype.clear();
+                });
+                if (b.onError)
+                    b.onError(
+                        i18n::arg(
+                            i18n::tr("Couldn't also send to the channel: %1"),
+                            friendlySendError(err)
+                        )
+                    );
             }
         );
     }
@@ -1150,6 +1265,12 @@ struct SlackBackend::Write {
     }
 
     void putBack(ConvRef conv, model::Message m) {
+        if (const Ts thread = m.extra ? m.extra->broadcastRoot : 0;
+            thread && store().replies(conv, thread)) { // in both lists again
+            m.threadTs             = thread;
+            m.extra->broadcastRoot = 0;
+            return store().addBroadcast(conv, std::move(m));
+        }
         const Ts                    root = m.isReply() ? m.threadTs : 0;
         std::vector<model::Message> page;
         page.push_back(std::move(m));
@@ -1363,18 +1484,13 @@ void SlackBackend::sendBlocks(
 void SlackBackend::sendWithFiles(
     ConvRef conv, std::string text, Ts threadTs, std::vector<std::string> files, Done done
 ) {
-    if (files.empty())
-        return send(conv, std::move(text), threadTs, std::move(done));
-    auto st = _write->begin(conv, std::move(text), threadTs, false, std::move(done));
-    if (!st)
-        return;
-    st->withFiles = true;
-    // The pending copy shows the files at once (local previews).
-    _store.updateMessage(conv, st->local, [&files](model::Message &m) {
-        for (const std::string &p : files)
-            m.extras().files.push_back(model::fileFromPath(p));
-    });
-    _write->upload(std::move(st), files);
+    _write->sendFiles(conv, std::move(text), threadTs, false, std::move(files), std::move(done));
+}
+
+void SlackBackend::sendFilesBroadcast(
+    ConvRef conv, std::string text, Ts threadTs, std::vector<std::string> files, Done done
+) {
+    _write->sendFiles(conv, std::move(text), threadTs, true, std::move(files), std::move(done));
 }
 
 void SlackBackend::edit(ConvRef conv, Ts ts, std::string text) {
@@ -2444,6 +2560,28 @@ void SlackBackend::loadFile(const std::string &id, FileDone done) {
             if (err.empty())
                 file = mapjson::toSharedFile(doc.root()["file"], _store).file;
             done(std::move(file), err);
+        });
+}
+
+void SlackBackend::findFileMessage(
+    ConvRef conv, const std::string &id, prim::Fn<void(Ts, Ts)> done
+) {
+    api("files.info",
+        net::formEncode({{"file", id}}),
+        [channel = convId(conv),
+         done    = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err == "cancelled")
+                return;
+            Ts first = 0, thread = 0;
+            for (const char *kind : {"public", "private"})
+                for (const json::Value share : doc.root()["file"]["shares"][kind][channel]) {
+                    const Ts ts = model::parseTs(share["ts"].str());
+                    if (ts && (!first || ts < first)) {
+                        first  = ts;
+                        thread = model::parseTs(share["thread_ts"].str());
+                    }
+                }
+            done(first, thread == first ? 0 : thread);
         });
 }
 

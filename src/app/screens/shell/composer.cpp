@@ -1273,8 +1273,10 @@ void Composer::setSuggestion(std::string text) {
 
 void Composer::setLockReason(std::string reason) {
     // Unlocked, "Message <name>" follows a rename of the session.
-    if (reason == _lock && !_lock.empty())
+    if (reason == _lock && !_lock.empty()) {
+        setEnabled(false); // shown again, it was enabled for the same conversation
         return;
+    }
     const bool changed = reason != _lock;
     _lock              = std::move(reason);
     if (changed)
@@ -1401,6 +1403,8 @@ void Composer::stashNow() {
 }
 
 void Composer::beginEdit(model::Ts ts) {
+    if (!_lock.empty())
+        return;
     const model::Message *m = _ctx.store().findMessage(_key.conv, ts);
     if (!m || !screens::isMyEditableMessage(_ctx.store(), *m))
         return;
@@ -1563,10 +1567,12 @@ bool Composer::send() {
         }
     }
     withdrawUndo(); // a new send supersedes the offer
-    const std::string              html  = _edit->empty() ? std::string() : _edit->html();
-    const std::vector<std::string> files = _files;
-    const bool broadcast = _files.empty() && _key.thread && broadcastWanted && broadcastWanted();
-    if (!_files.empty())
+    const std::string              html      = _edit->empty() ? std::string() : _edit->html();
+    const std::vector<std::string> files     = _files;
+    const bool                     broadcast = _key.thread && broadcastWanted && broadcastWanted();
+    if (!_files.empty() && broadcast)
+        _ctx.backend().sendFilesBroadcast(_key.conv, text, _key.thread, std::move(_files), nullptr);
+    else if (!_files.empty())
         _ctx.backend().sendWithFiles(_key.conv, text, _key.thread, std::move(_files), nullptr);
     else if (!composed.blocks.empty())
         _ctx.backend().sendBlocks(
