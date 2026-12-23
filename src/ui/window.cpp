@@ -216,8 +216,15 @@ void Window::forget(View *v) {
 // ── Focus ───────────────────────────────────────────────────────────────────
 
 void Window::setFocus(View *v, bool visible) {
-    if (v == _focus || (v && !v->enabled()))
+    if (v && !v->enabled())
         return;
+    if (v == _focus) {
+        if (v && visible != _focusVisible) { // a click or the wheel on it: no ring
+            _focusVisible = visible;
+            v->update();
+        }
+        return;
+    }
     _focusVisible = visible;
     _scrollKeys   = nullptr;
     View *old     = _focus;

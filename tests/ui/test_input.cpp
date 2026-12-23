@@ -482,6 +482,13 @@ TEST("focus: whatever Tab reaches shows its ring; a click's focus doesn't") {
             CHECK((px == ui::color(ui::C::FocusRing)) == visible);
         }
     // Tab goes on from a scrolled pane, and a closed popup gives the ring back.
+    // A click on what has the ring already takes it away (the pane is on top).
+    w.w->setFocus(row);
+    w.w->setFocus(area, true);
+    area->setClickFocus(true);
+    w.click(50, 20);
+    CHECK(area->focused());
+    CHECK(!w.w->focusVisible());
     auto *after = w.root().add<ui::Button>("After");
     w.frame();
     w.w->setFocus(area);
