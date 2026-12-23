@@ -340,7 +340,8 @@ bool Label::onEvent(Event &e) {
     if (!onLink || !_layout)
         return false;
     const PointF o = textOrigin();
-    if (e.type == EventType::PointerDown && e.button == plat::Button::Left) {
+    if (e.type == EventType::PointerDown &&
+        (e.button == plat::Button::Left || e.button == plat::Button::Middle)) {
         const text::HitResult h = _layout->hitTest({e.pos.x - o.x, e.pos.y - o.y});
         _pressedLink            = h.inside ? h.linkId : 0;
         return _pressedLink != 0;

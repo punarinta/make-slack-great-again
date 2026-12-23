@@ -1543,6 +1543,10 @@ msgstr "Zamknij wątek"
 msgid "View thread"
 msgstr "Pokaż wątek"
 
+#: src/app/screens/messages/rows.cpp
+msgid "Sent using %1"
+msgstr "Wysłano za pomocą %1"
+
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
 msgstr "Odbyła się narada"
@@ -3453,12 +3457,20 @@ msgid "Sort"
 msgstr "Sortuj"
 
 #: src/app/screens/shell/files_page.cpp
+msgid "Go to message"
+msgstr "Przejdź do wiadomości"
+
+#: src/app/screens/shell/files_page.cpp
 msgid "Couldn't load the files."
 msgstr "Nie udało się załadować plików."
 
 #: src/app/screens/shell/files_page.cpp
 msgid "No files have been shared here yet."
 msgstr "Nie udostępniono tu jeszcze żadnych plików."
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't find the message with this file."
+msgstr "Nie udało się znaleźć wiadomości z tym plikiem."
 
 #: src/app/screens/shell/gif_search.cpp
 msgid "GIPHY rate limit reached. Try again shortly."
@@ -3702,6 +3714,10 @@ msgstr "Tylko w tym czacie"
 msgid "No results found."
 msgstr "Nie znaleziono wyników."
 
+#: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "Nie udało się znaleźć wiadomości."
+
 #: src/app/screens/shell/profile_card.cpp
 msgid "Workspace Owner"
 msgstr "Właściciel workspace’a"
@@ -3887,6 +3903,10 @@ msgid "Log in to workspace"
 msgstr "Zaloguj się do workspace’a"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Reconnect to send messages"
+msgstr "Połącz ponownie, aby wysyłać wiadomości"
+
+#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
 
@@ -3909,6 +3929,14 @@ msgstr "Odepnij okno"
 #: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
 msgid "Add workspace"
 msgstr "Dodaj workspace"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Slack sign-in expired. Showing cached messages."
+msgstr "Logowanie do Slacka wygasło. Wyświetlane są wiadomości z pamięci podręcznej."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect"
+msgstr "Połącz ponownie"
 
 #: src/app/screens/shell/shell.cpp
 msgid "The same app keys are running on another device and keep interrupting your Slack connection."
@@ -3957,10 +3985,6 @@ msgstr "Nie udało się otworzyć czatu."
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
 msgstr "Ten plik Slack nie ma linku do udostępnienia."
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't find the message."
-msgstr "Nie udało się znaleźć wiadomości."
 
 #: src/app/screens/shell/shell.cpp
 msgid "Keep looking"
@@ -5101,6 +5125,10 @@ msgstr "nie udało się go odczytać"
 #: src/app/slack/slack_actions.cpp
 msgid "Some files weren't sent: %1"
 msgstr "Niektóre pliki nie zostały wysłane: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't also send to the channel: %1"
+msgstr "Nie udało się wysłać także na kanał: %1"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"

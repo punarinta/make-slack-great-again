@@ -2615,9 +2615,9 @@ void SlackBackend::Read::loadThreadPages(ConvRef c, Ts root, bool live, Backend:
                     acc->rootMsg  = std::move(m);
                     acc->haveRoot = true;
                 } else if (m.ts) {
-                    m.threadTs = root;
-                    if (const model::Message *old = s.findMessage(c, m.ts))
-                        m.saved = old->saved;
+                    m.threadTs                = root;
+                    const model::Message *old = s.findMessage(c, m.ts);
+                    m.saved                   = old ? old->saved : s.findSaved(c, m.ts) != nullptr;
                     acc->parentIsMe.push_back(!me.empty() && v["parent_user_id"].str() == me);
                     acc->replies.push_back(std::move(m));
                 }
@@ -2901,7 +2901,7 @@ void SlackBackend::Read::refreshCachedHead(ConvRef c, Ts cachedNewest) {
                     gone.push_back(m.ts);
             }
             for (Ts ts : gone)
-                s.removeMessage(c, ts);
+                s.removeMessage(c, ts, false); // off the channel's page: says nothing of a thread
             resolveAuthors(page);
             if (!page.empty()) {
                 Ts &base = baselineOf(c);
@@ -3288,7 +3288,7 @@ void SlackBackend::Read::pollConversation(ConvRef c, bool foreground, Ts hint) {
                     gone.push_back(m.ts);
             }
             for (Ts ts : gone)
-                s.removeMessage(c, ts);
+                s.removeMessage(c, ts, false); // off the channel's page: says nothing of a thread
             // An open thread: its root's latest_reply moving is the cue to
             // re-read the replies. A root off the page is asked for alone.
             if (openThread) {
