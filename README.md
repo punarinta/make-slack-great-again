@@ -66,6 +66,8 @@ Mention a teammate (`@Engineer`, `@Designer`, …) in a session and it gets to w
 
 ![Claude Code sessions in msga](gfx/screenshots/recording-claude.webp)
 
+**Ask agent** on a message can also hand it to agents of your own: a name and a Bash command each, one per line in **Settings → AI assistance → External agents**, such as `Notes: cat >> ~/notes.txt`. The command gets the quoted message and your question on its standard input.
+
 ## Or build your own version
 
 You can build msga yourself, for example to bake your own Slack app keys into the binary. Note that **Slack session sign-in and Claude Code need no keys at all**: they work with a plain build.

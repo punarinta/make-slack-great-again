@@ -412,6 +412,8 @@ TextField *SettingsDialog::fieldRow(View *parent, const char *label, std::string
 
 void SettingsDialog::saveTextSoon(void (SettingsDialog::*save)()) {
     // Half a second after typing stops (and on leaving the page or closing).
+    if (save != _textSave)
+        flushTextSave(); // another field's
     _ctx.app.cancelTimer(_textTimer);
     _textSave  = save;
     _textTimer = _ctx.app.addTimer(500, false, [this] {

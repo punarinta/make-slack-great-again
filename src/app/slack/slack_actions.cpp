@@ -1560,13 +1560,13 @@ std::string signInPage(const net::Response &r, std::string_view head) {
 
 } // namespace
 
-// The bytes with the workspace's token (and, for session auth, its d
-// cookie), streamed to disk (model::downloadToFile).
+// The bytes, on Slack's hosts with the workspace's token (and, for session
+// auth, its d cookie), streamed to disk (model::downloadToFile).
 void SlackBackend::downloadFile(const std::string &url, std::string toPath, Done done) {
     net::Request req;
     req.url       = url;
     req.timeoutMs = kUploadTimeoutMs;
-    addAuthHeaders(req.headers, _auth);
+    addFileAuthHeaders(req.headers, _auth, url);
     model::downloadToFile(
         transfers(),
         std::move(req),
@@ -2447,6 +2447,28 @@ void SlackBackend::loadFile(const std::string &id, FileDone done) {
         });
 }
 
+void SlackBackend::findFileMessage(
+    ConvRef conv, const std::string &id, prim::Fn<void(Ts, Ts)> done
+) {
+    api("files.info",
+        net::formEncode({{"file", id}}),
+        [channel = convId(conv),
+         done    = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err == "cancelled")
+                return;
+            Ts first = 0, thread = 0;
+            for (const char *kind : {"public", "private"})
+                for (const json::Value share : doc.root()["file"]["shares"][kind][channel]) {
+                    const Ts ts = model::parseTs(share["ts"].str());
+                    if (ts && (!first || ts < first)) {
+                        first  = ts;
+                        thread = model::parseTs(share["thread_ts"].str());
+                    }
+                }
+            done(first, thread == first ? 0 : thread);
+        });
+}
+
 void SlackBackend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesPage)> done) {
     const std::string &id = convId(conv);
     if (id.empty()) {
@@ -2601,7 +2623,7 @@ void SlackBackend::loadCanvasContent(const std::string &fileId, CanvasHtmlDone d
             }
             net::Request req;
             req.url = url;
-            addAuthHeaders(req.headers, _auth);
+            addFileAuthHeaders(req.headers, _auth, url);
             _write->raw(std::move(req), [done](net::Response r) {
                 if (r.error == "cancelled")
                     return;

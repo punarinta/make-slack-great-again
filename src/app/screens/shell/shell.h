@@ -74,6 +74,12 @@ public:
     );
     ~Shell();
 
+    // The open workspace is signed out and shown from its cache: a banner
+    // with "Reconnect", locked composers.
+    void             setWorkspaceNeedsSignIn(bool on);
+    bool             workspaceNeedsSignIn() const { return _workspaceNeedsSignIn; }
+    prim::Fn<void()> onReconnectWorkspace;
+
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
     // sidebar and the conversation.
@@ -348,9 +354,11 @@ public:
     bool openLink(const std::string &url);
     // A Slack deep link or permalink.
     bool openSlackLink(const std::string &url);
+#ifdef MSGA_MULTIBACKEND
     // A link one of the workspaces resolves itself (Mattermost): true when
     // one took it (opened once resolved, or an error shown).
     bool openServiceLink(const std::string &url);
+#endif
     // App-level plat events: tray, notification clicks, second instances.
     void handleAppEvent(const plat::Event &e);
 
@@ -445,7 +453,9 @@ private:
     std::string _pendingSlackLink;
     void        cancelMessageJump();
     uint64_t    _messageJump = 0;
-    uint64_t    _serviceLink = 0; // openServiceLink: the newest link resolving
+#ifdef MSGA_MULTIBACKEND
+    uint64_t _serviceLink = 0; // openServiceLink: the newest link resolving
+#endif
 #ifdef MSGA_HAVE_MESSAGES
     void revealThreadMessage(model::ConvRef conv, model::Ts ts, model::Ts root);
     // The open channel paged back to `ts`, centred and flashed: the last
@@ -581,7 +591,7 @@ private:
     void          waitForTray(int leftMs); // startHidden's: shows the window if none comes
     // The open chat is on screen and the window focused
     // (not hidden, minimized or in the background); updateReading tells the
-    // message list.
+    // message list and the thread panel's.
     bool          reading() const;
     void          updateReading();
     // Agent workspace (shell_agents.cpp): the teammate page's wiring, leaving
@@ -642,6 +652,7 @@ private:
     // composer's lock and suggestion, slash commands that msga runs itself,
     // the footer's zen toggle, the thread panel's "Open as session".
     void applyComposerAccess();
+    void applyThreadAccess();
     void runCommand(
         model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
     );
@@ -651,11 +662,17 @@ private:
     void                        wireAgentUi();
     // Agent thread links (shell_links.cpp).
     screens::Context::AgentLink agentLink(model::ConvRef conv, const model::Message &m) const;
-    void agentLinkAction(model::ConvRef conv, model::Ts ts, screens::Context::AgentLinkAction a);
-    void agentLinksChanged();
+    void                        agentLinkAction(
+        model::ConvRef                    conv,
+        model::Ts                         ts,
+        screens::Context::AgentLinkAction a,
+        const std::string                &quote
+    );
+    bool                     sessionsAskable() const;
+    void                     agentLinksChanged();
     // The workspace whose Store is `st` comes on screen (switched to when
     // it isn't); true once its Store is the open one.
-    bool showWorkspaceOf(const model::Store *st);
+    bool                     showWorkspaceOf(const model::Store *st);
     // Context::quickReactions: only emoji the open workspace has (another
     // workspace's custom one would fail), and the most used keep their
     // places as their order changes.
@@ -688,7 +705,7 @@ private:
     bool                   _primary        = true;  // the main window's (see primary())
     uint64_t               _focusedAt      = 0;     // when this window was last focused (focusedAt)
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
-    bool                   _signedIn = true;
+    bool                   _signedIn = true, _workspaceNeedsSignIn = false;
 
     // The workspace whose collapsed sections the sidebar holds: they are
     // stored under it, and loaded again only for another one.
@@ -820,6 +837,7 @@ private:
     // The error banner (5 s), and what the composer was last given
     // (applyComposerAccess hands changes on only).
     ui::View                  *_errorBar         = nullptr; // the banner: text + close
+    ui::View                  *_reconnectBar     = nullptr;
     ui::Label                 *_errorBanner      = nullptr;
     bool                       _ownsBackendError = false; // set ctx.backend.onError
     plat::TimerId              _errorTimer       = 0;

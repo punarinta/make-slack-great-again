@@ -113,7 +113,8 @@ struct File {
     std::string transcript;    // voice clips: Slack's preview line
     std::string transcriptVtt; // …and its WebVTT (an auth download); "" = none
     // A non-image file's prerendered picture (a PDF's first page, Slack's
-    // thumb_pdf): shown and opened like an image; width/height are its size.
+    // thumb_pdf): shown and opened like an image; or a video's still
+    // (thumb_video). width/height are its size.
     std::string thumb;
     // A canvas's display title (Slack: the file's title, emoji and mentions
     // kept); "" = the name.
@@ -142,6 +143,11 @@ struct File {
     // kept, else its Slack page, else the content.
     const std::string &webUrl() const {
         return !external.empty() ? external : !permalink.empty() ? permalink : path;
+    }
+    // A video with its still: shown with a play badge, opened as the file.
+    bool hasPoster() const {
+        return mime.compare(0, 6, "video/") == 0 && !isAudio() && !thumb.empty() && width > 0 &&
+               height > 0;
     }
 };
 
@@ -188,11 +194,13 @@ struct Attachment {
     std::vector<File>            files;               // the quoted message's files
     bool                         operator==(const Attachment &) const;
 
+#ifdef MSGA_MULTIBACKEND
     // Where the quoted message lives as its service named it ("#town-square"),
     // for a channel this workspace doesn't have (Mattermost: another team's on
     // the server). Not in the disk cache: only Mattermost sets it, whose
     // messages aren't kept there.
     std::string place;
+#endif
 };
 
 // A button under a message (Claude Code's permission question: its options);
@@ -352,6 +360,8 @@ struct Conversation {
     bool                 hasMoreBefore = true; // older history exists on the server
 
     bool        isDirect() const { return kind == ConvKind::Dm || kind == ConvKind::Group; }
+    // Its last activity: the later of the newest message and my read mark.
+    Ts          activity() const { return latest > lastRead ? latest : lastRead; }
     // The one rule for notifications and badge
     // colours: muted is Nothing, Default is `fallback` (the global level).
     NotifyLevel effectiveNotify(NotifyLevel fallback) const {

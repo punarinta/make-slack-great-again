@@ -14,6 +14,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdlib>
 
 using i18n::tr;
 using model::ConvRef;
@@ -39,7 +40,9 @@ void Shell::setAgentLinks(claude::Links *links) {
     links->onError       = [this](const std::string &message) { showError(message); };
     links->onChanged     = [this] { agentLinksChanged(); };
     _ctx.agentLink       = [this](ConvRef c, const model::Message &m) { return agentLink(c, m); };
-    _ctx.agentLinkAction = [this](ConvRef c, Ts ts, Action a) { agentLinkAction(c, ts, a); };
+    _ctx.agentLinkAction = [this](ConvRef c, Ts ts, Action a, const std::string &quote) {
+        agentLinkAction(c, ts, a, quote);
+    };
     _ctx.agentLinkSource = [this](ConvRef c, Ts root) -> std::string {
         if (!_links || &_ctx.store() != _links->agentStore())
             return {};
@@ -55,12 +58,18 @@ void Shell::setAgentLinks(claude::Links *links) {
     agentLinksChanged();
 }
 
-// Offered on messages of the Slack workspaces while a Claude Code one can
-// be asked; never in a Claude Code workspace itself.
+// Claude Code sessions are offered on messages of the other workspaces
+// while one can be asked, never in a Claude Code workspace itself; external
+// agents (Settings → AI assistance) everywhere.
+bool Shell::sessionsAskable() const {
+    return _links && _links->available() && !_ctx.backend().capabilities().agentSessions &&
+           &_ctx.store() != _links->agentStore();
+}
+
 screens::Context::AgentLink Shell::agentLink(ConvRef conv, const model::Message &m) const {
     screens::Context::AgentLink out;
-    if (!_links || !_links->available() || _ctx.backend().capabilities().agentSessions ||
-        &_ctx.store() == _links->agentStore())
+    out.offered = !parseExternalAgents(_settings.externalAgents).empty();
+    if (!sessionsAskable())
         return out;
     const model::Store &st          = _ctx.store();
     out.offered                     = true;
@@ -76,7 +85,7 @@ screens::Context::AgentLink Shell::agentLink(ConvRef conv, const model::Message 
     return out;
 }
 
-void Shell::agentLinkAction(ConvRef conv, Ts ts, Action a) {
+void Shell::agentLinkAction(ConvRef conv, Ts ts, Action a, const std::string &quote) {
     if (!_links)
         return;
     model::Store &st = _ctx.store();
@@ -129,17 +138,33 @@ void Shell::agentLinkAction(ConvRef conv, Ts ts, Action a) {
         }
         return;
     }
-    // Not linked yet: which session answers it.
-    model::Backend *agents = _links->agents();
-    if (!agents)
+    // Not linked yet: which external agent or session answers it.
+    std::vector<ExternalAgent> external = parseExternalAgents(_settings.externalAgents);
+    model::Backend            *agents   = sessionsAskable() ? _links->agents() : nullptr;
+    if (!agents && external.empty())
         return;
+    if (!agents && external.size() == 1) { // nothing to choose from
+        showExternalAgentDialog(_win, external[0], quote);
+        return;
+    }
     model::Store *from = &st;
     showSessionPicker(
-        _ctx, _win, _avatars, *agents, [this, from, conv, ts](const std::string &sessionId) {
+        _ctx,
+        _win,
+        _avatars,
+        agents,
+        external,
+        [this, from, conv, ts, external, quote](const std::string &id) {
+            if (id.starts_with(kExternalAgentId)) {
+                const size_t i = size_t(std::atoi(id.c_str() + kExternalAgentId.size()));
+                if (i < external.size())
+                    showExternalAgentDialog(_win, external[i], quote);
+                return;
+            }
             if (!_links || !_links->agents() || !_links->agentStore())
                 return;
             // Listed in msga if it wasn't: the link needs it there.
-            const ConvRef c = _links->agents()->addFoundSession(sessionId);
+            const ConvRef c = _links->agents()->addFoundSession(id);
             if (c == kNoConv) {
                 showError(tr("The session is gone."));
                 return;

@@ -17,6 +17,8 @@ struct SlackDeepLink {
 };
 
 bool          isSlackUrl(std::string_view url);
+// Only the workspace host from an HTTPS desktop sign-in handoff.
+std::string   slackSigninWorkspace(std::string_view url);
 SlackDeepLink parseSlackDeepLink(std::string_view url);
 
 } // namespace shell

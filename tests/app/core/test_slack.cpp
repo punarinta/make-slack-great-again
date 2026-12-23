@@ -1,6 +1,8 @@
 // The Slack sign-in logic without the network: credential records, the
 // workspace store, and the parsers of the session paths.
 #include "app/auth/workspaces.h"
+#include "app/mrkdwn/markdown.h"
+#include "app/mrkdwn/mrkdwn.h"
 #include "app/slack/browser_login.h"
 #include "app/slack/credentials.h"
 #include "app/slack/session.h"
@@ -445,6 +447,29 @@ TEST("slack json: a feed thread's replies by people new to the Store still know 
     CHECK(std::count(t.parentIsMe.begin(), t.parentIsMe.end(), 1) == 40);
 }
 
+TEST("slack json: a video's still and length; none while Slack processes it, or for sound") {
+    model::Store   store;
+    json::Document doc;
+    REQUIRE(doc.parse(R"({"ts": "1.0", "user": "U1", "text": "", "files": [
+      {"id": "F1", "name": "clip.mp4", "mimetype": "video/mp4", "subtype": "slack_video",
+       "url_private": "https://f/clip.mp4", "duration_ms": 83400, "original_w": 1920,
+       "original_h": 1080, "thumb_video": "https://f/t.jpeg", "thumb_video_w": 640,
+       "thumb_video_h": 360},
+      {"id": "F2", "name": "new.mp4", "mimetype": "video/mp4",
+       "url_private": "https://f/new.mp4"},
+      {"id": "F3", "name": "voice", "mimetype": "video/webm", "subtype": "slack_audio",
+       "url_private": "https://f/voice.webm", "thumb_video": "https://f/v.jpeg",
+       "thumb_video_w": 640, "thumb_video_h": 360}]})"));
+    const model::Message m = slack::mapjson::toMessage(doc.root(), store);
+    REQUIRE(m.files().size() == 3);
+    const model::File &clip = m.files()[0];
+    CHECK_STR(clip.thumb, "https://f/t.jpeg");
+    CHECK(clip.width == 640 && clip.height == 360 && clip.durationMs == 83400);
+    CHECK(clip.hasPoster() && !clip.hasPreview()); // never in the picture viewer
+    CHECK(m.files()[1].thumb.empty() && !m.files()[1].hasPoster());
+    CHECK(m.files()[2].isAudio() && !m.files()[2].hasPoster());
+}
+
 TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas titles") {
     model::Store   store;
     json::Document doc;
@@ -498,6 +523,34 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
       "blocks": [{"type": "rich_text", "elements": []}]})"));
     const model::Message p = slack::mapjson::toMessage(plain.root(), store);
     CHECK(!p.extra || p.extra->blocks.empty());
+}
+
+TEST("slack: a code block's one-word first line is code (issue #287)") {
+    model::Store   store;
+    json::Document d;
+    REQUIRE(d.parse(
+        std::string_view(R"({"ts": "1.0", "user": "U1",
+      "text": "```SELECT\n    day\nFROM events```",
+      "attachments": [{"text": "```import\nos```"}],
+      "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_preformatted",
+        "elements": [{"type": "text", "text": "SELECT\n    day\nFROM events"}]}]}]})"),
+        nullptr
+    ));
+    const model::Message m = slack::mapjson::toMessage(d.root(), store);
+    CHECK_STR(mrkdwn::parse(m.text).text, "\nSELECT\n    day\nFROM events");
+    CHECK_STR(mrkdwn::parse(m.attachments()[0].text).text, "\nimport\nos");
+    // Editing it sends the line back.
+    CHECK_STR(mrkdwn::convertOutgoing(m.text), "```\nSELECT\n    day\nFROM events\n```");
+    // Shown from its blocks (a flattened `text`): the same.
+    REQUIRE(d.parse(
+        std::string_view(R"({"ts": "1.0", "user": "U1", "text": "SELECT day",
+      "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_preformatted",
+        "elements": [{"type": "text", "text": "SELECT\n    day"}]}]}]})"),
+        nullptr
+    ));
+    CHECK_STR(
+        mrkdwn::parse(slack::mapjson::toMessage(d.root(), store).text).text, "\nSELECT\n    day"
+    );
 }
 
 TEST("slack: a block type msga doesn't know shows something, never nothing") {

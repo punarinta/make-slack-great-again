@@ -146,6 +146,7 @@ private:
     void probeAiEditor(bool fillModels); // "Test connection" / "Fetch models"
     void refreshVoiceHint();
     void saveGlossary();
+    void saveExternalAgents();
     // Storage / System.
     void refreshCache();
     void refreshDownloads(); // the Downloads folder row

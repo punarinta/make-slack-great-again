@@ -104,5 +104,9 @@ struct TeamAuth {
 };
 const Auth *
 downloadAuth(std::string_view url, const std::vector<TeamAuth> &signedIn, const Auth *onScreen);
+// `auth`'s headers for a GET of a file at `url`, by downloadAuth's rule: a
+// remote file names any address its sharer likes, which must not get them.
+// (The API's own origin counts too: tests stand in for Slack there.)
+void addFileAuthHeaders(std::vector<net::Header> &headers, const Auth &auth, std::string_view url);
 
 } // namespace slack

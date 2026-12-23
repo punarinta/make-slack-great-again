@@ -47,8 +47,10 @@ std::string placeLabel(const Store &st, std::string_view convId) {
 std::string messageLinkLabel(const Store &st, const mrkdwn::MessageRef &ref) {
     // A channel this workspace doesn't have: as its service named it.
     std::string place = placeLabel(st, ref.conv);
+#ifdef MSGA_MULTIBACKEND
     if (place.empty())
         place = ref.place;
+#endif
     model::UserRef a =
         ref.author.empty() ? st.linkedAuthor(ref.conv, ref.ts) : st.findUser(ref.author);
     const std::string who =

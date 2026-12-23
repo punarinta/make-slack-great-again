@@ -1395,6 +1395,56 @@ TEST("slack: a conversation's files come a page at a time, newest first") {
     CHECK_STR(Log().get("files.list", 1)["form"]["page"].str(), "2");
 }
 
+TEST("slack write: a file on another host is downloaded without the workspace's credentials") {
+    if (!haveServer())
+        return;
+    // The same fake, by a name that isn't the API's: a remote file's address.
+    std::string  other = server();
+    const size_t at    = other.find("127.0.0.1");
+    REQUIRE(at != std::string::npos);
+    other.replace(at, 9, "localhost");
+    const std::string dir = file::join(base::env("HOME"), "remote-file-test");
+    REQUIRE(file::makeDirs(dir));
+    Env    e;
+    Result r;
+    e.be->downloadFile(other + "/files-pri/T1-F1/photo.bin", file::join(dir, "photo.bin"), r.cb());
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    CHECK(r.ok);
+    Log log;
+    CHECK_STR(log.get("download")["auth"].str(), "");
+    CHECK_STR(log.get("download")["cookie"].str(), "");
+}
+
+TEST("slack: a file's message is its first share in the conversation") {
+    if (!haveServer())
+        return;
+    Env e;
+    script("files.info", R"([{"ok":true,"file":{"id":"F1","name":"a.png","shares":{
+        "public":{"C9":[{"ts":"1700000001.000100"}],
+                  "C1":[{"ts":"1700000300.000100"},
+                        {"ts":"1700000200.000100","thread_ts":"1700000100.000100"}]}}}},
+        {"ok":true,"file":{"id":"F2","shares":{
+        "private":{"C1":[{"ts":"1700000400.000100","thread_ts":"1700000400.000100"}]}}}},
+        {"ok":true,"file":{"id":"F3","shares":{"public":{"C9":[{"ts":"1700000001.000100"}]}}}}])");
+    model::Ts  ts = 0, thread = 0;
+    const auto find = [&](const char *id) {
+        bool called = false;
+        e.be->findFileMessage(e.general, id, [&](model::Ts t, model::Ts root) {
+            called = true, ts = t, thread = root;
+        });
+        REQUIRE(pumpUntil([&] { return called; }));
+    };
+    find("F1"); // a reply
+    CHECK(ts == model::parseTs("1700000200.000100"));
+    CHECK(thread == model::parseTs("1700000100.000100"));
+    CHECK_STR(Log().get("files.info")["form"]["file"].str(), "F1");
+    find("F2"); // a thread's root is a message of the channel
+    CHECK(ts == model::parseTs("1700000400.000100"));
+    CHECK(thread == 0);
+    find("F3"); // shared elsewhere only
+    CHECK(ts == 0);
+}
+
 TEST("slack write: downloadFile fetches with the workspace's credentials, streams to disk") {
     if (!haveServer())
         return;

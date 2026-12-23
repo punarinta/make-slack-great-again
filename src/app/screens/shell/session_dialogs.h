@@ -25,6 +25,7 @@
 
 #include "prim/fn.h"
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace shell {
@@ -144,16 +145,33 @@ ui::Popup *showSessionFinder(
     prim::Fn<void()>                    create
 );
 
-// "Ask agent…": the finder over `agents` (the Claude Code workspace's
-// backend, which needn't be the open one), the most recently active
-// sessions first, without "Create a session". pick(id) as the finder's.
+// An external agent (Settings → AI assistance): a Bash command that reads
+// what it is asked on its standard input.
+struct ExternalAgent {
+    std::string name, command;
+};
+// The setting's text, one agent to a line: "Name: command". Lines without
+// both are skipped.
+std::vector<ExternalAgent>        parseExternalAgents(std::string_view text);
+// The picker's id of external[i]: this prefix, then i.
+inline constexpr std::string_view kExternalAgentId = "external:";
+
+// "Ask agent…": `external` first, then the finder over `agents` (the
+// Claude Code workspace's backend, which needn't be the open one; none: the
+// external agents alone), the most recently active sessions first, without
+// "Create a session". pick(id) as the finder's.
 ui::Popup *showSessionPicker(
     screens::Context                   &ctx,
     ui::Window                         &w,
     Avatars                            &avatars,
-    model::Backend                     &agents,
+    model::Backend                     *agents,
+    const std::vector<ExternalAgent>   &external,
     prim::Fn<void(const std::string &)> pick
 );
+
+// `prompt` to edit, with question presets. Send runs the agent's command with
+// the text on its standard input (up to 30 s); exit 0 closes the dialog.
+ui::Popup *showExternalAgentDialog(ui::Window &w, const ExternalAgent &agent, std::string prompt);
 
 // "Add a teammate" (role.id empty) / "Edit teammate". done(role, false) after
 // Save, done({}, true) after "Restore default".

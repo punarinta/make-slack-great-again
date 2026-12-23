@@ -296,6 +296,26 @@ bool pathWithin(std::string_view path, std::string_view dir) {
     return false;
 }
 
+std::string projectFolderOf(const std::string &missing, const std::vector<WorktreeRef> &recorded) {
+    if (missing.empty() || file::isDir(missing))
+        return missing;
+    for (const WorktreeRef &ref : recorded)
+        if (!ref.origin.empty() && pathWithin(missing, ref.path) && file::isDir(ref.origin))
+            return ref.origin;
+    std::string p = missing;
+    for (;;) {
+        size_t at = p.rfind("/.claude/worktrees/");
+        if (const size_t win = p.rfind("\\.claude\\worktrees\\");
+            win != std::string::npos && (at == std::string::npos || win > at))
+            at = win;
+        if (at == std::string::npos || at == 0)
+            return {};
+        p.resize(at);
+        if (file::isDir(p))
+            return p;
+    }
+}
+
 bool worktreeInUse(const Paths &paths, std::string_view path) {
     // One scan: every live process's own entry (a session, a background
     // worker) by its folder, and the sessions it makes up by theirs.

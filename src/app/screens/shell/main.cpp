@@ -234,6 +234,7 @@ bool parseNotificationClick(std::string_view s, uint64_t *id, std::string *actio
 
 bool linkArg(std::string_view arg) {
     return str::startsWith(arg, "msga://") || shell::isSlackUrl(arg) ||
+           !shell::slackSigninWorkspace(arg).empty() ||
            shell::parseSlackDeepLink(arg).kind != shell::SlackDeepLink::Kind::None;
 }
 
@@ -655,7 +656,7 @@ int main(int argc, char **argv) {
     bool settingsFollowing = false; // the other windows applying one window's settings
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
-        if (sh.openLink(url)) {
+        if ((accounts && accounts->handleUrl(url)) || sh.openLink(url)) {
             LOG_DEBUG("shell", "Handled Slack deep link");
             sh.restore(token);
             return true;
@@ -731,6 +732,7 @@ int main(int argc, char **argv) {
                 acc.reorder(keys);
             };
             s.onImportSlackSession = [&acc] { acc.importSession(); };
+            s.onReconnectWorkspace = [&acc, self = &s] { acc.reconnectSlack(self); };
             s.onConvertToSession   = [&acc] { acc.convertToSession(); };
             s.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
             s.claudeHost           = [&acc](std::string *dest, std::string *msga) {

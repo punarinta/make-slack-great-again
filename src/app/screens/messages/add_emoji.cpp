@@ -227,8 +227,10 @@ std::string emojiUploadError(std::string_view err) {
         return tr("That picture is too big for an emoji. Try a smaller one.");
     if (has("name_taken") || has("duplicate") || has("exists"))
         return tr("That name is already taken.");
-    if (has("emoji.disabled"))
+#ifdef MSGA_MULTIBACKEND
+    if (has("emoji.disabled")) // Mattermost's EnableCustomEmoji off
         return tr("Custom emoji are turned off on this server.");
+#endif
     if (has("permission") || has("not_allowed") || has("restricted"))
         return tr("You don't have permission to add emoji in this workspace.");
     if (has("image"))

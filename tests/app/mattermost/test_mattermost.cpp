@@ -4,11 +4,14 @@
 #include "app/mattermost/api.h"
 #include "app/mattermost/backend.h"
 #include "app/mattermost/convert.h"
+#include "app/mattermost/session.h"
+#include "app/mattermost/status_poll.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/model/store.h"
 #include "base/file.h"
 #include "base/json.h"
 #include "base/str.h"
+#include "base/time.h"
 #include "plat/plat.h"
 #include "support/test.h"
 #ifdef MSGA_MM_FAKE_SERVER
@@ -111,6 +114,45 @@ TEST("toMarkdown: round trip of what the composer sends") {
     CHECK_STR(out(in(md)), md);
 }
 
+TEST("status poll: open DMs' peers, the open chat's recent writers, me") {
+    model::Store s;
+    auto         user = [&](const char *id) {
+        model::User u;
+        u.id = id;
+        return s.addUser(std::move(u));
+    };
+    const model::UserRef me = user("U1"), ann = user("U2"), bob = user("U3"), cy = user("U4"),
+                         dee = user("U5"), nobody = s.addUser({}); // no id: not asked
+    s.me      = me;
+    auto conv = [&](const char *id, model::ConvKind k, model::UserRef peer, bool open) {
+        model::Conversation c;
+        c.id     = id;
+        c.kind   = k;
+        c.dmUser = peer;
+        c.member = open;
+        return s.addConversation(std::move(c));
+    };
+    conv("d1", model::ConvKind::Dm, ann, true);
+    conv("d2", model::ConvKind::Dm, bob, false); // closed: not in the sidebar
+    const model::ConvRef        ch = conv("c1", model::ConvKind::Channel, model::kNoUser, true);
+    std::vector<model::Message> page;
+    for (auto [ts, u] : {std::pair{1.0, dee}, {2.0, cy}, {3.0, me}, {4.0, ann}, {5.0, nobody}}) {
+        model::Message m;
+        m.ts   = model::Ts(ts);
+        m.user = u;
+        page.push_back(std::move(m));
+    }
+    s.addPage(ch, std::move(page));
+    using mattermost::statusPollUsers;
+    // Every writer, oldest first, after the DM peers; ann once, me last.
+    CHECK((statusPollUsers(s, ch, 30) == std::vector<model::UserRef>{ann, dee, cy, me}));
+    // Only the latest few count.
+    CHECK((statusPollUsers(s, ch, 3) == std::vector<model::UserRef>{ann, me}));
+    CHECK((statusPollUsers(s, ch, 4) == std::vector<model::UserRef>{ann, cy, me}));
+    // Nothing open: DMs and me.
+    CHECK((statusPollUsers(s, model::kNoConv, 30) == std::vector<model::UserRef>{ann, me}));
+}
+
 TEST("normalizeServer: addresses and pasted pages") {
     using mattermost::normalizeServer;
     CHECK_STR(normalizeServer("chat.example.com"), "https://chat.example.com");
@@ -133,7 +175,6 @@ TEST("credentials: the record round trip") {
     c.userId                      = "U1";
     c.teamId                      = "T1";
     c.teamName                    = "Acme";
-    c.dms                         = true;
     const auth::WorkspaceRecord r = mattermost::toRecord(c);
     CHECK_STR(r.key(), "mattermost:T1");
     CHECK_STR(r.displayName, "Acme");
@@ -142,7 +183,6 @@ TEST("credentials: the record round trip") {
     CHECK_STR(back.token, c.token);
     CHECK_STR(back.userId, c.userId);
     CHECK_STR(back.teamId, c.teamId);
-    CHECK(back.dms);
 }
 
 #ifdef MSGA_MM_FAKE_SERVER
@@ -308,7 +348,8 @@ void scriptBoot(
     const std::string &channels = {},
     const std::string &prefs    = "[]",
     const std::string &emoji    = R"([{"id":"e1","name":"party"}])",
-    const std::string &me       = R"({"id":"U1","username":"me"})"
+    const std::string &me       = R"({"id":"U1","username":"me"})",
+    const std::string &users    = {}
 ) {
     fakellm::ctl(app(), "POST", "/_ctl/reset");
     answer("/api/v4/users/me", me);
@@ -330,7 +371,8 @@ void scriptBoot(
     answer("/api/v4/users/me/preferences", prefs);
     answer(
         "/api/v4/users",
-        R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
+        !users.empty() ? users
+                       : R"([{"id":"U1","username":"me","first_name":"Me","last_name":"Myself"},
             {"id":"U2","username":"alice","first_name":"Alice","last_name":"Doe"},
             {"id":"U3","username":"bob","first_name":"Bob","last_name":"Roe"}])"
     );
@@ -361,7 +403,6 @@ struct MmEnv {
         creds.token  = "tok";
         creds.userId = "U1";
         creds.teamId = "T1";
-        creds.dms    = true;
         be           = std::make_unique<mattermost::Backend>(store, app(), client, creds);
         warm         = be->openCache(cache::WorkspaceCache::dirFor(app(), kKey));
     }
@@ -415,7 +456,290 @@ bool haveMmServer() {
     return false;
 }
 
+// The last users/status/ids request's ids.
+std::vector<std::string> lastStatusIds() {
+    json::Document d;
+    d.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    std::string body;
+    for (json::Value r : d.root())
+        if (r["method"].str() == "POST" && r["path"].str() == "/api/v4/users/status/ids")
+            body = std::string(r["body"].str());
+    json::Document           ids;
+    std::vector<std::string> out;
+    if (ids.parse(std::move(body), nullptr))
+        for (json::Value v : ids.root())
+            out.emplace_back(v.str());
+    return out;
+}
+
 } // namespace
+
+TEST("mattermost statuses: others' come by the minute's poll, not the socket") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    MmEnv e;
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.store.user(e.user("U2")).active; }));
+    // alice (the open DM) went away; the poll asks for her and me only
+    // (bob: no DM, nothing written).
+    answer("/api/v4/users/status/ids", R"([{"user_id":"U2","status":"away"}])");
+    int emits = 0;
+    e.store.observe(model::Store::kAnyConv, [&](const model::Change &c) {
+        emits += c.kind == model::ChangeKind::Users;
+    });
+    e.be->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] { return !e.store.user(e.user("U2")).active; }));
+    CHECK((lastStatusIds() == std::vector<std::string>{"U2", "U1"}));
+    CHECK(emits == 1);
+    // The same answer again: nothing changed, nothing repaints.
+    answer("/api/v4/users/status/ids", R"([{"user_id":"U2","status":"away"}])");
+    const int before = requests("POST", "/api/v4/users/status/ids");
+    e.be->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] { return requests("POST", "/api/v4/users/status/ids") == before + 1; }));
+    app().pump(50);
+    CHECK(emits == 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost statuses: my own by the poll shows, and whether I set it by hand") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    answer("/api/v4/users/me/status", R"({"status":"away","manual":false})");
+    MmEnv e;
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.be->selfPresence().loaded; }));
+    // Away to offline by hand elsewhere: my dot stays grey, the poll comes
+    // before the socket's status_change, and users/me/status says "by hand".
+    answer("/api/v4/users/status/ids", R"([{"user_id":"U1","status":"offline"}])");
+    answer("/api/v4/users/me/status", R"({"status":"offline","manual":true})");
+    int emits = 0;
+    e.store.observe(model::Store::kAnyConv, [&](const model::Change &c) {
+        emits += c.kind == model::ChangeKind::Users;
+    });
+    e.be->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] { return e.be->selfPresence().manualAway; }));
+    CHECK(!e.be->selfPresence().online);
+    CHECK(emits >= 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost statuses: a connect asks for everyone's in one request") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    // More users than a poll's batch (kStatusBatch), in one page.
+    std::string users = R"([{"id":"U1","username":"me"})";
+    for (int i = 0; i < 250; ++i)
+        users += str::concat(
+            {R"(,{"id":"X)", str::number(i), R"(","username":"u)", str::number(i), "\"}"}
+        );
+    scriptBoot(
+        {}, "[]", R"([{"id":"e1","name":"party"}])", R"({"id":"U1","username":"me"})", users + "]"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return requests("POST", "/api/v4/users/status/ids") >= 1; }));
+    app().pump(100);
+    CHECK(requests("POST", "/api/v4/users/status/ids") == 1);
+    CHECK(lastStatusIds().size() == 252); // and alice, the DM's peer
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost statuses: none polled where the server turned them off") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    answer("/api/v4/config/client", R"({"EnableUserStatuses":"false"})");
+    MmEnv e;
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return requests("POST", "/api/v4/users/status/ids") == 1; }));
+    e.be->pollStatusesForTest();
+    app().pump(100);
+    CHECK(requests("POST", "/api/v4/users/status/ids") == 1);
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+namespace {
+
+// Two teams of one account on the fake server, the way Accounts runs them:
+// each its own Store and backend, one Session (Session::forAccount).
+struct TwoTeams {
+    std::vector<std::weak_ptr<mattermost::Session>> pool;
+    net::Client                                     client{app()};
+    model::Store                                    s1, s2;
+    std::unique_ptr<mattermost::Backend>            b1, b2;
+    TwoTeams() {
+        b1 = make(s1, "T1");
+        b2 = make(s2, "T2");
+    }
+    ~TwoTeams() {
+        b2.reset();
+        b1.reset();
+    }
+    std::unique_ptr<mattermost::Backend> make(model::Store &st, const char *team) {
+        mattermost::Credentials c;
+        c.server = fakellm::server();
+        c.token  = "tok";
+        c.userId = "U1";
+        c.teamId = team;
+        return std::make_unique<mattermost::Backend>(
+            st, app(), client, c, mattermost::Session::forAccount(pool, app(), client, c)
+        );
+    }
+    static bool connect(mattermost::Backend &be) {
+        bool called = false, ok = false;
+        be.connect([&](bool o, const std::string &) {
+            called = true;
+            ok     = o;
+        });
+        return pumpUntil([&] { return called; }) && ok;
+    }
+    // Team 1 (scriptBoot's), then team 2: its own channel and the same DM.
+    bool connectBoth() {
+        scriptBoot();
+        if (!connect(*b1) || !pumpUntil([&] { return requests("GET", "/api/v4/emoji") >= 1; }))
+            return false;
+        app().pump(50);
+        answer("/api/v4/users/me", R"({"id":"U1","username":"me"})");
+        answer("/api/v4/teams/T2", R"({"id":"T2","name":"two","display_name":"Two"})");
+        answer(
+            "/api/v4/users/me/teams/T2/channels",
+            R"([{"id":"c9","type":"O","team_id":"T2","name":"lobby","display_name":"Lobby","delete_at":0},
+                {"id":"d1","type":"D","team_id":"","name":"U1__U2","delete_at":0}])"
+        );
+        answer(
+            "/api/v4/users/me/teams/T2/channels/members",
+            R"([{"channel_id":"c9","user_id":"U1","last_viewed_at":0},
+                {"channel_id":"d1","user_id":"U1","last_viewed_at":0}])"
+        );
+        answer("/api/v4/users/me/preferences", "[]");
+        answer(
+            "/api/v4/users",
+            R"([{"id":"U1","username":"me"},{"id":"U2","username":"alice","first_name":"Alice"}])"
+        );
+        answer("/api/v4/emoji", "[]");
+        answer("/api/v4/users/status/ids", R"([{"user_id":"U2","status":"online"}])");
+        return connect(*b2) && pumpUntil([&] { return s2.user(s2.findUser("U2")).active; });
+    }
+};
+
+std::string posted(const char *id, const char *channel, const char *type, const char *text) {
+    json::Writer p;
+    p.beginObject();
+    p.key("id").value(id);
+    p.key("channel_id").value(channel);
+    p.key("user_id").value("U2");
+    p.key("message").value(text);
+    p.key("create_at").value(int64_t(base::nowMicros() / 1000));
+    p.endObject();
+    json::Writer w;
+    w.beginObject();
+    w.key("event").value("posted");
+    w.key("data")
+        .beginObject()
+        .key("channel_type")
+        .value(type)
+        .key("post")
+        .value(p.str())
+        .endObject();
+    w.key("broadcast").beginObject().key("channel_id").value(channel).endObject();
+    w.endObject();
+    return w.take();
+}
+
+bool has(const model::Store &st, const char *conv, const char *text) {
+    const model::ConvRef c = st.findConversation(conv);
+    if (c == model::kNoConv)
+        return false;
+    for (const model::Message &m : st.conversation(c).messages)
+        if (m.text.find(text) != std::string::npos)
+            return true;
+    return false;
+}
+
+} // namespace
+
+TEST("mattermost teams: one session per account; every team lists the DMs, one frame reaches all") {
+    if (!haveMmServer())
+        return;
+    TwoTeams t;
+    CHECK(t.pool.size() == 1);             // one socket for both teams
+    CHECK_FALSE(t.s1.directScope.empty()); // their DMs list and sort as one
+    CHECK_STR(t.s1.directScope, t.s2.directScope);
+    REQUIRE(t.connectBoth());
+    // The DM in both teams, each team's channels in its own.
+    for (model::Store *st : {&t.s1, &t.s2}) {
+        const model::ConvRef d1 = st->findConversation("d1");
+        REQUIRE(d1 != model::kNoConv);
+        CHECK(st->conversation(d1).member);
+    }
+    CHECK(t.s1.findConversation("c9") == model::kNoConv);
+    CHECK(t.s2.findConversation("c1") == model::kNoConv);
+    // A DM arrives once on the one socket: both teams show it.
+    t.b2->socketFrameForTest(posted("p1", "d1", "D", "hello in a DM"));
+    REQUIRE(pumpUntil([&] {
+        return has(t.s1, "d1", "hello in a DM") && has(t.s2, "d1", "hello in a DM");
+    }));
+    // A team's channel: only that team.
+    t.b1->socketFrameForTest(posted("p2", "c9", "O", "team two only"));
+    REQUIRE(pumpUntil([&] { return has(t.s2, "c9", "team two only"); }));
+    CHECK(t.s1.findConversation("c9") == model::kNoConv);
+}
+
+TEST("mattermost teams: the team shown last announces the DMs; the role passes on") {
+    if (!haveMmServer())
+        return;
+    TwoTeams t;
+    REQUIRE(t.connectBoth());
+    // The first team until another is shown.
+    CHECK_FALSE(t.s1.directElsewhere());
+    CHECK(t.s2.directElsewhere());
+    t.b2->setActiveConversation(t.s2.findConversation("c9"), 0);
+    CHECK(t.s1.directElsewhere());
+    CHECK_FALSE(t.s2.directElsewhere());
+    // Leaving it shows nothing: it keeps the role.
+    t.b2->setActiveConversation(model::kNoConv, 0);
+    CHECK_FALSE(t.s2.directElsewhere());
+    // Signed out: the other team takes it over.
+    t.b2.reset();
+    CHECK_FALSE(t.s1.directElsewhere());
+}
+
+TEST("mattermost teams: one status poll for both, its answer in both") {
+    if (!haveMmServer())
+        return;
+    TwoTeams t;
+    REQUIRE(t.connectBoth());
+    REQUIRE(t.s1.user(t.s1.findUser("U2")).active);
+    answer("/api/v4/users/status/ids", R"([{"user_id":"U2","status":"away"}])");
+    const int before = requests("POST", "/api/v4/users/status/ids");
+    t.b1->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] {
+        return !t.s1.user(t.s1.findUser("U2")).active && !t.s2.user(t.s2.findUser("U2")).active;
+    }));
+    app().pump(50);
+    CHECK(requests("POST", "/api/v4/users/status/ids") == before + 1);
+    // Both teams show alice's DM and me: each asked for once.
+    CHECK((lastStatusIds() == std::vector<std::string>{"U2", "U1"}));
+}
+
+TEST("mattermost teams: a token the status poll finds refused signs every team out") {
+    if (!haveMmServer())
+        return;
+    TwoTeams t;
+    REQUIRE(t.connectBoth());
+    int lost = 0;
+    for (mattermost::Backend *be : {t.b1.get(), t.b2.get()})
+        be->onAuthLost = [&lost](const std::string &) { ++lost; };
+    fakellm::script(app(), "/api/v4/users/status/ids", R"([{"__status":401,"__raw":"{}"}])");
+    t.b1->pollStatusesForTest();
+    REQUIRE(pumpUntil([&] { return lost == 2; }));
+}
 
 TEST("mattermost cache: a cold start writes it, a warm start shows it before the network") {
     if (!haveMmServer())

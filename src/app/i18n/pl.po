@@ -484,6 +484,10 @@ msgid "Skill"
 msgstr "Umiejętność"
 
 #: src/app/claude/launcher.cpp
+msgid "This session's folder, %1, no longer exists, and msga can't tell which project it belongs to. Start a new session instead."
+msgstr "Folder tej sesji, %1, już nie istnieje, a msga nie wie, do którego projektu ona należy. Zacznij nową sesję."
+
+#: src/app/claude/launcher.cpp
 msgid "Couldn't start %1: %2"
 msgstr "Nie udało się uruchomić %1: %2"
 
@@ -1531,6 +1535,10 @@ msgstr "Zamknij wątek"
 msgid "View thread"
 msgstr "Pokaż wątek"
 
+#: src/app/screens/messages/rows.cpp
+msgid "Sent using %1"
+msgstr "Wysłano za pomocą %1"
+
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
 msgstr "Odbyła się narada"
@@ -2342,6 +2350,14 @@ msgid "Removes filler words and false starts using your AI provider."
 msgstr "Usuwa wypełniacze i urwane początki przy użyciu Twojego dostawcy AI."
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "External agents"
+msgstr "Agenci zewnętrzni"
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "More choices for Ask agent, one per line: a name, a colon, then a Bash command. It gets your text on standard input."
+msgstr "Dodatkowe pozycje dla „Zapytaj agenta”, po jednej w wierszu: nazwa, dwukropek, polecenie Bash. Tekst trafia na jego standardowe wejście."
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Connect"
 msgstr "Podłącz"
 
@@ -2826,6 +2842,18 @@ msgstr "Zgłoś błąd"
 #: src/app/screens/shell/accounts.cpp
 msgid "Login failed"
 msgstr "Logowanie nieudane"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Sign in to Slack"
+msgstr "Zaloguj się do Slacka"
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Choose %1 when Slack asks which workspace to authorize."
+msgstr "Wybierz %1, gdy Slack zapyta, który workspace autoryzować."
+
+#: src/app/screens/shell/accounts.cpp
+msgid "Continue to Slack"
+msgstr "Przejdź do Slacka"
 
 #: src/app/screens/shell/accounts.cpp
 msgid "This workspace needs msga Multibackend, the build with more services. Download it from msga.app to open it."
@@ -3441,12 +3469,20 @@ msgid "Sort"
 msgstr "Sortuj"
 
 #: src/app/screens/shell/files_page.cpp
+msgid "Go to message"
+msgstr "Przejdź do wiadomości"
+
+#: src/app/screens/shell/files_page.cpp
 msgid "Couldn't load the files."
 msgstr "Nie udało się załadować plików."
 
 #: src/app/screens/shell/files_page.cpp
 msgid "No files have been shared here yet."
 msgstr "Nie udostępniono tu jeszcze żadnych plików."
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't find the message with this file."
+msgstr "Nie udało się znaleźć wiadomości z tym plikiem."
 
 #: src/app/screens/shell/gif_search.cpp
 msgid "GIPHY rate limit reached. Try again shortly."
@@ -3690,6 +3726,10 @@ msgstr "Tylko w tym czacie"
 msgid "No results found."
 msgstr "Nie znaleziono wyników."
 
+#: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "Nie udało się znaleźć wiadomości."
+
 #: src/app/screens/shell/profile_card.cpp
 msgid "Workspace Owner"
 msgstr "Właściciel workspace’a"
@@ -3823,6 +3863,38 @@ msgid "In the list"
 msgstr "Na liście"
 
 #: src/app/screens/shell/session_dialogs.cpp
+msgid "Ask %1"
+msgstr "Zapytaj: %1"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Why?"
+msgstr "Dlaczego?"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Explain why we're seeing this, why it matters, and what you need from me."
+msgstr "Wyjaśnij, dlaczego to widzimy, dlaczego to ważne i czego potrzebujesz ode mnie."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sure"
+msgstr "Jasne"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "I agree with the quoted proposal. Go ahead with it and tell me the result."
+msgstr "Zgadzam się z cytowaną propozycją. Zrób to i daj znać, jaki jest wynik."
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Send"
+msgstr "Wyślij"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "Sending…"
+msgstr "Wysyłanie…"
+
+#: src/app/screens/shell/session_dialogs.cpp
+msgid "The agent's command failed."
+msgstr "Polecenie agenta nie powiodło się."
+
+#: src/app/screens/shell/session_dialogs.cpp
 msgid "Remove teammate"
 msgstr "Usuń członka zespołu"
 
@@ -3841,6 +3913,10 @@ msgstr "Skróty klawiaturowe"
 #: src/app/screens/shell/shell.cpp
 msgid "Log in to workspace"
 msgstr "Zaloguj się do workspace’a"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect to send messages"
+msgstr "Połącz ponownie, aby wysyłać wiadomości"
 
 #: src/app/screens/shell/shell.cpp
 msgid "msga"
@@ -3865,6 +3941,14 @@ msgstr "Odepnij okno"
 #: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
 msgid "Add workspace"
 msgstr "Dodaj workspace"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Slack sign-in expired. Showing cached messages."
+msgstr "Logowanie do Slacka wygasło. Wyświetlane są wiadomości z pamięci podręcznej."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect"
+msgstr "Połącz ponownie"
 
 #: src/app/screens/shell/shell.cpp
 msgid "The same app keys are running on another device and keep interrupting your Slack connection."
@@ -3913,10 +3997,6 @@ msgstr "Nie udało się otworzyć czatu."
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
 msgstr "Ten plik Slack nie ma linku do udostępnienia."
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't find the message."
-msgstr "Nie udało się znaleźć wiadomości."
 
 #: src/app/screens/shell/shell.cpp
 msgid "Keep looking"

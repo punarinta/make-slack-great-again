@@ -341,6 +341,7 @@ void appendAngleConstruct(Builder &b, std::string_view inner, bool requireScheme
     }
     const std::string url   = decodeEntities(parts[0]);
     const std::string label = parts.size() > 1 ? decodeEntities(parts[1]) : url;
+#ifdef MSGA_MULTIBACKEND
     // Another service's message link a backend named (Mattermost's): the
     // same chip as a Slack permalink's.
     if (const MessageRef ref = parseServiceMessageLink(url); ref.valid()) {
@@ -349,6 +350,7 @@ void appendAngleConstruct(Builder &b, std::string_view inner, bool requireScheme
         b.addSpan(Kind::MessageLink, start, refToToken(ref));
         return;
     }
+#endif
     // msga's own link to a thread: a chip of its label.
     if (const MessageRef ref = parseThreadLink(url); ref.valid()) {
         const uint32_t start = uint32_t(b.text.size());
@@ -744,6 +746,23 @@ bool isLanguageHint(std::string_view info) {
     return true;
 }
 
+void keepFenceHints(std::string &s) {
+    constexpr size_t npos = std::string::npos;
+    for (size_t i = s.find("```"); i != npos;) {
+        const size_t from    = i + 3;
+        const size_t lineEnd = s.find('\n', from);
+        const bool   hint =
+            lineEnd != npos && isLanguageHint(std::string_view(s).substr(from, lineEnd - from));
+        // The closer parse() pairs this opener with; none: no more fences.
+        const size_t close = findCodeFenceClose(s, hint ? lineEnd + 1 : from);
+        if (close == npos)
+            break;
+        if (hint)
+            s.insert(from, 1, '\n');
+        i = s.find("```", close + hint);
+    }
+}
+
 std::string escapeEntities(std::string_view s) {
     return str::escapeHtml(s);
 }
@@ -911,18 +930,22 @@ MessageRef parseThreadLink(std::string_view url) {
 std::string refToToken(const MessageRef &ref) {
     std::string t =
         str::concat({ref.host, "/", ref.conv, "/", ref.ts, "/", ref.threadTs, "/", ref.author});
+#ifdef MSGA_MULTIBACKEND
     if (!ref.url.empty() || !ref.place.empty())
         t += "/" + str::percentEncode(ref.url);
     if (!ref.place.empty())
         t += "/" + str::percentEncode(ref.place);
+#endif
     return t;
 }
 
 std::string messagePermalink(const MessageRef &ref) {
     if (ref.host.empty() || !ref.valid())
         return {};
+#ifdef MSGA_MULTIBACKEND
     if (!ref.url.empty())
         return ref.url;
+#endif
     std::string ts = ref.ts;
     std::erase(ts, '.');
     std::string url = str::concat({"https://", ref.host, "/archives/", ref.conv, "/p", ts});
@@ -952,11 +975,14 @@ MessageRef refFromToken(std::string_view token) {
         std::string(p[2]),
         std::string(p[3]),
         std::string(p[4]),
+#ifdef MSGA_MULTIBACKEND
         k >= 6 ? str::percentDecode(p[5]) : std::string(),
         k == 7 ? str::percentDecode(p[6]) : std::string()
+#endif
     };
 }
 
+#ifdef MSGA_MULTIBACKEND
 namespace {
 constexpr std::string_view kServiceLinkPrefix = "msga://message/";
 }
@@ -973,6 +999,7 @@ MessageRef parseServiceMessageLink(std::string_view url) {
     const bool web = startsWith(ref.url, "https://") || startsWith(ref.url, "http://");
     return ref.valid() && !ref.host.empty() && web ? ref : MessageRef{};
 }
+#endif
 
 // ── Layout view ─────────────────────────────────────────────────────────────
 

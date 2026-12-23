@@ -124,6 +124,7 @@ Message Message::clone() const {
     m.text        = text;
     m.edited      = edited;
     m.pinned      = pinned;
+    m.saved       = saved;
     m.pending     = pending;
     m.replyUsers  = replyUsers;
     m.reactions   = reactions;
@@ -770,6 +771,7 @@ void Store::setThreadRoot(ConvRef ref, Message root) {
             return;
         *t->detachedRoot = std::move(root);
     } else {
+        root.saved      = findSaved(ref, ts) != nullptr;
         t->detachedRoot = std::make_unique<Message>(std::move(root));
     }
     emit({ChangeKind::Update, ref, 0, ts});
@@ -1413,6 +1415,7 @@ void Store::setUnreadThreads(int n) {
     emit({ChangeKind::Meta, kNoConv});
 }
 
+#ifdef MSGA_MULTIBACKEND
 void Store::setUnreadThreadMentions(int n) {
     n = std::max(n, 0);
     if (n == _unreadThreadMentions)
@@ -1420,6 +1423,7 @@ void Store::setUnreadThreadMentions(int n) {
     _unreadThreadMentions = n;
     emit({ChangeKind::Meta, kNoConv});
 }
+#endif
 
 void Store::setUnreadActivity(int n) {
     n = std::max(n, 0);
@@ -1428,6 +1432,15 @@ void Store::setUnreadActivity(int n) {
     _unreadActivity = n;
     emit({ChangeKind::Meta, kNoConv});
 }
+
+#ifdef MSGA_MULTIBACKEND
+void Store::setDirectElsewhere(bool on) {
+    if (on == _directElsewhere)
+        return;
+    _directElsewhere = on;
+    emit({ChangeKind::Meta, kNoConv});
+}
+#endif
 
 std::string Store::workspaceLink() const {
     if (!workspaceUrl.empty())
