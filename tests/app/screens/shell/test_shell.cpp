@@ -3346,6 +3346,42 @@ TEST("workspace rail: a tile per workspace; a click or its tray item switches") 
     CHECK_STR(switched[1], kClaudeKey);
 }
 
+TEST("focus ring: apart from the open workspace's own ring; the pill's ink on the selected row") {
+    Harness h;
+    twoWorkspaces(h);
+    const auto px = [&](const ui::View *v, float x, float y) {
+        const ui::RectF r   = v->windowRect();
+        const float     sc  = h.win->scale();
+        uint32_t        out = 0;
+        CHECK(hooks().readPixel(h.win->native(), int((r.x + x) * sc), int((r.y + y) * sc), &out));
+        return out;
+    };
+    ui::View *tile = h.sh->workspaceTile(kSlackKey); // the open one
+    REQUIRE(tile != nullptr);
+    pump();
+    const uint32_t edge = px(tile, 1, 20), dot = px(tile, 36, 36);
+    CHECK(px(tile, -3, 20) != ui::color(ui::C::SidebarText));
+    h.win->setFocus(tile, true);
+    pump();
+    CHECK(px(tile, -3, 20) == ui::color(ui::C::SidebarText));
+    CHECK(px(tile, 1, 20) == edge);
+    CHECK(px(tile, 36, 36) == dot); // the attention dot stays whole
+
+    // A custom theme's pill may be the ring's usual blue.
+    ui::CustomPalette t;
+    t.highlight1 = ui::color(ui::C::FocusRing);
+    ui::setCustomPalette(t);
+    ui::setPalette(app().dark(), ui::Palette::Custom);
+    ui::View *row = const_cast<ui::View *>(h.sh->sidebar().rowView(h.sh->current()));
+    REQUIRE(row != nullptr);
+    h.win->setFocus(row, true);
+    row->update();
+    pump();
+    CHECK(px(row, 1, row->height() / 2) == ui::color(ui::C::SidebarSelectedText));
+    ui::setCustomPalette({});
+    shell::Settings().applyPalettes();
+}
+
 TEST("workspace rail: dragging a tile reorders the rail, without a click") {
     Harness h;
     twoWorkspaces(h);

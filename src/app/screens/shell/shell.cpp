@@ -123,7 +123,7 @@ public:
 
     RailTile() {
         style().size(kSize, kSize);
-        setLook({C::None, C::None, C::None, C::None, kRadius, C::SidebarText});
+        setLook({C::None, C::None, C::None, C::None, kRadius});
         setPaintOutset(4);
         setHoverRepaint(true);
         setCursor(plat::Cursor::Hand);
@@ -183,9 +183,14 @@ public:
     }
     bool showsBitmap(const gfx::Bitmap *b) const override { return bitmap.get() == b; }
     void paint(gfx::Painter &p) override {
-        if (!lifted)
-            paintBubble(p, bounds(), hovered() && !pressed());
+        if (lifted)
+            return;
+        // The focus ring goes around the bubble, clear of the active one's
+        // own ring, and under the attention dot.
+        paintFocusRing(*this, p, {-4, -4, kSize + 8, kSize + 8}, kRadius + 4, C::SidebarText);
+        paintBubble(p, bounds(), hovered() && !pressed());
     }
+    void paintOver(gfx::Painter &) override {} // the ring: see paint()
     // The bubble in `r` (local to whoever paints it: this tile, or the rail
     // while it is lifted).
     void paintBubble(gfx::Painter &p, RectF r, bool hover) {
