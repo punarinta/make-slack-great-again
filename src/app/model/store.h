@@ -219,7 +219,9 @@ public:
     // reply also sent to the channel changes in both lists (and goes from
     // both, below).
     bool updateMessage(ConvRef c, Ts ts, prim::FnRef<void(Message &)> fn);
-    bool removeMessage(ConvRef c, Ts ts); // a removed reply also decrements its root
+    // A removed reply also decrements its root. `fromThread` false: only the
+    // channel lost its copy of a reply sent to both; the thread keeps it.
+    bool removeMessage(ConvRef c, Ts ts, bool fromThread = true);
 
     // ── Bounding history over a long run ────────────────────────────────────
     // Drops what a conversation holds beyond the newest `keep` top-level
@@ -512,6 +514,8 @@ private:
     std::vector<Message> *listFor(Conversation &c, Ts thread, bool create);
     void                  recountUnread(Conversation &c);
     void                  addOne(ConvRef c, Message m); // addPage with one message
+    // m changed: if it is the channel's copy of a reply, the thread's follows.
+    void                  syncReply(ConvRef c, const Message &m);
     void                  emit(const Change &ch);
     void                  noteUserRevisions(); // before a Users emit
     ConvRef               mergeConversation(Conversation c, bool *added);
