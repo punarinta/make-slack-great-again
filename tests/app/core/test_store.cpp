@@ -1040,6 +1040,54 @@ TEST("store: setSaved sets the flag, the reminder and the item with one Update")
     CHECK(r.log.size() == 2);
 }
 
+TEST("store: a reply also sent to the channel is one message in two lists") {
+    Fixture f;
+    f.s.addPage(f.c, page({100}, f.mira));
+    f.s.addBroadcast(f.c, msg(200, f.me, "both", 100));
+    const auto inThread  = [&] { return &f.s.replies(f.c, 100)->front(); };
+    const auto inChannel = [&] { return &f.s.conversation(f.c).messages.back(); };
+    REQUIRE(f.s.indexOf(f.c, 200, 100) == 0 && f.s.indexOf(f.c, 200) == 1);
+    CHECK(inThread()->threadTs == 100);
+    CHECK((!inChannel()->threadTs && inChannel()->extra->broadcastRoot == 100));
+    CHECK(f.s.findMessage(f.c, 100)->replyCount == 1);
+    // What changes on it shows in the thread as well.
+    Recorder r;
+    f.s.observe(f.c, r.fn());
+    CHECK(f.s.setReaction(f.c, 200, "tada", f.me, true));
+    CHECK((inThread()->reactions.size() == 1 && inChannel()->reactions.size() == 1));
+    r.log.clear();
+    f.s.setSaved(f.c, 200, true);
+    CHECK((inThread()->saved && inChannel()->saved));
+    REQUIRE(r.log.size() == 2); // each list's row
+    CHECK((r.log[0].thread == 100 && r.log[1].thread == 0));
+    CHECK((inThread()->threadTs == 100 && !inThread()->extra->broadcastRoot));
+    // The thread's again: the channel's copy stays the channel's.
+    f.s.addMessage(f.c, msg(200, f.me, "again", 100));
+    CHECK_STR(inThread()->text, "again");
+    CHECK((!inChannel()->threadTs && inChannel()->extra->broadcastRoot == 100));
+    // Off the channel's page only: the thread keeps its own, and the count.
+    CHECK(f.s.removeMessage(f.c, 200, false));
+    CHECK(f.s.indexOf(f.c, 200) == SIZE_MAX);
+    CHECK(f.s.indexOf(f.c, 200, 100) == 0);
+    CHECK(f.s.findMessage(f.c, 100)->replyCount == 1);
+}
+
+TEST("store: a broadcast reply whose channel copy came first still counts on its root") {
+    Fixture f;
+    f.s.addPage(f.c, page({100}, f.mira));
+    Message copy                = msg(200, f.me, "both");
+    copy.extras().broadcastRoot = 100;
+    std::vector<Message> polled;
+    polled.push_back(std::move(copy));
+    f.s.addPage(f.c, std::move(polled));
+    f.s.addBroadcast(f.c, msg(200, f.me, "both", 100));
+    CHECK(f.s.conversation(f.c).messages.size() == 2);
+    REQUIRE(f.s.replies(f.c, 100));
+    CHECK(f.s.replies(f.c, 100)->size() == 1);
+    CHECK(f.s.findMessage(f.c, 100)->replyCount == 1);
+    CHECK(f.s.findMessage(f.c, 100)->latestReply == 200);
+}
+
 TEST("store: trimHistory keeps the newest and every unread, drops quiet old threads") {
     Fixture              f;
     std::vector<Message> msgs;

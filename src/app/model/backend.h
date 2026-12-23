@@ -503,6 +503,12 @@ public:
     virtual void sendBroadcast(ConvRef conv, std::string text, Ts threadTs, Done done) {
         send(conv, std::move(text), threadTs, std::move(done));
     }
+    // The same with files attached.
+    virtual void sendFilesBroadcast(
+        ConvRef conv, std::string text, Ts threadTs, std::vector<std::string> files, Done done
+    ) {
+        sendWithFiles(conv, std::move(text), threadTs, std::move(files), std::move(done));
+    }
     // Posts at `postAt` (epoch secs) instead of now; a thread reply when
     // `threadTs` is set.
     virtual void

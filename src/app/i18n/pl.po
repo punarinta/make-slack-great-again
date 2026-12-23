@@ -5119,6 +5119,10 @@ msgid "Some files weren't sent: %1"
 msgstr "Niektóre pliki nie zostały wysłane: %1"
 
 #: src/app/slack/slack_actions.cpp
+msgid "Couldn't also send to the channel: %1"
+msgstr "Nie udało się wysłać także na kanał: %1"
+
+#: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"
 msgstr "Nie udało się ustawić przypomnienia: %1"
 

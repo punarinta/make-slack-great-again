@@ -572,6 +572,33 @@ TEST("slack read: the open chat's poll delivers new messages and deletions") {
     REQUIRE(pumpUntil([&] { return e.store.findMessage(c, hi) == nullptr; }, 3000));
 }
 
+TEST("slack read: the poll dropping a channel's copy leaves the thread its reply") {
+    if (!haveServer())
+        return;
+    Env e;
+    set(
+        R"({"conversations.history?channel=C1": {"ok": true, "has_more": false, "messages": [
+              {"type": "message", "ts": "1700000300.000000", "user": "UMIRA", "text": "newest"},
+              {"type": "message", "ts": "1700000100.000000", "user": "UJONAS", "text": "root"}]}})"
+    );
+    REQUIRE(e.connect());
+    const ConvRef c = e.conv("C1");
+    REQUIRE(e.history(c, 0));
+    // Not on the page: an app's reply with files before its chat.update landed.
+    model::Message m;
+    m.ts          = model::parseTs("1700000200.000000");
+    m.threadTs    = model::parseTs("1700000100.000000");
+    m.user        = e.store.me;
+    m.text        = "both";
+    const Ts ts   = m.ts;
+    const Ts root = m.threadTs;
+    e.store.addBroadcast(c, std::move(m));
+    REQUIRE(e.store.indexOf(c, ts) != SIZE_MAX);
+    e.be->setActiveConversation(c, 0);
+    REQUIRE(pumpUntil([&] { return e.store.indexOf(c, ts) == SIZE_MAX; }, 3000));
+    CHECK(e.store.indexOf(c, ts, root) == 0);
+}
+
 // The head page the open chat's poll gets, unchanged between polls.
 constexpr const char *kSteadyPage = R"({"conversations.history?channel=C1": {"ok": true,
     "has_more": false, "messages": [

@@ -5075,6 +5075,10 @@ msgid "Some files weren't sent: %1"
 msgstr "一部のファイルは送信されませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
+msgid "Couldn't also send to the channel: %1"
+msgstr "チャンネルにも送信できませんでした: %1"
+
+#: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"
 msgstr "リマインダーを設定できませんでした: %1"
 
