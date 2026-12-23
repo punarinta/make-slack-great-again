@@ -1175,23 +1175,36 @@ struct SlackBackend::Write {
 
     // The same with an app's token, which has no files.share: the reply is in
     // its thread, and an update sends that very message to the channel too.
-    // Refused, the channel's copy goes and the reply stays.
-    void broadcastShared(const SendPtr &st) {
+    // Without the text: Slack won't change a reply's content while it
+    // broadcasts it (no_dual_broadcast_content_update), and there may be no
+    // text at all. With it only if Slack asks for one (no_text). Refused, the
+    // channel's copy goes and the reply stays.
+    void broadcastShared(const SendPtr &st, bool withText = false) {
         std::string form;
         addParam(form, "channel", b.convId(st->conv));
         addParam(form, "ts", model::formatTs(st->server));
-        addParam(form, "text", st->text);
-        addParam(form, "parse", "none"); // as edit(): mrkdwn, not "client"
         addParam(form, "reply_broadcast", "true");
+        if (withText) {
+            addParam(form, "text", st->text);
+            addParam(form, "parse", "none"); // as edit(): mrkdwn, not "client"
+        }
         b.api(
             "chat.update",
             std::move(form),
-            [this, conv = st->conv, thread = st->thread, ts = st->server](
-                const json::Document &, const std::string &err
-            ) {
+            [this, st, withText](const json::Document &, const std::string &err) {
                 if (err.empty() || err == "cancelled" || transient(err))
                     return; // an ambiguous write may have landed: no rollback
+                if (err == "no_text" && !withText && !st->text.empty())
+                    return broadcastShared(st, true);
                 LOG_WARN("slack", "chat.update (broadcast): %s", err.c_str());
+                const model::Message *m = store().findMessage(st->conv, st->server);
+                if (!m)
+                    return; // deleted meanwhile
+                if (!m->isReply())
+                    store().removeMessage(st->conv, st->server, false);
+                store().updateMessage(st->conv, st->server, [](model::Message &x) {
+                    x.extras().subtype.clear();
+                });
                 if (b.onError)
                     b.onError(
                         i18n::arg(
@@ -1199,14 +1212,6 @@ struct SlackBackend::Write {
                             friendlySendError(err)
                         )
                     );
-                if (const model::Message *m = store().findMessage(conv, ts); m && !m->isReply()) {
-                    model::Message reply         = m->clone();
-                    reply.threadTs               = thread;
-                    reply.extras().broadcastRoot = 0;
-                    reply.extras().subtype.clear();
-                    store().removeMessage(conv, ts);
-                    store().addMessage(conv, std::move(reply));
-                }
             }
         );
     }
@@ -1260,7 +1265,8 @@ struct SlackBackend::Write {
     }
 
     void putBack(ConvRef conv, model::Message m) {
-        if (const Ts thread = m.extra ? m.extra->broadcastRoot : 0) { // in both lists again
+        if (const Ts thread = m.extra ? m.extra->broadcastRoot : 0;
+            thread && store().replies(conv, thread)) { // in both lists again
             m.threadTs             = thread;
             m.extra->broadcastRoot = 0;
             return store().addBroadcast(conv, std::move(m));

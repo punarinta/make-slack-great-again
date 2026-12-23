@@ -293,7 +293,7 @@ TEST(
     CHECK(m->extra->broadcastRoot == e.old);
     json::Value up = log.get("chat.update")["form"];
     CHECK(up["ts"].str() == model::formatTs(m->ts));
-    CHECK_STR(up["text"].str(), "look");
+    CHECK(!up.has("text")); // no content change may ride a broadcast
     CHECK_STR(up["reply_broadcast"].str(), "true");
     CHECK(errors.empty());
     // Refused: the reply stays in its thread only, and the banner says so.
@@ -305,7 +305,60 @@ TEST(
     const auto *replies = e.store.replies(e.general, e.old);
     REQUIRE(replies && replies->size() == 2);
     CHECK_STR(replies->back().text, "more");
+    CHECK(replies->back().subtype().empty());
     CHECK(e.store.findMessage(e.general, e.old)->replyCount == 2);
+    // Slack wants the text after all: once more, with it.
+    script("chat.update", R"([{"ok": false, "error": "no_text"}, {"ok": true}])");
+    e.be->sendFilesBroadcast(e.general, "third", e.old, {path}, nullptr);
+    REQUIRE(pumpUntil([&] { return Log().count("chat.update") == 4; }));
+    pumpFor(50);
+    CHECK_STR(Log().get("chat.update", 3)["form"]["text"].str(), "third");
+    CHECK(errors.size() == 1);
+    CHECK(e.store.conversation(e.general).messages.size() == 3);
+    // Deleted before Slack answered: gone, and no banner about the channel.
+    script("chat.update", R"([{"ok": false, "error": "message_not_found"}])");
+    e.be->sendFilesBroadcast(e.general, "fourth", e.old, {path}, nullptr);
+    REQUIRE(pumpUntil([&] {
+        const model::Message *x = e.last(e.general);
+        return x->text == "fourth" && !x->pending;
+    }));
+    e.be->remove(e.general, e.last(e.general)->ts);
+    REQUIRE(pumpUntil([&] { return Log().count("chat.update") == 5; }));
+    pumpFor(100);
+    CHECK(errors.size() == 1);
+    CHECK(e.store.conversation(e.general).messages.size() == 3);
+}
+
+TEST("slack write: a refused delete puts a broadcast reply back where it was") {
+    if (!haveServer())
+        return;
+    Env    e;
+    Result r;
+    e.be->sendBroadcast(e.general, "both", e.old, r.cb());
+    REQUIRE(pumpUntil([&] { return r.called; }));
+    const Ts ts = e.last(e.general)->ts;
+    script("chat.delete", R"([{"ok":false,"error":"cant_delete_message"}])");
+    e.be->remove(e.general, ts);
+    CHECK(e.store.findMessage(e.general, e.old)->replyCount == 0);
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(e.general, ts) != nullptr; }));
+    CHECK(e.store.conversation(e.general).messages.size() == 2);
+    CHECK(e.store.replies(e.general, e.old)->size() == 1);
+    CHECK(e.store.findMessage(e.general, e.old)->replyCount == 1);
+    // Its thread not loaded: only the channel's copy was here.
+    std::vector<model::Message> page;
+    model::Message              copy;
+    copy.ts                     = ts + 1;
+    copy.user                   = e.me;
+    copy.text                   = "older";
+    copy.extras().broadcastRoot = ts - 5;
+    page.push_back(std::move(copy));
+    e.store.addPage(e.general, std::move(page));
+    script("chat.delete", R"([{"ok":false,"error":"cant_delete_message"}])");
+    e.be->remove(e.general, ts + 1);
+    CHECK(!e.store.findMessage(e.general, ts + 1));
+    REQUIRE(pumpUntil([&] { return e.store.findMessage(e.general, ts + 1) != nullptr; }));
+    CHECK(!e.store.replies(e.general, ts - 5)); // no one-reply thread made up
+    CHECK(e.last(e.general)->extra->broadcastRoot == ts - 5);
 }
 
 TEST("slack write: replying in a thread follows it") {
