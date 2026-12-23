@@ -873,8 +873,10 @@ model::Attachment toAttachment(const Value &o) {
     }
     for (const Value f : o["fields"])
         a.fields.push_back({owned(f["title"]), owned(f["value"])});
-    a.id        = int32_t(o["id"].integer());
-    a.msgUnfurl = o["is_msg_unfurl"].boolean();
+    a.id             = int32_t(o["id"].integer());
+    // Forwarded into the conversation, not a card for a link in the text.
+    const bool share = o["is_share"].boolean();
+    a.msgUnfurl      = share || o["is_msg_unfurl"].boolean();
     if (a.msgUnfurl) {
         // A shared message: who wrote it, where and when, and its files.
         a.authorIcon = owned(o["author_icon"]);
@@ -888,10 +890,11 @@ model::Attachment toAttachment(const Value &o) {
     std::string_view fallback = o["fallback"].str();
     a.blocks                  = toBlocks(o["blocks"], &fallback);
     // Generated previews: app cards, shared-message links, URL unfurls. Bot
-    // attachments without unfurl metadata stay standalone content.
-    a.linkPreview             = o["is_msg_unfurl"].boolean() || o["is_app_unfurl"].boolean() ||
-                                o["is_unfurl"].boolean() || !o["original_url"].str().empty() ||
-                                !o["from_url"].str().empty();
+    // attachments without unfurl metadata stay standalone content, and so
+    // does a forwarded message (it has a from_url too).
+    a.linkPreview =
+        !share && (a.msgUnfurl || o["is_app_unfurl"].boolean() || o["is_unfurl"].boolean() ||
+                   !o["original_url"].str().empty() || !o["from_url"].str().empty());
     // A card of buttons alone shows them, not the fallback ("[no preview
     // available]"): computed first, so an unknown block can't hand the
     // fallback to blocksToMrkdwn before this guard gets to see it.

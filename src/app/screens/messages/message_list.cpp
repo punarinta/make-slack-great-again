@@ -3129,7 +3129,9 @@ void MessageList::toggle(std::vector<Key> &v, Key k) {
 
 bool MessageList::attachmentHidden(const model::Message &m, size_t index) const {
     const model::Attachment &a = m.attachments()[index];
-    return (a.linkPreview && !_ctx.linkPreviews) || has(_dismissed, {m.ts, int(index), -1});
+    // Previews off: only beside a text, or the message would be blank.
+    return (a.linkPreview && !_ctx.linkPreviews && !m.text.empty()) ||
+           has(_dismissed, {m.ts, int(index), -1});
 }
 
 bool MessageList::removesPreviewServerSide(const model::Message &m) const {

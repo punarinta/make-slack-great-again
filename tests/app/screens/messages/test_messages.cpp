@@ -2292,6 +2292,35 @@ TEST("actions: a shared message's files open in the viewer, never deleted or for
     pump(2);
 }
 
+TEST("blocks: link previews off never leaves a message blank (issue #305)") {
+    Env e(false);
+    e.ctx.linkPreviews   = false;
+    const int64_t     t0 = sameDayStart(3600);
+    model::Attachment preview;
+    preview.msgUnfurl       = true;
+    preview.linkPreview     = true;
+    preview.author          = "Mira";
+    preview.text            = "fun times";
+    model::Attachment share = preview; // forwarded: the message's own content
+    share.linkPreview       = false;
+    std::vector<model::Message> ms;
+    for (const auto &[text, a] :
+         {std::pair{"a link", &preview}, {"", &preview}, {"a note", &share}, {"", &share}}) {
+        model::Message m = msg(0, t0 + int64_t(ms.size()), text);
+        m.extras().attachments.push_back(*a);
+        ms.push_back(std::move(m));
+    }
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const auto hidden = [&](int i) {
+        return e.list->attachmentHidden(*e.list->message((t0 + i) * 1000000), 0);
+    };
+    CHECK(hidden(0)); // the text still has the link
+    CHECK_FALSE(hidden(1));
+    CHECK_FALSE(hidden(2));
+    CHECK_FALSE(hidden(3));
+}
+
 TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #201)") {
     Env           e(false);
     const int64_t t0 = sameDayStart(3600);

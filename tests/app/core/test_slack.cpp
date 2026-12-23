@@ -521,6 +521,27 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
     CHECK(!p.extra || p.extra->blocks.empty());
 }
 
+TEST("slack: a forwarded message is content, a permalink's card a preview (issue #305)") {
+    model::Store   store;
+    json::Document d;
+    REQUIRE(d.parse(R"({"ts": "1.0", "user": "U1", "text": "", "attachments": [
+      {"id": 1, "is_share": true, "is_msg_unfurl": true, "author_name": "Jonas",
+       "channel_id": "C9", "ts": "1699999000.000000", "text": "fun times",
+       "from_url": "https://x.slack.com/archives/C9/p1699999000000000"},
+      {"id": 2, "is_share": true, "is_msg_unfurl": false, "author_name": "Jonas",
+       "channel_id": "C9", "ts": "1699999000.000000", "text": "fun times"},
+      {"id": 3, "is_msg_unfurl": true, "author_name": "Jonas", "channel_id": "C9",
+       "ts": "1699999000.000000", "text": "fun times",
+       "from_url": "https://x.slack.com/archives/C9/p1699999000000000"}]})"));
+    const model::Message m = slack::mapjson::toMessage(d.root(), store);
+    REQUIRE(m.attachments().size() == 3);
+    for (const model::Attachment &a : m.attachments())
+        CHECK(a.msgUnfurl && a.channel == "C9" && a.text == "fun times");
+    CHECK_FALSE(m.attachments()[0].linkPreview);
+    CHECK_FALSE(m.attachments()[1].linkPreview);
+    CHECK(m.attachments()[2].linkPreview);
+}
+
 TEST("slack: a code block's one-word first line is code (issue #287)") {
     model::Store   store;
     json::Document d;
