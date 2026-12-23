@@ -3,10 +3,8 @@
 #include "app/model/jobs.h"
 #include "app/screens/common/downloads.h"
 #include "app/screens/common/remote_images.h"
-#include "base/crypto.h"
 #include "base/file.h"
 #include "base/host.h"
-#include "base/i18n.h"
 #include "base/process.h"
 #include "base/str.h"
 
@@ -125,20 +123,15 @@ PdfPages::open(Context &ctx, const model::File &f, prim::Fn<void()> changed) {
         p->_file = path;
         return p;
     }
-    // Under a name of its own until it is whole: a viewer closed and opened
-    // again downloads beside the first one.
-    const std::string temp = str::concat({path, ".", crypto::randomHex(4)});
-    const int         job  = model::jobs().begin(i18n::arg(i18n::tr("Downloading %1"), f.name));
-    fetchFile(
-        p->_app,
+    fetchShared(
+        ctx.app.platform(),
         ctx.backend,
         source,
-        temp,
-        [&ctx, p = p.get(), alive = std::weak_ptr<char>(p->_alive), path, temp, job](
+        path,
+        f.name,
+        [&ctx, p = p.get(), alive = std::weak_ptr<char>(p->_alive), path](
             bool ok, const std::string &
         ) {
-            model::jobs().end(job);
-            ok = ok && std::rename(temp.c_str(), path.c_str()) == 0;
             if (!ok || alive.expired())
                 return;
             if (ctx.remote)

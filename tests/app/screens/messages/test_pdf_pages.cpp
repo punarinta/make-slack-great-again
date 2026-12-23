@@ -99,10 +99,17 @@ struct Backend : fake::FakeBackend {
     using fake::FakeBackend::FakeBackend;
     std::string body;
     int         asked = 0;
-    void        downloadFile(const std::string &, std::string toPath, Done done) override {
+    bool        slow  = false; // the answer waits for land()
+
+    prim::Fn<void()> land;
+    void             downloadFile(const std::string &, std::string toPath, Done done) override {
         ++asked;
-        const bool ok = file::writeAtomic(toPath, body);
-        app().platform().post([done, ok] { done(ok, ok ? "" : "http 404"); });
+        land = [this, toPath, done] {
+            const bool ok = file::writeAtomic(toPath, body);
+            done(ok, ok ? "" : "http 404");
+        };
+        if (!slow)
+            app().platform().post([this] { land(); });
     }
 };
 
@@ -323,6 +330,22 @@ TEST("pdf: a remote file is downloaded when opened, once") {
         app().pump(2);
     }
     CHECK(e.backend.asked == 1);
+    CHECK(model::jobs().count() == 0);
+}
+
+TEST("pdf: a viewer opened again joins the download under way") {
+    Env e;
+    e.standIn("", 3);
+    e.f.path       = "https://files.pdf.test/" + std::string(file::baseName(e.dir)) + ".pdf";
+    e.backend.body = "%PDF";
+    e.backend.slow = true;
+    e.open()->close();
+    app().pump(2);
+    ui::Popup *v = e.open();
+    CHECK(e.backend.asked == 1);
+    CHECK(model::jobs().count() == 1);
+    e.backend.land();
+    CHECK(until([&] { return pageText(v) == "Page 1 of 3"; }));
     CHECK(model::jobs().count() == 0);
 }
 

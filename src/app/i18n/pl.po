@@ -617,7 +617,7 @@ msgstr "Członek zespołu potrzebuje nazwy."
 msgid "That teammate is gone."
 msgstr "Ten członek zespołu zniknął."
 
-#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/screens/messages/pdf_pages.cpp src/app/update/updater.cpp
+#: src/app/i18n/languages.cpp src/app/screens/common/downloads.cpp src/app/screens/messages/audio_card.cpp src/app/screens/messages/message_list.cpp src/app/update/updater.cpp
 msgid "Downloading %1"
 msgstr "Pobieranie %1"
 

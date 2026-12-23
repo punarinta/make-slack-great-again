@@ -43,6 +43,17 @@ void fetchFile(
     model::Backend::Done done
 );
 
+// The same as a background job, "Downloading <name>"; a call for a `toPath`
+// already on its way joins that transfer.
+void fetchShared(
+    plat::App           &app,
+    model::Backend      &backend,
+    const std::string   &source,
+    const std::string   &toPath,
+    const std::string   &name,
+    model::Backend::Done done
+);
+
 // A fresh path for a downloaded copy of `name` under the OS temp directory
 // (<Temp>/msga/downloads/<random>/<name>, the directory created), so
 // a viewer or an upload can open it under its own name; "" if none.
