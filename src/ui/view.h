@@ -462,6 +462,10 @@ public:
     // True when focus last moved by keyboard (Tab): draw focus rings then only.
     bool  focusVisible() const { return _focusVisible; }
 
+    // The pane the wheel gave the navigation keys while an editor keeps the
+    // focus (null: none).
+    ScrollArea *scrollKeys() const { return _scrollKeys; }
+
     // ── Shortcuts ───────────────────────────────────────────────────────────
     // Fires on an unhandled KeyDown with exactly these modifiers. kPrimary
     // means Cmd on macOS and Ctrl elsewhere. Returns an id for removeShortcut.

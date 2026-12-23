@@ -497,17 +497,19 @@ bool TableView::onEvent(ui::Event &e) {
         return false;
     }
     case ui::EventType::PointerDown:
-        if (e.button != plat::Button::Left)
+        if (e.button != plat::Button::Left && e.button != plat::Button::Middle)
             return false;
         _pressedLink = linkAt(e.pos);
-        return _pressedLink || pillRect().contains(e.pos);
+        return _pressedLink || (e.button == plat::Button::Left && pillRect().contains(e.pos));
     case ui::EventType::PointerUp: {
         const uint32_t    pressed = std::exchange(_pressedLink, 0);
         ui::RectF         cell;
         const LinkTarget *tg = tableTarget(_targets, pressed);
         if (tg && linkAt(e.pos, &cell) == pressed) {
             activateTarget(_ctx, *tg, window(), e.windowPos, cell);
-        } else if (!pressed && pillRect().contains(e.pos) && onOpenFull) {
+        } else if (
+            !pressed && e.button == plat::Button::Left && pillRect().contains(e.pos) && onOpenFull
+        ) {
             auto fn = onOpenFull;
             fn();
         }

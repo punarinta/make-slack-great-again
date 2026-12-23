@@ -124,6 +124,7 @@ Message Message::clone() const {
     m.text        = text;
     m.edited      = edited;
     m.pinned      = pinned;
+    m.saved       = saved;
     m.pending     = pending;
     m.replyUsers  = replyUsers;
     m.reactions   = reactions;
@@ -792,6 +793,7 @@ void Store::setThreadRoot(ConvRef ref, Message root) {
             return;
         *t->detachedRoot = std::move(root);
     } else {
+        root.saved      = findSaved(ref, ts) != nullptr;
         t->detachedRoot = std::make_unique<Message>(std::move(root));
     }
     emit({ChangeKind::Update, ref, 0, ts});

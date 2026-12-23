@@ -930,6 +930,75 @@ TEST("files: the tab lists the conversation's files newest first; a click opens 
     CHECK(opened.empty());
     h.win->topPopup()->close();
     pump();
+    // The hovered row's button goes to the message with the file.
+    const auto buttonIn = [](auto &self, ui::View *v) -> ui::View * {
+        if (v->accessibleName() == "Go to message")
+            return v;
+        for (size_t i = 0; i < v->childCount(); ++i)
+            if (ui::View *f = self(self, v->child(i)))
+                return f;
+        return nullptr;
+    };
+    ui::View *goTo = buttonIn(buttonIn, &fp);
+    REQUIRE(goTo != nullptr);
+    CHECK_FALSE(goTo->visible());
+    const ui::RectF row = goTo->parent()->windowRect();
+    app().platform().testHooks()->injectPointerMove(h.win->native(), {row.x + 80, row.y + 10});
+    pump();
+    CHECK(goTo->visible());
+    model::Ts shared = 0;
+    for (const auto &m : h.store.conversation(general).messages)
+        for (const auto &f : m.files())
+            if (f.name == "atlas-dashboard.png")
+                shared = m.ts;
+    REQUIRE(shared != 0);
+    model::Ts  jumped = 0, jumpedThread = 0;
+    const auto openMessage = h.ctx.openMessage;
+    h.ctx.openMessage      = [&](ConvRef c, model::Ts ts, model::Ts thread) {
+        jumped = ts, jumpedThread = thread;
+        openMessage(c, ts, thread);
+    };
+    // A file opened meanwhile: the late answer doesn't take it away.
+    fp.goToMessage(png);
+    fp.activate(png);
+    CHECK_FALSE(until([&] { return jumped != 0; }, 300));
+    CHECK(fp.visible());
+    REQUIRE(h.win->topPopup() != nullptr);
+    h.win->topPopup()->close();
+    pump();
+    // Two files asked for one after the other: the last one's message.
+    fp.goToMessage(csv);
+    fp.goToMessage(png);
+    REQUIRE(until([&] { return jumped != 0; }));
+    CHECK(jumped == shared);
+    CHECK(jumpedThread == 0);
+    CHECK_FALSE(fp.visible());
+    CHECK(h.sh->tabs().active() == shell::ConvTabs::kMessages);
+    CHECK(h.sh->composer().visible());
+    // Back with the pointer elsewhere: the row it left hovered has no button.
+    app().platform().testHooks()->injectPointerMove(h.win->native(), {20, 400});
+    pump();
+    model::Message reply;
+    reply.ts       = h.store.conversation(general).messages.back().ts + 1000000;
+    reply.threadTs = shared;
+    reply.user     = h.store.me;
+    model::File inThread;
+    inThread.id   = "FREPLY";
+    inThread.name = "in-thread.txt";
+    reply.extras().files.push_back(inThread);
+    const model::Ts replyTs = reply.ts;
+    h.store.addMessage(general, std::move(reply));
+    h.sh->showTab(shell::ConvTabs::kFiles);
+    CHECK_FALSE(goTo->visible());
+    // A file in a reply: the reply, in its thread.
+    REQUIRE(until([&] { return !fp.loading() && fp.file(0).id == "FREPLY"; }));
+    fp.goToMessage(0);
+    REQUIRE(until([&] { return jumped != shared; }));
+    CHECK(jumped == replyTs);
+    CHECK(jumpedThread == shared);
+    CHECK(h.sh->threadOpen());
+    h.sh->showTab(shell::ConvTabs::kFiles);
+    REQUIRE(until([&] { return fp.rowCount() >= 2; }));
 #endif
     // Back to Messages.
     h.sh->showTab(shell::ConvTabs::kMessages);

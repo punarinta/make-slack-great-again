@@ -716,6 +716,14 @@ public:
             done({}, "not_supported");
     }
 
+    // The message in conv that first shared the file (thread: its root when it
+    // is a reply); ts 0: none found.
+    virtual void findFileMessage(
+        ConvRef /*conv*/, const std::string & /*id*/, prim::Fn<void(Ts ts, Ts thread)> done
+    ) {
+        done(0, 0);
+    }
+
     // One message by ts — top-level, a thread root or a reply — as a copy, for
     // what the loaded history may not hold (the Saved messages page's
     // previews). ok = false: gone, or not readable.

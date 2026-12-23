@@ -287,7 +287,8 @@ public:
     // Set: Enter / Send call it instead of sending (the
     // forward dialog's composer).
     prim::Fn<bool()> onSendRequest;
-    // The messages above: PageUp/PageDown typed here scroll them.
+    // The messages above: PageUp/PageDown typed here scroll them, and
+    // Home/End while there is no text.
     ui::ScrollArea  *pageTarget = nullptr;
 
 private:

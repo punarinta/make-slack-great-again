@@ -194,6 +194,9 @@ public:
     void markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
     void loadFile(const std::string &id, FileDone done) override;
+    void findFileMessage(
+        model::ConvRef conv, const std::string &id, prim::Fn<void(model::Ts, model::Ts)> done
+    ) override;
     void
     loadConversationFiles(model::ConvRef conv, int page, prim::Fn<void(FilesPage)> done) override;
     void loadChannelCanvas(model::ConvRef conv, prim::Fn<void(std::string)> done) override;
