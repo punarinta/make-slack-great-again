@@ -100,11 +100,14 @@ struct PdfPages::Job {
 };
 
 PdfPages::PdfPages(Context &ctx, const model::File &f, prim::Fn<void()> changed)
-    : _app(ctx.app.platform()), _changed(std::move(changed)), _w(float(std::max(1, f.width))),
+    : _ctx(ctx), _changed(std::move(changed)), _w(float(std::max(1, f.width))),
       _h(float(std::max(1, f.height))) {}
 
 PdfPages::~PdfPages() {
     stop();
+    // Not before: a file over the cache's limit is swept as soon as it is noted.
+    if (_ctx.remote && !_written.empty())
+        _ctx.remote->noteWritten(_written);
 }
 
 std::unique_ptr<PdfPages>
@@ -120,6 +123,8 @@ PdfPages::open(Context &ctx, const model::File &f, prim::Fn<void()> changed) {
         return nullptr;
     std::unique_ptr<PdfPages> p(new PdfPages(ctx, f, std::move(changed)));
     if (!remote || file::size(path) > 0) {
+        if (remote)
+            file::touch(path); // just used: the last one the cache's sweep takes
         p->_file = path;
         return p;
     }
@@ -129,14 +134,10 @@ PdfPages::open(Context &ctx, const model::File &f, prim::Fn<void()> changed) {
         source,
         path,
         f.name,
-        [&ctx, p = p.get(), alive = std::weak_ptr<char>(p->_alive), path](
-            bool ok, const std::string &
-        ) {
+        [p = p.get(), alive = std::weak_ptr<char>(p->_alive), path](bool ok, const std::string &) {
             if (!ok || alive.expired())
                 return;
-            if (ctx.remote)
-                ctx.remote->noteWritten(path);
-            p->_file = path;
+            p->_file = p->_written = path;
             p->drawNext();
         }
     );
@@ -207,7 +208,7 @@ void PdfPages::drawNext() {
         _job->page.number = n;
         _job->page.side   = sideFor(p);
         model::runInBackground(
-            _app,
+            _ctx.app.platform(),
             [job = _job, file = _file] {
                 if (!job->count && !job->stop)
                     job->count = pdfPageCount(file, job->stop);

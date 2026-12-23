@@ -52,9 +52,10 @@ private:
     void        stop();
     void        drawNext();
 
-    plat::App            &_app;
+    Context              &_ctx;
     prim::Fn<void()>      _changed;
-    std::string           _file; // "": still downloading, or unreadable
+    std::string           _file;    // "": still downloading, or unreadable
+    std::string           _written; // downloaded for this viewer; the cache hears of it at the end
     int                   _count = 0, _page = 1;
     float                 _boxW = 0, _boxH = 0;
     float                 _w, _h; // the last page's shape: a guess at the next one's

@@ -1,7 +1,10 @@
 // The file viewer on a PDF: its pages (pdf_pages.h) drawn by poppler where it
 // is installed, and by a stand-in script everywhere, headless.
 #include "app/fake/fake_backend.h"
+#include "app/identity.h"
 #include "app/model/jobs.h"
+#include "app/screens/common/downloads.h"
+#include "app/screens/common/remote_images.h"
 #include "app/screens/messages/message_list.h"
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/pdf_pages.h"
@@ -13,8 +16,10 @@
 #include "support/test.h"
 #include "ui/controls.h"
 
+#include <algorithm>
 #include <csignal>
 #include <cstdlib>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -347,6 +352,54 @@ TEST("pdf: a viewer opened again joins the download under way") {
     e.backend.land();
     CHECK(until([&] { return pageText(v) == "Page 1 of 3"; }));
     CHECK(model::jobs().count() == 0);
+}
+
+TEST("pdf: the cache's sweep leaves the file alone while it is viewed") {
+    Env e;
+    // Page 2 on: only while the file is there.
+    e.standIn("for f; do :; done; [ $4 = 1 ] || [ -s \"$f\" ] || exit 1", 9);
+    const std::string cache = identity::cacheDir(app().platform());
+    const std::string files = file::join(cache, "files");
+    RemoteImages      remote(app().platform(), nullptr, e.dir + "/images");
+    remote.coverDirs({files}, {});
+    remote.setLimitMb(50);
+    e.ctx.remote   = &remote;
+    e.f.path       = "https://files.pdf.test/" + std::string(file::baseName(e.dir)) + ".pdf";
+    e.backend.body = "%PDF" + std::string(size_t(60) << 20, ' '); // over the limit by itself
+    ui::Popup *v   = e.open();
+    REQUIRE(until([&] { return pageText(v) == "Page 1 of 9"; }));
+    app().pump(200); // where a sweep would take it
+    for (int i = 0; i < 4; ++i)
+        e.key(plat::Key::Right);
+    CHECK(until([&] { return !v->child(1)->visible(); }, 3000));
+    v->close(); // and now it goes
+    const auto left = [&] {
+        std::vector<file::DirEntry> all;
+        file::listDir(files, &all);
+        return std::count_if(all.begin(), all.end(), [](const auto &d) {
+            return d.size > 50 << 20;
+        });
+    };
+    CHECK(until([&] { return left() == 0; }, 3000));
+    e.ctx.remote = nullptr;
+}
+
+TEST("pdf: a file in the cache counts as just used once it is opened") {
+    Env e;
+    e.standIn("", 3);
+    e.f.path       = "https://files.pdf.test/" + std::string(file::baseName(e.dir)) + ".pdf";
+    e.backend.body = "%PDF";
+    ui::Popup *v   = e.open();
+    REQUIRE(until([&] { return pageText(v) == "Page 1 of 3"; }));
+    v->close();
+    app().pump(2);
+    const std::string path = openedFilePath(e.ctx, e.f, "pdf");
+    const timespec    old[2]{{1000, 0}, {1000, 0}};
+    REQUIRE(::utimensat(AT_FDCWD, path.c_str(), old, 0) == 0);
+    e.open();
+    struct stat st{};
+    REQUIRE(::stat(path.c_str(), &st) == 0);
+    CHECK(st.st_mtime > 1000);
 }
 
 TEST("pdf: closing the viewer, or moving on, kills the program") {
