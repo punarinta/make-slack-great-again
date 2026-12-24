@@ -2780,9 +2780,13 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(quote.starts_with(str::concat({"> ", str::trim(selected), "\n"})));
     e.list->clearSelection();
     actions.pop_back();
-    // Asking is the robot's alone; the menu doesn't repeat it.
+    // The menu's does the same.
     std::string labels = menuLabels(e.list->menuItems(last.ts));
-    CHECK(labels.find("Ask agent") == std::string::npos);
+    CHECK(labels.find("Ask agent") != std::string::npos);
+    e.list->runMenuAction(last.ts, MessageList::kAskAgent);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0] == actions[1]);
+    actions.pop_back();
     CHECK(labels.find("Unlink agent") == std::string::npos);
     // Linked: active, "Open agent thread"; the menu lets its author ask and
     // the root unlink.
@@ -2791,6 +2795,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(robot->ink() == ui::C::Accent);
     CHECK_STR(robot->tooltip(), "Open agent thread");
     labels = menuLabels(e.list->menuItems(last.ts));
+    CHECK(labels.find("Open agent thread") != std::string::npos);
     CHECK(labels.find("Allow ") != std::string::npos);
     CHECK(labels.find(" to ask agent") != std::string::npos);
     CHECK(labels.find("Unlink agent") != std::string::npos);
@@ -2939,6 +2944,28 @@ TEST("actions: after a click Up/Down scroll the list, and Enter does nothing") {
     e.press(plat::Key::Up);
     until([&] { return e.list->list().scrollOffset() <= at - 39; }, 500);
     CHECK(e.list->list().scrollOffset() <= at - 39);
+}
+
+TEST("actions: the robot's key does nothing once its toolbar is gone") {
+    KeyEnv e;
+    int    asked    = 0;
+    e.ctx.agentLink = [](ConvRef, const model::Message &) {
+        Context::AgentLink a;
+        a.offered = true;
+        return a;
+    };
+    e.ctx.agentLinkAction = [&](ConvRef, Ts, Context::AgentLinkAction, const std::string &) {
+        ++asked;
+    };
+    CHECK_FALSE(e.list->askAgent());
+    e.tabIn();
+    CHECK(e.list->askAgent());
+    CHECK(asked == 1);
+    e.win->setFocus(nullptr); // Tab went on
+    pump();
+    REQUIRE(!e.toolbar()->visible());
+    CHECK_FALSE(e.list->askAgent());
+    CHECK(asked == 1);
 }
 
 TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {

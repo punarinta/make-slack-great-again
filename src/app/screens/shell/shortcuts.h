@@ -35,6 +35,7 @@ enum class Id : uint8_t {
     OpenThreads,     // the Threads page, where the workspace has one
     CloseRightPanel, // the thread panel, from anywhere (Slack's Cmd+.)
     OpenSettings,
+    AskAgent, // the robot of the message chosen by a key or under the pointer
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     SwitchWorkspace1,
     SwitchWorkspace2,

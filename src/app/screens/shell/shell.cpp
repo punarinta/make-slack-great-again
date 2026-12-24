@@ -1128,6 +1128,7 @@ Shell::Shell(
         if (!topDialog() && !settingsOverWindow() && pageAvailable(Page::Threads))
             showPage(Page::Threads);
     });
+    shortcuts::install(win, Id::AskAgent, [this] { askAgent(); });
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
@@ -2445,6 +2446,29 @@ static bool shown(const View *v) {
     while (v && v->visible())
         v = v->parent();
     return !v;
+}
+
+// The robot of the message chosen by a key, else of the one under the pointer,
+// in any list on screen: the messages, the thread, the Threads page's cards.
+void Shell::askAgent() {
+#ifdef MSGA_HAVE_MESSAGES
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow())
+        return;
+    std::vector<View *> lists;
+    if (!_search->shown()) // it covers them
+        lists.push_back(_messages);
+    if (auto *thread = static_cast<screens::ThreadPanel *>(threadPanel()))
+        lists.push_back(&thread->list());
+    for (size_t i = 0; _threadsPage && i < _threadsPage->cardCount(); ++i) {
+        lists.push_back(_threadsPage->card(i).rootList());
+        lists.push_back(_threadsPage->card(i).replyList());
+    }
+    for (const bool byKey : {true, false})
+        for (View *v : lists)
+            if (auto *list = static_cast<screens::MessageList *>(v);
+                shown(list) && list->keyChosen() == byKey && list->askAgent())
+                return;
+#endif
 }
 
 // Esc that the focused view passed on: a modal popup first (as the window

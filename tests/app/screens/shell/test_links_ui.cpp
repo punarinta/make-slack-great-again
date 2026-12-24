@@ -19,7 +19,10 @@
 #include "gfx/icons_generated.h"
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
+#include "app/screens/messages/rows.h"
+#include "app/screens/messages/thread_panel.h"
 #include "screens/shell/session_dialogs.h"
+#include "screens/shell/threads_page.h"
 
 #include <memory>
 #include "prim/fn.h"
@@ -163,6 +166,24 @@ struct Harness {
         for (int i = 0; i < 4; ++i)
             app().pump(2);
     }
+    // Ctrl+Shift+B; true: the session picker came.
+    bool askKey() {
+        plat::Event key;
+        key.type = plat::EventType::KeyDown;
+        key.key  = plat::Key::B;
+        key.mods = plat::primaryMod() | plat::ModShift;
+        win->handle(key);
+        for (int i = 0; i < 6; ++i)
+            app().pump(2);
+        ui::Popup *top = win->topPopup();
+        return top && find(top, "Importer rewrite", true);
+    }
+    void hover(ui::View *v) {
+        const ui::RectF r = v->windowRect();
+        app().platform().testHooks()->injectPointerMove(win->native(), {r.x + 300, r.y + r.h / 2});
+        for (int i = 0; i < 4; ++i)
+            app().pump(2);
+    }
     // Hovers the newest message: its toolbar's robot, or null.
     screens::IconButton *hoverNewest(Ts *ts) {
         ui::View   *robot = nullptr;
@@ -210,9 +231,7 @@ TEST("links ui: the robot opens the session picker; a pick links the thread and 
     REQUIRE(robot != nullptr);
     CHECK(robot->icon() == gfx::Icon::Bot);
     CHECK(robot->ink() != ui::C::Accent);
-    robot->activate();
-    for (int i = 0; i < 6; ++i)
-        app().pump(2);
+    CHECK(h.askKey()); // as a click on the robot
     // The picker: the session, no "Create a session"; Enter picks the first.
     ui::Popup *picker = h.win->topPopup();
     REQUIRE(picker != nullptr);
@@ -234,6 +253,70 @@ TEST("links ui: the robot opens the session picker; a pick links the thread and 
     h.sh->setAgentLinks(h.links.get()); // a fresh look at the toolbar
     REQUIRE(until([&] { return robot->ink() == ui::C::Accent; }));
     CHECK_STR(robot->tooltip(), "Open agent thread");
+}
+
+TEST("links ui: the key asks about no message that is covered or gone from the screen") {
+    Harness h;
+    h.startLinks();
+    Ts                   ts    = 0;
+    screens::IconButton *robot = h.hoverNewest(&ts);
+    REQUIRE(robot != nullptr);
+    // Its menu open: that has the keys.
+    static_cast<screens::IconButton *>(Harness::find(robot->parent(), "More actions"))->activate();
+    REQUIRE(h.win->topPopup() != nullptr);
+    CHECK_FALSE(h.askKey());
+    h.win->closePopup(h.win->topPopup());
+    // The search over the messages, then a page in their place.
+    h.sh->openSearch();
+    CHECK_FALSE(h.askKey());
+    h.sh->openSearch(); // closed again
+    REQUIRE(h.hoverNewest(&ts) != nullptr);
+    h.sh->showPage(shell::Shell::Page::Saved);
+    CHECK_FALSE(h.askKey());
+}
+
+TEST("links ui: the key asks about the message chosen by keyboard, not the one under the pointer") {
+    Harness h;
+    h.startLinks();
+    // A thread open, the pointer on its last message.
+    Ts root = 0;
+    for (const Message &m : h.store.conversation(h.design).messages)
+        if (m.replyCount > 0)
+            root = m.ts;
+    REQUIRE(root != 0);
+    h.sh->openThread(h.design, root);
+    auto &thread = static_cast<screens::ThreadPanel *>(h.sh->threadPanel())->list();
+    REQUIRE(until([&] { return thread.list().firstVisible() >= 0; }));
+    h.hover(thread.list().viewFor(thread.list().lastVisible()));
+    REQUIRE(thread.toolbarRow() != nullptr);
+    auto &list = *static_cast<screens::MessageList *>(h.sh->messagesView());
+    h.win->setFocus(&list.list(), true); // as Tab does
+    for (int i = 0; i < 4; ++i)
+        app().pump(2);
+    REQUIRE(list.toolbarRow() != nullptr);
+    const Message *m = h.store.findMessage(h.design, list.toolbarRow()->ts());
+    REQUIRE(m != nullptr);
+    const Ts chosen = m->isReply() ? m->threadTs : m->ts;
+    REQUIRE(chosen != root);
+    REQUIRE(h.askKey());
+    h.pressEnter();
+    REQUIRE(until([&] { return !h.agents.asked.empty(); }));
+    CHECK(h.links->find(h.store, h.design, chosen) != nullptr);
+    CHECK(h.links->find(h.store, h.design, root) == nullptr);
+}
+
+TEST("links ui: the key asks from a card of the Threads page too") {
+    Harness h;
+    h.startLinks();
+    h.sh->showPage(shell::Shell::Page::Threads);
+    shell::ThreadsPage &page = *h.sh->threadsPage();
+    REQUIRE(until([&] { return page.cardCount() > 0; }));
+    for (int i = 0; i < 10; ++i)
+        app().pump(2);
+    auto *list = static_cast<screens::MessageList *>(page.card(0).rootList());
+    h.hover(list);
+    REQUIRE(list->toolbarRow() != nullptr);
+    CHECK(h.askKey());
 }
 
 TEST("links ui: none in the Claude Code workspace's own messages") {
