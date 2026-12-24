@@ -1200,7 +1200,7 @@ msgstr "Odpowiedz w wątku"
 msgid "Forward message"
 msgstr "Przekaż wiadomość"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Save for later"
 msgstr "Zapisz na później"
 
@@ -1663,7 +1663,7 @@ msgstr "Podsumowywanie dyskusji…"
 msgid "Discussion summary"
 msgstr "Podsumowanie dyskusji"
 
-#: src/app/screens/messages/summary.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/summary.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Open settings"
 msgstr "Otwórz ustawienia"
 
@@ -3977,6 +3977,14 @@ msgstr "Twoja sesja wygasła. Kliknij, aby zalogować się ponownie."
 #: src/app/screens/shell/shell.cpp
 msgid "Your %1 session has expired. Click to sign in again."
 msgstr "Twoja sesja %1 wygasła. Kliknij, aby zalogować się ponownie."
+
+#: src/app/screens/shell/shell.cpp
+msgid "This workspace is connected with Slack app keys, which can't save messages. Convert it to a Slack session in Settings → System."
+msgstr "Ten workspace jest połączony kluczami aplikacji Slack, które nie pozwalają zapisywać wiadomości. Przekonwertuj go na sesję Slacka w Ustawieniach → System."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Messages can't be saved for later in this workspace."
+msgstr "W tym workspace nie można zapisywać wiadomości na później."
 
 #: src/app/screens/shell/shell.cpp
 msgid "That message or channel isn't available here."

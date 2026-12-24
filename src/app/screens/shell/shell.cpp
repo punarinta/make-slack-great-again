@@ -2474,6 +2474,25 @@ void Shell::pressTool(int tool) {
                 return;
     if (tool == screens::MessageList::kAskAgent)
         offerAgentSetup();
+    else
+        offerSaving();
+}
+
+// Ctrl+Shift+A where messages can't be saved, so no bookmark anywhere: why,
+// and for a Slack workspace on app keys, what to change.
+void Shell::offerSaving() {
+    const model::Backend &b = _ctx.backend();
+    if (!_signedIn || b.capabilities().messageReminders)
+        return;
+    if (b.service() == model::Backend::Service::Slack)
+        offerSettings(
+            tr("Save for later"),
+            tr("This workspace is connected with Slack app keys, which can't save messages. "
+               "Convert it to a Slack session in Settings \xE2\x86\x92 System."),
+            uint8_t(settings::SettingsDialog::Page::System)
+        );
+    else
+        showError(tr("Messages can't be saved for later in this workspace."));
 }
 #endif
 
@@ -4747,6 +4766,15 @@ void Shell::showShortcutsDialog() {
         if (_shortcutsDlg == p)
             _shortcutsDlg = nullptr;
     };
+}
+
+// What an action misses, and the settings page to add it on.
+void Shell::offerSettings(const char *title, const char *text, uint8_t page) {
+    auto d = ui::Dialog::confirm(
+        title, text, tr("Open settings"), ui::Button::Kind::Primary, ui::themed(ui::C::FormText)
+    );
+    d->onAccepted = [this, page] { openSettingsPage(page); };
+    _win.showPopup(std::move(d));
 }
 
 void Shell::openSettingsPage(uint8_t page) {

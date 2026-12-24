@@ -72,6 +72,14 @@ struct OwFake : fake::FakeBackend {
         auto shared = std::make_shared<std::vector<ThreadReply>>(std::move(out));
         _app.post([done, shared] { done(std::move(*shared), {}); });
     }
+    Capabilities capabilities() const override {
+        Capabilities c     = fake::FakeBackend::capabilities();
+        c.messageReminders = saves;
+        return c;
+    }
+    Service    service() const override { return svc; }
+    bool       saves = true;
+    Service    svc   = Service::Slack;
     plat::App &_app;
 };
 
@@ -167,15 +175,19 @@ struct Harness {
         for (int i = 0; i < 4; ++i)
             app().pump(2);
     }
-    // Ctrl+Shift+B; true: the session picker came.
-    bool askKey() {
+    void ctrlShift(plat::Key k, bool repeat = false) {
         plat::Event key;
-        key.type = plat::EventType::KeyDown;
-        key.key  = plat::Key::B;
-        key.mods = plat::primaryMod() | plat::ModShift;
+        key.type   = plat::EventType::KeyDown;
+        key.key    = k;
+        key.mods   = plat::primaryMod() | plat::ModShift;
+        key.repeat = repeat;
         win->handle(key);
         for (int i = 0; i < 6; ++i)
             app().pump(2);
+    }
+    // Ctrl+Shift+B; true: the session picker came.
+    bool askKey() {
+        ctrlShift(plat::Key::B);
         ui::Popup *top = win->topPopup();
         return top && find(top, "Importer rewrite", true);
     }
@@ -230,19 +242,41 @@ TEST("links ui: Ctrl+Shift+A saves the message under the pointer, and unsaves it
     Ts ts = 0;
     REQUIRE(h.hoverNewest(&ts) != nullptr);
     h.sh->composer().edit().focus(); // a text field leaves the key alone
-    plat::Event key;
-    key.type = plat::EventType::KeyDown;
-    key.key  = plat::Key::A;
-    key.mods = plat::primaryMod() | plat::ModShift;
     for (bool saved : {true, false}) {
-        key.repeat = false;
-        h.win->handle(key);
-        key.repeat = true; // held down: still the one press
-        h.win->handle(key);
-        for (int i = 0; i < 6; ++i)
-            app().pump(2);
+        h.ctrlShift(plat::Key::A);
+        CHECK(h.store.findMessage(h.design, ts)->saved == saved);
+        h.ctrlShift(plat::Key::A, true); // held down: still the one press
         CHECK(h.store.findMessage(h.design, ts)->saved == saved);
     }
+}
+
+TEST("links ui: where messages can't be saved Ctrl+Shift+A says why") {
+    Harness h;
+    h.backend.saves = false;
+    Ts ts           = 0;
+    h.hoverNewest(&ts);
+    h.ctrlShift(plat::Key::A);
+    CHECK_FALSE(h.store.findMessage(h.design, ts)->saved);
+    // Slack on app keys: the settings convert it to a session.
+    ui::Popup *notice = h.win->topPopup();
+    REQUIRE(notice != nullptr);
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+    auto *open = static_cast<ui::Button *>(Harness::find(notice, "Open settings", true));
+    REQUIRE(open != nullptr);
+    open->onClick();
+    for (int i = 0; i < 6; ++i)
+        app().pump(2);
+    REQUIRE(h.sh->settingsDialog() != nullptr);
+    CHECK(h.sh->settingsDialog()->page() == settings::SettingsDialog::Page::System);
+}
+
+TEST("links ui: a service that can't save messages says so on Ctrl+Shift+A") {
+    Harness h;
+    h.backend.saves = false;
+    h.backend.svc   = Backend::Service::Other;
+    h.ctrlShift(plat::Key::A);
+    CHECK(h.win->topPopup() == nullptr);
+    CHECK(h.sh->errorBanner()->visible());
 }
 
 TEST("links ui: the robot opens the session picker; a pick links the thread and asks") {

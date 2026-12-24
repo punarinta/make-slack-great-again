@@ -447,6 +447,8 @@ private:
     void        closeThreadOnEscape();
     void        pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
     void        offerAgentSetup();   // …the latter with no agent set up
+    void        offerSaving();       // …the former where messages can't be saved
+    void        offerSettings(const char *title, const char *text, uint8_t page);
     void        addWorkspace(ui::PointF anchor);
     void        togglePin();  // "Pin window on top"
     void        syncChrome(); // the OS-drawn chrome follows the app theme

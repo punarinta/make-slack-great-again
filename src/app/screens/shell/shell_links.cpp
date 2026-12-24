@@ -180,16 +180,12 @@ void Shell::offerAgentSetup() {
     if (!_signedIn || (_links && _links->available()) ||
         !parseExternalAgents(_settings.externalAgents).empty())
         return;
-    auto d = ui::Dialog::confirm(
+    offerSettings(
         tr("Ask agent"),
         tr("No agent is set up yet. Add a Claude Code workspace, or an external agent in "
            "Settings \xE2\x86\x92 AI assistance."),
-        tr("Open settings"),
-        ui::Button::Kind::Primary,
-        ui::themed(ui::C::FormText)
+        uint8_t(settings::SettingsDialog::Page::Ai)
     );
-    d->onAccepted = [this] { openSettingsPage(uint8_t(settings::SettingsDialog::Page::Ai)); };
-    _win.showPopup(std::move(d));
 }
 
 void Shell::agentLinksChanged() {
