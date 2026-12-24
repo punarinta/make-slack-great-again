@@ -21,6 +21,7 @@
 #include "app/screens/messages/message_list.h"
 #include "app/screens/messages/rows.h"
 #include "app/screens/messages/thread_panel.h"
+#include "screens/settings/settings_dialog.h"
 #include "screens/shell/session_dialogs.h"
 #include "screens/shell/threads_page.h"
 
@@ -253,6 +254,38 @@ TEST("links ui: the robot opens the session picker; a pick links the thread and 
     h.sh->setAgentLinks(h.links.get()); // a fresh look at the toolbar
     REQUIRE(until([&] { return robot->ink() == ui::C::Accent; }));
     CHECK_STR(robot->tooltip(), "Open agent thread");
+}
+
+TEST("links ui: with no agent set up the key says so and leads to the settings") {
+    Harness h;
+    h.startLinks(false);
+    Ts ts = 0;
+    CHECK(h.hoverNewest(&ts) == nullptr);
+    CHECK_FALSE(h.askKey());
+    ui::Popup *notice = h.win->topPopup();
+    REQUIRE(notice != nullptr);
+    CHECK(Harness::find(notice, "Ask agent", true) != nullptr);
+    CHECK_FALSE(h.askKey()); // once
+    CHECK(h.win->topPopup() == notice);
+    auto *open = static_cast<ui::Button *>(Harness::find(notice, "Open settings", true));
+    REQUIRE(open != nullptr);
+    open->onClick();
+    for (int i = 0; i < 6; ++i)
+        app().pump(2);
+    REQUIRE(h.sh->settingsDialog() != nullptr);
+    CHECK(h.sh->settingsDialog()->page() == settings::SettingsDialog::Page::Ai);
+}
+
+TEST("links ui: an agent set up, the key with no message chosen shows no notice") {
+    Harness h;
+    h.startLinks(false);
+    h.settings.externalAgents = "Notes: cat";
+    CHECK_FALSE(h.askKey());
+    CHECK(h.win->topPopup() == nullptr);
+    h.settings.externalAgents.clear();
+    h.links->setAgents(&h.ccStore, &h.agents);
+    CHECK_FALSE(h.askKey());
+    CHECK(h.win->topPopup() == nullptr);
 }
 
 TEST("links ui: the key asks about no message that is covered or gone from the screen") {

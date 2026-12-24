@@ -1204,7 +1204,7 @@ msgstr "Przekaż wiadomość"
 msgid "Save for later"
 msgstr "Zapisz na później"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Ask agent"
 msgstr "Zapytaj agenta"
 
@@ -1663,7 +1663,7 @@ msgstr "Podsumowywanie dyskusji…"
 msgid "Discussion summary"
 msgstr "Podsumowanie dyskusji"
 
-#: src/app/screens/messages/summary.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/summary.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Open settings"
 msgstr "Otwórz ustawienia"
 
@@ -4260,6 +4260,10 @@ msgstr "Zrestartuj teraz"
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "Sesja zniknęła."
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."
+msgstr "Nie skonfigurowano jeszcze żadnego agenta. Dodaj workspace Claude Code albo agenta zewnętrznego w Ustawieniach → Pomoc AI."
 
 #: src/app/screens/shell/shell_notify.cpp
 msgid "Someone"

@@ -445,7 +445,8 @@ private:
     void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
-    void        askAgent(); // Ctrl+Shift+B
+    void        askAgent();        // Ctrl+Shift+B
+    void        offerAgentSetup(); // …with no agent set up
     void        addWorkspace(ui::PointF anchor);
     void        togglePin();  // "Pin window on top"
     void        syncChrome(); // the OS-drawn chrome follows the app theme

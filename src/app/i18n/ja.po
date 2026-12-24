@@ -1188,7 +1188,7 @@ msgstr "メッセージを転送"
 msgid "Save for later"
 msgstr "後で見るために保存"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Ask agent"
 msgstr "エージェントに質問"
 
@@ -1645,7 +1645,7 @@ msgstr "会話を要約しています…"
 msgid "Discussion summary"
 msgstr "会話の要約"
 
-#: src/app/screens/messages/summary.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/summary.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Open settings"
 msgstr "設定を開く"
 
@@ -4222,6 +4222,10 @@ msgstr "今すぐ再起動"
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "セッションはもうありません。"
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."
+msgstr "エージェントがまだ設定されていません。Claude Codeのワークスペースを追加するか、設定 → AIアシスタンスで外部エージェントを追加してください。"
 
 #: src/app/screens/shell/shell_notify.cpp
 msgid "Someone"

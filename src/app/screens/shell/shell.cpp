@@ -2468,6 +2468,7 @@ void Shell::askAgent() {
             if (auto *list = static_cast<screens::MessageList *>(v);
                 shown(list) && list->keyChosen() == byKey && list->askAgent())
                 return;
+    offerAgentSetup();
 #endif
 }
 
