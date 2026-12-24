@@ -2946,6 +2946,28 @@ TEST("actions: after a click Up/Down scroll the list, and Enter does nothing") {
     CHECK(e.list->list().scrollOffset() <= at - 39);
 }
 
+TEST("actions: the robot's key does nothing once its toolbar is gone") {
+    KeyEnv e;
+    int    asked    = 0;
+    e.ctx.agentLink = [](ConvRef, const model::Message &) {
+        Context::AgentLink a;
+        a.offered = true;
+        return a;
+    };
+    e.ctx.agentLinkAction = [&](ConvRef, Ts, Context::AgentLinkAction, const std::string &) {
+        ++asked;
+    };
+    CHECK_FALSE(e.list->askAgent());
+    e.tabIn();
+    CHECK(e.list->askAgent());
+    CHECK(asked == 1);
+    e.win->setFocus(nullptr); // Tab went on
+    pump();
+    REQUIRE(!e.toolbar()->visible());
+    CHECK_FALSE(e.list->askAgent());
+    CHECK(asked == 1);
+}
+
 TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {
     KeyEnv           e;
     const Ts         rest = e.nth(1);

@@ -735,13 +735,8 @@ void MessageList::buildToolbar() {
     };
     _tbAgent          = _toolbar->add<ActionButton>(gfx::Icon::Bot, tr("Ask agent"));
     _tbAgent->onClick = [this] {
-        if (_toolbarRow && _ctx.agentLinkAction)
-            _ctx.agentLinkAction(
-                _conv,
-                _toolbarRow->ts(),
-                Context::AgentLinkAction::Ask,
-                agentQuote(_toolbarRow->ts())
-            );
+        if (_toolbarRow)
+            runMenuAction(_toolbarRow->ts(), kAskAgent);
     };
     _tbMore          = _toolbar->add<ActionButton>(gfx::Icon::MoreHorizontal, tr("More actions"));
     _tbMore->onClick = [this] {
@@ -1728,7 +1723,7 @@ void MessageList::toggleQuickReaction(const std::string &name) {
 }
 
 bool MessageList::askAgent() {
-    if (!_toolbarRow || !_tbAgent || !_tbAgent->visible())
+    if (!_toolbar || !_toolbar->visible() || !_tbAgent->visible())
         return false;
     _tbAgent->onClick();
     return true;
