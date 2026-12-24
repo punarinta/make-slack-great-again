@@ -2188,6 +2188,14 @@ msgid "All unread messages"
 msgstr "すべての未読メッセージ"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Ask for attention on direct messages, mentions and followed threads"
+msgstr "ダイレクトメッセージ、メンション、フォロー中のスレッドで注意を促す"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "While msga isn't focused, its taskbar button, Dock icon or window title is highlighted."
+msgstr "msga にフォーカスがない間、タスクバーのボタン、Dock アイコン、またはウィンドウのタイトルが強調表示されます。"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Workspace icon dots"
 msgstr "ワークスペースアイコンのドット"
 
