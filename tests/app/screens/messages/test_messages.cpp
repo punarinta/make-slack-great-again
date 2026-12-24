@@ -2883,6 +2883,75 @@ TEST("actions: Up/Down choose a message; Enter replies, Shift+F10 opens its menu
     CHECK(chosen() == 0);
 }
 
+// The list with the keyboard on it, as Tab leaves it.
+struct KeyEnv : Env {
+    ConvRef design;
+    KeyEnv() : Env(true), design(conv("C0DESIGN")) {
+        list->showConversation(design);
+        pump(10);
+    }
+    void tabIn() {
+        win->setFocus(&list->list(), true);
+        pump();
+    }
+    void press(plat::Key k, uint32_t mods = 0) {
+        plat::Event ev;
+        ev.type = plat::EventType::KeyDown;
+        ev.key  = k;
+        ev.mods = mods;
+        win->handle(ev);
+        pump();
+    }
+    void move(ui::PointF p) {
+        app().platform().testHooks()->injectPointerMove(win->native(), {p.x, p.y});
+        pump();
+    }
+    void settle() { // a glide's end
+        for (float at = -1; at != list->list().scrollOffset();) {
+            at             = list->list().scrollOffset();
+            const double t = app().nowMs() + 60;
+            until([&] { return app().nowMs() > t; });
+        }
+    }
+    Ts         chosen() const { return list->toolbarRow() ? list->toolbarRow()->ts() : Ts(0); }
+    ui::View  *toolbar() const { return list->replyButton()->parent(); }
+    // A point on message ts, clear of its text and of the toolbar's end.
+    ui::PointF on(Ts ts) {
+        const ui::RectF r = row(ts)->windowRect();
+        return {r.x + 300, r.y + r.h / 2};
+    }
+    Ts nth(size_t fromEnd) const { // 1: the newest message
+        for (size_t i = list->items().size(); i-- > 0;)
+            if (list->items()[i].kind == Kind::Message && --fromEnd == 0)
+                return list->items()[i].ts;
+        return 0;
+    }
+};
+
+// The focus ring stays at the list's edges: scrolling must not carry it along.
+TEST("actions: the focused list scrolls without smearing its ring") {
+    KeyEnv     e;
+    const auto grab = [&] {
+        std::vector<uint32_t> px;
+        for (int y = 0; y < 600; ++y)
+            for (int x = 0; x < 780; x += 20) { // not the scrollbar
+                uint32_t c = 0;
+                app().platform().testHooks()->readPixel(e.win->native(), x, y, &c);
+                px.push_back(c);
+            }
+        return px;
+    };
+    e.tabIn();
+    for (plat::Key k : {plat::Key::Up, plat::Key::PageUp, plat::Key::Down}) {
+        e.press(k);
+        e.settle();
+        const auto got = grab();
+        e.win->damageAll();
+        pump();
+        CHECK(got == grab());
+    }
+}
+
 TEST("actions: the file bar on hovered files; right click opens the message menu") {
     Env           e(true);
     const ConvRef general = e.conv("C0GENERAL");

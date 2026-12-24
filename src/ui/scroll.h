@@ -67,6 +67,9 @@ protected:
     // Call after the content moved from oldOffset to newOffset by scrolling
     // alone: blits (when `blit`) and notifies.
     void          moved(float oldOffset, float newOffset, bool blit = true);
+    // What shows through a transparent area, or the focus ring, does not
+    // move with the content: such an area is repainted instead.
+    bool          canBlit() const;
     RectF         barZone() const; // the strip the scrollbar lives in (local)
     // Custom animation hook for subclasses (VirtualList's jump-to-item).
     virtual bool  tickCustom(double dtMs) { return false; }
