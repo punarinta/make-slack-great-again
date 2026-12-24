@@ -3957,7 +3957,6 @@ void Shell::updateAttention() {
     const bool               bold      = _settings.boldMentionsOnly;
     const bool               allUnread = _settings.railDotLevel == 0;
     std::vector<Attention>   unmuted;
-    int                      threads  = 0; // the unmuted workspaces' unread ones
     bool                     attached = false;
     for (const auto &r : _running) {
         if (r->store == &open) {
@@ -3970,19 +3969,15 @@ void Shell::updateAttention() {
         }
         if (RailTile *t = _wsStack->find(r->key))
             t->setDot(railDot(r->att, allUnread));
-        if (!r->store->workspaceMuted) {
+        if (!r->store->workspaceMuted)
             unmuted.push_back(appShare(r->att, r->store->directElsewhere()));
-            threads += r->store->answersAreMentions ? 0 : r->store->unreadThreads();
-        }
     }
     if (!attached && _signedIn) { // the demo, tests: the open Store alone
         const Attention a = workspaceAttention(open, fallback, _ctx.backend().nowSecs(), bold);
         if (RailTile *t = _wsStack->find(_activeKey))
             t->setDot(railDot(a, allUnread));
-        if (!open.workspaceMuted) {
+        if (!open.workspaceMuted)
             unmuted.push_back(appShare(a, open.directElsewhere()));
-            threads += open.answersAreMentions ? 0 : open.unreadThreads();
-        }
     }
     const Attention sum   = sumAttention(unmuted);
     const int       n     = sum.important;
@@ -3994,14 +3989,8 @@ void Shell::updateAttention() {
     const int tray = sum.dot();
     if (tray != _lastTray)
         refreshTrayIcon(n, sum.unread || n > 0);
-    // Only a rise asks: what was unread already has asked.
-    if ((n > _lastImportant || threads > _lastThreads) && _settings.requestAttention && !_hidden &&
-        !_win.isActive())
-        _win.native().requestAttention();
-    _lastBadge     = badge;
-    _lastTray      = tray;
-    _lastImportant = n;
-    _lastThreads   = threads;
+    _lastBadge = badge;
+    _lastTray  = tray;
 }
 
 void Shell::refreshTrayIcon(int mentions, bool unread) {

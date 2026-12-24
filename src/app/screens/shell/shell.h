@@ -713,7 +713,7 @@ private:
     bool                        _live       = false;
     bool                        _waiting    = false;
     AppBadge                    _lastBadge{-1}; // none set yet
-    int                         _lastTray = -1, _lastImportant = 0, _lastThreads = 0;
+    int                         _lastTray = -1;
     bool                        _hidden = false, _hiddenMaximized = false;
     plat::TimerId               _trayWaitTimer = 0; // startHidden's wait for a tray host
     std::unique_ptr<plat::Tray> _tray;
