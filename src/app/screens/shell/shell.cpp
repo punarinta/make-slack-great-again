@@ -705,7 +705,8 @@ public:
         add<Separator>();
         list = add<MessageStandIn>(ctx, avatars);
         list->style().flex(1);
-        composer = add<Composer>(ctx, drafts);
+        composer             = add<Composer>(ctx, drafts);
+        composer->pageTarget = list;
 #endif
     }
     void show(ConvRef conv, Ts root) {
@@ -2574,29 +2575,38 @@ bool Shell::moveInSidebar(const Event &e) {
 }
 
 // Tab goes from pane to pane: the sidebar, the messages, their composer, the
-// thread's messages and its composer. Popups and pages keep the usual Tab.
+// thread's messages and its composer, past what is hidden (the messages under
+// a full-width thread) or takes no focus (a locked composer). Dialogs, menus
+// and pages keep the usual Tab.
 void Shell::focusPane(bool back) {
-    if (_win.topPopup() || settingsOverWindow() || !_messages || !shown(_messages)) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow() ||
+        !_messages->visible() || !shown(_thread->parent())) {
         _win.focusNext(back);
         return;
     }
     View *const panes[] = {_sidebar, _messages, _composer, _thread, _thread->composer};
-    const int   n       = int(std::size(panes));
-    int         at      = back ? n : -1;
+    View *const stops[] = {
+        _sidebar,
+        _composer->pageTarget,
+        _composer->tabStop(),
+        _thread->composer->pageTarget,
+        _thread->composer->tabStop(),
+    };
+    const int n  = int(std::size(panes));
+    int       at = back ? n : -1;
     for (int i = 0; i < n; ++i) // the last match: the thread's composer is inside the thread
         if (View *f = _win.focusView(); f && panes[i]->isAncestorOf(f))
             at = i;
-    do
+    for (int i = 0; i < n; ++i) {
         at = (at + (back ? n - 1 : 1)) % n;
-    while (!shown(panes[at]));
-    if (at == 0)
-        _sidebar->focusSelected();
-    else if (at == 1)
-        _win.setFocus(&static_cast<screens::MessageList *>(_messages)->list(), true);
-    else if (at == 3)
-        _thread->focusMessages(true);
-    else
-        _win.setFocus(&static_cast<Composer *>(panes[at])->edit(), true);
+        if (!shown(stops[at]) || !stops[at]->enabled())
+            continue;
+        if (at == 0)
+            _sidebar->focusSelected();
+        else
+            _win.setFocus(stops[at], true);
+        return;
+    }
 }
 
 void Shell::openThread(ConvRef conv, Ts root) {

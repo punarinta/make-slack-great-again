@@ -537,6 +537,7 @@ Composer::Composer(screens::Context &ctx, DraftStash &drafts) : _ctx(ctx), _draf
     write->setIcon(Icon::MessageCircle);
     write->setIconSize(16);
     write->style().noShrink();
+    _wfWrite       = write;
     write->onClick = [this] {
         showEditor(true);
         _edit->focus();

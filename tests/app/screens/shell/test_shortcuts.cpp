@@ -780,6 +780,75 @@ TEST("shortcuts: Tab goes from pane to pane, Up/Down through the sidebar's rows"
     CHECK(h.edit().focused() && !h.win->focusVisible());
 }
 
+// The panes Tab stopped at, one letter each: s(idebar), m(essages), c(omposer),
+// t(hread), r(eply: the thread's composer), - (elsewhere).
+static std::string tabStops(Harness &h, int n, uint8_t mods = 0) {
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+        h.chord(mods, K::Tab);
+        const ui::View *f  = h.win->focusView();
+        const auto      in = [&](const ui::View *v) { return f && v->isAncestorOf(f); };
+        out += !f                                                 ? '-'
+               : in(&h.sh->sidebar())                             ? 's'
+               : in(h.sh->messagesView())                         ? 'm'
+               : in(&h.composer())                                ? 'c'
+               : h.sh->threadOpen() && in(h.sh->threadComposer()) ? 'r'
+               : h.sh->threadPanel() && in(h.sh->threadPanel())   ? 't'
+                                                                  : '-';
+    }
+    return out;
+}
+
+TEST("shortcuts: Tab passes a composer that takes no typing") {
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    h.sh->setWorkspaceNeedsSignIn(true); // "Reconnect to send messages"
+    pump();
+    CHECK_STR(tabStops(h, 4), "smts");
+    CHECK_STR(tabStops(h, 3, kShift), "tms");
+    h.sh->setWorkspaceNeedsSignIn(false);
+    CHECK_STR(tabStops(h, 5), "mctrs");
+}
+
+TEST(
+    "shortcuts: Tab reaches \"Send a message\" where featured workflows stand in for the composer"
+) {
+    Harness       h;
+    const ConvRef rel = h.conv("C0RELEASES");
+    h.store.updateConversation(rel, [](Conversation &c) {
+        c.featuredWorkflows = {{"Ft0SHIP", "Ship a release", {}}};
+    });
+    h.sh->open(rel);
+    pump();
+    REQUIRE(h.composer().workflowBarShown());
+    CHECK_STR(tabStops(h, 4), "smcs");
+    h.chord(kShift, K::Tab);
+    h.key(K::Enter);
+    CHECK_FALSE(h.composer().workflowBarShown());
+    CHECK(h.edit().focused());
+}
+
+TEST("shortcuts: Tab goes round a thread that covers the messages") {
+    if (!app().platform().hasWindows())
+        return; // it resizes the window: a single surface keeps the size the OS gives
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    h.win->native().setSize({640, 600});
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    pump();
+    h.sh->threadComposer()->edit().focus();
+    CHECK_STR(tabStops(h, 4), "strs");
+}
+
+TEST("shortcuts: Tab goes from pane to pane while \"Undo\" is offered") {
+    Harness h;
+    h.edit().insertText("hello");
+    h.key(K::Enter);
+    REQUIRE(h.win->topPopup());
+    CHECK_STR(tabStops(h, 3), "smc");
+}
+
 TEST("shortcuts: Tab to the sidebar shows the open conversation's row, or its folded section") {
     Harness                    h;
     shell::Sidebar            &sb    = h.sh->sidebar();
