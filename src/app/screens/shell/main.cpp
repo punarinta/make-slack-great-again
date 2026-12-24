@@ -29,6 +29,9 @@
 // Leak hunting (Debug and demo builds): SIGUSR1 prints the memory numbers
 // (app/diag/mem_stats.h) and, in an ASan build, runs a LeakSanitizer pass;
 // MSGA_MEMSTATS=<seconds> prints them that often.
+#ifndef MSGA_PORT
+#include "app/agent_cli_client/mode.h"
+#endif
 #include "app/auth/workspaces.h"
 #include "app/cache/workspace_cache.h"
 #include "app/claude/approvals.h"
@@ -251,6 +254,12 @@ void useHostVisibleTemp() {
 #endif
 
 int main(int argc, char **argv) {
+#ifndef MSGA_PORT
+    // The Slack command line (app/agent_cli_client/mode.h): chosen by how the
+    // program was invoked, before anything of the desktop starts.
+    if (const int first = cli::commandLineStart(argc, argv))
+        return cli::runCommandLine(argc, argv, first);
+#endif
 #ifdef MSGA_HOST_EXEC
     if (identity::flatpak())
         useHostVisibleTemp();
