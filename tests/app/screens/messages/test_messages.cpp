@@ -2292,6 +2292,35 @@ TEST("actions: a shared message's files open in the viewer, never deleted or for
     pump(2);
 }
 
+TEST("blocks: link previews off never leaves a message blank (issue #305)") {
+    Env e(false);
+    e.ctx.linkPreviews   = false;
+    const int64_t     t0 = sameDayStart(3600);
+    model::Attachment preview;
+    preview.msgUnfurl       = true;
+    preview.linkPreview     = true;
+    preview.author          = "Mira";
+    preview.text            = "fun times";
+    model::Attachment share = preview; // forwarded: the message's own content
+    share.linkPreview       = false;
+    std::vector<model::Message> ms;
+    for (const auto &[text, a] :
+         {std::pair{"a link", &preview}, {"", &preview}, {"a note", &share}, {"", &share}}) {
+        model::Message m = msg(0, t0 + int64_t(ms.size()), text);
+        m.extras().attachments.push_back(*a);
+        ms.push_back(std::move(m));
+    }
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const auto hidden = [&](int i) {
+        return e.list->attachmentHidden(*e.list->message((t0 + i) * 1000000), 0);
+    };
+    CHECK(hidden(0)); // the text still has the link
+    CHECK_FALSE(hidden(1));
+    CHECK_FALSE(hidden(2));
+    CHECK_FALSE(hidden(3));
+}
+
 TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #201)") {
     Env           e(false);
     const int64_t t0 = sameDayStart(3600);
@@ -2751,9 +2780,13 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(quote.starts_with(str::concat({"> ", str::trim(selected), "\n"})));
     e.list->clearSelection();
     actions.pop_back();
-    // Asking is the robot's alone; the menu doesn't repeat it.
+    // The menu's does the same.
     std::string labels = menuLabels(e.list->menuItems(last.ts));
-    CHECK(labels.find("Ask agent") == std::string::npos);
+    CHECK(labels.find("Ask agent") != std::string::npos);
+    e.list->runMenuAction(last.ts, MessageList::kAskAgent);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0] == actions[1]);
+    actions.pop_back();
     CHECK(labels.find("Unlink agent") == std::string::npos);
     // Linked: active, "Open agent thread"; the menu lets its author ask and
     // the root unlink.
@@ -2762,6 +2795,7 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     CHECK(robot->ink() == ui::C::Accent);
     CHECK_STR(robot->tooltip(), "Open agent thread");
     labels = menuLabels(e.list->menuItems(last.ts));
+    CHECK(labels.find("Open agent thread") != std::string::npos);
     CHECK(labels.find("Allow ") != std::string::npos);
     CHECK(labels.find(" to ask agent") != std::string::npos);
     CHECK(labels.find("Unlink agent") != std::string::npos);
@@ -2813,6 +2847,327 @@ TEST("actions: an alert that is all attachment is quoted for the agent with what
     CHECK(
         quote.starts_with("> Disk almost full\n> Host: db-1\n> Deploy failed\n> Exit code 3\n\n")
     );
+}
+
+TEST("actions: Up/Down choose a message; Enter replies, Shift+F10 opens its menu") {
+    Env           e(true);
+    const ConvRef design = e.conv("C0DESIGN");
+    e.list->showConversation(design);
+    pump(10);
+    const auto press = [&](plat::Key k, uint32_t mods = 0) {
+        plat::Event ev;
+        ev.type = plat::EventType::KeyDown;
+        ev.key  = k;
+        ev.mods = mods;
+        e.win->handle(ev);
+        pump(4);
+    };
+    std::vector<Ts> shown;
+    for (const auto &it : e.list->items())
+        if (it.kind == Kind::Message)
+            shown.push_back(it.ts);
+    const auto chosen = [&] { return e.list->toolbarRow() ? e.list->toolbarRow()->ts() : Ts(0); };
+    e.win->setFocus(&e.list->list(), true); // as Tab does
+    pump(4);
+    CHECK(chosen() == shown.back());
+    Ts ts = 0;
+    for (size_t i = 2; i <= 6 && i <= shown.size(); ++i) { // past the viewport's top
+        ts = shown[shown.size() - i];
+        for (int n = 0; n < 20 && chosen() != ts; ++n)
+            press(plat::Key::Up); // a tall one scrolls first
+        REQUIRE(chosen() == ts);
+    }
+    press(plat::Key::Enter);
+    REQUIRE(e.threads.size() == 1);
+    CHECK(e.threads[0].second == ts);
+    press(plat::Key::F10, plat::ModShift);
+    CHECK(e.win->topPopup() != nullptr);
+    press(plat::Key::Escape); // the menu, then the choice
+    CHECK(e.win->topPopup() == nullptr && chosen() == ts);
+    press(plat::Key::Escape);
+    CHECK(chosen() == 0);
+}
+
+// The list with the keyboard on it, as Tab leaves it.
+struct KeyEnv : Env {
+    ConvRef design;
+    KeyEnv() : Env(true), design(conv("C0DESIGN")) {
+        list->showConversation(design);
+        pump(10);
+    }
+    void tabIn() {
+        win->setFocus(&list->list(), true);
+        pump();
+    }
+    void press(plat::Key k, uint32_t mods = 0) {
+        plat::Event ev;
+        ev.type = plat::EventType::KeyDown;
+        ev.key  = k;
+        ev.mods = mods;
+        win->handle(ev);
+        pump();
+    }
+    void move(ui::PointF p) {
+        app().platform().testHooks()->injectPointerMove(win->native(), {p.x, p.y});
+        pump();
+    }
+    void settle() { // a glide's end
+        for (float at = -1; at != list->list().scrollOffset();) {
+            at             = list->list().scrollOffset();
+            const double t = app().nowMs() + 60;
+            until([&] { return app().nowMs() > t; });
+        }
+    }
+    Ts         chosen() const { return list->toolbarRow() ? list->toolbarRow()->ts() : Ts(0); }
+    ui::View  *toolbar() const { return list->replyButton()->parent(); }
+    // A point on message ts, clear of its text and of the toolbar's end.
+    ui::PointF on(Ts ts) {
+        const ui::RectF r = row(ts)->windowRect();
+        return {r.x + 300, r.y + r.h / 2};
+    }
+    Ts nth(size_t fromEnd) const { // 1: the newest message
+        for (size_t i = list->items().size(); i-- > 0;)
+            if (list->items()[i].kind == Kind::Message && --fromEnd == 0)
+                return list->items()[i].ts;
+        return 0;
+    }
+};
+
+TEST("actions: after a click Up/Down scroll the list, and Enter does nothing") {
+    KeyEnv e;
+    e.move(e.on(e.nth(2)));
+    REQUIRE(e.chosen() == e.nth(2));
+    e.win->setFocus(&e.list->list()); // as a click does: no ring
+    const float at = e.list->list().scrollOffset();
+    e.press(plat::Key::Enter);
+    CHECK(e.threads.empty());
+    e.press(plat::Key::Up);
+    until([&] { return e.list->list().scrollOffset() <= at - 39; }, 500);
+    CHECK(e.list->list().scrollOffset() <= at - 39);
+}
+
+TEST("actions: the robot's key does nothing once its toolbar is gone") {
+    KeyEnv e;
+    int    asked    = 0;
+    e.ctx.agentLink = [](ConvRef, const model::Message &) {
+        Context::AgentLink a;
+        a.offered = true;
+        return a;
+    };
+    e.ctx.agentLinkAction = [&](ConvRef, Ts, Context::AgentLinkAction, const std::string &) {
+        ++asked;
+    };
+    CHECK_FALSE(e.list->pressTool(MessageList::kAskAgent));
+    e.tabIn();
+    CHECK(e.list->pressTool(MessageList::kAskAgent));
+    CHECK(asked == 1);
+    e.win->setFocus(nullptr); // Tab went on
+    pump();
+    REQUIRE(!e.toolbar()->visible());
+    CHECK_FALSE(e.list->pressTool(MessageList::kAskAgent));
+    CHECK(asked == 1);
+}
+
+TEST("actions: the toolbar's bookmark follows the menu's Save for later") {
+    KeyEnv   e;
+    const Ts ts = e.nth(1);
+    e.move(e.on(ts));
+    REQUIRE(e.toolbar()->visible());
+    CHECK(findByTooltip(e.toolbar(), "Save for later") != nullptr);
+    e.list->runMenuAction(ts, MessageList::kSave);
+    pump();
+    CHECK(findByTooltip(e.toolbar(), "Remove from saved") != nullptr);
+    e.list->runMenuAction(ts, MessageList::kUnsave);
+    pump();
+    CHECK(findByTooltip(e.toolbar(), "Save for later") != nullptr);
+}
+
+TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {
+    KeyEnv           e;
+    const Ts         rest = e.nth(1);
+    const ui::PointF at   = e.on(rest);
+    e.move(at);
+    e.tabIn();
+    e.press(plat::Key::Up);
+    REQUIRE(e.chosen() != rest);
+    e.move({e.on(rest).x + 1, e.on(rest).y});
+    CHECK(e.chosen() == rest);
+    // Back over the very point it was at when a key chose.
+    e.press(plat::Key::Up);
+    const Ts keyed = e.chosen();
+    REQUIRE(keyed != rest);
+    const ui::PointF was = e.win->pointerPos();
+    e.move(e.on(keyed));
+    CHECK(e.chosen() == keyed);
+    e.move(was);
+    CHECK(e.chosen() == rest);
+}
+
+TEST("actions: the mouse in the menu of the message the keys chose keeps it chosen") {
+    KeyEnv e;
+    e.move(e.on(e.nth(1)));
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.chosen();
+    e.press(plat::Key::F10, plat::ModShift);
+    REQUIRE(e.win->topPopup() != nullptr);
+    CHECK(e.toolbar()->visible()); // which message it is for
+    const ui::RectF m = e.win->topPopup()->windowRect();
+    e.move({m.x + m.w / 2, m.y + m.h / 2});
+    CHECK(e.chosen() == ts);
+    e.press(plat::Key::Escape);
+    CHECK(e.win->topPopup() == nullptr);
+    CHECK(e.chosen() == ts);
+    CHECK(e.toolbar()->visible());
+}
+
+TEST("actions: only Tab into the list chooses its last message") {
+    KeyEnv e;
+    e.tabIn();
+    e.press(plat::Key::Escape); // no choice, the ring still there
+    REQUIRE(e.chosen() == 0);
+    ui::Popup *p = e.win->showPopup(std::make_unique<ui::Popup>());
+    e.win->closePopup(p);
+    CHECK(e.chosen() == 0);
+    plat::Event ev; // back to the window from another
+    ev.type = plat::EventType::FocusOut;
+    e.win->handle(ev);
+    ev.type = plat::EventType::FocusIn;
+    e.win->handle(ev);
+    CHECK(e.chosen() == 0);
+}
+
+TEST("actions: Down scrolls through a message taller than the list, then goes on") {
+    KeyEnv      e;
+    std::string text = "line";
+    for (int i = 0; i < 60; ++i)
+        text += "\nline";
+    model::Message tall = msg(0, model::tsSecs(e.nth(2)), text.c_str());
+    tall.ts             = e.nth(2) + 1;
+    e.store.addMessage(e.design, std::move(tall));
+    pump();
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.nth(2);
+    REQUIRE(e.chosen() == ts);
+    const float h = e.list->list().height();
+    REQUIRE(e.row(ts)->height() > h + 100);
+    CHECK(std::fabs(e.row(ts)->frame().y) <= 1); // from its top
+    e.press(plat::Key::Down);
+    e.settle();
+    CHECK(e.chosen() == ts);
+    CHECK(e.row(ts)->frame().y < -20);
+    for (int n = 0; n < 60 && e.chosen() == ts; ++n) {
+        e.press(plat::Key::Down);
+        if (e.chosen() == ts)
+            e.settle();
+        else
+            CHECK(e.row(ts)->frame().bottom() <= h + 1);
+    }
+    CHECK(e.chosen() == e.nth(1));
+}
+
+TEST("actions: keys faster than the frames each move the choice") {
+    KeyEnv e;
+    e.tabIn();
+    plat::Event ev;
+    ev.type = plat::EventType::KeyDown;
+    ev.key  = plat::Key::Up;
+    for (int i = 0; i < 4; ++i)
+        e.win->handle(ev);
+    CHECK(e.chosen() == e.nth(5));
+}
+
+TEST("actions: the chosen message scrolled out of view has no toolbar and takes no keys") {
+    KeyEnv e;
+    e.tabIn();
+    const ui::RectF view = e.list->list().windowRect();
+    for (int i = 0; i < 60; ++i) { // up and down past it by the pixel
+        e.list->list().scrollBy(i < 30 ? -30.f : 30.f);
+        pump();
+        const MessageRow *row   = e.list->toolbarRow();
+        const ui::RectF   r     = row ? row->windowRect() : ui::RectF{};
+        const bool        shown = row && r.y < view.bottom() && r.bottom() > view.y;
+        CHECK(e.toolbar()->visible() == shown);
+        if (row && row->ts() != e.nth(1))
+            CHECK(row->ts() == e.nth(1));
+    }
+    e.press(plat::Key::Home);
+    pump(10);
+    const size_t before = e.threads.size();
+    e.press(plat::Key::Enter);
+    CHECK(e.threads.size() == before);
+}
+
+TEST("actions: the toolbar of a message the keys chose goes with the focus, and comes back") {
+    KeyEnv    e;
+    ui::View *other = e.win->root().add<ui::View>();
+    other->setFocusable(true);
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.chosen();
+    REQUIRE(e.toolbar()->visible());
+    e.win->setFocus(other, true);
+    pump();
+    CHECK_FALSE(e.toolbar()->visible());
+    e.tabIn();
+    CHECK(e.chosen() == ts);
+    CHECK(e.toolbar()->visible());
+}
+
+// The wash under a pointer at rest comes from the hover, not the toolbar,
+// which scrolling hides.
+TEST("actions: the hovered message stays washed when the wheel scrolls it") {
+    KeyEnv e;
+    Ts     tall = 0;
+    for (size_t i = 1; !tall && e.nth(i); ++i)
+        if (const ui::View *r = e.row(e.nth(i)); r && r->visible() && r->height() > 200)
+            tall = e.nth(i);
+    REQUIRE(tall != 0);
+    e.list->list().scrollToItem(
+        e.list->list().indexOf(e.row(tall)), ui::VirtualList::ItemAlign::Start, false
+    );
+    pump();
+    const ui::RectF r = e.row(tall)->windowRect();
+    e.move({r.x + r.w - 60, r.y + 120});
+    REQUIRE(e.chosen() == tall);
+    const auto wash = [&] {
+        uint32_t c = 0;
+        app().platform().testHooks()->readPixel(
+            e.win->native(), int(r.x + r.w - 60), int(r.y + 120), &c
+        );
+        return c & 0xffffff;
+    };
+    const uint32_t hovered = wash();
+    REQUIRE(hovered != (ui::color(ui::C::Surface) & 0xffffff));
+    app().platform().testHooks()->injectScroll(e.win->native(), 0, 1);
+    e.settle();
+    CHECK(e.row(tall)->hovered());
+    CHECK(wash() == hovered);
+}
+
+// The focus ring stays at the list's edges: scrolling must not carry it along.
+TEST("actions: the focused list scrolls without smearing its ring") {
+    KeyEnv     e;
+    const auto grab = [&] {
+        std::vector<uint32_t> px;
+        for (int y = 0; y < 600; ++y)
+            for (int x = 0; x < 780; x += 20) { // not the scrollbar
+                uint32_t c = 0;
+                app().platform().testHooks()->readPixel(e.win->native(), x, y, &c);
+                px.push_back(c);
+            }
+        return px;
+    };
+    e.tabIn();
+    for (plat::Key k : {plat::Key::Up, plat::Key::PageUp, plat::Key::Down}) {
+        e.press(k);
+        e.settle();
+        const auto got = grab();
+        e.win->damageAll();
+        pump();
+        CHECK(got == grab());
+    }
 }
 
 TEST("actions: the file bar on hovered files; right click opens the message menu") {

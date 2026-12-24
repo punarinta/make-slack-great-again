@@ -209,6 +209,7 @@ public:
     // A channel opened, joined first when I'm not in it (an error shown
     // when that fails).
     void           openJoining(model::ConvRef conv);
+    void           focusPane(bool back); // Tab, Shift+Tab
     void           openThread(model::ConvRef conv, model::Ts root);
     void           closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):
@@ -482,6 +483,10 @@ private:
     void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
+    void        pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
+    bool        offerAgentSetup();   // …the latter with no agent to ask
+    bool        offerSaving();       // …the former where messages can't be saved
+    void        offerSettings(const char *title, const char *text, uint8_t page);
     void        addWorkspace(ui::PointF anchor);
     void        togglePin();  // "Pin window on top"
     void        syncChrome(); // the OS-drawn chrome follows the app theme

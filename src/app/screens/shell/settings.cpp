@@ -57,6 +57,7 @@ const struct {
     {"notifyPopups", &Settings::notifyPopups},
     {"notifyOnceUntilRead", &Settings::notifyOnceUntilRead},
     {"notifyKeepInPlace", &Settings::notifyKeepInPlace},
+    {"requestAttention", &Settings::requestAttention},
     {"voiceCleanup", &Settings::voiceCleanup},
     {"autoUpdates", &Settings::autoUpdates},
     {"minimizeToTray", &Settings::minimizeToTray},
@@ -326,10 +327,6 @@ void fromJson(const json::Value r, Settings &s) {
     for (const json::Value e : r["claudeRecentDirs"])
         if (!e["path"].str().empty())
             s.claudeRecentDirs.push_back({std::string(e["path"].str()), e["usedAt"].integer()});
-    // Earlier builds' one zen toggle: the Claude Code workspace's, the only
-    // one with zen mode (claude::kService:kWorkspaceId).
-    if (r["zenMode"].boolean(false) && s.zenWorkspaces.empty())
-        s.zenWorkspaces.push_back("claude-code:local");
     for (const json::Value e : r["claudeTeammateDirs"])
         if (!e["role"].str().empty() && !e["dir"].str().empty())
             s.claudeTeammateDirs.emplace_back(

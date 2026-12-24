@@ -537,10 +537,10 @@ void VirtualList::layout() {
         update();
     } else if (shift != 0) {
         if (Window *w = window()) {
-            if (opaqueBackground())
+            if (canBlit())
                 w->scrollBlit(this, int(std::lround(-shift * w->scale())));
             else
-                update(); // transparent: what shows through does not move
+                update();
             update(barZone());
             w->refreshHover();
         }

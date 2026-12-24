@@ -243,6 +243,14 @@ private:
     std::vector<std::weak_ptr<mattermost::Session>> _mattermostSessions;
 #endif
     std::unique_ptr<claude::Links> _links;
+
+    // Destroys *p on the next loop turn, as these are often dropped from inside
+    // one of their own callbacks, or with this: never after _client, which
+    // they still cancel their requests on.
+    template <class T>
+    void releaseLater(std::unique_ptr<T> &p);
+    using Dying                   = std::vector<std::shared_ptr<void>>;
+    std::shared_ptr<Dying> _dying = std::make_shared<Dying>();
 };
 
 } // namespace shell

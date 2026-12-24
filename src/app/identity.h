@@ -45,13 +45,6 @@ bool                         flatpak();
 // The single-instance channel's name (plat::App::claimSingleInstance).
 const char                  *instanceKey();
 
-// An earlier version, if it is running, takes this launch the way it took its
-// own second launches (a local socket, or a named pipe on Windows,
-// "msga-<home folder name>", carrying one length-prefixed UTF-16BE string —
-// the msga:// URL, or nothing): it shows its window and gets the URL. True when it did; this
-// process then exits, so the two never run on one store at once.
-bool handOffToEarlierVersion(const std::string &url);
-
 // Absolute, no trailing slash; "" when the OS gives no such directory.
 std::string configDir(plat::App &app);
 std::string dataDir(plat::App &app);

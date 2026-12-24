@@ -954,9 +954,6 @@ TEST("settings: round trip through the file") {
     CHECK(l.threadWidth == 500);
     CHECK(l.zenMode("claude-code:local")); // per workspace
     CHECK_FALSE(l.zenMode("slack:T0OTHER"));
-    // Earlier builds' one global toggle goes to the Claude Code workspace.
-    REQUIRE(file::writeAtomic(d + "/old.json", R"({"zenMode":true})"));
-    CHECK(shell::Settings::load(d + "/old.json").zenMode("claude-code:local"));
     const shell::Settings missing = shell::Settings::load(std::string(d) + "/nope.json");
     CHECK(missing.width == 1200);
 }
@@ -3344,6 +3341,42 @@ TEST("workspace rail: a tile per workspace; a click or its tray item switches") 
     h.sh->handleAppEvent(e);
     REQUIRE(switched.size() == 2);
     CHECK_STR(switched[1], kClaudeKey);
+}
+
+TEST("focus ring: apart from the open workspace's own ring; the pill's ink on the selected row") {
+    Harness h;
+    twoWorkspaces(h);
+    const auto px = [&](const ui::View *v, float x, float y) {
+        const ui::RectF r   = v->windowRect();
+        const float     sc  = h.win->scale();
+        uint32_t        out = 0;
+        CHECK(hooks().readPixel(h.win->native(), int((r.x + x) * sc), int((r.y + y) * sc), &out));
+        return out;
+    };
+    ui::View *tile = h.sh->workspaceTile(kSlackKey); // the open one
+    REQUIRE(tile != nullptr);
+    pump();
+    const uint32_t edge = px(tile, 1, 20), dot = px(tile, 36, 36);
+    CHECK(px(tile, -3, 20) != ui::color(ui::C::SidebarText));
+    h.win->setFocus(tile, true);
+    pump();
+    CHECK(px(tile, -3, 20) == ui::color(ui::C::SidebarText));
+    CHECK(px(tile, 1, 20) == edge);
+    CHECK(px(tile, 36, 36) == dot); // the attention dot stays whole
+
+    // A custom theme's pill may be the ring's usual blue.
+    ui::CustomPalette t;
+    t.highlight1 = ui::color(ui::C::FocusRing);
+    ui::setCustomPalette(t);
+    ui::setPalette(app().dark(), ui::Palette::Custom);
+    ui::View *row = const_cast<ui::View *>(h.sh->sidebar().rowView(h.sh->current()));
+    REQUIRE(row != nullptr);
+    h.win->setFocus(row, true);
+    row->update();
+    pump();
+    CHECK(px(row, 1, row->height() / 2) == ui::color(ui::C::SidebarSelectedText));
+    ui::setCustomPalette({});
+    shell::Settings().applyPalettes();
 }
 
 TEST("workspace rail: dragging a tile reorders the rail, without a click") {
@@ -7112,6 +7145,100 @@ TEST("notifications: the titles and gates — level, mutes, replies to unloaded 
 // Issue #151: reading a conversation (here or on another client: a Meta
 // with the cursor moved) or a thread takes its notifications back from the
 // OS; other conversations' and threads' stay, and so do the unread ones.
+TEST("notifications: a new DM, mention or followed reply asks for attention, unfocused") {
+    plat::TestHooks *hooks = app().platform().testHooks();
+    using W                = TwoWorkspaces;
+    // Whether `change`, in a window that is (not) focused, asks. A window
+    // each: headless flags one only until it is first activated.
+    auto asks              = [&](bool on, bool focused, const prim::Fn<void(W &)> &change) {
+        W w;
+        w.settings.requestAttention = on;
+        plat::Event e;
+        e.type   = focused ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &w.win->native();
+        w.win->handle(e);
+        change(w);
+        for (int i = 0; i < 20; ++i) // past Shell::attentionSoon's 50 ms
+            app().pump(5);
+        bool asked = false;
+        hooks->wantsAttention(w.win->native(), &asked);
+        return asked;
+    };
+    auto dm    = [](W &w) { w.post(w.b, "D0MIRA", "hi"); };
+    auto ping  = [](W &w) { w.post(w.b, "C0ENG", "<!here> look"); };
+    // A reply in a thread that has an unread one already.
+    auto reply = [](W &w) {
+        const ConvRef c = w.b.findConversation("C0ENG");
+        w.b.setUnreadThreads(1);
+        Message m;
+        m.threadTs = w.b.conversation(c).latest;
+        m.ts       = m.threadTs + 1000;
+        m.user     = w.b.findUser("U0MIRA");
+        m.text     = "one more";
+        w.b.announceReply(c, m);
+    };
+    auto followed = [&](W &w) {
+        w.fb.followedRoot = w.b.conversation(w.b.findConversation("C0ENG")).latest;
+        reply(w);
+    };
+    CHECK(asks(true, false, dm));
+    CHECK(asks(true, false, ping));
+    CHECK(asks(true, false, followed));
+    CHECK(asks(true, false, [&](W &w) { // another DM is read elsewhere at once
+        const ConvRef c = w.a.findConversation("D0MIRA");
+        w.a.updateConversation(c, [](Conversation &x) { x.unread = 0; });
+        dm(w);
+    }));
+    CHECK(asks(true, false, [&](W &w) { // not a notification: its own switch
+        w.settings.notifications = false;
+        dm(w);
+    }));
+
+    CHECK_FALSE(asks(false, false, dm)); // the setting is off by default
+    CHECK_FALSE(asks(true, true, dm));   // focused
+    CHECK_FALSE(asks(true, false, [](W &w) { w.post(w.b, "C0ENG", "plain news"); }));
+    CHECK_FALSE(asks(true, false, reply)); // a thread I don't follow
+    CHECK_FALSE(asks(true, false, [&](W &w) {
+        w.b.workspaceMuted = true;
+        dm(w);
+    }));
+    // Unread, but nothing new: marked so on another client, or a workspace
+    // that connects with what waited there.
+    CHECK_FALSE(asks(true, false, [](W &w) {
+        const ConvRef c = w.b.findConversation("D0MIRA");
+        w.b.updateConversation(c, [](Conversation &x) { ++x.unread; });
+    }));
+    CHECK_FALSE(asks(true, false, [](W &w) {
+        w.sh->detachWorkspace(kKeyB);
+        w.sh->attachWorkspace(kKeyB, w.b, w.fb);
+        w.sh->setWorkspaceLive(kKeyB, true);
+    }));
+}
+
+// Multi-window: the main window's shell decides, the workspace's window asks.
+TEST("notifications: attention is asked by the window the workspace is in") {
+    plat::TestHooks *hooks = app().platform().testHooks();
+    TwoWorkspaces    w;
+    w.settings.requestAttention = true;
+    screens::Context ctx{app(), w.b, w.fb, w.ctx.images, {}, {}, {}, {}, {}};
+    ui::Window       win(plat::WindowDesc{});
+    shell::Shell     other(ctx, win, w.settings, {}, {}, w.sh.get());
+    w.sh->windowFor = [&](const std::string &key) { return key == kKeyB ? &other : nullptr; };
+    for (ui::Window *x : {w.win.get(), &win}) {
+        plat::Event e;
+        e.type   = plat::EventType::FocusOut;
+        e.window = &x->native();
+        x->handle(e);
+    }
+    w.post(w.b, "D0MIRA", "hi");
+    pump();
+    bool main = false, its = false;
+    hooks->wantsAttention(w.win->native(), &main);
+    hooks->wantsAttention(win.native(), &its);
+    CHECK_FALSE(main);
+    CHECK(its);
+}
+
 TEST("notifications: read conversations and threads take theirs back, others stay") {
     TwoWorkspaces                      w;
     Store                             &b       = w.b;

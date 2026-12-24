@@ -1,13 +1,11 @@
-// old_settings.h: the store's value and INI encodings, and
-// the Linux store (an INI file). macOS and Windows have their own backends
-// (old_settings_mac.mm, old_settings_win.cpp); their tests use the INI file
-// too (old_settings.h).
+// old_settings.h: the store's value and INI encodings, and the Linux store (an INI file). macOS and
+// Windows have their own backends (old_settings_mac.mm, old_settings_win.cpp); their tests use the
+// INI file too (old_settings.h).
 #include "base/old_settings.h"
 
 #include "base/file.h"
 #include "base/process.h"
 #include "base/str.h"
-#include "base/thread.h"
 #include "base/utf8.h"
 
 #include <cstdlib>
@@ -23,65 +21,6 @@
 #endif
 
 namespace oldsettings {
-
-// ── Value ───────────────────────────────────────────────────────────────────
-
-std::string Value::text() const {
-    switch (kind) {
-    case Kind::String:
-    case Kind::Bytes:
-        return s;
-    case Kind::Int:
-        return str::number(n);
-    case Kind::Bool:
-        return n ? "true" : "false";
-    case Kind::List:
-        return list.size() == 1 ? list[0] : std::string();
-    case Kind::None:
-        break;
-    }
-    return {};
-}
-
-bool Value::toBool(bool def) const {
-    switch (kind) {
-    case Kind::Bool:
-    case Kind::Int:
-        return n != 0;
-    case Kind::String:
-    case Kind::Bytes: {
-        // True unless empty, "0" or "false" (any case).
-        const std::string l = str::asciiLower(str::trim(s));
-        return !(l.empty() || l == "0" || l == "false");
-    }
-    default:
-        return def;
-    }
-}
-
-int64_t Value::toInt(int64_t def) const {
-    switch (kind) {
-    case Kind::Bool:
-    case Kind::Int:
-        return n;
-    case Kind::String: {
-        const std::string t(str::trim(s));
-        char             *end = nullptr;
-        const long long   v   = std::strtoll(t.c_str(), &end, 10);
-        return !t.empty() && end && *end == 0 ? int64_t(v) : def;
-    }
-    default:
-        return def;
-    }
-}
-
-std::vector<std::string> Value::toList() const {
-    if (kind == Kind::List)
-        return list;
-    if (kind == Kind::String || kind == Kind::Bytes)
-        return {s};
-    return {};
-}
 
 // ── stringToVariant / variantToString ───────────────────────────────────────
 
@@ -100,31 +39,27 @@ std::string latin1(std::string_view s) {
 
 } // namespace
 
-Value decodeString(std::string s) {
-    Value v;
+bool decodeString(std::string s, std::string *out) {
     if (s.size() > 1 && s[0] == '@') {
         if (s.back() == ')') {
             if (str::startsWith(s, "@ByteArray(")) {
-                v.kind = Value::Kind::Bytes;
-                v.s    = latin1(std::string_view(s).substr(11, s.size() - 12));
-                return v;
+                *out = latin1(std::string_view(s).substr(11, s.size() - 12));
+                return true;
             }
             if (str::startsWith(s, "@String(")) {
-                v.kind = Value::Kind::String;
-                v.s    = s.substr(8, s.size() - 9);
-                return v;
+                *out = s.substr(8, s.size() - 9);
+                return true;
             }
             if (s == "@Invalid()")
-                return v;
-            // @Variant / @DateTime / @Rect …: nothing earlier versions
-            // stored that this one reads; keep the text.
+                return false;
+            // @Variant / @DateTime / @Rect …: no credential is one; keep the
+            // text.
         }
         if (s[1] == '@')
             s.erase(0, 1);
     }
-    v.kind = Value::Kind::String;
-    v.s    = std::move(s);
-    return v;
+    *out = std::move(s);
+    return true;
 }
 
 std::string encodeString(std::string_view s) {
@@ -272,8 +207,9 @@ void chopTrailingSpaces(std::string &s, size_t limit) {
         s.pop_back();
 }
 
-// iniUnescapedStringList: a value, or a comma-separated list of them.
-Value unescapeValue(std::string_view str) {
+// A value as decodeString() takes it. A comma-separated list (an unquoted
+// comma: strings are written quoted) holds no credential: empty.
+std::string unescapeValue(std::string_view str) {
     static const char escapes[][2] = {
         {'a', '\a'},
         {'b', '\b'},
@@ -287,11 +223,10 @@ Value unescapeValue(std::string_view str) {
         {'\'', '\''},
         {'\\', '\\'},
     };
-    std::vector<std::string> items;
-    std::string              cur;
-    bool                     isList = false, inQuotes = false, quoted = false;
-    size_t                   i = 0, chopLimit = 0;
-    const auto               skipSpaces = [&] {
+    std::string cur;
+    bool        inQuotes = false, quoted = false;
+    size_t      i = 0, chopLimit = 0;
+    const auto  skipSpaces = [&] {
         while (i < str.size() && (str[i] == ' ' || str[i] == '\t'))
             ++i;
         chopLimit = cur.size();
@@ -342,14 +277,7 @@ Value unescapeValue(std::string_view str) {
             if (!inQuotes)
                 skipSpaces();
         } else if (c == ',' && !inQuotes) {
-            if (!quoted)
-                chopTrailingSpaces(cur, chopLimit);
-            isList = true;
-            items.push_back(std::move(cur));
-            cur.clear();
-            quoted = false;
-            ++i;
-            skipSpaces();
+            return {};
         } else {
             size_t j = i + 1;
             while (j < str.size() && str[j] != '\\' && str[j] != '"' && str[j] != ',')
@@ -360,14 +288,7 @@ Value unescapeValue(std::string_view str) {
     }
     if (!quoted)
         chopTrailingSpaces(cur, chopLimit);
-    if (!isList)
-        return decodeString(std::move(cur));
-    items.push_back(std::move(cur));
-    Value v;
-    v.kind = Value::Kind::List;
-    for (std::string &it : items)
-        v.list.push_back(decodeString(std::move(it)).text());
-    return v;
+    return cur;
 }
 
 // One logical line of an INI file (a value never spans lines: newlines in
@@ -440,19 +361,23 @@ bool keyValue(std::string_view line, std::string_view *k, std::string_view *v) {
 
 } // namespace
 
-Map parseIni(std::string_view text) {
+bool iniValue(std::string_view text, std::string_view key, std::string *value) {
     if (str::startsWith(text, "\xEF\xBB\xBF"))
         text.remove_prefix(3);
-    Map              out;
     std::string      section;
-    std::string_view k, v;
+    std::string_view k, v, raw;
+    bool             found = false;
     for (const Line &l : splitLines(text)) {
         if (sectionOf(l.text, &section))
             continue;
-        if (keyValue(l.text, &k, &v))
-            out[section + unescapeKey(k)] = unescapeValue(v);
+        // The last one wins, as it did for earlier versions.
+        if (str::startsWith(key, section) && keyValue(l.text, &k, &v) &&
+            unescapeKey(k) == key.substr(section.size())) {
+            raw   = v;
+            found = true;
+        }
     }
-    return out;
+    return found && decodeString(unescapeValue(raw), value);
 }
 
 std::string setIniValue(std::string_view text, std::string_view key, const std::string *value) {
@@ -518,10 +443,9 @@ std::string setIniValue(std::string_view text, std::string_view key, const std::
 namespace {
 
 // UTF-16LE (up to the first NUL when `stopAtNul`) to UTF-8.
-std::string fromUtf16(std::string_view b, size_t *pos, bool stopAtNul) {
+std::string fromUtf16(std::string_view b, bool stopAtNul) {
     std::string out;
-    size_t      i = *pos;
-    while (i + 1 < b.size()) {
+    for (size_t i = 0; i + 1 < b.size();) {
         uint32_t u = uint8_t(b[i]) | uint32_t(uint8_t(b[i + 1])) << 8;
         i += 2;
         if (u == 0 && stopAtNul)
@@ -535,61 +459,21 @@ std::string fromUtf16(std::string_view b, size_t *pos, bool stopAtNul) {
         }
         utf8::append(out, u);
     }
-    *pos = i;
     return out;
 }
 
 } // namespace
 
-Value decodeRegistry(uint32_t type, std::string_view bytes) {
-    enum : uint32_t {
-        kSz       = 1,
-        kExpandSz = 2,
-        kBinary   = 3,
-        kDword    = 4,
-        kDwordBe  = 5,
-        kMultiSz  = 7,
-        kQword    = 11
-    };
-    Value  v;
-    size_t pos = 0;
-    switch (type) {
-    case kSz:
-    case kExpandSz:
-        return decodeString(fromUtf16(bytes, &pos, true));
-    case 0: // REG_NONE
-    case kBinary:
-        return decodeString(fromUtf16(bytes, &pos, false));
-    case kMultiSz:
-        v.kind = Value::Kind::List;
-        while (pos + 1 < bytes.size()) {
-            std::string s = fromUtf16(bytes, &pos, true);
-            if (s.empty())
-                break;
-            v.list.push_back(decodeString(std::move(s)).text());
-        }
-        return v;
-    case kDword:
-    case kDwordBe:
-    case kQword: {
-        const size_t n = type == kQword ? 8 : 4;
-        if (bytes.size() < n)
-            return v;
-        uint64_t u = 0;
-        for (size_t i = 0; i < n; ++i)
-            u |= uint64_t(uint8_t(bytes[i])) << (8 * i);
-        v.kind = Value::Kind::Int;
-        v.n    = n == 4 ? int64_t(int32_t(uint32_t(u))) : int64_t(u);
-        return v;
-    }
-    default:
-        return v;
-    }
+bool decodeRegistry(uint32_t type, std::string_view bytes, std::string *value) {
+    enum : uint32_t { kNone = 0, kSz = 1, kExpandSz = 2, kBinary = 3 };
+    if (type > kBinary)
+        return false; // numbers and lists: no credential is one
+    return decodeString(fromUtf16(bytes, type == kSz || type == kExpandSz), value);
 }
 
 // ── Linux (and every OS's tests): the INI file ──────────────────────────────
 
-std::string iniPath(std::string_view app) {
+std::string iniPath() {
     std::string dir = base::env("XDG_CONFIG_HOME");
     if (dir.empty() || !file::isAbsolute(dir)) {
         const std::string home = base::env("HOME");
@@ -597,7 +481,7 @@ std::string iniPath(std::string_view app) {
             return {};
         dir = file::join(home, ".config");
     }
-    return file::join(dir, str::concat({"msga/", app, ".conf"}));
+    return file::join(dir, "msga/msga.conf");
 }
 
 namespace {
@@ -649,8 +533,8 @@ private:
 };
 #endif
 
-bool rewrite(std::string_view key, const std::string *value, std::string_view app) {
-    const std::string path = iniPath(app);
+bool rewrite(std::string_view key, const std::string *value) {
+    const std::string path = iniPath();
     if (path.empty())
         return false;
 #if !defined(_WIN32) && !defined(MSGA_PORT)
@@ -674,42 +558,19 @@ bool rewrite(std::string_view key, const std::string *value, std::string_view ap
     return file::writeAtomic(path, next, mode);
 }
 
-Map iniLoad(std::string_view app) {
+bool iniGet(std::string_view key, std::string *value) {
     std::string       text;
-    const std::string path = iniPath(app);
-    if (path.empty() || !file::readAll(path, &text))
-        return {};
-    return parseIni(text);
-}
-
-// get() is asked for one key after another (the importer at start-up): the
-// file is read each time, but parsed again only when its bytes changed.
-Value iniGet(std::string_view key, std::string_view app) {
-    static base::Mutex mutex;
-    static std::string lastPath, lastText;
-    static Map         lastMap;
-    std::string        text;
-    const std::string  path = iniPath(app);
-    if (path.empty() || !file::readAll(path, &text))
-        return {};
-    base::Lock lock(mutex);
-    if (path != lastPath || text != lastText) {
-        lastMap  = parseIni(text);
-        lastPath = path;
-        lastText = std::move(text);
-    }
-    const auto it = lastMap.find(key);
-    return it == lastMap.end() ? Value() : it->second;
+    const std::string path = iniPath();
+    return !path.empty() && file::readAll(path, &text) && iniValue(text, key, value);
 }
 
 } // namespace
 
 #if defined(_WIN32) || defined(__APPLE__)
 namespace native { // old_settings_mac.mm, old_settings_win.cpp
-Map   load(std::string_view app);
-Value get(std::string_view key, std::string_view app);
-bool  write(std::string_view key, std::string_view value, std::string_view app);
-bool  remove(std::string_view key, std::string_view app);
+bool get(std::string_view key, std::string *value);
+bool write(std::string_view key, std::string_view value);
+bool remove(std::string_view key);
 } // namespace native
 
 namespace detail {
@@ -727,37 +588,32 @@ bool nativeStore() {
 } // namespace
 #endif
 
-Map load(std::string_view app) {
+bool get(std::string_view key, std::string *value) {
+    std::string ignored;
+    if (!value)
+        value = &ignored;
 #if defined(_WIN32) || defined(__APPLE__)
     if (nativeStore())
-        return native::load(app);
+        return native::get(key, value);
 #endif
-    return iniLoad(app);
+    return iniGet(key, value);
 }
 
-Value get(std::string_view key, std::string_view app) {
+bool write(std::string_view key, std::string_view value) {
 #if defined(_WIN32) || defined(__APPLE__)
     if (nativeStore())
-        return native::get(key, app);
-#endif
-    return iniGet(key, app);
-}
-
-bool write(std::string_view key, std::string_view value, std::string_view app) {
-#if defined(_WIN32) || defined(__APPLE__)
-    if (nativeStore())
-        return native::write(key, value, app);
+        return native::write(key, value);
 #endif
     const std::string v(value);
-    return rewrite(key, &v, app);
+    return rewrite(key, &v);
 }
 
-bool remove(std::string_view key, std::string_view app) {
+bool remove(std::string_view key) {
 #if defined(_WIN32) || defined(__APPLE__)
     if (nativeStore())
-        return native::remove(key, app);
+        return native::remove(key);
 #endif
-    return rewrite(key, nullptr, app);
+    return rewrite(key, nullptr);
 }
 
 } // namespace oldsettings

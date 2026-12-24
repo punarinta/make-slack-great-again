@@ -209,15 +209,24 @@ void Window::forget(View *v) {
     _ticking.erase(std::remove(_ticking.begin(), _ticking.end(), v), _ticking.end());
     v->_flags &= ~View::Ticking;
     for (auto &f : _focusStack)
-        if (f == v)
-            f = nullptr;
+        if (f.first == v)
+            f.first = nullptr;
 }
 
 // ── Focus ───────────────────────────────────────────────────────────────────
 
 void Window::setFocus(View *v, bool visible) {
-    if (v == _focus || (v && !v->enabled()))
+    if (v && !v->enabled())
         return;
+    if (v == _focus) {
+        if (v && visible != _focusVisible) { // a click or the wheel on it: no ring
+            _focusVisible = visible;
+            v->update();
+            if (v->parent()) // the ring may be on the box around it (the composer's)
+                v->parent()->update();
+        }
+        return;
+    }
     _focusVisible = visible;
     _scrollKeys   = nullptr;
     View *old     = _focus;
@@ -249,7 +258,7 @@ bool Window::focusNext(bool backward) {
     auto                walk = [&](auto &self, View *v) -> void {
         if (!v->visible() || v->flag(View::Disabled))
             return;
-        if (v->flag(View::Focusable))
+        if (v->flag(View::Focusable) || v == _focus) // go on from a scrolled pane, too
             list.push_back(v);
         for (auto &c : v->_children)
             self(self, c.get());
@@ -273,8 +282,8 @@ bool Window::focusNext(bool backward) {
 
 // ── Shortcuts ───────────────────────────────────────────────────────────────
 
-int Window::addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn) {
-    _shortcuts.push_back({_nextShortcut, key, mods, std::move(fn)});
+int Window::addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn, bool once) {
+    _shortcuts.push_back({_nextShortcut, key, mods, std::move(fn), once});
     return _nextShortcut++;
 }
 
@@ -294,7 +303,7 @@ Popup *Window::showPopup(std::unique_ptr<Popup> p) {
     _overlay->adopt(std::move(p));
     raw->update();
     if (raw->modal()) {
-        _focusStack.push_back(_focus);
+        _focusStack.push_back({_focus, _focusVisible});
         raw->setFocusable(true);
         setFocus(raw);
     }
@@ -312,10 +321,10 @@ void Window::closePopup(Popup *p) {
     auto             owned    = _overlay->remove(p);
     prim::Fn<void()> cb       = std::move(p->onClosed);
     if (modal && !_focusStack.empty()) {
-        View *prev = _focusStack.back();
+        const auto [prev, visible] = _focusStack.back();
         _focusStack.pop_back();
         if (hadFocus)
-            setFocus(prev);
+            setFocus(prev, visible);
     }
     // Deferred: the popup may be closing itself from its own event handler.
     _graveyard.push_back(std::move(owned));
@@ -714,6 +723,8 @@ void Window::key(const plat::Event &pe) {
         if (s.mods & kPrimary)
             want |= plat::primaryMod();
         if (s.key == pe.key && want == mods) {
+            if (s.once && pe.repeat)
+                return taken();
             auto fn = s.fn; // the handler may remove its own shortcut
             fn();
             return taken();

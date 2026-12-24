@@ -5,6 +5,7 @@
 // the Slack thread. Shell members kept apart from shell.cpp.
 #include "app/claude/links.h"
 #include "base/i18n.h"
+#include "screens/settings/settings_dialog.h"
 #include "screens/shell/session_dialogs.h"
 #include "screens/shell/shell.h"
 
@@ -172,6 +173,24 @@ void Shell::agentLinkAction(ConvRef conv, Ts ts, Action a, const std::string &qu
             _links->link(*from, conv, ts, _links->agentStore()->conversation(c).id);
         }
     );
+}
+
+// Ctrl+Shift+B with no agent to ask, so no robot anywhere: how to get one, or
+// that the agent is right here. False: one can be asked.
+bool Shell::offerAgentSetup() {
+    if (sessionsAskable() || !parseExternalAgents(_settings.externalAgents).empty())
+        return false;
+    if (_links && _links->available()) {
+        showError(tr("This is the agent's own workspace: just write to it here."));
+        return true;
+    }
+    offerSettings(
+        tr("Ask agent"),
+        tr("No agent is set up yet. Add a Claude Code workspace, or an external agent in "
+           "Settings \xE2\x86\x92 AI assistance."),
+        uint8_t(settings::SettingsDialog::Page::Ai)
+    );
+    return true;
 }
 
 void Shell::agentLinksChanged() {

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace model {
 
@@ -77,7 +78,7 @@ void Backend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesP
             for (const Message &m : t.replies)
                 if (m.ts != t.root) // the root is among the messages
                     take(m);
-        std::stable_sort(
+        prim::sort(
             out.files.begin(), out.files.end(), [](const SharedFile &a, const SharedFile &b) {
                 return a.created > b.created;
             }

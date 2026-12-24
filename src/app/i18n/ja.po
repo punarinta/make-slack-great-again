@@ -1141,6 +1141,14 @@ msgid "Next"
 msgstr "次へ"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Page %1 of %2"
+msgstr "%2 ページ中 %1 ページ目"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Couldn't show this page"
+msgstr "このページを表示できませんでした"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "No messages yet"
 msgstr "まだメッセージはありません"
 
@@ -1176,11 +1184,11 @@ msgstr "スレッドで返信"
 msgid "Forward message"
 msgstr "メッセージを転送"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Save for later"
 msgstr "後で見るために保存"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Ask agent"
 msgstr "エージェントに質問"
 
@@ -1637,7 +1645,7 @@ msgstr "会話を要約しています…"
 msgid "Discussion summary"
 msgstr "会話の要約"
 
-#: src/app/screens/messages/summary.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/summary.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Open settings"
 msgstr "設定を開く"
 
@@ -2178,6 +2186,14 @@ msgstr "アプリアイコンのバッジ"
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "All unread messages"
 msgstr "すべての未読メッセージ"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Ask for attention on direct messages, mentions and followed threads"
+msgstr "ダイレクトメッセージ、メンション、フォロー中のスレッドで注意を促す"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "While msga isn't focused, its taskbar button, Dock icon or window title is highlighted."
+msgstr "msga にフォーカスがない間、タスクバーのボタン、Dock アイコン、またはウィンドウのタイトルが強調表示されます。"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Workspace icon dots"
@@ -3947,6 +3963,18 @@ msgid "Your %1 session has expired. Click to sign in again."
 msgstr "%1 のセッションの期限が切れました。クリックして再度サインインしてください。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Point at a sent message, or choose one with Tab and the arrow keys, then press %1."
+msgstr "送信済みのメッセージにカーソルを合わせるか、Tabと矢印キーで選んでから、%1 を押してください。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "This workspace is connected with Slack app keys, which can't save messages. Convert it to a Slack session in Settings → System."
+msgstr "このワークスペースはSlackのアプリキーで接続されているため、メッセージを保存できません。設定 → システムでSlackセッションに切り替えてください。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Messages can't be saved for later in this workspace."
+msgstr "このワークスペースでは、メッセージを後で見るために保存できません。"
+
+#: src/app/screens/shell/shell.cpp
 msgid "That message or channel isn't available here."
 msgstr "そのメッセージまたはチャンネルはここでは利用できません。"
 
@@ -4238,6 +4266,14 @@ msgstr "次回の起動時に MSGA は %1 に切り替わります。"
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "セッションはもうありません。"
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "This is the agent's own workspace: just write to it here."
+msgstr "ここはエージェント自身のワークスペースです。ここに直接書き込んでください。"
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."
+msgstr "エージェントがまだ設定されていません。Claude Codeのワークスペースを追加するか、設定 → AIアシスタンスで外部エージェントを追加してください。"
 
 #: src/app/screens/shell/shell_notify.cpp
 msgid "Someone"
@@ -5093,6 +5129,10 @@ msgstr "読み込めませんでした"
 #: src/app/slack/slack_actions.cpp
 msgid "Some files weren't sent: %1"
 msgstr "一部のファイルは送信されませんでした: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't also send to the channel: %1"
+msgstr "チャンネルにも送信できませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"

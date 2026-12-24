@@ -72,6 +72,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -183,9 +184,14 @@ public:
     }
     bool showsBitmap(const gfx::Bitmap *b) const override { return bitmap.get() == b; }
     void paint(gfx::Painter &p) override {
-        if (!lifted)
-            paintBubble(p, bounds(), hovered() && !pressed());
+        if (lifted)
+            return;
+        // The focus ring goes around the bubble, clear of the active one's
+        // own ring, and under the attention dot.
+        paintFocusRing(*this, p, {-4, -4, kSize + 8, kSize + 8}, kRadius + 4, C::SidebarText);
+        paintBubble(p, bounds(), hovered() && !pressed());
     }
+    void paintOver(gfx::Painter &) override {} // the ring: see paint()
     // The bubble in `r` (local to whoever paints it: this tile, or the rail
     // while it is lifted).
     void paintBubble(gfx::Painter &p, RectF r, bool hover) {
@@ -677,12 +683,12 @@ public:
             static_cast<Composer *>(panel->setComposer(std::make_unique<Composer>(ctx, drafts)));
         composer->setThreadMode(true);
         composer->pageTarget           = &panel->list().list();
-        // "Also send to channel": one reply's worth; an edit or attachments
-        // untick it until they are gone.
+        // "Also send to channel": one reply's worth; an edit unticks it
+        // until it is done.
         composer->broadcastWanted      = [this] { return panel->broadcastWanted(); };
         composer->onSent               = [this] { panel->setBroadcastWanted(false); };
         composer->onCompositionChanged = [this] {
-            panel->setBroadcastBlocked(composer->editing() || !composer->attachments().empty());
+            panel->setBroadcastBlocked(composer->editing());
         };
 #else
         auto *head = add<View>();
@@ -699,7 +705,8 @@ public:
         add<Separator>();
         list = add<MessageStandIn>(ctx, avatars);
         list->style().flex(1);
-        composer = add<Composer>(ctx, drafts);
+        composer             = add<Composer>(ctx, drafts);
+        composer->pageTarget = list;
 #endif
     }
     void show(ConvRef conv, Ts root) {
@@ -714,11 +721,11 @@ public:
 #endif
         composer->setTarget(conv, root);
     }
-    void focusMessages() {
+    void focusMessages(bool visible = false) {
 #ifdef MSGA_HAVE_MESSAGES
-        panel->list().list().focus();
+        window()->setFocus(&panel->list().list(), visible);
 #else
-        list->focus();
+        window()->setFocus(list, visible);
 #endif
     }
     // Over the messages: a back arrow in the header leads back to them.
@@ -1127,11 +1134,17 @@ Shell::Shell(
         if (!topDialog() && !settingsOverWindow() && pageAvailable(Page::Threads))
             showPage(Page::Threads);
     });
+#ifdef MSGA_HAVE_MESSAGES
+    shortcuts::install(win, Id::SaveMessage, [this] { pressTool(screens::MessageList::kSave); });
+    shortcuts::install(win, Id::AskAgent, [this] { pressTool(screens::MessageList::kAskAgent); });
+#endif
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
             switchToWorkspaceIndex(i);
         });
+    win.addShortcut(plat::Key::Tab, 0, [this] { focusPane(false); });
+    win.addShortcut(plat::Key::Tab, plat::ModShift, [this] { focusPane(true); });
     win.keyFilter = [this](const Event &e) {
         noteActivity();
         if (removeIdleSession(e) || moveInSidebar(e))
@@ -2452,19 +2465,84 @@ void Shell::showMessageArea() {
         closeThread();
 }
 
+static bool shown(const View *v) {
+    while (v && v->visible())
+        v = v->parent();
+    return !v;
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+// The toolbar button of the message chosen by a key, else of the one under the
+// pointer, in any list on screen: the messages, the thread, the Threads page's
+// cards.
+void Shell::pressTool(int tool) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow())
+        return;
+    std::vector<View *> lists;
+    if (!_search->shown()) // it covers them
+        lists.push_back(_messages);
+    if (auto *thread = static_cast<screens::ThreadPanel *>(threadPanel()))
+        lists.push_back(&thread->list());
+    for (size_t i = 0; _threadsPage && i < _threadsPage->cardCount(); ++i) {
+        lists.push_back(_threadsPage->card(i).rootList());
+        lists.push_back(_threadsPage->card(i).replyList());
+    }
+    for (const bool byKey : {true, false})
+        for (View *v : lists)
+            if (auto *list = static_cast<screens::MessageList *>(v);
+                shown(list) && list->keyChosen() == byKey && list->pressTool(tool))
+                return;
+    // Nothing to press: never silently.
+    const bool ask = tool == screens::MessageList::kAskAgent;
+    if (!_signedIn || (ask ? offerAgentSetup() : offerSaving()))
+        return;
+    showError(
+        i18n::arg(
+            tr("Point at a sent message, or choose one with Tab and the arrow keys, then press "
+               "%1."),
+            shortcuts::nativeKeys(ask ? shortcuts::Id::AskAgent : shortcuts::Id::SaveMessage)
+        )
+    );
+}
+
+// Ctrl+Shift+A where messages can't be saved, so no bookmark anywhere: why,
+// and for a Slack workspace on app keys, what to change. False: they can be.
+bool Shell::offerSaving() {
+    const model::Backend &b = _ctx.backend();
+    if (b.capabilities().messageReminders)
+        return false;
+    if (b.service() == model::Backend::Service::Slack)
+        offerSettings(
+            tr("Save for later"),
+            tr("This workspace is connected with Slack app keys, which can't save messages. "
+               "Convert it to a Slack session in Settings \xE2\x86\x92 System."),
+            uint8_t(settings::SettingsDialog::Page::System)
+        );
+    else
+        showError(tr("Messages can't be saved for later in this workspace."));
+    return true;
+}
+#endif
+
 // Esc that the focused view passed on: a modal popup first (as the window
 // would), else the open thread, but only from inside it or with no focus. Esc
-// in the channel's composer (a draft there) or elsewhere leaves the thread be.
+// in the channel's composer (a draft there) or elsewhere leaves the thread be
+// and hides the focus ring.
 void Shell::closeThreadOnEscape() {
     if (Popup *p = _win.topPopup(); p && p->modal()) {
         _win.closePopup(p);
         return;
     }
-    if (!threadOpen())
-        return;
-    if (View *f = _win.focusView(); f && !_thread->isAncestorOf(f))
-        return;
-    closeThread();
+    View *f = _win.focusView();
+    if (threadOpen() && (!f || _thread->isAncestorOf(f))) {
+        closeThread();
+    } else if (_win.focusVisible()) { // the ring goes, and typing with it to the composer
+        _win.setFocus(nullptr);
+        if (_search->shown()) // over the composer
+            _search->field().focus();
+        else if (shown(_composer))
+            _composer->edit().focus();
+    }
 }
 
 // Shift+Del on an idle Claude Code session: "Remove from msga". Filtered
@@ -2575,6 +2653,41 @@ bool Shell::moveInSidebar(const Event &e) {
     return true;
 }
 
+// Tab goes from pane to pane: the sidebar, the messages, their composer, the
+// thread's messages and its composer, past what is hidden (the messages under
+// a full-width thread) or takes no focus (a locked composer). Dialogs, menus,
+// the search and pages keep the usual Tab.
+void Shell::focusPane(bool back) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow() ||
+        _search->shown() || !_messages->visible() || !shown(_thread->parent())) {
+        _win.focusNext(back);
+        return;
+    }
+    View *const panes[] = {_sidebar, _messages, _composer, _thread, _thread->composer};
+    View *const stops[] = {
+        _sidebar,
+        _composer->pageTarget,
+        _composer->tabStop(),
+        _thread->composer->pageTarget,
+        _thread->composer->tabStop(),
+    };
+    const int n  = int(std::size(panes));
+    int       at = back ? n : -1;
+    for (int i = 0; i < n; ++i) // the last match: the thread's composer is inside the thread
+        if (View *f = _win.focusView(); f && panes[i]->isAncestorOf(f))
+            at = i;
+    for (int i = 0; i < n; ++i) {
+        at = (at + (back ? n - 1 : 1)) % n;
+        if (!shown(stops[at]) || !stops[at]->enabled())
+            continue;
+        if (at == 0)
+            _sidebar->focusSelected();
+        else
+            _win.setFocus(stops[at], true);
+        return;
+    }
+}
+
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
@@ -2597,7 +2710,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
     // hands focus to its composer through typeIntoComposer. A reply being
     // typed (the thread opened again) keeps it.
     if (View *f = _win.focusView(); !f || !_thread->composer->isAncestorOf(f))
-        _thread->focusMessages();
+        _thread->focusMessages(_win.focusVisible());
 }
 
 void Shell::closeThread() {
@@ -4750,6 +4863,15 @@ void Shell::showShortcutsDialog() {
     };
 }
 
+// What an action misses, and the settings page to add it on.
+void Shell::offerSettings(const char *title, const char *text, uint8_t page) {
+    auto d = ui::Dialog::confirm(
+        title, text, tr("Open settings"), ui::Button::Kind::Primary, ui::themed(ui::C::FormText)
+    );
+    d->onAccepted = [this, page] { openSettingsPage(page); };
+    _win.showPopup(std::move(d));
+}
+
 void Shell::openSettingsPage(uint8_t page) {
     if (_main)
         return _main->openSettingsPage(page);
@@ -5035,7 +5157,7 @@ void Shell::storeVisited() {
     for (const auto &[id, at] : _sidebar->visited())
         if (at >= horizon)
             _settings.visitedAt.emplace_back(id, at);
-    std::sort(_settings.visitedAt.begin(), _settings.visitedAt.end()); // a stable file
+    prim::sort(_settings.visitedAt.begin(), _settings.visitedAt.end()); // a stable file
 }
 
 namespace {
@@ -5046,7 +5168,7 @@ template <class Pref, class Fill>
 void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill fill) {
     std::erase_if(prefs, [&workspace](const Pref &p) { return p.workspace == workspace; });
     fill(prefs);
-    std::sort(prefs.begin(), prefs.end(), [](const Pref &a, const Pref &b) {
+    prim::sort(prefs.begin(), prefs.end(), [](const Pref &a, const Pref &b) {
         return std::tie(a.workspace, a.section) < std::tie(b.workspace, b.section);
     });
 }

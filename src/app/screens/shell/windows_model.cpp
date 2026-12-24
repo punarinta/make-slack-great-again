@@ -1,6 +1,7 @@
 #include "screens/shell/windows_model.h"
 
 #include "base/i18n.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -29,7 +30,7 @@ std::vector<std::string> formatWindowHomes(const WindowHomes &homes) {
     out.reserve(homes.size());
     for (const auto &[key, id] : homes)
         out.push_back(std::to_string(id) + " " + key);
-    std::sort(out.begin(), out.end());
+    prim::sort(out.begin(), out.end());
     return out;
 }
 
@@ -43,7 +44,7 @@ std::vector<uint32_t> windowsInUse(const WindowHomes &homes) {
     for (const auto &[key, id] : homes)
         if (id != 0)
             ids.push_back(id);
-    std::sort(ids.begin(), ids.end());
+    prim::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     return ids;
 }

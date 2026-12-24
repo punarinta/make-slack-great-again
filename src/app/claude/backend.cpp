@@ -22,6 +22,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "plat/plat.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1388,7 +1389,7 @@ std::vector<Backend::Visible> Backend::visibleList(Tracked &t, Ts renderFrom) {
         branched = true;
     }
     if (branched)
-        std::stable_sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
+        prim::sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
             return a.ts < b.ts;
         });
     applyReactions(t.convId, out);
@@ -1654,7 +1655,7 @@ Backend::subagentList(Tracked &t, Ts root, const std::vector<Visible> &shown) {
             out.push_back(std::move(v));
         }
     }
-    std::stable_sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
+    prim::sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
         return a.ts < b.ts;
     });
     // Two transcripts, one list: a relayed reply and a subagent record in the
@@ -1788,7 +1789,7 @@ std::unordered_set<std::string> Backend::detectForks() {
             continue;
         keyed.emplace_back(familyKey(items.front()), &t);
     }
-    std::stable_sort(keyed.begin(), keyed.end(), byFirst);
+    prim::sort(keyed.begin(), keyed.end(), byFirst);
     std::unordered_set<std::string>     changed; // parents whose threads changed
     std::unordered_set<const Tracked *> placed;  // forks whose parent and root are set
     const auto                          setFork = [&](Tracked &f, const Tracked &parent, int at) {
@@ -1817,7 +1818,7 @@ std::unordered_set<std::string> Backend::detectForks() {
             keyed[k].second->inFamily = true;
             byAge.emplace_back(bornMicros(keyed[k].second->transcriptPath), keyed[k].second);
         }
-        std::stable_sort(byAge.begin(), byAge.end(), byFirst);
+        prim::sort(byAge.begin(), byAge.end(), byFirst);
         for (size_t i = 1; i < byAge.size(); ++i) {
             Tracked &f      = *byAge[i].second;
             Tracked *parent = nullptr;
@@ -2882,7 +2883,7 @@ bool Backend::pumpJobs(Tracked &t) {
     list.reserve(t.jobs.size());
     for (const auto &[id, j] : t.jobs)
         list.push_back(j);
-    std::sort(list.begin(), list.end(), [](const Job &a, const Job &b) {
+    prim::sort(list.begin(), list.end(), [](const Job &a, const Job &b) {
         return a.startedMs != b.startedMs ? a.startedMs < b.startedMs : a.id < b.id;
     });
     _store.setJobs(t.ref, std::move(list));
