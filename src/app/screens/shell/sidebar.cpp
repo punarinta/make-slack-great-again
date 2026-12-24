@@ -1,4 +1,5 @@
 #include "screens/shell/sidebar.h"
+#include "ui/form_factor.h"
 
 #include "screens/common/tag_badge.h"
 #include "screens/messages/image_cache.h"
@@ -38,7 +39,7 @@ namespace {
 // The list's metrics: one row height for everything (scaled with
 // the text size), a 6 px inset above the first row, pills inset 8 px from the
 // list's edges; icons at kPadH, labels and conversation content at 32.
-constexpr float kRowHBase = 30, kTopPad = 6, kPill = 8, kPadH = 12, kContentX = 32;
+constexpr float kRowHBase = kMobile ? 44 : 30, kTopPad = 6, kPill = 8, kPadH = 12, kContentX = 32;
 constexpr int   kAvatarPx = 40; // 20 logical, sharp at 2x
 
 // The text's scale (ui::font's: the OS's and the app's own).

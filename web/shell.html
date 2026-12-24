@@ -1,0 +1,115 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- What the page may talk to. Slack: these reading calls only, so nothing can be sent or changed (net.js reads the list here). -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob: https://*.slack-edge.com https://secure.gravatar.com https://slack.com/api/auth.test https://slack.com/api/auth.teams.list https://slack.com/api/bookmarks.list https://slack.com/api/bots.info https://slack.com/api/chat.scheduledMessages.list https://slack.com/api/conversations.history https://slack.com/api/conversations.info https://slack.com/api/conversations.list https://slack.com/api/conversations.members https://slack.com/api/conversations.replies https://slack.com/api/emoji.list https://slack.com/api/files.info https://slack.com/api/files.list https://slack.com/api/search.messages https://slack.com/api/stars.list https://slack.com/api/team.info https://slack.com/api/usergroups.list https://slack.com/api/users.conversations https://slack.com/api/users.getPresence https://slack.com/api/users.info https://slack.com/api/users.list https://slack.com/api/users.profile.get; form-action 'none'"><title>msga</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#3f0e40">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#222}canvas{display:block;touch-action:none;outline:none}
+textarea#k{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px}
+section#s{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#3f0e40;font:16px/1.45 system-ui,sans-serif;color:#1d1c1d}section#s[hidden]{display:none}
+section#s form{box-sizing:border-box;width:min(420px,100% - 32px);padding:24px;border-radius:12px;background:#fff}section#s h1{margin:0 0 8px;font-size:20px}section#s p{margin:0 0 16px}
+section#s input{box-sizing:border-box;width:100%;padding:10px 12px;font-size:16px;border:1px solid #bbb;border-radius:8px}section#s #e{margin:8px 0 0;color:#b00020}section#s #e:empty{display:none}
+section#s div{display:flex;align-items:center;justify-content:space-between;margin-top:16px}section#s button{padding:10px 18px;font:inherit;font-weight:600;color:#fff;background:#4a154b;border:0;border-radius:8px}section#s button:disabled{opacity:.5}section#s a{color:#4a154b}</style></head><body>
+<canvas id="c"></canvas><textarea id="k" autocapitalize="sentences"></textarea><input type="file" id="f" hidden>
+<section id="s" hidden><form><h1>Connect Slack (read-only)</h1>
+<p>Paste the User OAuth Token of your own Slack app. It starts with xoxp-. msga can only read here: it can't send messages, react, or mark anything as read. The token goes to Slack and nowhere else, and is forgotten when you close this tab.</p>
+<input type="password" id="t" aria-label="User OAuth Token" placeholder="xoxp-" autocomplete="off" autocapitalize="off" spellcheck="false"><p id="e" role="alert"></p>
+<div><a href="?">Open the demo</a><button>Connect</button></div></form></section>
+<script>
+const cv=document.getElementById('c'),cx=cv.getContext('2d',{alpha:false}),kb=document.getElementById('k');
+const T0=performance.now(); window.stats={first:0,frames:0,present:0};
+const q=new URLSearchParams(location.search);
+const dpr=()=>+(q.get('dpr')||devicePixelRatio||1);
+const K={Escape:1,Enter:2,Tab:3,Backspace:4,Delete:5,Insert:6,Home:7,End:8,PageUp:9,PageDown:10,ArrowLeft:11,ArrowRight:12,ArrowUp:13,ArrowDown:14,Space:15};
+function key(e){const c=e.code&&e.code!='Unidentified'?e.code:e.key; // iOS has no code
+ if(/^Key/.test(c))return 1+c.charCodeAt(3)-65;if(/^Digit/.test(c))return 27+ +c[5];if(K[c])return 60+K[c];return {ShiftLeft:-1,ControlLeft:-2}[c]||0}
+const slack=q.has('slack');
+var Module={arguments:slack?[]:['--demo','/demo'],
+ preRun:[()=>{const ENV=Module.ENV;ENV.HOME='/home/web_user';ENV.MSGA_PORT_REF_SURFACE=innerWidth+'x'+innerHeight;ENV.LANG='en_US.UTF-8';ENV.TZ=Intl.DateTimeFormat().resolvedOptions().timeZone;if(slack)signIn()}],
+ onRuntimeInitialized(){Module._web_scale(dpr())},
+ print:t=>console.log(t),printErr:t=>console.warn(t),
+ present(heap,p,x,y,w,h,W,H){const t=performance.now();size(W,H);
+  if(!im||im.width!=w||im.height!=h)im=new ImageData(w,h);im.data.set(heap.subarray(p,p+w*h*4));cx.putImageData(im,x,y);shown(t,w,h)}};
+// Before the app starts: the token becomes its one signed-in workspace.
+function signIn(){const s=document.getElementById('s'),f=s.querySelector('form'),t=document.getElementById('t'),e=document.getElementById('e'),b=f.querySelector('button');
+ Module.addRunDependency('sign-in');
+ const why={invalid_auth:"Slack doesn't accept this token. Copy it again from your app's OAuth & Permissions page.",token_revoked:'This token was revoked. Reinstall your Slack app to get a new one.',token_expired:'This token has expired. Copy the current one from your Slack app.',account_inactive:'This account is no longer active in Slack.'};
+ const connect=async token=>{if(!token.startsWith('xoxp-')&&!token.startsWith('xoxe.xoxp-'))return "This isn't a User OAuth Token. It must start with xoxp-.";
+  let a;try{a=JSON.parse(new TextDecoder().decode((await Module.slackCall('auth.test',token,'')).body))}catch(x){return "Couldn't reach Slack. Check your connection and try again."}
+  if(!a.ok)return why[a.error]||'Slack said: '+a.error;
+  const dir=Module.ENV.HOME+'/plat-headless/data/msga/MSGA';Module.FS.mkdirTree(dir);
+  Module.FS.writeFile(dir+'/workspaces.json',JSON.stringify({active:'slack:'+a.team_id,workspaces:[{service:'slack',id:a.team_id,displayName:a.team,iconUrl:'',auth:JSON.stringify({xoxp:token,refreshToken:'',expiresAt:'0',workspaceUrl:a.url})}]}));
+  sessionStorage.setItem('token',token);s.hidden=true;Module.removeRunDependency('sign-in');return ''};
+ const run=async token=>{b.disabled=true;e.textContent='';const err=await connect(token);if(err){sessionStorage.removeItem('token');s.hidden=false;e.textContent=err;b.disabled=false}};
+ f.addEventListener('submit',x=>{x.preventDefault();run(t.value.trim())});
+ const kept=sessionStorage.getItem('token');if(kept)run(kept);else s.hidden=false}
+let im=null; // kept: a scroll's frames are all one size
+const size=(W,H)=>{if(cv.width!=W||cv.height!=H){cv.width=W;cv.height=H;cv.style.width=W/dpr()+'px';cv.style.height=H/dpr()+'px'}};
+const shown=(t,w,h)=>{if(!stats.first)stats.first=performance.now()-T0;stats.frames++;stats.present+=performance.now()-t;stats.last=[w,h]};
+const push=(t,a=0,b=0,c=0,d=0)=>Module._web_push&&Module._web_push(t,a,b,c,d,0);
+const text=s=>{let run='';const send=()=>{if(!run)return;const n=Module.lengthBytesUTF8(run)+1,m=Module._malloc(n);
+ Module.stringToUTF8(run,m,n);Module._web_push(4,0,0,0,0,m);Module._free(m);run=''}; // an event holds 31 bytes
+ for(const ch of s){if(Module.lengthBytesUTF8(run+ch)>31)send();run+=ch}send()};
+// What the keyboard edits: a copy of the text just typed, so iOS can see where
+// a sentence starts and correct whole words; the app gets the difference. It
+// starts with a stand-in for the text before the caret, which also keeps
+// backspace working at its start. A field's own start is the caret's x there.
+let was='',startX=null;
+const context=start=>{was=kb.value=start?'x. ':'x '};
+const caretMoved=()=>{const x=Module._web_caret_x();if(startX==null)startX=x;context(Math.abs(x-startX)<2)};
+const chars=s=>[...new Intl.Segmenter().segment(s)].map(g=>g.segment);
+function edited(){const a=chars(was),b=chars(kb.value);let i=0;while(i<a.length&&i<b.length&&a[i]==b[i])i++;
+ for(let n=a.length-i;n>0;n--){push(3,64,1);push(3,64,0)}
+ text(b.slice(i).join(''));was=kb.value;if(!was)context(false)}
+kb.addEventListener('focus',()=>{startX=Module._web_caret_x();context(true)});
+// Touch: a tap clicks, a drag scrolls (with the app's own fling), a press held
+// still opens the context menu, a drag in from the left edge goes back.
+// Attach a file: the browser's chooser; what is chosen is copied into the app's
+// (in-memory) file system.
+const pick=document.getElementById('f');let picks=0;
+const answer=list=>{const s=list.join('\n'),n=Module.lengthBytesUTF8(s)+1,m=Module._malloc(n);Module.stringToUTF8(s,m,n);Module._web_files(m);Module._free(m)};
+Module.pickFiles=(many,accept)=>{pick.value='';pick.multiple=!!many;pick.accept=accept;pick.click()};
+pick.addEventListener('cancel',()=>answer([]));
+pick.addEventListener('change',async()=>{const out=[],dir='/tmp/picked-'+ ++picks;Module.FS.mkdirTree(dir);
+ for(const f of [...pick.files].slice(0,64)){const p=dir+'/'+f.name.replace(/[\/\n]/g,'_');
+  Module.FS.writeFile(p,new Uint8Array(await f.arrayBuffer()));out.push(p)}answer(out)});
+let touch=null;const HOLD=450,SLOP=8,EDGE=24;
+const at=e=>[e.offsetX,e.offsetY], btn=e=>e.button==2?1:e.button==1?2:0;
+const click=(x,y,b)=>{push(0,x,y);push(1,b,1);push(1,b,0)};
+function keyboard(){ // after the app has moved its focus
+ setTimeout(()=>{if(Module._web_text_input&&Module._web_text_input())kb.focus({preventScroll:true});else kb.blur()},80)}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();const[x,y]=at(e);
+ if(e.pointerType!='touch'){kb.focus({preventScroll:true});push(0,x,y);push(1,btn(e),1);return}
+ if(touch)return;
+ touch={id:e.pointerId,x,y,x0:x,y0:y,mode:x<EDGE?'edge':'tap',hold:setTimeout(()=>{
+  if(touch&&(touch.mode=='tap'||touch.mode=='edge')){touch.mode='held';click(touch.x0,touch.y0,1)}},HOLD)}});
+cv.addEventListener('pointermove',e=>{const[x,y]=at(e);if(!touch){push(0,x,y);return}
+ if(e.pointerId!=touch.id||touch.mode=='held')return;
+ if(touch.mode!='scroll'){if(Math.hypot(x-touch.x0,y-touch.y0)<SLOP)return;clearTimeout(touch.hold);
+  if(touch.mode=='edge'&&Math.abs(x-touch.x0)>Math.abs(y-touch.y0)){touch.mode='back'}
+  if(touch.mode=='back')return;
+  touch.mode='scroll';push(0,touch.x0,touch.y0);push(2,0,0,1)}
+ push(2,touch.x-x,touch.y-y,2);touch.x=x;touch.y=y});
+function lift(e){if(!touch){if(e.pointerType!='touch')push(1,btn(e),0);return}
+ if(e.pointerId!=touch.id)return;clearTimeout(touch.hold);const[x]=at(e);
+ if(e.type=='pointercancel'){if(touch.mode=='scroll')push(2,0,0,3)}
+ else if(touch.mode=='scroll')push(2,0,0,3);
+ else if(touch.mode=='back'){if(x-touch.x0>60)push(6)}
+ else if(touch.mode!='held')click(touch.x0,touch.y0,0);
+ if(touch.mode=='tap'&&e.type=='pointerup'&&Module._web_text_after){ // inside the tap, or iOS shows no keyboard
+  if(Module._web_text_after(400)){if(document.activeElement==kb)caretMoved();else kb.focus({preventScroll:true})}else kb.blur()}
+ if(touch.mode!='held')push(0,-99,-99); // no finger, no hover
+ touch=null;keyboard()}
+cv.addEventListener('pointerup',lift);cv.addEventListener('pointercancel',lift);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>{e.preventDefault();push(0,e.offsetX,e.offsetY);push(2,e.deltaX,e.deltaY,0)},{passive:false});
+kb.addEventListener('keydown',e=>{const k=key(e);
+ if(k==64&&!e.ctrlKey&&!e.altKey&&!e.metaKey)return; // plain backspace edits the copy
+ if(k>0){push(3,k,1)}if(k>60&&k<75||e.ctrlKey){e.preventDefault();context(k==62)}});
+kb.addEventListener('keyup',e=>{const k=key(e);if(k>0&&k!=64)push(3,k,0)});
+kb.addEventListener('input',edited);
+// The keyboard shrinks the visual viewport, not the page: lay out in what is left.
+const vv=window.visualViewport,fit=()=>{const w=innerWidth,h=Math.round(vv?vv.height*vv.scale:innerHeight);
+ push(5,w,h,dpr());scrollTo(0,0)};
+document.addEventListener('visibilitychange',()=>push(8,document.hidden?0:1)); // back again: msga asks for what is new
+addEventListener('resize',fit);if(vv)vv.addEventListener('resize',fit);
+</script>{{{ SCRIPT }}}</body></html>

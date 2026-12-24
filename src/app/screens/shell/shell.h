@@ -15,6 +15,7 @@
 #include "screens/shell/settings.h"
 #include "screens/shell/sidebar.h"
 #include "screens/shell/swipe_nav.h"
+#include "ui/form_factor.h"
 #include "ui/ui.h"
 
 #include "prim/fn.h"
@@ -355,20 +356,21 @@ public:
     // whenever monitors come, go or change, or the window moves to another.
     void                        fitToScreen();
     // The minimum size before a small screen lowers it.
-    static constexpr plat::Size kMinWindowSize{800, 600};
+    static constexpr plat::Size kMinWindowSize =
+        ui::kMobile ? plat::Size{320, 480} : plat::Size{800, 600};
     // The window's close: hides to the tray when that is on and a tray host
     // shows our icon; false = nothing hidden, the caller quits.
-    bool                        hideToTray();
+    bool hideToTray();
     // The title bar's minimize: to the tray with Settings → Minimize to tray.
-    void                        minimize();
+    void minimize();
     // Applies the settings the shell and the screens read (time format,
     // Ctrl+Enter, link previews, animations, cache bound, tray icon); called
     // at start and after every Settings change.
-    void                        applySettings();
+    void applySettings();
     // The settings to _settingsPath a moment after the first change, off the
     // UI thread (a burst of changes is one write; a warning when it fails).
     // saveState writes what is still waiting at once.
-    void                        saveSettingsSoon();
+    void saveSettingsSoon();
 
     // Starts hidden in the tray (Settings → Start in tray, --start-minimized),
     // the window created unshown; `maximized` applies when it is first shown.
@@ -409,7 +411,20 @@ public:
     UpdateBar *updateBar() const { return _updateBar; }
 #endif
 
+    // ── The phone interface (shell_mobile.cpp; MSGA_MOBILE builds only) ──
+    // Back one step: a popup, the search, the thread, then the channel list;
+    // false on the list, where there is nothing left to go back from.
+    bool mobileBack();
+    bool mobileListShown() const;
+    void showPane(bool list); // the channel list, or the conversation / page
+
 private:
+    void buildMobile();
+    void syncPanes();
+    void syncThreadChrome();
+#ifdef MSGA_MOBILE
+    bool _paneList = true;
+#endif
     void        openSlackFile(const std::string &id, bool share);
     // Holds p as _forward until it closes (detachWorkspace closes it).
     void        trackForward(ui::Popup *p);

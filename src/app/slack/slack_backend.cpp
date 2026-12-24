@@ -922,7 +922,12 @@ void SlackBackend::Read::connectSettled() {
     refreshScheduled();
     loadEmoji();
     // The safety timer: min(15 s, the open-chat cadence).
-    const int tickMs = int((session ? 5'000 : 15'000) / speed);
+#ifdef __EMSCRIPTEN__
+    const bool often = true; // no socket in a browser: asking is all there is
+#else
+    const bool often = session;
+#endif
+    const int tickMs = int((often ? 5'000 : 15'000) / speed);
     tickTimer        = b._app.addTimer(std::max(tickMs, 1), true, [this] { tick(); });
 }
 
@@ -2949,7 +2954,12 @@ void SlackBackend::Read::tick() {
         pollWatches();
     // (2) The open chat; hidden, client.counts brings it forward when it
     // moves (applyActivity).
-    const int64_t fgGap = !session ? 60'000 : visible ? 5'000 : kHiddenOpenPollGapMs;
+#ifdef __EMSCRIPTEN__
+    const int64_t appGap = visible ? 10'000 : kHiddenOpenPollGapMs; // no socket in a browser
+#else
+    const int64_t appGap = 60'000; // the socket brings the news, this is the backstop
+#endif
+    const int64_t fgGap = !session ? appGap : visible ? 5'000 : kHiddenOpenPollGapMs;
     if (openConv != kNoConv && t - lastFg >= fgGap) {
         lastFg = t;
         pollConversation(openConv, true);
@@ -4090,6 +4100,10 @@ void SlackBackend::setWindowVisible(bool v) {
     // Shown again: the open chat and the presence dots at the next tick.
     if (v)
         r.lastFg = r.lastPresence = 0;
+#ifdef __EMSCRIPTEN__ // a page in the background stands still: catch up now
+    if (v && r.started)
+        r.later(0, [&r] { r.tick(); });
+#endif
 }
 
 // ── For the realtime half ───────────────────────────────────────────────────

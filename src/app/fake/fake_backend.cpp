@@ -671,10 +671,11 @@ void FakeBackend::closeForm(const model::Form &form) {
     std::erase_if(_openForms, [&](const auto &o) { return o.first == form.id; });
 }
 
-void FakeBackend::setPresence(bool, Done done) {
-    // Accepted, and nothing changes: the snapshot it
-    // reports stays phantom-away, so the toggle settles back.
-    later(kReadLatencyMs, [done = std::move(done)] {
+void FakeBackend::setPresence(bool away, Done done) {
+    later(kReadLatencyMs, [this, away, done = std::move(done)] {
+        _hidden = away;
+        if (_store.me != model::kNoUser)
+            _store.usersChanged(_store.me); // my dots: the footer's and my own DM's
         if (done)
             done(true, {});
     });

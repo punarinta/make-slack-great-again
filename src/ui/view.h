@@ -373,6 +373,8 @@ public:
     // Tab moved the focus to `descendant`: a scroll container scrolls it into
     // view.
     virtual void    revealFocus(const View *descendant) {}
+    // A sideways swipe here scrolls it, rather than going back or forward.
+    bool            scrollsX() const { return flag(ScrollsX); }
 
     static constexpr uint8_t kCursorInherit = 0xff;
 
@@ -404,6 +406,7 @@ protected:
         WatchesHide    = 1u << 15,
         ScrollKeys     = 1u << 16,
         TextEditor     = 1u << 17,
+        ScrollsX       = 1u << 18, // takes sideways swipes (an HScroll that overflows)
         UserFlag0      = 1u << 24, // free for subclasses
         UserFlag1      = 1u << 25,
         UserFlag2      = 1u << 26,

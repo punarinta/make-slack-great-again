@@ -314,6 +314,71 @@ TEST("scroll: ScrollView clamps, ensureVisible, scrollbar drag") {
     CHECK(sv->scrollOffset() == 800);
 }
 
+TEST("scroll: HScroll moves sideways, hands up/down on, leaves what fits alone") {
+    using P = plat::ScrollPhase;
+    Win                w(300, 200);
+    auto              *page  = w.root().add<ui::ScrollView>();
+    auto              *strip = page->content()->add<ui::HScroll>();
+    std::vector<Box *> boxes;
+    for (int i = 0; i < 10; ++i)
+        boxes.push_back(strip->content()->add<Box>(100, 50));
+    for (Box *b : boxes)
+        b->style().noShrink();
+    page->content()->add<Box>(10, 1000)->style().noShrink();
+    strip->reveal(boxes[5]); // before the first layout
+    w.frame();
+    CHECK(strip->canScroll());
+    CHECK(strip->scrollsX());
+    CHECK(strip->height() == 50);
+    CHECK(strip->scrollOffset() == 324); // the box and a peek of the next
+    strip->reveal(boxes[4]);
+    CHECK(strip->scrollOffset() == 324); // in view already
+    strip->scrollTo(5000);
+    CHECK(strip->scrollOffset() == 700);
+    strip->scrollTo(0);
+
+    auto swipe = [&](float dx, float dy) {
+        hooks().injectPhasedScroll(w.native(), 0, 0, P::Begin);
+        for (int i = 0; i < 5; ++i) {
+            hooks().injectPhasedScroll(w.native(), dx, dy, P::Update);
+            app().pump(1);
+        }
+    };
+    w.move(150, 25);
+    swipe(20, 3);
+    CHECK(strip->scrollOffset() == 100);
+    CHECK(page->scrollOffset() == 0);
+    hooks().injectPhasedScroll(w.native(), 0, 0, P::End);
+#ifndef __APPLE__
+    CHECK(w.until([&] { return strip->scrollOffset() > 110; })); // the fling
+#endif
+    strip->interruptAnimation();
+    strip->scrollTo(100);
+    // Up/down over the strip is the page's, fling and all.
+    swipe(3, 5);
+    CHECK(strip->scrollOffset() == 100);
+    CHECK(page->scrollOffset() == 25);
+    hooks().injectPhasedScroll(w.native(), 0, 0, P::End);
+    page->stopScrolling();
+    page->scrollTo(0);
+    w.frame();
+    // A wheel: tilted here, plain on the page.
+    hooks().injectScroll(w.native(), 1, 0);
+    CHECK(w.until([&] { return std::abs(strip->scrollOffset() - 150) < 0.1f; }));
+    hooks().injectScroll(w.native(), 0, 1);
+    CHECK(w.until([&] { return page->scrollOffset() > 10; }));
+    CHECK(std::abs(strip->scrollOffset() - 150) < 0.1f);
+    page->stopScrolling();
+    page->scrollTo(0);
+
+    for (size_t i = 2; i < boxes.size(); ++i)
+        boxes[i]->setVisible(false);
+    w.frame();
+    CHECK_FALSE(strip->canScroll());
+    CHECK_FALSE(strip->scrollsX());
+    CHECK(strip->scrollOffset() == 0);
+}
+
 TEST("scroll: wheel and touchpad choose the pane for keys while a focused editor keeps End") {
     Win   w(400, 340);
     auto *panes = w.root().add<ui::View>();

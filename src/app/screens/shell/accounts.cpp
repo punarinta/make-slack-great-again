@@ -762,6 +762,8 @@ void Accounts::activate(const std::string &key) {
 }
 
 bool Accounts::restoreLast(Running &r) {
+    if constexpr (ui::kMobile)
+        return false; // a phone starts on the channel list
     model::ConvRef last = r.lastOpen;
     if (last == model::kNoConv) {
         if (r.slack)

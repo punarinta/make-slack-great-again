@@ -88,7 +88,7 @@ endif()
 # Needs glibc 2.36 / musl 1.2.4 / FreeBSD 14 at run time; a static non-PIE has
 # none anyway. Not on OpenBSD, whose own libraries don't use it: no sign its
 # ld.so takes it.
-if(NOT APPLE AND NOT MINGW AND NOT CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
+if(NOT APPLE AND NOT MINGW AND NOT EMSCRIPTEN AND NOT CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
     if(MSGA_HAVE_LLD)
         set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld)
     endif()
@@ -140,7 +140,9 @@ if(CMAKE_BUILD_TYPE STREQUAL "MinSizeRel" AND NOT MSGA_COVERAGE AND NOT MSGA_ASA
     # lld folds identical functions (template copies, trivial thunks). Not
     # under coverage: folded functions would share one function's counts.
     if(MSGA_HAVE_LLD AND NOT APPLE)
-        target_link_options(msga_flags INTERFACE -Wl,--icf=all)
+        if(NOT EMSCRIPTEN) # wasm-ld has no ICF; wasm-opt folds duplicates
+            target_link_options(msga_flags INTERFACE -Wl,--icf=all)
+        endif()
         if(MSGA_LINK_STRIP)
             target_link_options(msga_flags INTERFACE -s)
         endif()
@@ -218,6 +220,13 @@ endforeach()
 option(MSGA_MULTIBACKEND "Build the Multibackend variant (adds Mattermost)" OFF)
 if(MSGA_MULTIBACKEND)
     target_compile_definitions(msga_flags INTERFACE MSGA_MULTIBACKEND)
+endif()
+
+# The phone interface (one pane at a time, finger-sized rows) in place of the
+# desktop one: a build has one or the other (src/ui/form_factor.h).
+option(MSGA_MOBILE "Build the phone interface instead of the desktop one" OFF)
+if(MSGA_MOBILE)
+    target_compile_definitions(msga_flags INTERFACE MSGA_MOBILE)
 endif()
 
 # Linker maps for tools/size_report.py (per-module size + budgets).

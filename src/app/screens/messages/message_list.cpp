@@ -24,6 +24,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "gfx/icons_generated.h"
+#include "ui/form_factor.h"
 #include "ui/controls.h"
 
 #include <algorithm>
@@ -1621,6 +1622,9 @@ void MessageList::layout() {
 }
 
 void MessageList::placeToolbar() {
+    // It is a pointer's: a finger holds the message for its menu instead.
+    if constexpr (ui::kMobile)
+        return;
     const MessageRow     *row = _keyed && !keyChosen() ? nullptr : rowInView();
     const model::Message *m   = row && row->window() ? message(row->ts()) : nullptr;
     // No toolbar on pending sends and system rows.
