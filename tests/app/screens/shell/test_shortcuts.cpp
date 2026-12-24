@@ -780,6 +780,39 @@ TEST("shortcuts: Tab goes from pane to pane, Up/Down through the sidebar's rows"
     CHECK(h.edit().focused() && !h.win->focusVisible());
 }
 
+TEST("shortcuts: Tab to the sidebar shows the open conversation's row, or its folded section") {
+    Harness                    h;
+    shell::Sidebar            &sb    = h.sh->sidebar();
+    const std::vector<ConvRef> order = sb.order();
+    app().setUserTextScale(1.6f); // more rows than fit
+    h.sh->open(order.back());
+    h.win->native().setSize({1200, 600});
+    pump();
+    const ui::View *row    = sb.rowView(order.back());
+    auto           *scroll = static_cast<ui::ScrollView *>(row->parent()->parent());
+    scroll->scrollTo(0);
+    pump();
+    const auto onScreen = [&](const ui::View *v) {
+        const ui::RectF r = v->windowRect(), s = scroll->windowRect();
+        return r.y >= s.y && r.y + r.h <= s.y + s.h;
+    };
+    REQUIRE(!onScreen(row));
+    h.key(K::Tab);
+    CHECK(h.win->focusView() == row);
+    CHECK(onScreen(row));
+    // Its section folded: the header, where Enter opens it again.
+    while (h.win->focusView()->role() == ui::Role::ListItem)
+        h.key(K::Up);
+    const ui::View *header = h.win->focusView();
+    h.key(K::Enter);
+    REQUIRE(!row->visible());
+    h.edit().focus();
+    h.key(K::Tab);
+    CHECK(h.win->focusView() == header);
+    h.key(K::Enter);
+    CHECK(row->visible());
+}
+
 TEST("shortcuts: a click in the composer takes all of its focus ring away") {
     Harness h;
     h.key(K::Tab);

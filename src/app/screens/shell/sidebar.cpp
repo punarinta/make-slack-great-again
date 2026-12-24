@@ -2069,7 +2069,14 @@ const ui::View *Sidebar::rowView(ConvRef conv) const {
 
 void Sidebar::focusSelected() {
     ConvRow *r = rowFor(_selected);
-    window()->setFocus(r && r->visible() ? static_cast<View *>(r) : _scroll, true);
+    View    *v = !r ? nullptr : r->visible() ? static_cast<View *>(r) : r->section;
+    window()->setFocus(v ? v : _scroll, true);
+    if (!v)
+        window()->focusNext(false); // the first row
+    else if (v->height() > 0)
+        _scroll->ensureVisible(v, 8);
+    else
+        revealSelectedAfterLayout(); // rebuilt just now: no frame yet
 }
 
 ConvRow *Sidebar::rowFor(ConvRef conv) const {
