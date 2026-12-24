@@ -23,6 +23,7 @@
 #include "app/screens/messages/thread_panel.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/session_dialogs.h"
+#include "screens/shell/shortcuts.h"
 #include "screens/shell/threads_page.h"
 
 #include <memory>
@@ -72,6 +73,14 @@ struct OwFake : fake::FakeBackend {
         auto shared = std::make_shared<std::vector<ThreadReply>>(std::move(out));
         _app.post([done, shared] { done(std::move(*shared), {}); });
     }
+    Capabilities capabilities() const override {
+        Capabilities c     = fake::FakeBackend::capabilities();
+        c.messageReminders = saves;
+        return c;
+    }
+    Service    service() const override { return svc; }
+    bool       saves = true;
+    Service    svc   = Service::Slack;
     plat::App &_app;
 };
 
@@ -167,15 +176,19 @@ struct Harness {
         for (int i = 0; i < 4; ++i)
             app().pump(2);
     }
-    // Ctrl+Shift+B; true: the session picker came.
-    bool askKey() {
+    void ctrlShift(plat::Key k, bool repeat = false) {
         plat::Event key;
-        key.type = plat::EventType::KeyDown;
-        key.key  = plat::Key::B;
-        key.mods = plat::primaryMod() | plat::ModShift;
+        key.type   = plat::EventType::KeyDown;
+        key.key    = k;
+        key.mods   = plat::primaryMod() | plat::ModShift;
+        key.repeat = repeat;
         win->handle(key);
         for (int i = 0; i < 6; ++i)
             app().pump(2);
+    }
+    // Ctrl+Shift+B; true: the session picker came.
+    bool askKey() {
+        ctrlShift(plat::Key::B);
         ui::Popup *top = win->topPopup();
         return top && find(top, "Importer rewrite", true);
     }
@@ -222,6 +235,49 @@ TEST("links ui: no Claude Code workspace, no robot") {
     CHECK(h.hoverNewest(&ts) == nullptr);
     // The toolbar is there all the same.
     CHECK(Harness::find(&h.win->root(), "More actions") != nullptr);
+}
+
+TEST("links ui: Ctrl+Shift+A saves the message under the pointer, and unsaves it") {
+    Harness h;
+    h.startLinks();
+    Ts ts = 0;
+    REQUIRE(h.hoverNewest(&ts) != nullptr);
+    h.sh->composer().edit().focus(); // a text field leaves the key alone
+    for (bool saved : {true, false}) {
+        h.ctrlShift(plat::Key::A);
+        CHECK(h.store.findMessage(h.design, ts)->saved == saved);
+        h.ctrlShift(plat::Key::A, true); // held down: still the one press
+        CHECK(h.store.findMessage(h.design, ts)->saved == saved);
+    }
+}
+
+TEST("links ui: where messages can't be saved Ctrl+Shift+A says why") {
+    Harness h;
+    h.backend.saves = false;
+    Ts ts           = 0;
+    h.hoverNewest(&ts);
+    h.ctrlShift(plat::Key::A);
+    CHECK_FALSE(h.store.findMessage(h.design, ts)->saved);
+    // Slack on app keys: the settings convert it to a session.
+    ui::Popup *notice = h.win->topPopup();
+    REQUIRE(notice != nullptr);
+    CHECK_FALSE(h.sh->errorBanner()->visible());
+    auto *open = static_cast<ui::Button *>(Harness::find(notice, "Open settings", true));
+    REQUIRE(open != nullptr);
+    open->onClick();
+    for (int i = 0; i < 6; ++i)
+        app().pump(2);
+    REQUIRE(h.sh->settingsDialog() != nullptr);
+    CHECK(h.sh->settingsDialog()->page() == settings::SettingsDialog::Page::System);
+}
+
+TEST("links ui: a service that can't save messages says so on Ctrl+Shift+A") {
+    Harness h;
+    h.backend.saves = false;
+    h.backend.svc   = Backend::Service::Other;
+    h.ctrlShift(plat::Key::A);
+    CHECK(h.win->topPopup() == nullptr);
+    CHECK(h.sh->errorBanner()->visible());
 }
 
 TEST("links ui: the robot opens the session picker; a pick links the thread and asks") {
@@ -276,16 +332,28 @@ TEST("links ui: with no agent set up the key says so and leads to the settings")
     CHECK(h.sh->settingsDialog()->page() == settings::SettingsDialog::Page::Ai);
 }
 
-TEST("links ui: an agent set up, the key with no message chosen shows no notice") {
-    Harness h;
+TEST("links ui: with no message chosen the keys say how to choose one") {
+    Harness    h;
+    const auto told = [&](std::string_view key) {
+        const bool out =
+            h.win->topPopup() == nullptr && h.sh->errorBanner()->visible() &&
+            h.sh->errorBanner()->text().find("choose one with Tab") != std::string::npos &&
+            h.sh->errorBanner()->text().find(key) != std::string::npos;
+        h.sh->errorBanner()->setVisible(false);
+        return out;
+    };
+    const std::string b = shell::shortcuts::nativeKeys(shell::shortcuts::Id::AskAgent);
+    const std::string a = shell::shortcuts::nativeKeys(shell::shortcuts::Id::SaveMessage);
     h.startLinks(false);
     h.settings.externalAgents = "Notes: cat";
     CHECK_FALSE(h.askKey());
-    CHECK(h.win->topPopup() == nullptr);
+    CHECK(told(b));
     h.settings.externalAgents.clear();
     h.links->setAgents(&h.ccStore, &h.agents);
     CHECK_FALSE(h.askKey());
-    CHECK(h.win->topPopup() == nullptr);
+    CHECK(told(b));
+    h.ctrlShift(plat::Key::A);
+    CHECK(told(a));
 }
 
 TEST("links ui: the key asks about no message that is covered or gone from the screen") {
@@ -349,6 +417,11 @@ TEST("links ui: the key asks from a card of the Threads page too") {
     auto *list = static_cast<screens::MessageList *>(page.card(0).rootList());
     h.hover(list);
     REQUIRE(list->toolbarRow() != nullptr);
+    // Saved from the menu there: the toolbar's bookmark shows it.
+    const Ts ts = list->toolbarRow()->ts();
+    CHECK(Harness::find(list, "Remove from saved") == nullptr);
+    list->runMenuAction(ts, screens::MessageList::kSave);
+    CHECK(Harness::find(list, "Remove from saved") != nullptr);
     CHECK(h.askKey());
 }
 
@@ -360,6 +433,12 @@ TEST("links ui: none in the Claude Code workspace's own messages") {
     h.links->agentsReady();
     Ts ts = 0;
     CHECK(h.hoverNewest(&ts) == nullptr);
+    CHECK_FALSE(h.askKey());
+    CHECK(h.win->topPopup() == nullptr);
+    CHECK_STR(
+        h.sh->errorBanner()->text(), "This is the agent's own workspace: just write to it here."
+    );
+    CHECK(h.sh->errorBanner()->visible());
 }
 
 TEST("links ui: external agents: a name and a Bash command a line, lines without both skipped") {

@@ -469,13 +469,14 @@ public:
 
     // ── Shortcuts ───────────────────────────────────────────────────────────
     // Fires on an unhandled KeyDown with exactly these modifiers. kPrimary
-    // means Cmd on macOS and Ctrl elsewhere. Returns an id for removeShortcut.
-    static constexpr uint32_t     kPrimary = 1u << 16;
-    int                           addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn);
-    void                          removeShortcut(int id);
+    // means Cmd on macOS and Ctrl elsewhere. Held down it fires again, unless
+    // `once`. Returns an id for removeShortcut.
+    static constexpr uint32_t kPrimary = 1u << 16;
+    int  addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn, bool once = false);
+    void removeShortcut(int id);
     // Sees every KeyDown before the focused view does (an app-wide key
     // filter): return true to consume it.
-    prim::Fn<bool(const Event &)> keyFilter;
+    prim::Fn<bool(const Event &)>       keyFilter;
     // Sees every PointerDown/PointerUp, Scroll and touchpad gesture before
     // any view does (app-wide back/forward from side buttons and swipes):
     // return true to consume it.
@@ -572,6 +573,7 @@ private:
         plat::Key        key;
         uint32_t         mods;
         prim::Fn<void()> fn;
+        bool             once;
     };
     struct Blit {
         RectF rect;

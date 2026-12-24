@@ -2957,15 +2957,29 @@ TEST("actions: the robot's key does nothing once its toolbar is gone") {
     e.ctx.agentLinkAction = [&](ConvRef, Ts, Context::AgentLinkAction, const std::string &) {
         ++asked;
     };
-    CHECK_FALSE(e.list->askAgent());
+    CHECK_FALSE(e.list->pressTool(MessageList::kAskAgent));
     e.tabIn();
-    CHECK(e.list->askAgent());
+    CHECK(e.list->pressTool(MessageList::kAskAgent));
     CHECK(asked == 1);
     e.win->setFocus(nullptr); // Tab went on
     pump();
     REQUIRE(!e.toolbar()->visible());
-    CHECK_FALSE(e.list->askAgent());
+    CHECK_FALSE(e.list->pressTool(MessageList::kAskAgent));
     CHECK(asked == 1);
+}
+
+TEST("actions: the toolbar's bookmark follows the menu's Save for later") {
+    KeyEnv   e;
+    const Ts ts = e.nth(1);
+    e.move(e.on(ts));
+    REQUIRE(e.toolbar()->visible());
+    CHECK(findByTooltip(e.toolbar(), "Save for later") != nullptr);
+    e.list->runMenuAction(ts, MessageList::kSave);
+    pump();
+    CHECK(findByTooltip(e.toolbar(), "Remove from saved") != nullptr);
+    e.list->runMenuAction(ts, MessageList::kUnsave);
+    pump();
+    CHECK(findByTooltip(e.toolbar(), "Save for later") != nullptr);
 }
 
 TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {

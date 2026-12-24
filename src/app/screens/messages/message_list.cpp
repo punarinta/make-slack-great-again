@@ -1236,6 +1236,7 @@ void MessageList::onChange(const model::Change &ch) {
         } else if (const model::Message *m = _ctx.store().findMessage(_conv, ch.ts)) {
             *copy = m->clone();
             rowChanged(ch.ts);
+            toolbarChanged(ch.ts);
         }
         return;
     }
@@ -1289,6 +1290,7 @@ void MessageList::onChange(const model::Change &ch) {
         }
         if (i >= 0)
             _list->itemsChanged(i, 1);
+        toolbarChanged(ch.ts);
         // A root's replies changed: its replies also sent here may now say
         // "View newer replies".
         if (const model::Message *m = message(ch.ts); m && m->replyCount > 0)
@@ -1722,11 +1724,20 @@ void MessageList::toggleQuickReaction(const std::string &name) {
     react(ts, add, true);
 }
 
-bool MessageList::askAgent() {
-    if (!_toolbar || !_toolbar->visible() || !_tbAgent->visible())
+bool MessageList::pressTool(int id) {
+    if (!_toolbar || !_toolbar->visible())
         return false;
-    _tbAgent->onClick();
+    ActionButton *b = id == kSave ? _tbSave : _tbAgent;
+    if (!b->visible())
+        return false;
+    b->onClick();
     return true;
+}
+
+// Its message changed: saved (the bookmark is filled then) or no longer.
+void MessageList::toolbarChanged(Ts ts) {
+    if (_toolbarRow && _toolbarRow->ts() == ts)
+        placeToolbar();
 }
 
 void MessageList::hideToolbar() {
@@ -2190,12 +2201,12 @@ constexpr ui::MenuDef kItemDefs[] = {
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},
-    {MessageList::kSave, uint16_t(gfx::Icon::Bookmark), N_("Save for later"), nullptr, nullptr},
+    {MessageList::kSave, uint16_t(gfx::Icon::Bookmark), N_("Save for later"), nullptr, "A"},
     {MessageList::kUnsave,
      uint16_t(gfx::Icon::BookmarkMinus),
      N_("Remove from saved"),
      nullptr,
-     nullptr},
+     "A"},
     {MessageList::kRemind, uint16_t(gfx::Icon::AlarmClock), N_("Remind me"), nullptr, nullptr},
     {MessageList::kRemoveReminder,
      uint16_t(gfx::Icon::AlarmClock),

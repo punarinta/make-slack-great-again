@@ -149,6 +149,7 @@ TEST("shortcuts: one row per action, the help panel's rows in order") {
         "Next unread channel or DM",
         "Threads",
         "Close right panel",
+        "Save for later",
         "Ask agent",
         "Search messages",
         "Send message",

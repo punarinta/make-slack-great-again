@@ -283,7 +283,8 @@ public:
 
     // Something the toolbar shows changed elsewhere (an agent link came).
     void refreshToolbar() { placeToolbar(); }
-    bool askAgent(); // the toolbar's robot, pressed; false when it isn't shown
+    // Presses the toolbar's bookmark (kSave) or robot (kAskAgent); false when it isn't shown.
+    bool pressTool(int id);
     // The toolbar's row was chosen by a key, and the list still has the ring (or
     // a popup over it has the focus, the message's menu).
     bool keyChosen() const;
@@ -331,6 +332,7 @@ public:
 private:
     void        toggleSaved(Ts ts);
     void        hideToolbar();
+    void        toolbarChanged(Ts ts);
     int         itemIndex(Ts ts) const;
     void        saveAnchor();
     bool        applyOpenTarget();

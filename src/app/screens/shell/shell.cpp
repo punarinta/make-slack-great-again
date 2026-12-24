@@ -1128,7 +1128,10 @@ Shell::Shell(
         if (!topDialog() && !settingsOverWindow() && pageAvailable(Page::Threads))
             showPage(Page::Threads);
     });
-    shortcuts::install(win, Id::AskAgent, [this] { askAgent(); });
+#ifdef MSGA_HAVE_MESSAGES
+    shortcuts::install(win, Id::SaveMessage, [this] { pressTool(screens::MessageList::kSave); });
+    shortcuts::install(win, Id::AskAgent, [this] { pressTool(screens::MessageList::kAskAgent); });
+#endif
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
@@ -2448,10 +2451,11 @@ static bool shown(const View *v) {
     return !v;
 }
 
-// The robot of the message chosen by a key, else of the one under the pointer,
-// in any list on screen: the messages, the thread, the Threads page's cards.
-void Shell::askAgent() {
 #ifdef MSGA_HAVE_MESSAGES
+// The toolbar button of the message chosen by a key, else of the one under the
+// pointer, in any list on screen: the messages, the thread, the Threads page's
+// cards.
+void Shell::pressTool(int tool) {
     if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow())
         return;
     std::vector<View *> lists;
@@ -2466,11 +2470,39 @@ void Shell::askAgent() {
     for (const bool byKey : {true, false})
         for (View *v : lists)
             if (auto *list = static_cast<screens::MessageList *>(v);
-                shown(list) && list->keyChosen() == byKey && list->askAgent())
+                shown(list) && list->keyChosen() == byKey && list->pressTool(tool))
                 return;
-    offerAgentSetup();
-#endif
+    // Nothing to press: never silently.
+    const bool ask = tool == screens::MessageList::kAskAgent;
+    if (!_signedIn || (ask ? offerAgentSetup() : offerSaving()))
+        return;
+    showError(
+        i18n::arg(
+            tr("Point at a sent message, or choose one with Tab and the arrow keys, then press "
+               "%1."),
+            shortcuts::nativeKeys(ask ? shortcuts::Id::AskAgent : shortcuts::Id::SaveMessage)
+        )
+    );
 }
+
+// Ctrl+Shift+A where messages can't be saved, so no bookmark anywhere: why,
+// and for a Slack workspace on app keys, what to change. False: they can be.
+bool Shell::offerSaving() {
+    const model::Backend &b = _ctx.backend();
+    if (b.capabilities().messageReminders)
+        return false;
+    if (b.service() == model::Backend::Service::Slack)
+        offerSettings(
+            tr("Save for later"),
+            tr("This workspace is connected with Slack app keys, which can't save messages. "
+               "Convert it to a Slack session in Settings \xE2\x86\x92 System."),
+            uint8_t(settings::SettingsDialog::Page::System)
+        );
+    else
+        showError(tr("Messages can't be saved for later in this workspace."));
+    return true;
+}
+#endif
 
 // Esc that the focused view passed on: a modal popup first (as the window
 // would), else the open thread, but only from inside it or with no focus. Esc
@@ -4742,6 +4774,15 @@ void Shell::showShortcutsDialog() {
         if (_shortcutsDlg == p)
             _shortcutsDlg = nullptr;
     };
+}
+
+// What an action misses, and the settings page to add it on.
+void Shell::offerSettings(const char *title, const char *text, uint8_t page) {
+    auto d = ui::Dialog::confirm(
+        title, text, tr("Open settings"), ui::Button::Kind::Primary, ui::themed(ui::C::FormText)
+    );
+    d->onAccepted = [this, page] { openSettingsPage(page); };
+    _win.showPopup(std::move(d));
 }
 
 void Shell::openSettingsPage(uint8_t page) {

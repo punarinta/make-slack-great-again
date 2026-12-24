@@ -445,8 +445,10 @@ private:
     void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
-    void        askAgent();        // Ctrl+Shift+B
-    void        offerAgentSetup(); // …with no agent set up
+    void        pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
+    bool        offerAgentSetup();   // …the latter with no agent to ask
+    bool        offerSaving();       // …the former where messages can't be saved
+    void        offerSettings(const char *title, const char *text, uint8_t page);
     void        addWorkspace(ui::PointF anchor);
     void        togglePin();  // "Pin window on top"
     void        syncChrome(); // the OS-drawn chrome follows the app theme

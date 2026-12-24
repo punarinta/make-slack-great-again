@@ -42,6 +42,7 @@ const Def kDefs[] = {
     // Slack's Cmd+. (Ctrl+. elsewhere): the right-hand panel closes wherever
     // the focus is, unlike Escape, which only closes it from inside.
     {Id::CloseRightPanel, Scope::Window, true, N_("Close right panel"), {{K::Period, Ctrl}, kNone}},
+    {Id::SaveMessage, Scope::Window, true, N_("Save for later"), {{K::A, Ctrl | Shift}, kNone}},
     {Id::AskAgent, Scope::Window, true, N_("Ask agent"), {{K::B, Ctrl | Shift}, kNone}},
     // Cmd/Ctrl+1..9: switch to the Nth workspace on the rail, like Slack.
     {Id::SwitchWorkspace1,
@@ -340,7 +341,8 @@ void install(ui::Window &w, Id id, prim::Fn<void()> fn) {
             mods |= ui::Window::kPrimary;
         if (b[i].mods & Alt)
             mods |= plat::ModAlt;
-        w.addShortcut(b[i].key, mods, fn);
+        // A toggle that writes to the service: once a press, not while held.
+        w.addShortcut(b[i].key, mods, fn, id == Id::SaveMessage);
     }
 }
 

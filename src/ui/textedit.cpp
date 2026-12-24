@@ -1601,6 +1601,8 @@ bool TextEdit::onEvent(Event &e) {
     if (cmd) {
         switch (e.key) {
         case K::A:
+            if (shift)
+                return false;
             selectAll();
             return true;
         // Format keys (Ctrl+B, Ctrl+Shift+X, …) belong to the composer's
