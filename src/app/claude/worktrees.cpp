@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <memory>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace claude {
 namespace {
@@ -266,7 +267,7 @@ std::vector<WorktreeRef> worktreesOfTranscript(const std::string &transcriptPath
     const std::string subagents = Paths::subagentsDir(cleanPath(file::absolute(transcriptPath)));
     std::vector<file::DirEntry> metas;
     file::listDir(subagents, &metas);
-    std::sort(metas.begin(), metas.end(), [](const file::DirEntry &a, const file::DirEntry &b) {
+    prim::sort(metas.begin(), metas.end(), [](const file::DirEntry &a, const file::DirEntry &b) {
         return a.name < b.name;
     });
     for (const file::DirEntry &m : metas) {

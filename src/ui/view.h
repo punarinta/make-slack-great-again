@@ -11,6 +11,7 @@
 #include "prim/fn.h"
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ui {
@@ -462,6 +463,10 @@ public:
     // True when focus last moved by keyboard (Tab): draw focus rings then only.
     bool  focusVisible() const { return _focusVisible; }
 
+    // The pane the wheel gave the navigation keys while an editor keeps the
+    // focus (null: none).
+    ScrollArea *scrollKeys() const { return _scrollKeys; }
+
     // ── Shortcuts ───────────────────────────────────────────────────────────
     // Fires on an unhandled KeyDown with exactly these modifiers. kPrimary
     // means Cmd on macOS and Ctrl elsewhere. Returns an id for removeShortcut.
@@ -605,7 +610,6 @@ private:
     std::vector<View *>                _hoverNext;            // updateHover's scratch
     std::vector<View *>                _ticking, _tickScratch;
     std::vector<View *>                _hideWatchers; // watchAncestorHide()
-    std::vector<View *>                _focusStack;   // focus to restore per popup
     std::vector<std::unique_ptr<View>> _graveyard;
     std::vector<Shortcut>              _shortcuts;
     std::vector<RectF>                 _damage, _movedScratch;
@@ -638,6 +642,9 @@ private:
     int   _depth = 0; // handle() nesting, for the graveyard
     RectF _textCaret;
     Stats _stats;
+
+    // Focus to restore per popup, and whether it showed.
+    std::vector<std::pair<View *, bool>> _focusStack;
 };
 
 // ── App ─────────────────────────────────────────────────────────────────────

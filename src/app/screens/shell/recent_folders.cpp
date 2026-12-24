@@ -1,10 +1,10 @@
 #include "screens/shell/recent_folders.h"
-#include "base/sort.h"
 
 #include "base/time.h"
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace shell::recent_folders {
 
@@ -87,7 +87,9 @@ std::vector<Choice> rank(
             out.end()
         );
     // Stable: equal times keep the remembered (MRU) order, then first-seen.
-    base::stableSort(out, [](const Choice &a, const Choice &b) { return a.lastUsed > b.lastUsed; });
+    prim::sort(out.begin(), out.end(), [](const Choice &a, const Choice &b) {
+        return a.lastUsed > b.lastUsed;
+    });
     if (cap >= 0 && int(out.size()) > cap)
         out.resize(size_t(cap));
     return out;

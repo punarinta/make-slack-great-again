@@ -41,7 +41,7 @@ void paintNavGradient(const View &v, gfx::Painter &p, C token) {
 GhostButton::GhostButton(gfx::Icon icon, std::string tooltip, bool plus)
     : _icon(uint16_t(icon)), _plus(plus) {
     style().size(40, 40).noShrink();
-    setLook({C::None, C::None, C::None, C::None, 10});
+    setLook({C::None, C::None, C::None, C::None, 10, C::SidebarText});
     setTooltip(std::move(tooltip));
     setRole(Role::Button);
     setHoverRepaint(true);

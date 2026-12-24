@@ -1,5 +1,4 @@
 #include "screens/shell/quick_switcher.h"
-#include "base/sort.h"
 
 #include "base/i18n.h"
 #include "base/str.h"
@@ -12,6 +11,7 @@
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -132,7 +132,7 @@ std::vector<ConvRef> quickSwitchOrder(
              utf8::foldCase(store.displayName(c))}
         );
     }
-    std::sort(list.begin(), list.end(), [](const Entry &a, const Entry &b) {
+    prim::sort(list.begin(), list.end(), [](const Entry &a, const Entry &b) {
         if (a.activity != b.activity)
             return a.activity > b.activity; // most recent first
         return a.key < b.key;
@@ -186,7 +186,9 @@ QuickSwitcher::Scored scoreAll(
 
 // Best first; equal scores keep `order`.
 std::vector<ConvRef> ranked(QuickSwitcher::Scored scored) {
-    base::stableSort(scored, [](const auto &a, const auto &b) { return a.first > b.first; });
+    prim::sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) {
+        return a.first > b.first;
+    });
     std::vector<ConvRef> out;
     out.reserve(scored.size());
     for (const auto &s : scored)

@@ -2,12 +2,14 @@
 # The Windows release, cross-compiled on Linux: one self-contained msga.exe →
 # dist/msga-windows-x86_64.exe (+ .manifest, + .debug).
 #
-# Built in Docker (Ubuntu 26.04, mingw-w64 13 GCC, posix threads) and linked fully
-# static (MSGA_STATIC): libstdc++, libgcc and winpthread inside the .exe,
-# FreeType and HarfBuzz built by msga's own CMake (src/text/font_libs.cmake),
-# so it needs nothing but Windows' own DLLs. The builder image is small and
-# made once; its tag hashes the Dockerfile below. On a Windows machine,
-# scripts\release.ps1 builds the same thing natively with MSYS2.
+# Built in Docker (Ubuntu 26.04) with clang + lld and link-time optimisation
+# (MSGA_LTO) against mingw-w64 13's headers and GCC's runtime libraries (posix
+# threads), and linked fully static (MSGA_STATIC): libstdc++, libgcc and
+# winpthread inside the .exe, FreeType and HarfBuzz built by msga's own CMake
+# (src/text/font_libs.cmake), so it needs nothing but Windows' own DLLs. The
+# builder image is made once; its tag hashes the Dockerfile below. On a Windows
+# machine, scripts\release.ps1 builds the same app natively with MSYS2's GCC
+# (~15% bigger).
 #
 # Usage:
 #   scripts/release-windows.sh [--multi] [--rebuild-image]
@@ -55,6 +57,7 @@ read -r -d '' DOCKERFILE <<'DOCKERFILE' || true
 FROM ubuntu:26.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        clang lld llvm \
         g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 \
         cmake ninja-build python3 ca-certificates && \
     rm -rf /var/lib/apt/lists/*
@@ -70,8 +73,9 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 # ── Build ─────────────────────────────────────────────────────────────────────
-# mingw links with ld.bfd (no lld ICF/map, see CMakeLists.txt), unstripped:
-# -g for the .debug file, which doesn't change the code.
+# Unstripped: -g for the .debug file, which doesn't change the code (through
+# CFLAGS/CXXFLAGS: CMAKE_CXX_FLAGS would replace the toolchain file's own flags).
+# No lld ICF/map on Windows, see CMakeLists.txt.
 mkdir -p "$BUILD_DIR"
 if [[ "$(cat "${BUILD_DIR}/.builder-image" 2>/dev/null)" != "$IMAGE" ]]; then
     rm -f "${BUILD_DIR}/CMakeCache.txt"
@@ -79,14 +83,14 @@ if [[ "$(cat "${BUILD_DIR}/.builder-image" 2>/dev/null)" != "$IMAGE" ]]; then
 fi
 docker run --rm \
     --user "$(id -u):$(id -g)" \
-    --env HOME=/tmp \
+    --env HOME=/tmp --env CFLAGS=-g --env CXXFLAGS=-g \
     --volume "${PROJECT_ROOT}:/src:ro" \
     --volume "${BUILD_DIR}:/build" \
     "$IMAGE" sh -euc "
         cmake -S /src -B /build -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE=/src/src/plat/cmake/mingw-w64.cmake \
+            -DCMAKE_TOOLCHAIN_FILE=/src/src/plat/cmake/mingw-w64-clang.cmake -DMSGA_LTO=ON \
             -DCMAKE_BUILD_TYPE=MinSizeRel -DMSGA_STATIC=ON -DMSGA_DEMO=OFF -DMSGA_BUILD_TESTS=OFF \
-            -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g ${MULTI_FLAG}
+            ${MULTI_FLAG}
         cmake --build /build --target msga --parallel ${NPROC}
     "
 
@@ -105,10 +109,17 @@ if grep -qE '^(libstdc\+\+|libgcc|libwinpthread|libfreetype|libharfbuzz)' <<<"$I
     exit 1
 fi
 
+# lld's default stack is half of ld.bfd's: the toolchain file asks for 2 MB.
+STACK="$(objdump -p "$BIN" | awk '/^SizeOfStackReserve/ { print $2 }')"
+if [[ $((16#${STACK:-0})) -ne 2097152 ]]; then
+    echo "error: ${BIN}: the stack is 0x${STACK}, not 2 MB (--stack was dropped from the link)" >&2
+    exit 1
+fi
+
 # ── dist/: stripped .exe + its symbols ────────────────────────────────────────
-# The .debug file resolves a user's crash.log (x86_64-w64-mingw32-addr2line
-# -e msga-windows-x86_64.debug -fCi <address>): archive it per release, never
-# upload it.
+# The .debug file resolves a user's crash.log (llvm-addr2line -e
+# msga-windows-x86_64.debug -fCi <address − executable base + 0x140000000>; the
+# binutils one loses the line numbers): archive it per release, never upload it.
 mkdir -p "$OUT_DIR"
 OUT="${OUT_DIR}/${OUTPUT_NAME}"
 DEBUG="${OUT_DIR}/${STEM}.debug"

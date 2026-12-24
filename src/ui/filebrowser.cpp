@@ -4,6 +4,7 @@
 #include "base/utf8.h"
 #include "base/str.h"
 #include "gfx/icons_generated.h"
+#include "prim/sort.h"
 #include "ui/textedit.h"
 
 #include <algorithm>
@@ -445,7 +446,7 @@ void FileBrowser::relist() {
         keys.push_back(utf8::foldCase(_entries[i].name));
         order[i] = i;
     }
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    prim::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         if (_entries[a].isDir != _entries[b].isDir)
             return _entries[a].isDir;
         if (keys[a] != keys[b])

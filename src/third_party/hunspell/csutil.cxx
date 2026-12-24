@@ -100,6 +100,11 @@
 unsigned short hunspell_host_toupper(unsigned short c);
 unsigned short hunspell_host_tolower(unsigned short c);
 int hunspell_host_isalpha(unsigned short c);
+// The Unicode characters of bytes 0x80-0xFF in the 8-bit character set a
+// dictionary names (0xFFFD: none), kept forever; NULL for ISO-8859-1, which an
+// unknown name counts as.
+const char16_t* hunspell_host_charset(const std::string& set);
+#include <mutex>
 #elif !defined(MOZILLA_CLIENT)
 #include "utf_info.hxx"
 #endif
@@ -712,6 +717,54 @@ char* get_stored_pointer(const char* s) {
 // encodings supported
 // supplying isupper, tolower, and toupper
 
+#if defined(HUNSPELL_HOST_UNICODE) // msga modification
+// msga modification (HUNSPELL_HOST_UNICODE): a character set's case table is
+// made when a dictionary first asks for it, from the host's Unicode lookups, in
+// place of the 18 tables below (14 KB).
+struct cs_info* get_current_cs(const std::string& es) {
+  struct made {
+    const char16_t* high;
+    made* next;
+    struct cs_info tbl[256];
+  };
+  static std::mutex lock;
+  static made* first = NULL;  // kept: the callers hold on to their table
+
+  const char16_t* high = hunspell_host_charset(es);
+  std::lock_guard<std::mutex> guard(lock);
+  for (made* m = first; m; m = m->next)
+    if (m->high == high)
+      return m->tbl;
+
+  made* m = new made;
+  m->high = high;
+  const auto at = [high](int b) -> unsigned short {
+    return b < 0x80 || !high ? b : high[b - 0x80];
+  };
+  // The byte of a character; `b` when the set doesn't have it.
+  const auto byte_of = [&at](unsigned short u, int b) {
+    for (int i = 0; i < 256; ++i)
+      if (at(i) == u)
+        return i;
+    return b;
+  };
+  for (int b = 0; b < 256; ++b) {
+    const unsigned short u = at(b);
+    const bool none = u == 0xFFFD;
+    m->tbl[b].clower = none ? b : byte_of(hunspell_host_tolower(u), b);
+    m->tbl[b].cupper = none ? b : byte_of(hunspell_host_toupper(u), b);
+    m->tbl[b].ccase = m->tbl[b].clower != b;
+  }
+  // ISO-8859-9, Turkish: I goes with the dotless i, i with the dotted I.
+  if (at(0xDD) == 0x130 && at(0xFD) == 0x131) {
+    m->tbl['I'].clower = 0xFD;
+    m->tbl['i'].cupper = 0xDD;
+  }
+  m->next = first;
+  first = m;
+  return m->tbl;
+}
+#else
 static struct cs_info iso1_tbl[] = {
     {0x00, 0x00, 0x00}, {0x00, 0x01, 0x01}, {0x00, 0x02, 0x02},
     {0x00, 0x03, 0x03}, {0x00, 0x04, 0x04}, {0x00, 0x05, 0x05},
@@ -2373,6 +2426,7 @@ struct cs_info* get_current_cs(const std::string& es) {
 
   return ccs;
 }
+#endif
 #else
 // XXX This function was rewritten for mozilla. Instead of storing the
 // conversion tables static in this file, create them when needed

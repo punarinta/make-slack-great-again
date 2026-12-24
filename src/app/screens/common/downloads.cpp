@@ -13,8 +13,10 @@
 #include "net/net.h"
 #include "plat/plat.h"
 
+#include <algorithm>
 #include <memory>
 #include <set>
+#include <vector>
 
 namespace screens {
 
@@ -38,6 +40,14 @@ void fileOpenError(Context &ctx) {
 }
 
 } // namespace
+
+std::string openedFilePath(Context &ctx, const model::File &f, std::string_view ext) {
+    const std::string cache = identity::cacheDir(ctx.app.platform());
+    if (cache.empty())
+        return {};
+    const auto hash = crypto::sha256(str::concat({ctx.store().workspaceId, "\n", f.source()}));
+    return file::join(cache, str::concat({"files/", crypto::hex(crypto::bytes(hash)), ".", ext}));
+}
 
 void openFileContent(
     Context &ctx, const model::File &f, std::weak_ptr<void> owner, bool fromSlackLink
@@ -98,15 +108,15 @@ void openFileContent(
     std::string name = f.name.substr(f.name.find_last_of("/\\") + 1);
     if (name.empty() || name == "." || name == "..")
         name = i18n::tr("file");
-    const std::string cache = ext.empty() ? std::string() : identity::cacheDir(ctx.app.platform());
-    const bool        open  = !cache.empty();
-    auto download           = [&ctx,
-                               owner,
-                               backend = &ctx.backend(),
-                               source  = f.source(),
-                               name,
-                               open,
-                               fallback = slack ? std::string() : f.permalink](std::string path) {
+    const std::string cached = ext.empty() ? std::string() : openedFilePath(ctx, f, ext);
+    const bool        open   = !cached.empty();
+    auto download            = [&ctx,
+                                owner,
+                                backend = &ctx.backend(),
+                                source  = f.source(),
+                                name,
+                                open,
+                                fallback = slack ? std::string() : f.permalink](std::string path) {
         if (path.empty() || owner.expired() || &ctx.backend() != backend)
             return;
         if (open && file::size(path) > 0) {
@@ -118,15 +128,14 @@ void openFileContent(
         static std::set<std::string> pending;
         if (!pending.insert(path).second)
             return;
-        const int job = model::jobs().begin(i18n::arg(i18n::tr("Downloading %1"), name));
-        fetchFile(
+        fetchShared(
             ctx.app.platform(),
             *backend,
             source,
             path,
-            [&ctx, owner, backend, path, open, job, fallback](bool ok, const std::string &error) {
+            name,
+            [&ctx, owner, backend, path, open, fallback](bool ok, const std::string &error) {
                 pending.erase(path);
-                model::jobs().end(job);
                 if (owner.expired())
                     return;
                 if (ok && open && ctx.remote)
@@ -147,10 +156,7 @@ void openFileContent(
         return;
     }
 
-    const auto hash = crypto::sha256(str::concat({ctx.store().workspaceId, "\n", f.source()}));
-    download(
-        file::join(cache, str::concat({"files/", crypto::hex(crypto::bytes(hash)), ".", ext}))
-    );
+    download(cached);
 }
 
 void fetchFile(
@@ -175,6 +181,41 @@ void fetchFile(
                 done(*ok, *ok ? std::string() : std::string("copy_failed"));
         }
     );
+}
+
+void fetchShared(
+    plat::App           &app,
+    model::Backend      &backend,
+    const std::string   &source,
+    const std::string   &toPath,
+    const std::string   &name,
+    model::Backend::Done done
+) {
+    struct Transfer {
+        std::string                       path;
+        std::vector<model::Backend::Done> waiting;
+    };
+    static std::vector<Transfer> transfers;
+    const auto                   at = [](const std::string &path) {
+        return std::find_if(transfers.begin(), transfers.end(), [&](const Transfer &t) {
+            return t.path == path;
+        });
+    };
+    if (const auto it = at(toPath); it != transfers.end()) {
+        it->waiting.push_back(std::move(done));
+        return;
+    }
+    transfers.push_back({toPath, {}});
+    transfers.back().waiting.push_back(std::move(done));
+    const int job = model::jobs().begin(i18n::arg(i18n::tr("Downloading %1"), name));
+    fetchFile(app, backend, source, toPath, [at, toPath, job](bool ok, const std::string &error) {
+        const auto it      = at(toPath);
+        const auto waiting = std::move(it->waiting);
+        transfers.erase(it);
+        model::jobs().end(job);
+        for (const model::Backend::Done &d : waiting)
+            d(ok, error);
+    });
 }
 
 std::string tempDownloadPath(plat::App &app, std::string_view name) {

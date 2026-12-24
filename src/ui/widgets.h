@@ -17,7 +17,7 @@ namespace ui {
 
 // The keyboard focus ring (2 px, C::FocusRing) around r, drawn only while v
 // has focus and its window shows focus (keyboard navigation).
-void paintFocusRing(const View &v, gfx::Painter &p, RectF r, float radius);
+void paintFocusRing(const View &v, gfx::Painter &p, RectF r, float radius, C ring = C::FocusRing);
 
 // A form field's box: filled, with a `borderW`-px stroke inside its edge.
 // Each control passes its own tokens (text fields, dropdowns, spin boxes and
@@ -120,6 +120,7 @@ public:
     struct Look {
         C     bg = C::None, hover = C::Hover, pressed = C::Pressed, checked = C::None;
         float radius = 0;
+        C     ring   = C::FocusRing; // the keyboard focus ring; SidebarText on the sidebar's colour
     };
     Clickable();
 
@@ -132,6 +133,7 @@ public:
     std::string tooltip() const override { return _tooltip; }
 
     void         paint(gfx::Painter &p) override;
+    void         paintOver(gfx::Painter &p) override; // the keyboard focus ring
     bool         onEvent(Event &e) override;
     // Fires onClick; override to act before/instead.
     virtual void activate();
