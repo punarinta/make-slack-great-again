@@ -62,6 +62,10 @@ protected:
     bool         rebuildQueued() const { return _rebuildQueued; }
     virtual void rebuild() {}
     void         setStatus(std::string text);
+    // The message list's menu for a message of the page (without Edit, which
+    // needs its composer); one the Store lacks is loaded first.
+    void         messageMenu(model::ConvRef, model::Ts ts, model::Ts thread, ui::PointF windowPos);
+    void         visibilityChanged(bool on) override;
 
     screens::Context    &_ctx;
     Avatars             &_avatars;
@@ -69,11 +73,13 @@ protected:
     ui::ScrollView      *_scroll = nullptr;
     ui::Label           *_status = nullptr;
     ui::View            *_list   = nullptr; // the cards
+    ui::View            *_menu   = nullptr; // messageMenu's MessageList, never shown
     std::shared_ptr<int> _alive  = std::make_shared<int>(0);
 
 private:
     std::string              _statusText;
     bool                     _rebuildQueued = false;
+    uint32_t                 _menuAsk       = 0; // the last messageMenu: an older load opens none
     model::Store::ObserverId _observer      = 0;
 };
 

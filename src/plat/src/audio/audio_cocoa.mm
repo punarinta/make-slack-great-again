@@ -13,6 +13,7 @@
 #include "audio/audio_internal.h"
 
 #include "plat/plat.h"
+#include "prim/sort.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
@@ -453,7 +454,7 @@ std::vector<SystemSound> systemSounds() {
             }
             ::closedir(d);
         }
-        std::sort(names.begin(), names.end());
+        prim::sort(names.begin(), names.end());
         for (const std::string &f : names) {
             // System Settings shows the bare name; +soundNamed: resolves it.
             const std::string name = f.substr(0, f.rfind('.'));

@@ -2,7 +2,6 @@
 // roster scans, transcripts into the Store, typing, history and threads, the
 // timers (see backend.h).
 #include "app/claude/backend.h"
-#include "base/sort.h"
 
 #include "app/claude/approvals.h"
 #include "app/claude/progress.h"
@@ -23,6 +22,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "plat/plat.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1389,7 +1389,9 @@ std::vector<Backend::Visible> Backend::visibleList(Tracked &t, Ts renderFrom) {
         branched = true;
     }
     if (branched)
-        base::stableSort(out, [](const Visible &a, const Visible &b) { return a.ts < b.ts; });
+        prim::sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
+            return a.ts < b.ts;
+        });
     applyReactions(t.convId, out);
     return out;
 }
@@ -1653,7 +1655,9 @@ Backend::subagentList(Tracked &t, Ts root, const std::vector<Visible> &shown) {
             out.push_back(std::move(v));
         }
     }
-    base::stableSort(out, [](const Visible &a, const Visible &b) { return a.ts < b.ts; });
+    prim::sort(out.begin(), out.end(), [](const Visible &a, const Visible &b) {
+        return a.ts < b.ts;
+    });
     // Two transcripts, one list: a relayed reply and a subagent record in the
     // same microsecond would share a ts.
     for (size_t i = 1; i < out.size(); ++i)
@@ -1785,7 +1789,7 @@ std::unordered_set<std::string> Backend::detectForks() {
             continue;
         keyed.emplace_back(familyKey(items.front()), &t);
     }
-    base::stableSort(keyed, byFirst);
+    prim::sort(keyed.begin(), keyed.end(), byFirst);
     std::unordered_set<std::string>     changed; // parents whose threads changed
     std::unordered_set<const Tracked *> placed;  // forks whose parent and root are set
     const auto                          setFork = [&](Tracked &f, const Tracked &parent, int at) {
@@ -1814,7 +1818,7 @@ std::unordered_set<std::string> Backend::detectForks() {
             keyed[k].second->inFamily = true;
             byAge.emplace_back(bornMicros(keyed[k].second->transcriptPath), keyed[k].second);
         }
-        base::stableSort(byAge, byFirst);
+        prim::sort(byAge.begin(), byAge.end(), byFirst);
         for (size_t i = 1; i < byAge.size(); ++i) {
             Tracked &f      = *byAge[i].second;
             Tracked *parent = nullptr;
@@ -1919,10 +1923,15 @@ void Backend::sync(Tracked &t) {
     ++_counters.syncs;
     // A branched session's news is its thread's, in its parent's conversation.
     const bool thread = asThread(t);
-    if (thread != t.announcedAsThread) {
-        t.announcedAsThread = thread;
-        t.announcedInit     = false; // what was announced belongs to the other place
-    }
+    // Where a thread starts can be known later than that it is one (its
+    // parent's transcript away as msga started): it was taken as empty then,
+    // and what it held all along is no news, nor a prompt of ours landing. In
+    // a branch just launched everything is (launchFork).
+    const bool rooted = thread && t.forkAt >= 0;
+    if (thread != t.announcedAsThread || (rooted && !t.announcedRooted && !t.awaitingRoot))
+        t.announcedInit = false; // what was announced belongs to the other place
+    t.announcedAsThread  = thread;
+    t.announcedRooted    = rooted;
     Tracked      *parent = thread ? find(t.forkOf) : nullptr;
     // Where it shows: the conversation's own list, or its parent's thread.
     const ConvRef target = thread ? (parent ? parent->ref : kNoConv) : t.ref;
@@ -2874,7 +2883,7 @@ bool Backend::pumpJobs(Tracked &t) {
     list.reserve(t.jobs.size());
     for (const auto &[id, j] : t.jobs)
         list.push_back(j);
-    std::sort(list.begin(), list.end(), [](const Job &a, const Job &b) {
+    prim::sort(list.begin(), list.end(), [](const Job &a, const Job &b) {
         return a.startedMs != b.startedMs ? a.startedMs < b.startedMs : a.id < b.id;
     });
     _store.setJobs(t.ref, std::move(list));

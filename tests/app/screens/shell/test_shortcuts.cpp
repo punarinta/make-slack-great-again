@@ -149,6 +149,8 @@ TEST("shortcuts: one row per action, the help panel's rows in order") {
         "Next unread channel or DM",
         "Threads",
         "Close right panel",
+        "Save for later",
+        "Ask agent",
         "Search messages",
         "Send message",
         "New line in message",
@@ -741,6 +743,182 @@ TEST("shortcuts: Alt+Up/Down walk the sidebar, with Shift its unread rows") {
     CHECK(h.sh->current() == order[1]);
 }
 
+TEST("shortcuts: Tab goes from pane to pane, Up/Down through the sidebar's rows") {
+    Harness h;
+    pump();
+    const std::vector<ConvRef> order = h.sh->sidebar().order();
+    REQUIRE(order.size() >= 3);
+    h.sh->open(order[1]);
+    pump();
+    REQUIRE(h.edit().focused());
+    const auto in = [&](const ui::View *v) { return v->isAncestorOf(h.win->focusView()); };
+    h.chord(0, K::Tab); // no thread open: round to the sidebar
+    CHECK(h.win->focusView() == h.sh->sidebar().rowView(order[1]));
+    h.chord(0, K::Down);
+    if (h.win->focusView() != h.sh->sidebar().rowView(order[2]))
+        h.chord(0, K::Down); // past its section's header
+    CHECK(h.win->focusView() == h.sh->sidebar().rowView(order[2]));
+    CHECK(h.sh->current() == order[1]); // moved over, not opened
+    h.chord(0, K::Enter);
+    CHECK(h.sh->current() == order[2]);
+    h.sh->sidebar().focusSelected();
+    h.chord(0, K::Tab);
+    CHECK(in(h.sh->messagesView()));
+    h.chord(0, K::Tab);
+    CHECK(h.edit().focused());
+    h.chord(kShift, K::Tab);
+    CHECK(in(h.sh->messagesView()));
+    h.chord(kShift, K::Tab);
+    CHECK(in(&h.sh->sidebar()));
+    // Esc hides the ring, from a pane or in the composer itself.
+    CHECK(h.win->focusVisible());
+    h.chord(0, K::Escape);
+    CHECK(h.edit().focused());
+    CHECK_FALSE(h.win->focusVisible());
+    h.chord(kShift, K::Tab);
+    h.chord(0, K::Tab);
+    CHECK(h.edit().focused() && h.win->focusVisible());
+    h.chord(0, K::Escape);
+    CHECK(h.edit().focused() && !h.win->focusVisible());
+}
+
+// The panes Tab stopped at, one letter each: s(idebar), m(essages), c(omposer),
+// t(hread), r(eply: the thread's composer), - (elsewhere).
+static std::string tabStops(Harness &h, int n, uint8_t mods = 0) {
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+        h.chord(mods, K::Tab);
+        const ui::View *f  = h.win->focusView();
+        const auto      in = [&](const ui::View *v) { return f && v->isAncestorOf(f); };
+        out += !f                                                 ? '-'
+               : in(&h.sh->sidebar())                             ? 's'
+               : in(h.sh->messagesView())                         ? 'm'
+               : in(&h.composer())                                ? 'c'
+               : h.sh->threadOpen() && in(h.sh->threadComposer()) ? 'r'
+               : h.sh->threadPanel() && in(h.sh->threadPanel())   ? 't'
+                                                                  : '-';
+    }
+    return out;
+}
+
+TEST("shortcuts: Tab passes a composer that takes no typing") {
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    h.sh->setWorkspaceNeedsSignIn(true); // "Reconnect to send messages"
+    pump();
+    CHECK_STR(tabStops(h, 4), "smts");
+    CHECK_STR(tabStops(h, 3, kShift), "tms");
+    h.sh->setWorkspaceNeedsSignIn(false);
+    CHECK_STR(tabStops(h, 5), "mctrs");
+}
+
+TEST(
+    "shortcuts: Tab reaches \"Send a message\" where featured workflows stand in for the composer"
+) {
+    Harness       h;
+    const ConvRef rel = h.conv("C0RELEASES");
+    h.store.updateConversation(rel, [](Conversation &c) {
+        c.featuredWorkflows = {{"Ft0SHIP", "Ship a release", {}}};
+    });
+    h.sh->open(rel);
+    pump();
+    REQUIRE(h.composer().workflowBarShown());
+    CHECK_STR(tabStops(h, 4), "smcs");
+    h.chord(kShift, K::Tab);
+    h.key(K::Enter);
+    CHECK_FALSE(h.composer().workflowBarShown());
+    CHECK(h.edit().focused());
+}
+
+TEST("shortcuts: Tab goes round a thread that covers the messages") {
+    if (!app().platform().hasWindows())
+        return; // it resizes the window: a single surface keeps the size the OS gives
+    Harness       h;
+    const ConvRef conv = h.sh->current();
+    h.win->native().setSize({640, 600});
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    pump();
+    h.sh->threadComposer()->edit().focus();
+    CHECK_STR(tabStops(h, 4), "strs");
+}
+
+TEST("shortcuts: Tab stays in the open search, and Esc never goes behind it") {
+    Harness h;
+    h.chord(kCtrl, K::F);
+    REQUIRE(h.sh->messageSearch()->field().focused());
+    h.key(K::Tab);
+    CHECK(h.sh->messageSearch()->isAncestorOf(h.win->focusView()));
+    h.sh->sidebar().focusSelected();
+    h.key(K::Escape);
+    CHECK(h.sh->messageSearch()->field().focused());
+}
+
+TEST("shortcuts: Tab goes from pane to pane while \"Undo\" is offered") {
+    Harness h;
+    h.edit().insertText("hello");
+    h.key(K::Enter);
+    REQUIRE(h.win->topPopup());
+    CHECK_STR(tabStops(h, 3), "smc");
+}
+
+TEST("shortcuts: Tab to the sidebar shows the open conversation's row, or its folded section") {
+    Harness                    h;
+    shell::Sidebar            &sb    = h.sh->sidebar();
+    const std::vector<ConvRef> order = sb.order();
+    app().setUserTextScale(1.6f); // more rows than fit
+    h.sh->open(order.back());
+    h.win->native().setSize({1200, 600});
+    pump();
+    const ui::View *row    = sb.rowView(order.back());
+    auto           *scroll = static_cast<ui::ScrollView *>(row->parent()->parent());
+    scroll->scrollTo(0);
+    pump();
+    const auto onScreen = [&](const ui::View *v) {
+        const ui::RectF r = v->windowRect(), s = scroll->windowRect();
+        return r.y >= s.y && r.y + r.h <= s.y + s.h;
+    };
+    REQUIRE(!onScreen(row));
+    h.key(K::Tab);
+    CHECK(h.win->focusView() == row);
+    CHECK(onScreen(row));
+    // Its section folded: the header, where Enter opens it again.
+    while (h.win->focusView()->role() == ui::Role::ListItem)
+        h.key(K::Up);
+    const ui::View *header = h.win->focusView();
+    h.key(K::Enter);
+    REQUIRE(!row->visible());
+    h.edit().focus();
+    h.key(K::Tab);
+    CHECK(h.win->focusView() == header);
+    h.key(K::Enter);
+    CHECK(row->visible());
+}
+
+TEST("shortcuts: a click in the composer takes all of its focus ring away") {
+    Harness h;
+    h.key(K::Tab);
+    h.chord(kShift, K::Tab);
+    REQUIRE(h.edit().focused() && h.win->focusVisible());
+    const ui::View *box = &h.edit();
+    while (box->parent() != &h.composer())
+        box = box->parent();
+    const auto ring = [&] {
+        const ui::RectF r  = box->windowRect();
+        uint32_t        px = 0;
+        CHECK(hooks().readPixel(h.win->native(), int(r.x + r.w / 2), int(r.y) + 1, &px));
+        return px == ui::color(ui::C::FocusRing);
+    };
+    CHECK(ring());
+    const ui::RectF e = h.edit().windowRect();
+    hooks().injectPointerMove(h.win->native(), {e.x + 5, e.y + 5});
+    hooks().injectButton(h.win->native(), plat::Button::Left, true);
+    hooks().injectButton(h.win->native(), plat::Button::Left, false);
+    pump();
+    REQUIRE(h.edit().focused() && !h.win->focusVisible());
+    CHECK(!ring());
+}
+
 TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
     Harness h;
     pump();
@@ -765,6 +943,24 @@ TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
 }
 
 #ifdef MSGA_HAVE_MESSAGES
+namespace {
+// Enough messages in the open conversation for its list to scroll.
+void fillHistory(Harness &h, const char *text) {
+    const ConvRef        conv  = h.sh->current();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = text;
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+}
+} // namespace
+
 TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation") {
     Harness              h;
     const ConvRef        conv  = h.sh->current();
@@ -792,6 +988,110 @@ TEST("shortcuts: PageUp/PageDown in the composer scroll the first conversation")
     h.key(K::H);
     CHECK(h.edit().focused());
     CHECK_STR(h.edit().text(), "h");
+}
+
+TEST("shortcuts: Home/End in an empty composer move the messages, which take the focus") {
+    Harness              h;
+    const ConvRef        conv  = h.sh->current();
+    auto                &list  = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    const Ts             start = h.store.conversation(conv).messages.back().ts;
+    std::vector<Message> history;
+    for (int i = 1; i <= 80; ++i) {
+        Message m;
+        m.ts   = start + i * 1000000;
+        m.user = h.store.me;
+        m.text = "Home and End fixture";
+        history.push_back(std::move(m));
+    }
+    h.store.addPage(conv, std::move(history));
+    pump();
+    REQUIRE(h.edit().focused());
+    REQUIRE(list.atEnd());
+    h.key(K::Home);
+    CHECK(!list.atEnd());
+    CHECK(list.scrollOffset() < list.height());
+    CHECK(list.focused());
+    CHECK(h.win->focusVisible()); // a key moved it there
+    CHECK(!h.edit().focused());
+    h.key(K::End); // the list's own now
+    CHECK(list.atEnd());
+    CHECK(list.focused());
+    // Typing goes on in the composer, where Home and End are the caret's again.
+    h.key(K::H);
+    CHECK(h.edit().focused());
+    CHECK_STR(h.edit().text(), "h");
+    h.key(K::Home);
+    CHECK(h.edit().focused());
+    CHECK(h.edit().caret() == 0);
+    CHECK(list.atEnd());
+}
+
+TEST("shortcuts: Home with a file attached or a message being edited leaves the composer focused") {
+    Harness h;
+    fillHistory(h, "Attached fixture");
+    auto &c    = h.composer();
+    auto &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    REQUIRE(list.atEnd());
+    // Enter has to send the file: it stays the composer's.
+    REQUIRE(c.addAttachments({MSGA_TEST_ASSETS "/images/blog-hero.png"}) == 1);
+    h.key(K::Home);
+    CHECK(!list.atEnd());
+    CHECK(h.edit().focused());
+    c.removeAttachment(0);
+    h.key(K::End);
+    CHECK(list.focused());
+    // So has Escape to end the edit.
+    h.edit().focus();
+    c.beginEdit(h.store.conversation(h.sh->current()).messages.back().ts);
+    h.edit().setText("");
+    REQUIRE(c.editing() != 0);
+    h.key(K::Home);
+    CHECK(h.edit().focused());
+    h.key(K::Escape);
+    CHECK(c.editing() == 0);
+}
+
+TEST("shortcuts: a paste after Home goes to the composer, like typing") {
+    Harness h;
+    fillHistory(h, "Paste fixture");
+    auto &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    h.key(K::Home);
+    REQUIRE(list.focused());
+    app().platform().setClipboardText("pasted");
+    h.chord(kCtrl, K::V);
+    CHECK(h.edit().focused());
+    for (int i = 0; i < 100 && h.edit().text().empty(); ++i)
+        pump(10);
+    CHECK_STR(h.edit().text(), "pasted");
+}
+
+TEST("shortcuts: Home in an empty composer moves the pane the wheel was used over, like PageUp") {
+    Harness h;
+    fillHistory(h, "Wheel fixture");
+    const ConvRef conv = h.sh->current();
+    auto         &list = static_cast<screens::MessageList *>(h.sh->messagesView())->list();
+    h.sh->openThread(conv, h.store.conversation(conv).messages.front().ts);
+    pump();
+    auto &reply = h.sh->threadComposer()->edit();
+    reply.focus();
+    list.scrollToBottom();
+    pump();
+    const ui::RectF r   = list.windowRect();
+    const float     end = list.scrollOffset();
+    hooks().injectPointerMove(h.win->native(), {r.x + r.w / 2, r.y + 20});
+    hooks().injectScroll(h.win->native(), 0, -1);
+    for (int i = 0; i < 100 && list.scrollOffset() > end - 4; ++i)
+        app().pump(8);
+    list.stopScrolling();
+    REQUIRE(reply.focused());
+    h.key(K::PageUp);
+    list.stopScrolling();
+    const float paged = list.scrollOffset();
+    REQUIRE(paged < end);
+    h.key(K::Home);
+    CHECK(list.scrollOffset() < std::min(paged, 1.f));
+    // Typing there would go to the channel: the reply keeps the focus.
+    CHECK(reply.focused());
 }
 #endif
 

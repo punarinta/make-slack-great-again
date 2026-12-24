@@ -298,7 +298,7 @@ jobs:
           path: dist/msga-linux-x86_64${{ matrix.variant }}.debug
           retention-days: 90
 
-  # ── Windows: mingw cross-build in Docker, Wine smoke launch ────────────────
+  # ── Windows: clang cross-build in Docker, Wine smoke launch ────────────────
   windows:
     needs: prepare
     if: needs.prepare.outputs.reuse == '' && needs.prepare.outputs.only_flatpak != 'true' && needs.prepare.outputs.backfill != 'true' && needs.prepare.outputs.only_peos != 'true'

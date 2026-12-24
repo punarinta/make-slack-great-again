@@ -72,10 +72,10 @@
 #ifndef FILEMGR_HXX_
 #define FILEMGR_HXX_
 
-#include "hunzip.hxx"
 #include <cstdio>
 #include <string>
 #if !defined(HUNSPELL_NO_IOSTREAM) // msga modification
+#include "hunzip.hxx"
 #include <fstream>
 #endif
 
@@ -85,9 +85,9 @@ class FileMgr {
   FILE* fin;
 #else
   std::ifstream fin;
-#endif
   Hunzip* hin;
   char in[BUFSIZE + 50];  // input buffer
+#endif
   int fail(const char* err, const char* par);
   int linenum;
 

@@ -1,5 +1,4 @@
 #include "app/screens/messages/thread_export.h"
-#include "base/sort.h"
 
 #include "app/model/jobs.h"
 #include "app/screens/common/message_rules.h"
@@ -16,6 +15,7 @@
 #include <utility>
 #include <vector>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using i18n::arg;
 using i18n::tr;
@@ -92,7 +92,7 @@ void collect(Export &x) {
                 msgs.push_back(&m);
     // Bulletproof against pagination quirks: the root, repeated on every
     // page, is deduplicated, and all is re-sorted by time.
-    base::stableSort(msgs, [](auto *a, auto *b) { return a->ts < b->ts; });
+    prim::sort(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts < b->ts; });
     msgs.erase(
         std::unique(msgs.begin(), msgs.end(), [](auto *a, auto *b) { return a->ts == b->ts; }),
         msgs.end()

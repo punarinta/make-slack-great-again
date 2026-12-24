@@ -15,6 +15,7 @@
 #include "base/str.h"
 #include "base/utf8.h"
 #include "plat/plat.h"
+#include "prim/sort.h"
 
 #include <hunspell.hxx>
 
@@ -158,10 +159,32 @@ std::vector<DictionaryFiles> findDictionaries() {
                 found.push_back({code, aff, file::join(dir, e.name)});
         }
     }
-    std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+    prim::sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
         return a.code < b.code;
     });
     return found;
+}
+
+// A character set's name as Hunspell compares them.
+std::string charsetName(const std::string &set) {
+    std::string norm;
+    for (const char c : set)
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+            norm += c;
+        else if (c >= 'A' && c <= 'Z')
+            norm += char(c - 'A' + 'a');
+    return norm;
+}
+
+// Bytes 0x80–0xFF of the 8-bit set of that name; null when it isn't listed.
+const char16_t *highHalf(std::string_view name) {
+    for (const auto &a : kCodepageAliases)
+        if (name == a.alias)
+            name = a.name;
+    for (const auto &cp : kCodepages)
+        if (name == cp.name)
+            return cp.high;
+    return nullptr;
 }
 
 // The character set a dictionary declares (its .aff SET line, which Hunspell
@@ -170,25 +193,11 @@ std::vector<DictionaryFiles> findDictionaries() {
 class Charset {
 public:
     explicit Charset(const std::string &set) {
-        std::string norm;
-        for (const char c : set)
-            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-                norm += c;
-            else if (c >= 'A' && c <= 'Z')
-                norm += char(c - 'A' + 'a');
-        if (norm == "utf8") {
+        const std::string name = charsetName(set);
+        if (name == "utf8")
             _kind = Kind::Utf8;
-            return;
-        }
-        for (const auto &a : kCodepageAliases)
-            if (norm == a.alias)
-                norm = a.name;
-        for (const auto &cp : kCodepages)
-            if (norm == cp.name) {
-                _kind = Kind::Table;
-                _high = cp.high;
-                return;
-            }
+        else if ((_high = highHalf(name)))
+            _kind = Kind::Table;
     }
 
     // False when the word has a character this set can't hold: then the
@@ -389,3 +398,9 @@ std::string dictionaryPackageHint(const std::vector<std::string> &preferred) {
 } // namespace detail
 
 } // namespace spell
+
+// The other half of HUNSPELL_HOST_UNICODE: Hunspell folds the case of an 8-bit
+// dictionary by the character sets spell checks with here.
+const char16_t *hunspell_host_charset(const std::string &set) {
+    return spell::highHalf(spell::charsetName(set));
+}

@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace claude {
 
@@ -934,7 +935,7 @@ prim::Fn<std::vector<SessionInfo>()> RemoteHost::scanner() const {
 
 void RemoteHost::follow(const std::vector<std::string> &sessionIds) {
     std::vector<std::string> ids = sessionIds;
-    std::sort(ids.begin(), ids.end());
+    prim::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     if (ids == _followed)
         return;
