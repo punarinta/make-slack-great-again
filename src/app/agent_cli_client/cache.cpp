@@ -136,10 +136,6 @@ std::string workspaceRoot() {
     return file::join(cacheDirectory(), "workspaces");
 }
 
-std::string cachedWorkspacePath(View team) {
-    return file::join(workspaceRoot(), str::concat({"slack_", team}));
-}
-
 std::optional<Reply> listWorkspaces(const std::string &root, std::vector<Workspace> &workspaces) {
     std::vector<file::DirEntry> entries;
     file::listDir(root, &entries);
