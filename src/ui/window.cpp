@@ -222,6 +222,8 @@ void Window::setFocus(View *v, bool visible) {
         if (v && visible != _focusVisible) { // a click or the wheel on it: no ring
             _focusVisible = visible;
             v->update();
+            if (v->parent()) // the ring may be on the box around it (the composer's)
+                v->parent()->update();
         }
         return;
     }

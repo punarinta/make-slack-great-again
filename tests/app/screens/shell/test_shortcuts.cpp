@@ -780,6 +780,30 @@ TEST("shortcuts: Tab goes from pane to pane, Up/Down through the sidebar's rows"
     CHECK(h.edit().focused() && !h.win->focusVisible());
 }
 
+TEST("shortcuts: a click in the composer takes all of its focus ring away") {
+    Harness h;
+    h.key(K::Tab);
+    h.chord(kShift, K::Tab);
+    REQUIRE(h.edit().focused() && h.win->focusVisible());
+    const ui::View *box = &h.edit();
+    while (box->parent() != &h.composer())
+        box = box->parent();
+    const auto ring = [&] {
+        const ui::RectF r  = box->windowRect();
+        uint32_t        px = 0;
+        CHECK(hooks().readPixel(h.win->native(), int(r.x + r.w / 2), int(r.y) + 1, &px));
+        return px == ui::color(ui::C::FocusRing);
+    };
+    CHECK(ring());
+    const ui::RectF e = h.edit().windowRect();
+    hooks().injectPointerMove(h.win->native(), {e.x + 5, e.y + 5});
+    hooks().injectButton(h.win->native(), plat::Button::Left, true);
+    hooks().injectButton(h.win->native(), plat::Button::Left, false);
+    pump();
+    REQUIRE(h.edit().focused() && !h.win->focusVisible());
+    CHECK(!ring());
+}
+
 TEST("shortcuts: Ctrl+Shift+T opens the Threads page where there is one") {
     Harness h;
     pump();
