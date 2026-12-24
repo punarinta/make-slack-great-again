@@ -3979,6 +3979,10 @@ msgid "Your %1 session has expired. Click to sign in again."
 msgstr "Twoja sesja %1 wygasła. Kliknij, aby zalogować się ponownie."
 
 #: src/app/screens/shell/shell.cpp
+msgid "Point at a sent message, or choose one with Tab and the arrow keys, then press %1."
+msgstr "Wskaż wysłaną wiadomość albo wybierz ją klawiszem Tab i strzałkami, a potem naciśnij %1."
+
+#: src/app/screens/shell/shell.cpp
 msgid "This workspace is connected with Slack app keys, which can't save messages. Convert it to a Slack session in Settings → System."
 msgstr "Ten workspace jest połączony kluczami aplikacji Slack, które nie pozwalają zapisywać wiadomości. Przekonwertuj go na sesję Slacka w Ustawieniach → System."
 
@@ -4268,6 +4272,10 @@ msgstr "Zrestartuj teraz"
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "Sesja zniknęła."
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "This is the agent's own workspace: just write to it here."
+msgstr "To workspace samego agenta: po prostu napisz do niego tutaj."
 
 #: src/app/screens/shell/shell_links.cpp
 msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."

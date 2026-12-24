@@ -23,6 +23,7 @@
 #include "app/screens/messages/thread_panel.h"
 #include "screens/settings/settings_dialog.h"
 #include "screens/shell/session_dialogs.h"
+#include "screens/shell/shortcuts.h"
 #include "screens/shell/threads_page.h"
 
 #include <memory>
@@ -331,16 +332,28 @@ TEST("links ui: with no agent set up the key says so and leads to the settings")
     CHECK(h.sh->settingsDialog()->page() == settings::SettingsDialog::Page::Ai);
 }
 
-TEST("links ui: an agent set up, the key with no message chosen shows no notice") {
-    Harness h;
+TEST("links ui: with no message chosen the keys say how to choose one") {
+    Harness    h;
+    const auto told = [&](std::string_view key) {
+        const bool out =
+            h.win->topPopup() == nullptr && h.sh->errorBanner()->visible() &&
+            h.sh->errorBanner()->text().find("choose one with Tab") != std::string::npos &&
+            h.sh->errorBanner()->text().find(key) != std::string::npos;
+        h.sh->errorBanner()->setVisible(false);
+        return out;
+    };
+    const std::string b = shell::shortcuts::nativeKeys(shell::shortcuts::Id::AskAgent);
+    const std::string a = shell::shortcuts::nativeKeys(shell::shortcuts::Id::SaveMessage);
     h.startLinks(false);
     h.settings.externalAgents = "Notes: cat";
     CHECK_FALSE(h.askKey());
-    CHECK(h.win->topPopup() == nullptr);
+    CHECK(told(b));
     h.settings.externalAgents.clear();
     h.links->setAgents(&h.ccStore, &h.agents);
     CHECK_FALSE(h.askKey());
-    CHECK(h.win->topPopup() == nullptr);
+    CHECK(told(b));
+    h.ctrlShift(plat::Key::A);
+    CHECK(told(a));
 }
 
 TEST("links ui: the key asks about no message that is covered or gone from the screen") {
@@ -420,6 +433,12 @@ TEST("links ui: none in the Claude Code workspace's own messages") {
     h.links->agentsReady();
     Ts ts = 0;
     CHECK(h.hoverNewest(&ts) == nullptr);
+    CHECK_FALSE(h.askKey());
+    CHECK(h.win->topPopup() == nullptr);
+    CHECK_STR(
+        h.sh->errorBanner()->text(), "This is the agent's own workspace: just write to it here."
+    );
+    CHECK(h.sh->errorBanner()->visible());
 }
 
 TEST("links ui: external agents: a name and a Bash command a line, lines without both skipped") {

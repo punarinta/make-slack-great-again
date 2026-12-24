@@ -2472,18 +2472,25 @@ void Shell::pressTool(int tool) {
             if (auto *list = static_cast<screens::MessageList *>(v);
                 shown(list) && list->keyChosen() == byKey && list->pressTool(tool))
                 return;
-    if (tool == screens::MessageList::kAskAgent)
-        offerAgentSetup();
-    else
-        offerSaving();
+    // Nothing to press: never silently.
+    const bool ask = tool == screens::MessageList::kAskAgent;
+    if (!_signedIn || (ask ? offerAgentSetup() : offerSaving()))
+        return;
+    showError(
+        i18n::arg(
+            tr("Point at a sent message, or choose one with Tab and the arrow keys, then press "
+               "%1."),
+            shortcuts::nativeKeys(ask ? shortcuts::Id::AskAgent : shortcuts::Id::SaveMessage)
+        )
+    );
 }
 
 // Ctrl+Shift+A where messages can't be saved, so no bookmark anywhere: why,
-// and for a Slack workspace on app keys, what to change.
-void Shell::offerSaving() {
+// and for a Slack workspace on app keys, what to change. False: they can be.
+bool Shell::offerSaving() {
     const model::Backend &b = _ctx.backend();
-    if (!_signedIn || b.capabilities().messageReminders)
-        return;
+    if (b.capabilities().messageReminders)
+        return false;
     if (b.service() == model::Backend::Service::Slack)
         offerSettings(
             tr("Save for later"),
@@ -2493,6 +2500,7 @@ void Shell::offerSaving() {
         );
     else
         showError(tr("Messages can't be saved for later in this workspace."));
+    return true;
 }
 #endif
 
