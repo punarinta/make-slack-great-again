@@ -2928,6 +2928,183 @@ struct KeyEnv : Env {
     }
 };
 
+TEST("actions: after a click Up/Down scroll the list, and Enter does nothing") {
+    KeyEnv e;
+    e.move(e.on(e.nth(2)));
+    REQUIRE(e.chosen() == e.nth(2));
+    e.win->setFocus(&e.list->list()); // as a click does: no ring
+    const float at = e.list->list().scrollOffset();
+    e.press(plat::Key::Enter);
+    CHECK(e.threads.empty());
+    e.press(plat::Key::Up);
+    until([&] { return e.list->list().scrollOffset() <= at - 39; }, 500);
+    CHECK(e.list->list().scrollOffset() <= at - 39);
+}
+
+TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {
+    KeyEnv           e;
+    const Ts         rest = e.nth(1);
+    const ui::PointF at   = e.on(rest);
+    e.move(at);
+    e.tabIn();
+    e.press(plat::Key::Up);
+    REQUIRE(e.chosen() != rest);
+    e.move({e.on(rest).x + 1, e.on(rest).y});
+    CHECK(e.chosen() == rest);
+    // Back over the very point it was at when a key chose.
+    e.press(plat::Key::Up);
+    const Ts keyed = e.chosen();
+    REQUIRE(keyed != rest);
+    const ui::PointF was = e.win->pointerPos();
+    e.move(e.on(keyed));
+    CHECK(e.chosen() == keyed);
+    e.move(was);
+    CHECK(e.chosen() == rest);
+}
+
+TEST("actions: the mouse in the menu of the message the keys chose keeps it chosen") {
+    KeyEnv e;
+    e.move(e.on(e.nth(1)));
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.chosen();
+    e.press(plat::Key::F10, plat::ModShift);
+    REQUIRE(e.win->topPopup() != nullptr);
+    CHECK(e.toolbar()->visible()); // which message it is for
+    const ui::RectF m = e.win->topPopup()->windowRect();
+    e.move({m.x + m.w / 2, m.y + m.h / 2});
+    CHECK(e.chosen() == ts);
+    e.press(plat::Key::Escape);
+    CHECK(e.win->topPopup() == nullptr);
+    CHECK(e.chosen() == ts);
+    CHECK(e.toolbar()->visible());
+}
+
+TEST("actions: only Tab into the list chooses its last message") {
+    KeyEnv e;
+    e.tabIn();
+    e.press(plat::Key::Escape); // no choice, the ring still there
+    REQUIRE(e.chosen() == 0);
+    ui::Popup *p = e.win->showPopup(std::make_unique<ui::Popup>());
+    e.win->closePopup(p);
+    CHECK(e.chosen() == 0);
+    plat::Event ev; // back to the window from another
+    ev.type = plat::EventType::FocusOut;
+    e.win->handle(ev);
+    ev.type = plat::EventType::FocusIn;
+    e.win->handle(ev);
+    CHECK(e.chosen() == 0);
+}
+
+TEST("actions: Down scrolls through a message taller than the list, then goes on") {
+    KeyEnv      e;
+    std::string text = "line";
+    for (int i = 0; i < 60; ++i)
+        text += "\nline";
+    model::Message tall = msg(0, model::tsSecs(e.nth(2)), text.c_str());
+    tall.ts             = e.nth(2) + 1;
+    e.store.addMessage(e.design, std::move(tall));
+    pump();
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.nth(2);
+    REQUIRE(e.chosen() == ts);
+    const float h = e.list->list().height();
+    REQUIRE(e.row(ts)->height() > h + 100);
+    CHECK(std::fabs(e.row(ts)->frame().y) <= 1); // from its top
+    e.press(plat::Key::Down);
+    e.settle();
+    CHECK(e.chosen() == ts);
+    CHECK(e.row(ts)->frame().y < -20);
+    for (int n = 0; n < 60 && e.chosen() == ts; ++n) {
+        e.press(plat::Key::Down);
+        if (e.chosen() == ts)
+            e.settle();
+        else
+            CHECK(e.row(ts)->frame().bottom() <= h + 1);
+    }
+    CHECK(e.chosen() == e.nth(1));
+}
+
+TEST("actions: keys faster than the frames each move the choice") {
+    KeyEnv e;
+    e.tabIn();
+    plat::Event ev;
+    ev.type = plat::EventType::KeyDown;
+    ev.key  = plat::Key::Up;
+    for (int i = 0; i < 4; ++i)
+        e.win->handle(ev);
+    CHECK(e.chosen() == e.nth(5));
+}
+
+TEST("actions: the chosen message scrolled out of view has no toolbar and takes no keys") {
+    KeyEnv e;
+    e.tabIn();
+    const ui::RectF view = e.list->list().windowRect();
+    for (int i = 0; i < 60; ++i) { // up and down past it by the pixel
+        e.list->list().scrollBy(i < 30 ? -30.f : 30.f);
+        pump();
+        const MessageRow *row   = e.list->toolbarRow();
+        const ui::RectF   r     = row ? row->windowRect() : ui::RectF{};
+        const bool        shown = row && r.y < view.bottom() && r.bottom() > view.y;
+        CHECK(e.toolbar()->visible() == shown);
+        if (row && row->ts() != e.nth(1))
+            CHECK(row->ts() == e.nth(1));
+    }
+    e.press(plat::Key::Home);
+    pump(10);
+    const size_t before = e.threads.size();
+    e.press(plat::Key::Enter);
+    CHECK(e.threads.size() == before);
+}
+
+TEST("actions: the toolbar of a message the keys chose goes with the focus, and comes back") {
+    KeyEnv    e;
+    ui::View *other = e.win->root().add<ui::View>();
+    other->setFocusable(true);
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.chosen();
+    REQUIRE(e.toolbar()->visible());
+    e.win->setFocus(other, true);
+    pump();
+    CHECK_FALSE(e.toolbar()->visible());
+    e.tabIn();
+    CHECK(e.chosen() == ts);
+    CHECK(e.toolbar()->visible());
+}
+
+// The wash under a pointer at rest comes from the hover, not the toolbar,
+// which scrolling hides.
+TEST("actions: the hovered message stays washed when the wheel scrolls it") {
+    KeyEnv e;
+    Ts     tall = 0;
+    for (size_t i = 1; !tall && e.nth(i); ++i)
+        if (const ui::View *r = e.row(e.nth(i)); r && r->visible() && r->height() > 200)
+            tall = e.nth(i);
+    REQUIRE(tall != 0);
+    e.list->list().scrollToItem(
+        e.list->list().indexOf(e.row(tall)), ui::VirtualList::ItemAlign::Start, false
+    );
+    pump();
+    const ui::RectF r = e.row(tall)->windowRect();
+    e.move({r.x + r.w - 60, r.y + 120});
+    REQUIRE(e.chosen() == tall);
+    const auto wash = [&] {
+        uint32_t c = 0;
+        app().platform().testHooks()->readPixel(
+            e.win->native(), int(r.x + r.w - 60), int(r.y + 120), &c
+        );
+        return c & 0xffffff;
+    };
+    const uint32_t hovered = wash();
+    REQUIRE(hovered != (ui::color(ui::C::Surface) & 0xffffff));
+    app().platform().testHooks()->injectScroll(e.win->native(), 0, 1);
+    e.settle();
+    CHECK(e.row(tall)->hovered());
+    CHECK(wash() == hovered);
+}
+
 // The focus ring stays at the list's edges: scrolling must not carry it along.
 TEST("actions: the focused list scrolls without smearing its ring") {
     KeyEnv     e;

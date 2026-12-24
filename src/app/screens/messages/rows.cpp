@@ -2211,7 +2211,7 @@ void MessageRow::paint(gfx::Painter &p) {
         p.fillRect(bounds(), bannerColor(2));
     if (_list.flashing(_ts))
         p.fillRect(bounds(), ui::color(C::MentionBg));
-    else if (_list.toolbarRow() == this)
+    else if (_list.marked(this))
         p.fillRect(bounds(), ui::color(C::SurfaceHover));
     if (_list.toolbarRow() == this && _list.keyChosen()) // inside the list's own ring
         ui::paintFocusRing(_list.list(), p, {4, 1, width() - 8, height() - 2}, 6);
@@ -2244,7 +2244,7 @@ void MessageRow::paint(gfx::Painter &p) {
             by
         );
     by += _savedText.empty() ? 0 : kBannerH;
-    if (!_hoverTime.empty() && (hovered() || _list.toolbarRow() == this)) {
+    if (!_hoverTime.empty() && _list.marked(this)) {
         if (!_hoverLayout) // a time: one line
             _hoverLayout =
                 text::layoutPlain(_hoverTime, ui::font(Font::Caption, C::TextFaint), windowScale());
@@ -2311,6 +2311,7 @@ bool MessageRow::onEvent(ui::Event &e) {
         }
         return false;
     case ui::EventType::PointerMove: {
+        _list.pointerOn(this, false);
         const bool over = dismissRect().contains(e.pos);
         if (_attach >= 0 && !dismissReach().contains(e.pos) &&
             !(_attachCard && _attachCard->hovered())) {
@@ -2327,6 +2328,7 @@ bool MessageRow::onEvent(ui::Event &e) {
         return false;
     }
     case ui::EventType::PointerDown:
+        _list.pointerOn(this, true);
         if (e.button == plat::Button::Left && dismissRect().contains(e.pos)) {
             _list.dismissAttachment(_ts, size_t(_attach));
             return true;
