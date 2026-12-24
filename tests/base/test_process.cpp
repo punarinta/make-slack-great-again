@@ -4,9 +4,11 @@
 #include "support/test.h"
 #include "base/time.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -276,6 +278,44 @@ TEST("process: a timeout kills the whole group") {
     file::remove(pidFile);
     file::remove(dir);
 }
+
+TEST("process: a stop, or too much output, kills the group") {
+    std::atomic<bool> stop{false};
+    base::RunOptions  o;
+    o.timeoutMs   = 20000;
+    o.stop        = &stop;
+    int64_t     t = base::monotonicMs();
+    std::thread later([&] {
+        usleep(100000);
+        stop = true;
+    });
+    CHECK(sh("sleep 30 & wait", o).timedOut);
+    later.join();
+    CHECK(base::monotonicMs() - t < 3000);
+    stop         = false;
+    o.maxOutput  = 100000;
+    t            = base::monotonicMs();
+    const auto r = sh("yes", o);
+    CHECK(r.timedOut);
+    CHECK(r.output.size() >= 100000 && r.output.size() < 200000);
+    CHECK(base::monotonicMs() - t < 3000);
+}
+
+#ifdef __linux__
+TEST("process: the address space limit is the child's") {
+    base::RunOptions o;
+    o.maxMemory = size_t(500) << 20;
+    // Once the limit is on it (set just after the start).
+    CHECK_STR(sh("sleep 0.2; ulimit -v", o).output, "512000\n");
+}
+
+TEST("process: a limited child can't outlive its timeout by much, even without us") {
+    base::RunOptions o;
+    o.maxMemory = size_t(500) << 20;
+    o.timeoutMs = 20000;
+    CHECK_STR(sh("sleep 0.2; ulimit -t", o).output, "21\n");
+}
+#endif
 
 TEST("process: a background process holding the output does not keep run() waiting") {
     const int64_t t = base::monotonicMs();

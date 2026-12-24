@@ -8,6 +8,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <charconv>
@@ -1089,7 +1090,7 @@ void rankRun(
     const std::vector<std::string_view> &alphas
 ) {
     std::vector<uint32_t> ranks(spaces.begin(), spaces.end());
-    std::sort(ranks.begin(), ranks.end());
+    prim::sort(ranks.begin(), ranks.end());
     ranks.erase(std::unique(ranks.begin(), ranks.end()), ranks.end());
     for (size_t k = from; k < to; ++k) {
         Block &b = out[k];
@@ -1320,7 +1321,7 @@ void runs(const Rich &r, uint32_t start, uint32_t end, std::vector<Run> &out) {
         if (e.end() < end)
             edges.push_back(uint64_t(e.end()) << 32 | uint64_t(k) << 1);
     }
-    std::sort(edges.begin(), edges.end());
+    prim::sort(edges.begin(), edges.end());
     std::vector<uint32_t> open; // entity indices
     const size_t          first = out.size();
     size_t                next  = 0;

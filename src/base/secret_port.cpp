@@ -63,10 +63,11 @@ std::string read(std::string_view key, bool *found) {
             return out;
         }
     }
-    const oldsettings::Value v = oldsettings::get(key);
+    std::string value;
+    const bool  have = oldsettings::get(key, &value);
     if (found)
-        *found = v.kind != oldsettings::Value::Kind::None;
-    return v.text();
+        *found = have;
+    return value;
 }
 
 void remove(std::string_view key) {

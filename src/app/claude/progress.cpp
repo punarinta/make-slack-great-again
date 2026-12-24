@@ -7,6 +7,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -147,7 +148,7 @@ std::vector<Report> readReports(std::string_view jobDir) {
             readReportFile(str::concat({jobDir, "/", e.name}), &r))
             out.push_back(std::move(r));
     }
-    std::sort(out.begin(), out.end(), [](const Report &a, const Report &b) {
+    prim::sort(out.begin(), out.end(), [](const Report &a, const Report &b) {
         return a.name < b.name;
     });
     return out;

@@ -12,6 +12,7 @@
 // the kernel closes it with the process). The primary serves the pipe with
 // overlapped I/O whose event sits in the loop's MsgWaitForMultipleObjectsEx,
 // so no thread is involved and it keeps working inside OS modal loops.
+#include "plat/instance.h"
 #include "win32/win32.h"
 
 #include "core/hash.h"
@@ -1160,3 +1161,39 @@ void Win32App::teardownSystem() {
 }
 
 } // namespace plat::win32
+
+namespace plat {
+
+namespace {
+
+// The running primary's pipe name; "" when its mutex does not exist. The mutex
+// is not kept open: a launch meanwhile would take our handle for a primary.
+std::wstring primaryPipe(std::string_view key) {
+    using namespace win32;
+    const UserSid user    = currentUser();
+    DWORD         session = 0;
+    if (user.text.empty() || !ProcessIdToSessionId(GetCurrentProcessId(), &session))
+        return {};
+    std::wstring pipe  = instancePipeName(user.text, session, key);
+    const HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, (L"Local\\" + pipe.substr(9)).c_str());
+    if (!mutex)
+        return {};
+    CloseHandle(mutex);
+    return pipe;
+}
+
+} // namespace
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace win32;
+    const std::wstring pipe = primaryPipe(key);
+    return !pipe.empty() && Win32App::forwardToPrimary(
+                                pipe, encodeInstanceMessage(currentDir(), args), kInstanceTimeoutMs
+                            );
+}
+
+bool instanceRunning(std::string_view key) {
+    return !primaryPipe(key).empty();
+}
+
+} // namespace plat

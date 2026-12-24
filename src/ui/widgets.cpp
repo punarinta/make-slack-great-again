@@ -426,7 +426,9 @@ void Clickable::paint(gfx::Painter &p) {
 }
 
 void Clickable::paintOver(gfx::Painter &p) {
-    paintFocusRing(*this, p, bounds(), _look.radius, checked() ? C::FocusRing : _look.ring);
+    // On the selected pill (any colour in a custom theme), its own ink.
+    const bool pill = checked() && _look.checked == C::SidebarSelected;
+    paintFocusRing(*this, p, bounds(), _look.radius, pill ? C::SidebarSelectedText : _look.ring);
 }
 
 void Clickable::activate() {

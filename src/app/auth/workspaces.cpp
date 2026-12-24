@@ -133,15 +133,6 @@ void WorkspaceStore::setOrder(const std::vector<std::string> &keys) {
     flush();
 }
 
-void WorkspaceStore::importRecords(std::vector<WorkspaceRecord> records, std::string_view active) {
-    _records.clear();
-    _inKeychain.clear();
-    for (WorkspaceRecord &r : records)
-        adopt(std::move(r));
-    setActiveOrFirst(active);
-    flush();
-}
-
 void WorkspaceStore::setActive(std::string_view key) {
     if (!find(key) || _active == key)
         return;

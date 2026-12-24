@@ -17,6 +17,7 @@
 #include "audio/audio_internal.h"
 
 #include "win32/win32.h"
+#include "prim/sort.h"
 
 // Media Foundation headers must follow <windows.h>.
 #include <mfapi.h>
@@ -474,7 +475,7 @@ std::vector<SystemSound> systemSounds() {
         events.emplace_back(name, len);
     }
     RegCloseKey(apps);
-    std::sort(events.begin(), events.end());
+    prim::sort(events.begin(), events.end());
     for (const std::wstring &event : events) {
         if (currentWav(event).empty())
             continue; // the event has "(None)" assigned: nothing to play

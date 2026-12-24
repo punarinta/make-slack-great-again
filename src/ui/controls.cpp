@@ -72,6 +72,7 @@ void innerStroke(gfx::Painter &p, RectF r, float radius, Color c) {
 CheckBox::CheckBox(std::string label, bool on) : _label(std::move(label)) {
     setRole(Role::CheckBox);
     setLook({C::None, C::None, C::None, C::None, 0});
+    setPaintOutset(2); // the focus ring, around the box
     setFlag(UserFlag0, on);
 }
 

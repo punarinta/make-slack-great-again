@@ -872,6 +872,7 @@ TEST("shortcuts: Home/End in an empty composer move the messages, which take the
     CHECK(!list.atEnd());
     CHECK(list.scrollOffset() < list.height());
     CHECK(list.focused());
+    CHECK(h.win->focusVisible()); // a key moved it there
     CHECK(!h.edit().focused());
     h.key(K::End); // the list's own now
     CHECK(list.atEnd());

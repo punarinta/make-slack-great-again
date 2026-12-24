@@ -26,7 +26,9 @@ TEST("secret: tests keep credentials in their temporary settings file") {
     REQUIRE(secret::write(key, "token \xE2\x9C\x93"));
     CHECK_STR(secret::read(key, &found), "token \xE2\x9C\x93");
     CHECK(found);
-    CHECK_STR(oldsettings::get(key).text(), "token \xE2\x9C\x93");
+    std::string stored;
+    CHECK(oldsettings::get(key, &stored));
+    CHECK_STR(stored, "token \xE2\x9C\x93");
     std::string ini;
     CHECK(file::readAll(oldsettings::iniPath(), &ini));
     CHECK(ini.find("msga_base_tests_store") != std::string::npos);
