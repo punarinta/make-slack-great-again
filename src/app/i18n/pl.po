@@ -2772,6 +2772,58 @@ msgid "Memory"
 msgstr "Pamięć"
 
 #: src/app/screens/settings/settings_pages.cpp
+msgid "Agent skill"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Lets Claude Code, Codex and other coding agents on this computer use Slack through msga."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Install or update"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "Also replace copies I edited"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "installed"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "updated"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "removed"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "could not be written"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "not installed"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "up to date"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "update available"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "edited by you, left as it is"
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
+msgid "No coding agent found on this computer."
+msgstr ""
+
+#: src/app/screens/settings/settings_pages.cpp
 msgid "Runs on"
 msgstr "Uruchomiony na"
 

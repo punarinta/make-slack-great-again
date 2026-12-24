@@ -121,6 +121,7 @@ struct Body {
     // A streamed body's handler (bodySink) and what it heard so far.
     Handler        *sink     = nullptr;
     size_t          streamed = 0;
+    size_t          limit    = kMaxBody;
 
     void report(size_t got) const {
         if (progress && *progress)
@@ -228,7 +229,7 @@ struct Body {
                 if (++digits > 12)
                     break;
             }
-            if (digits == 0 || digits > 12 || received(*out) + size > kMaxBody) {
+            if (digits == 0 || digits > 12 || received(*out) + size > limit) {
                 *error =
                     digits && digits <= 12 ? "protocol: body too large" : "protocol: bad chunk";
                 return false;
@@ -314,6 +315,8 @@ Outcome exchange(
     body.progress = &progress;
     body.total    = contentLength(resp.headers);
     body.sink     = bodySink(req, resp.status);
+    if (body.sink && body.sink->maxStreamedBody > kMaxBody)
+        body.limit = body.sink->maxStreamedBody;
     if (bodyless(resp.status, req.method))
         return keep && body.pos == buf.size() ? Outcome::Kept : Outcome::Done;
 
@@ -335,7 +338,7 @@ Outcome exchange(
             *error = "protocol: bad content-length";
             return Outcome::Failed;
         }
-        if (uint64_t(n) > kMaxBody) {
+        if (uint64_t(n) > body.limit) {
             *error = "protocol: body too large";
             return Outcome::Failed;
         }
@@ -352,7 +355,7 @@ Outcome exchange(
                 return Outcome::Done;
             if (r < 0 || !body.put(chunk, size_t(r)))
                 return Outcome::Failed;
-            if (body.streamed > kMaxBody) {
+            if (body.streamed > body.limit) {
                 *error = "protocol: body too large";
                 return Outcome::Failed;
             }
