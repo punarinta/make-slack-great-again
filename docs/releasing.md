@@ -19,7 +19,7 @@ Nothing runs on `master`. The private dev repo has no CI.
    release notes.**
    - The PR runs the full pipeline without publishing:
      - Linux static (musl) with tests and an X11 smoke launch
-     - Windows (mingw) with a Wine smoke launch
+     - Windows (clang + mingw-w64) with a Wine smoke launch
      - FreeBSD and OpenBSD (cross-built)
      - macOS arm64 with tests and the DMG, built on macOS 26; the same build and tests run
        on macOS 15 as a check for older systems
@@ -54,7 +54,9 @@ Nothing runs on `master`. The private dev repo has no CI.
 
 Debug symbols (`.debug`, `.dSYM`) are kept as workflow artifacts named `symbols-<os>-<tag>`
 (`symbols-macos-x86_64-<tag>` for the Intel Mac build; `symbols-<os>-multi-<tag>` for the
-Multibackend builds) for 90 days. They're never release assets.
+Multibackend builds) for 90 days. They're never release assets. Read the Linux and Windows ones
+with `llvm-addr2line` (the commands are in the release scripts): binutils' `addr2line` finds the
+functions but not the lines in these link-time optimised builds.
 
 ## msga.app downloads
 

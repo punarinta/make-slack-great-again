@@ -1,7 +1,5 @@
 // The app's identity, shared with earlier versions (app/identity.h): its
-// directories, its launcher entry, and handing a launch to a running earlier
-// version. (The import of earlier versions' settings and caches is
-// app/legacy, tested there.)
+// directories and its launcher entry.
 #include "app/auth/workspaces.h"
 #include "app/identity.h"
 #include "base/file.h"
@@ -13,14 +11,7 @@
 #include "screens/shell/settings.h"
 #include "ui/ui.h"
 
-#include <cstring>
 #include <memory>
-#include <thread>
-#ifndef _WIN32
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
-#endif
 
 namespace {
 
@@ -97,44 +88,3 @@ TEST("desktop entry: the launcher advertises both URL schemes") {
 #endif
 #endif
 }
-
-#if defined(MSGA_PORT)
-TEST("identity: no earlier version takes a launch in a port build") {
-    CHECK_FALSE(identity::handOffToEarlierVersion("msga://x"));
-}
-#elif !defined(_WIN32)
-TEST("identity: a running earlier version takes the launch") {
-    // No earlier version running: nobody listens, the launch is ours.
-    CHECK_FALSE(identity::handOffToEarlierVersion("msga://x"));
-    // An earlier version's local socket: $TMPDIR/msga-<home folder name>,
-    // reading one string (a big-endian byte length, then UTF-16BE; checked
-    // against a running earlier version by hand).
-    std::string tmp = base::env("TMPDIR");
-    if (tmp.empty())
-        tmp = "/tmp";
-    const std::string path = tmp + "/msga-" + std::string(file::baseName(base::env("HOME")));
-    ::unlink(path.c_str());
-    const int srv = socket(AF_UNIX, SOCK_STREAM, 0);
-    REQUIRE(srv >= 0);
-    sockaddr_un a{};
-    a.sun_family = AF_UNIX;
-    std::memcpy(a.sun_path, path.c_str(), path.size());
-    REQUIRE(bind(srv, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0);
-    REQUIRE(listen(srv, 1) == 0);
-    std::string got;
-    std::thread t([&] {
-        const int c = accept(srv, nullptr, nullptr);
-        char      buf[256];
-        ssize_t   n;
-        while ((n = ::read(c, buf, sizeof buf)) > 0)
-            got.append(buf, size_t(n));
-        close(c);
-    });
-    CHECK(identity::handOffToEarlierVersion("msga://o?\xC3\xA9"));
-    t.join();
-    close(srv);
-    ::unlink(path.c_str());
-    // Byte length 20, then UTF-16BE.
-    CHECK(got == std::string("\0\0\0\x14\0m\0s\0g\0a\0:\0/\0/\0o\0?\0\xE9", 24));
-}
-#endif

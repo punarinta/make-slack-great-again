@@ -4,6 +4,7 @@
 #include "text/font_index.h"
 
 #include "base/str.h"
+#include "prim/sort.h"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -200,7 +201,7 @@ void buildFamilies() {
     auto name = [](uint16_t f) { return g->ix.str(g->ix.faces[f].family); };
     // Index as tie-break keeps the order stable without std::stable_sort's
     // extra merge-sort instantiations.
-    std::sort(order.begin(), order.end(), [&](uint16_t a, uint16_t b) {
+    prim::sort(order.begin(), order.end(), [&](uint16_t a, uint16_t b) {
         const int c = icmp(name(a), name(b));
         return c ? c < 0 : a < b;
     });
@@ -218,7 +219,7 @@ void buildFamilies() {
     std::vector<uint32_t> byRank(g->fams.size());
     for (size_t i = 0; i < byRank.size(); ++i)
         byRank[i] = uint32_t(g->fams[i].rank) << 16 | uint32_t(i);
-    std::sort(byRank.begin(), byRank.end());
+    prim::sort(byRank.begin(), byRank.end());
     for (uint32_t k : byRank)
         g->fallbackOrder.push_back(uint16_t(k));
 }

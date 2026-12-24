@@ -5,6 +5,7 @@
 #include "base/str.h"
 #include "base/utf8.h"
 #include "prim/bytes.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -367,7 +368,7 @@ Ranges coverage(const Buf &cmap) {
         cmap12(t, out);
     else
         cmap4(t, out);
-    std::sort(out.begin(), out.end());
+    prim::sort(out.begin(), out.end());
     Ranges merged;
     for (auto &r : out) {
         if (!merged.empty() && r.first <= merged.back().second + 1)

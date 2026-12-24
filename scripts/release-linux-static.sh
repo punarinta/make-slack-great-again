@@ -135,6 +135,7 @@ fi
 # and UI tests render with real fonts: the host's, mounted read-only.
 CONFIGURE="-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DMSGA_STATIC=ON -DMSGA_DEMO=OFF"
 CONFIGURE+=" -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g -DMSGA_LINK_STRIP=OFF -DMSGA_SIZE_MAP=ON"
+CONFIGURE+=" -DMSGA_LTO=ON" # the tests too: they check what ships
 if [[ -n "$VARIANT" ]]; then
     CONFIGURE+=" -DMSGA_MULTIBACKEND=ON"
 fi
@@ -186,9 +187,10 @@ if [[ "$STACK_MEMSZ" -lt 8388608 ]]; then
 fi
 
 # ── dist/: stripped binary + its symbols ──────────────────────────────────────
-# The .debug file is the only way to symbolise a user's crash.log (addr2line
-# -e msga-linux-x86_64.debug -fCi <address − executable base>): archive it per
-# release, never upload it.
+# The .debug file is the only way to symbolise a user's crash.log
+# (llvm-addr2line -e msga-linux-x86_64.debug -fCi <address − executable base>;
+# binutils' addr2line loses the line numbers): archive it per release, never
+# upload it.
 mkdir -p "$OUT_DIR"
 OUT="${OUT_DIR}/${OUTPUT_NAME}"
 rm -f "$OUT" "${OUT}.debug"

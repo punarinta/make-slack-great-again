@@ -81,6 +81,8 @@ int FileMgr::fail(const char* err, const char* par) {
 }
 
 #if defined(HUNSPELL_NO_IOSTREAM) // msga modification
+#define MSG_OPEN "error: %s: cannot open\n"  // hunzip.hxx has it otherwise
+
 // msga modification (HUNSPELL_NO_IOSTREAM): std::getline() over a C stream.
 // Like std::getline it strips only the '\n', and a last line without one still
 // counts.
@@ -100,26 +102,17 @@ static bool read_line(FILE* f, std::string& dest) {
   return any;
 }
 
-FileMgr::FileMgr(const char* file, const char* key) : fin(NULL), hin(NULL), linenum(0) {
-  in[0] = '\0';
-
+FileMgr::FileMgr(const char* file, const char* key) : fin(NULL), linenum(0) {
   if (!file || !strlen(file))
     return;
   fin = myfopen(file, "r");
-  if (!fin) {
-    // check hzipped file
-    std::string st(file);
-    st.append(HZIP_EXTENSION);
-    hin = new Hunzip(st.c_str(), key);
-  }
-  if (!fin && !hin->is_open())
+  if (!fin)
     fail(MSG_OPEN, file);
 }
 
 FileMgr::~FileMgr() {
   if (fin)
     fclose(fin);
-  delete hin;
 }
 
 bool FileMgr::getline(std::string& dest) {
@@ -127,7 +120,6 @@ bool FileMgr::getline(std::string& dest) {
   ++linenum;
   if (fin) {
     ret = read_line(fin, dest);
-  } else if (hin && hin->is_open()) {
 #else
 FileMgr::FileMgr(const char* file, const char* key) : hin(NULL), linenum(0) {
   in[0] = '\0';
@@ -155,8 +147,8 @@ bool FileMgr::getline(std::string& dest) {
   if (fin.is_open()) {
     ret = static_cast<bool>(std::getline(fin, dest));
   } else if (hin && hin->is_open()) {
-#endif
     ret = hin->getline(dest);
+#endif
   }
   if (!ret) {
     --linenum;
