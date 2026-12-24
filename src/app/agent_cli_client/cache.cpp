@@ -137,10 +137,6 @@ std::string workspaceRoot() {
     return file::join(cacheDirectory(), "workspaces");
 }
 
-std::string cachedWorkspacePath(View team) {
-    return file::join(workspaceRoot(), str::concat({"slack_", team}));
-}
-
 std::optional<Reply> listWorkspaces(const std::string &root, std::vector<Workspace> &workspaces) {
     std::vector<file::DirEntry> entries;
     file::listDir(root, &entries);
@@ -826,6 +822,11 @@ Reply MessageLink::open(const std::string &executable, View url, View workspace)
         .key("target_ts")
         .value(formatTimestamp(target));
     return Reply(0, out.endObject().take());
+}
+// Kept beside its only callers, cachedRoom and cachedThread: the parts of this
+// file that come without them have no use for it.
+static std::string cachedWorkspacePath(View team) {
+    return file::join(workspaceRoot(), str::concat({"slack_", team}));
 }
 CachedRoom cachedRoom(View team, View query) {
     CachedRoom out;
