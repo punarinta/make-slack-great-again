@@ -1236,6 +1236,7 @@ void MessageList::onChange(const model::Change &ch) {
         } else if (const model::Message *m = _ctx.store().findMessage(_conv, ch.ts)) {
             *copy = m->clone();
             rowChanged(ch.ts);
+            toolbarChanged(ch.ts);
         }
         return;
     }
@@ -1289,6 +1290,7 @@ void MessageList::onChange(const model::Change &ch) {
         }
         if (i >= 0)
             _list->itemsChanged(i, 1);
+        toolbarChanged(ch.ts);
         // A root's replies changed: its replies also sent here may now say
         // "View newer replies".
         if (const model::Message *m = message(ch.ts); m && m->replyCount > 0)
@@ -1730,6 +1732,12 @@ bool MessageList::pressTool(int id) {
         return false;
     b->onClick();
     return true;
+}
+
+// Its message changed: saved (the bookmark is filled then) or no longer.
+void MessageList::toolbarChanged(Ts ts) {
+    if (_toolbarRow && _toolbarRow->ts() == ts)
+        placeToolbar();
 }
 
 void MessageList::hideToolbar() {

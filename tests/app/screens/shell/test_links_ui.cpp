@@ -404,6 +404,11 @@ TEST("links ui: the key asks from a card of the Threads page too") {
     auto *list = static_cast<screens::MessageList *>(page.card(0).rootList());
     h.hover(list);
     REQUIRE(list->toolbarRow() != nullptr);
+    // Saved from the menu there: the toolbar's bookmark shows it.
+    const Ts ts = list->toolbarRow()->ts();
+    CHECK(Harness::find(list, "Remove from saved") == nullptr);
+    list->runMenuAction(ts, screens::MessageList::kSave);
+    CHECK(Harness::find(list, "Remove from saved") != nullptr);
     CHECK(h.askKey());
 }
 

@@ -2968,6 +2968,20 @@ TEST("actions: the robot's key does nothing once its toolbar is gone") {
     CHECK(asked == 1);
 }
 
+TEST("actions: the toolbar's bookmark follows the menu's Save for later") {
+    KeyEnv   e;
+    const Ts ts = e.nth(1);
+    e.move(e.on(ts));
+    REQUIRE(e.toolbar()->visible());
+    CHECK(findByTooltip(e.toolbar(), "Save for later") != nullptr);
+    e.list->runMenuAction(ts, MessageList::kSave);
+    pump();
+    CHECK(findByTooltip(e.toolbar(), "Remove from saved") != nullptr);
+    e.list->runMenuAction(ts, MessageList::kUnsave);
+    pump();
+    CHECK(findByTooltip(e.toolbar(), "Save for later") != nullptr);
+}
+
 TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {
     KeyEnv           e;
     const Ts         rest = e.nth(1);

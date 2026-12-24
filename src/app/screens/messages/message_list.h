@@ -332,6 +332,7 @@ public:
 private:
     void        toggleSaved(Ts ts);
     void        hideToolbar();
+    void        toolbarChanged(Ts ts);
     int         itemIndex(Ts ts) const;
     void        saveAnchor();
     bool        applyOpenTarget();
