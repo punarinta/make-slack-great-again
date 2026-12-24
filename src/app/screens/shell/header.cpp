@@ -5,6 +5,7 @@
 #include "base/str.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
+#include "prim/sort.h"
 #include "screens/common/user_search.h"
 #include "screens/shell/nav_chrome.h"
 #include "screens/shell/session_dialogs.h"
@@ -189,7 +190,7 @@ public:
         byName.reserve(ids.size());
         for (model::UserRef u : ids)
             byName.emplace_back(utf8::foldCase(st.user(u).label()), u);
-        std::sort(byName.begin(), byName.end(), [](const auto &a, const auto &b) {
+        prim::sort(byName.begin(), byName.end(), [](const auto &a, const auto &b) {
             return a.first < b.first;
         });
         // A member: the name ("(you)" for me) over the handle and title.

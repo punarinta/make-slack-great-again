@@ -1,4 +1,5 @@
 #include "harness.h"
+#include "ui/controls.h"
 
 using namespace uitest;
 
@@ -481,6 +482,13 @@ TEST("focus: whatever Tab reaches shows its ring; a click's focus doesn't") {
             );
             CHECK((px == ui::color(ui::C::FocusRing)) == visible);
         }
+    // A click on what has the ring already takes it away (the pane is on top).
+    w.w->setFocus(row);
+    w.w->setFocus(area, true);
+    area->setClickFocus(true);
+    w.click(50, 20);
+    CHECK(area->focused());
+    CHECK(!w.w->focusVisible());
     // Tab goes on from a scrolled pane, and a closed popup gives the ring back.
     auto *after = w.root().add<ui::Button>("After");
     w.frame();
@@ -491,4 +499,24 @@ TEST("focus: whatever Tab reaches shows its ring; a click's focus doesn't") {
     REQUIRE(p->modal());
     w.w->closePopup(p);
     CHECK(w.w->focusView() == after && w.w->focusVisible());
+}
+
+TEST("focus: a check box's ring is whole around the box, and gone when the focus leaves") {
+    Win   w;
+    auto *box = w.root().add<ui::CheckBox>("Box");
+    box->style().margins(10, 10, 0, 0);
+    w.frame();
+    const ui::RectF r    = box->windowRect();
+    const auto      ring = [&] {
+        uint32_t px = 0;
+        CHECK(app().platform().testHooks()->readPixel(w.native(), int(r.x) - 1, int(r.y) + 9, &px));
+        return px == ui::color(ui::C::FocusRing);
+    };
+    CHECK(!ring());
+    w.w->setFocus(box, true);
+    w.frame();
+    CHECK(ring());
+    w.w->setFocus(nullptr);
+    w.frame();
+    CHECK(!ring());
 }

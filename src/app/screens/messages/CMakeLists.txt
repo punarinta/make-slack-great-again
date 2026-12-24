@@ -14,6 +14,7 @@ add_library(msga_screens_messages STATIC
     add_emoji.cpp
     emoji_picker.cpp
     message_dialogs.cpp
+    pdf_pages.cpp
     summary.cpp
 )
 # The scroll torture test (msga --debug-scroll): demo workspace only.

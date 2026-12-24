@@ -22,6 +22,7 @@
 #include <numeric>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -1639,7 +1640,7 @@ std::vector<size_t> Sidebar::sortedOrder(SectionSort sort, const std::vector<Con
         else if (sort.by == SectionSort::By::Alpha)
             keys[i].name = utf8::foldCase(store.displayName(rows[i]));
     }
-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    prim::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         const Key &x = keys[a], &y = keys[b];
         if (x.mention != y.mention)
             return x.mention;
@@ -2068,7 +2069,14 @@ const ui::View *Sidebar::rowView(ConvRef conv) const {
 
 void Sidebar::focusSelected() {
     ConvRow *r = rowFor(_selected);
-    window()->setFocus(r && r->visible() ? static_cast<View *>(r) : _scroll, true);
+    View    *v = !r ? nullptr : r->visible() ? static_cast<View *>(r) : r->section;
+    window()->setFocus(v ? v : _scroll, true);
+    if (!v)
+        window()->focusNext(false); // the first row
+    else if (v->height() > 0)
+        _scroll->ensureVisible(v, 8);
+    else
+        revealSelectedAfterLayout(); // rebuilt just now: no frame yet
 }
 
 ConvRow *Sidebar::rowFor(ConvRef conv) const {

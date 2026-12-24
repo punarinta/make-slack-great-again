@@ -72,6 +72,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -123,7 +124,7 @@ public:
 
     RailTile() {
         style().size(kSize, kSize);
-        setLook({C::None, C::None, C::None, C::None, kRadius, C::SidebarText});
+        setLook({C::None, C::None, C::None, C::None, kRadius});
         setPaintOutset(4);
         setHoverRepaint(true);
         setCursor(plat::Cursor::Hand);
@@ -183,9 +184,14 @@ public:
     }
     bool showsBitmap(const gfx::Bitmap *b) const override { return bitmap.get() == b; }
     void paint(gfx::Painter &p) override {
-        if (!lifted)
-            paintBubble(p, bounds(), hovered() && !pressed());
+        if (lifted)
+            return;
+        // The focus ring goes around the bubble, clear of the active one's
+        // own ring, and under the attention dot.
+        paintFocusRing(*this, p, {-4, -4, kSize + 8, kSize + 8}, kRadius + 4, C::SidebarText);
+        paintBubble(p, bounds(), hovered() && !pressed());
     }
+    void paintOver(gfx::Painter &) override {} // the ring: see paint()
     // The bubble in `r` (local to whoever paints it: this tile, or the rail
     // while it is lifted).
     void paintBubble(gfx::Painter &p, RectF r, bool hover) {
@@ -677,12 +683,12 @@ public:
             static_cast<Composer *>(panel->setComposer(std::make_unique<Composer>(ctx, drafts)));
         composer->setThreadMode(true);
         composer->pageTarget           = &panel->list().list();
-        // "Also send to channel": one reply's worth; an edit or attachments
-        // untick it until they are gone.
+        // "Also send to channel": one reply's worth; an edit unticks it
+        // until it is done.
         composer->broadcastWanted      = [this] { return panel->broadcastWanted(); };
         composer->onSent               = [this] { panel->setBroadcastWanted(false); };
         composer->onCompositionChanged = [this] {
-            panel->setBroadcastBlocked(composer->editing() || !composer->attachments().empty());
+            panel->setBroadcastBlocked(composer->editing());
         };
 #else
         auto *head = add<View>();
@@ -699,7 +705,8 @@ public:
         add<Separator>();
         list = add<MessageStandIn>(ctx, avatars);
         list->style().flex(1);
-        composer = add<Composer>(ctx, drafts);
+        composer             = add<Composer>(ctx, drafts);
+        composer->pageTarget = list;
 #endif
     }
     void show(ConvRef conv, Ts root) {
@@ -1403,11 +1410,20 @@ void Shell::applyComposerAccess() {
     // looked up, where known).
     _composer->setFeaturedWorkflows(conversationWorkflows().featured);
     // Unlocked, the placeholder names the chat: a rename goes in too.
-    const std::string &reason = _ctx.store().conversation(_current).readOnly;
+    const std::string reason = _workspaceNeedsSignIn ? tr("Reconnect to send messages")
+                                                     : _ctx.store().conversation(_current).readOnly;
     if (reason == _composerLock && !reason.empty())
         return;
     _composerLock = reason;
     _composer->setLockReason(reason);
+}
+
+// The same for the thread's composer, after each ThreadPanel::show (it
+// enables it).
+void Shell::applyThreadAccess() {
+    _thread->composer->setLockReason(
+        _workspaceNeedsSignIn ? tr("Reconnect to send messages") : std::string()
+    );
 }
 
 // A command msga runs itself (an agent session's /status, /clear), or hands
@@ -1630,8 +1646,10 @@ void Shell::rebuildMessageViews() {
 #else
     static_cast<MessageStandIn *>(_messages)->setTarget(_current, 0);
 #endif
-    if (threadOpen())
+    if (threadOpen()) {
         _thread->show(_thread->conv, _thread->root);
+        applyThreadAccess();
+    }
 }
 
 // The text's scale as ui::font applies it (the OS's and the app's own).
@@ -1788,6 +1806,18 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     }
     _errorBar->setVisible(false);
     _errorBanner->setVisible(false);
+    _reconnectBar = _mainPane->add<View>();
+    _reconnectBar->style().row().padding(12, 6).spacing(8).items(Align::Center).noShrink();
+    _reconnectBar->setBackground(C::FormError);
+    _reconnectBar
+        ->add<Label>(
+            tr("Slack sign-in expired. Showing cached messages."), Font::Control, C::FormBg
+        )
+        ->style()
+        .flex(1);
+    _reconnectBar->add<Button>(tr("Reconnect"), Button::Kind::Secondary, Button::Form::Small)
+        ->onClick = [this] { onReconnectWorkspace(); };
+    _reconnectBar->setVisible(false);
     // The parallel-usage banner: right under it, the same danger bar with
     // light text, a "How to solve this?" link to the setup docs and a close
     // button (xl/xs/sm/xs margins, md spacing); hidden until raised.
@@ -1927,7 +1957,19 @@ void Shell::setSignedIn(bool on) {
     _mainPane->setVisible(on);
     _signedOut->setVisible(!on);
     // A workspace opening with nothing loaded yet: the waiting state.
-    setWaiting(on && _ctx.store().conversationCount() == 0);
+    setWaiting(on && !_workspaceNeedsSignIn && _ctx.store().conversationCount() == 0);
+}
+
+void Shell::setWorkspaceNeedsSignIn(bool on) {
+    if (on == _workspaceNeedsSignIn)
+        return;
+    _workspaceNeedsSignIn = on;
+    _reconnectBar->setVisible(on);
+    if (on)
+        setWaiting(false);
+    updateRailVisible();
+    applyComposerAccess();
+    applyThreadAccess();
 }
 
 void Shell::setLive(bool on) {
@@ -2419,7 +2461,9 @@ void Shell::closeThreadOnEscape() {
         closeThread();
     } else if (_win.focusVisible()) { // the ring goes, and typing with it to the composer
         _win.setFocus(nullptr);
-        if (shown(_composer))
+        if (_search->shown()) // over the composer
+            _search->field().focus();
+        else if (shown(_composer))
             _composer->edit().focus();
     }
 }
@@ -2533,29 +2577,38 @@ bool Shell::moveInSidebar(const Event &e) {
 }
 
 // Tab goes from pane to pane: the sidebar, the messages, their composer, the
-// thread's messages and its composer. Popups and pages keep the usual Tab.
+// thread's messages and its composer, past what is hidden (the messages under
+// a full-width thread) or takes no focus (a locked composer). Dialogs, menus,
+// the search and pages keep the usual Tab.
 void Shell::focusPane(bool back) {
-    if (_win.topPopup() || settingsOverWindow() || !_messages || !shown(_messages)) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow() ||
+        _search->shown() || !_messages->visible() || !shown(_thread->parent())) {
         _win.focusNext(back);
         return;
     }
     View *const panes[] = {_sidebar, _messages, _composer, _thread, _thread->composer};
-    const int   n       = int(std::size(panes));
-    int         at      = back ? n : -1;
+    View *const stops[] = {
+        _sidebar,
+        _composer->pageTarget,
+        _composer->tabStop(),
+        _thread->composer->pageTarget,
+        _thread->composer->tabStop(),
+    };
+    const int n  = int(std::size(panes));
+    int       at = back ? n : -1;
     for (int i = 0; i < n; ++i) // the last match: the thread's composer is inside the thread
         if (View *f = _win.focusView(); f && panes[i]->isAncestorOf(f))
             at = i;
-    do
+    for (int i = 0; i < n; ++i) {
         at = (at + (back ? n - 1 : 1)) % n;
-    while (!shown(panes[at]));
-    if (at == 0)
-        _sidebar->focusSelected();
-    else if (at == 1)
-        _win.setFocus(&static_cast<screens::MessageList *>(_messages)->list(), true);
-    else if (at == 3)
-        _thread->focusMessages(true);
-    else
-        _win.setFocus(&static_cast<Composer *>(panes[at])->edit(), true);
+        if (!shown(stops[at]) || !stops[at]->enabled())
+            continue;
+        if (at == 0)
+            _sidebar->focusSelected();
+        else
+            _win.setFocus(stops[at], true);
+        return;
+    }
 }
 
 void Shell::openThread(ConvRef conv, Ts root) {
@@ -2564,6 +2617,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
     cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
     _thread->show(conv, root);      // stashes the previous thread's draft
+    applyThreadAccess();
 #ifdef MSGA_HAVE_MESSAGES
     // Its reply bar in the list says "Close thread".
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(root);
@@ -4271,7 +4325,7 @@ int Shell::workspaceDot(const std::string &key) const {
 // (its footer's avatar menu brings the rail back) is not: signed out or
 // waiting, the rail is the only way to another workspace or a new one.
 void Shell::updateRailVisible() {
-    _rail->setVisible(_settings.showRail || !_signedIn || _waiting);
+    _rail->setVisible(_settings.showRail || !_signedIn || _waiting || _workspaceNeedsSignIn);
 }
 
 void Shell::refreshRail() {
@@ -4943,7 +4997,7 @@ void Shell::storeVisited() {
     for (const auto &[id, at] : _sidebar->visited())
         if (at >= horizon)
             _settings.visitedAt.emplace_back(id, at);
-    std::sort(_settings.visitedAt.begin(), _settings.visitedAt.end()); // a stable file
+    prim::sort(_settings.visitedAt.begin(), _settings.visitedAt.end()); // a stable file
 }
 
 namespace {
@@ -4954,7 +5008,7 @@ template <class Pref, class Fill>
 void replacePrefs(std::vector<Pref> &prefs, const std::string &workspace, Fill fill) {
     std::erase_if(prefs, [&workspace](const Pref &p) { return p.workspace == workspace; });
     fill(prefs);
-    std::sort(prefs.begin(), prefs.end(), [](const Pref &a, const Pref &b) {
+    prim::sort(prefs.begin(), prefs.end(), [](const Pref &a, const Pref &b) {
         return std::tie(a.workspace, a.section) < std::tie(b.workspace, b.section);
     });
 }
