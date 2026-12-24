@@ -537,6 +537,7 @@ Composer::Composer(screens::Context &ctx, DraftStash &drafts) : _ctx(ctx), _draf
     write->setIcon(Icon::MessageCircle);
     write->setIconSize(16);
     write->style().noShrink();
+    _wfWrite       = write;
     write->onClick = [this] {
         showEditor(true);
         _edit->focus();
@@ -793,6 +794,10 @@ void Composer::setScheduleVisible(bool on) {
 
 bool Composer::scheduleVisible() const {
     return _dropBtn->visible();
+}
+
+void Composer::paintOver(gfx::Painter &p) {
+    ui::paintFocusRing(*_edit, p, _box->frame(), 8);
 }
 
 bool Composer::editBannerShown() const {

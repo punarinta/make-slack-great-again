@@ -705,7 +705,8 @@ public:
         add<Separator>();
         list = add<MessageStandIn>(ctx, avatars);
         list->style().flex(1);
-        composer = add<Composer>(ctx, drafts);
+        composer             = add<Composer>(ctx, drafts);
+        composer->pageTarget = list;
 #endif
     }
     void show(ConvRef conv, Ts root) {
@@ -720,11 +721,11 @@ public:
 #endif
         composer->setTarget(conv, root);
     }
-    void focusMessages() {
+    void focusMessages(bool visible = false) {
 #ifdef MSGA_HAVE_MESSAGES
-        panel->list().list().focus();
+        window()->setFocus(&panel->list().list(), visible);
 #else
-        list->focus();
+        window()->setFocus(list, visible);
 #endif
     }
     // Over the messages: a back arrow in the header leads back to them.
@@ -1132,6 +1133,8 @@ Shell::Shell(
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
             switchToWorkspaceIndex(i);
         });
+    win.addShortcut(plat::Key::Tab, 0, [this] { focusPane(false); });
+    win.addShortcut(plat::Key::Tab, plat::ModShift, [this] { focusPane(true); });
     win.keyFilter = [this](const Event &e) {
         noteActivity();
         if (removeIdleSession(e) || moveInSidebar(e))
@@ -2438,19 +2441,31 @@ void Shell::showMessageArea() {
         closeThread();
 }
 
+static bool shown(const View *v) {
+    while (v && v->visible())
+        v = v->parent();
+    return !v;
+}
+
 // Esc that the focused view passed on: a modal popup first (as the window
 // would), else the open thread, but only from inside it or with no focus. Esc
-// in the channel's composer (a draft there) or elsewhere leaves the thread be.
+// in the channel's composer (a draft there) or elsewhere leaves the thread be
+// and hides the focus ring.
 void Shell::closeThreadOnEscape() {
     if (Popup *p = _win.topPopup(); p && p->modal()) {
         _win.closePopup(p);
         return;
     }
-    if (!threadOpen())
-        return;
-    if (View *f = _win.focusView(); f && !_thread->isAncestorOf(f))
-        return;
-    closeThread();
+    View *f = _win.focusView();
+    if (threadOpen() && (!f || _thread->isAncestorOf(f))) {
+        closeThread();
+    } else if (_win.focusVisible()) { // the ring goes, and typing with it to the composer
+        _win.setFocus(nullptr);
+        if (_search->shown()) // over the composer
+            _search->field().focus();
+        else if (shown(_composer))
+            _composer->edit().focus();
+    }
 }
 
 // Shift+Del on an idle Claude Code session: "Remove from msga". Filtered
@@ -2561,6 +2576,41 @@ bool Shell::moveInSidebar(const Event &e) {
     return true;
 }
 
+// Tab goes from pane to pane: the sidebar, the messages, their composer, the
+// thread's messages and its composer, past what is hidden (the messages under
+// a full-width thread) or takes no focus (a locked composer). Dialogs, menus,
+// the search and pages keep the usual Tab.
+void Shell::focusPane(bool back) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow() ||
+        _search->shown() || !_messages->visible() || !shown(_thread->parent())) {
+        _win.focusNext(back);
+        return;
+    }
+    View *const panes[] = {_sidebar, _messages, _composer, _thread, _thread->composer};
+    View *const stops[] = {
+        _sidebar,
+        _composer->pageTarget,
+        _composer->tabStop(),
+        _thread->composer->pageTarget,
+        _thread->composer->tabStop(),
+    };
+    const int n  = int(std::size(panes));
+    int       at = back ? n : -1;
+    for (int i = 0; i < n; ++i) // the last match: the thread's composer is inside the thread
+        if (View *f = _win.focusView(); f && panes[i]->isAncestorOf(f))
+            at = i;
+    for (int i = 0; i < n; ++i) {
+        at = (at + (back ? n - 1 : 1)) % n;
+        if (!shown(stops[at]) || !stops[at]->enabled())
+            continue;
+        if (at == 0)
+            _sidebar->focusSelected();
+        else
+            _win.setFocus(stops[at], true);
+        return;
+    }
+}
+
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
@@ -2583,7 +2633,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
     // hands focus to its composer through typeIntoComposer. A reply being
     // typed (the thread opened again) keeps it.
     if (View *f = _win.focusView(); !f || !_thread->composer->isAncestorOf(f))
-        _thread->focusMessages();
+        _thread->focusMessages(_win.focusVisible());
 }
 
 void Shell::closeThread() {

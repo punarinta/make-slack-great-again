@@ -175,6 +175,7 @@ public:
     // A channel opened, joined first when I'm not in it (an error shown
     // when that fails).
     void           openJoining(model::ConvRef conv);
+    void           focusPane(bool back); // Tab, Shift+Tab
     void           openThread(model::ConvRef conv, model::Ts root);
     void           closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):
