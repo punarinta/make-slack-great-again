@@ -63,6 +63,10 @@ RectF ScrollArea::barZone() const {
     return {width() - kBarZone, 0, kBarZone, height()};
 }
 
+bool ScrollArea::canBlit() const {
+    return opaqueBackground() && !(focused() && window()->focusVisible());
+}
+
 void ScrollArea::moved(float oldOffset, float newOffset, bool blit) {
     if (oldOffset == newOffset)
         return;
@@ -71,10 +75,10 @@ void ScrollArea::moved(float oldOffset, float newOffset, bool blit) {
             const float s = w->scale();
             const int   d =
                 int(std::lround(snapPx(newOffset) * s) - std::lround(snapPx(oldOffset) * s));
-            if (d && opaqueBackground() && !(focused() && w->focusVisible()))
+            if (d && canBlit())
                 w->scrollBlit(this, d);
             else if (d)
-                update(); // what shows through, or the focus ring, does not move
+                update();
         }
         update(barZone());
         w->refreshHover();

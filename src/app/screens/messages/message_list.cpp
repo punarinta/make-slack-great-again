@@ -502,6 +502,11 @@ public:
             static_cast<MessageRow &>(row).bind(it);
         }
     }
+    // Its row may show another message next.
+    void unbind(ui::View &row, int) override {
+        if (&row == _l._toolbarRow)
+            _l.hideToolbar();
+    }
     float estimateHeight(int i) const override {
         const Item &it = _l._items[size_t(i)];
         return estimateItemHeight(it, _l.message(it.ts));
@@ -640,6 +645,20 @@ public:
     bool tooltipImmediate() const override { return true; }
 };
 
+class MessageList::RowList final : public ui::VirtualList {
+public:
+    RowList(Adapter *a, MessageList &owner) : VirtualList(a), _owner(owner) {}
+    bool onEvent(ui::Event &e) override { return _owner.selectKey(e) || VirtualList::onEvent(e); }
+    void layout() override {
+        VirtualList::layout();
+        if (_owner._keyed)
+            _owner.placeToolbar(); // it goes with its row
+    }
+
+private:
+    MessageList &_owner;
+};
+
 // ── MessageList ─────────────────────────────────────────────────────────────
 
 MessageList::MessageList(Context &ctx)
@@ -649,7 +668,7 @@ MessageList::MessageList(Context &ctx)
     setBackground(C::Surface);
     setLayoutBoundary(true);
     style().dir = ui::Dir::None;
-    _list       = add<ui::VirtualList>(_adapter.get());
+    _list       = add<RowList>(_adapter.get(), *this);
     // The list takes focus on click, so PageUp/PageDown
     // and the arrows scroll it from then on.
     _list->setClickFocus(true);
@@ -662,7 +681,8 @@ MessageList::MessageList(Context &ctx)
     _list->setBackground(C::Surface); // opaque: scrolling blits instead of repainting
     _state          = add<ListState>();
     _list->onScroll = [this] {
-        hideToolbar();
+        if (!keyChosen())
+            hideToolbar();
         hideFileBar();
         scheduleEdgeCheck();
     };
@@ -1604,9 +1624,8 @@ void MessageList::layout() {
 }
 
 void MessageList::placeToolbar() {
-    const model::Message *m = _toolbarRow && _toolbarRow->visible() && _toolbarRow->window()
-                                  ? message(_toolbarRow->ts())
-                                  : nullptr;
+    const MessageRow     *row = _keyed && !keyChosen() ? nullptr : rowInView();
+    const model::Message *m   = row && row->window() ? message(row->ts()) : nullptr;
     // No toolbar on pending sends and system rows.
     if (!m || m->pending || isSystem(*m)) {
         if (_toolbar)
@@ -1636,7 +1655,7 @@ void MessageList::placeToolbar() {
     _tbAgent->setInk(link.linked ? C::Accent : C::FormIconStrong);
     _tbAgent->setTooltip(link.linked ? tr("Open agent thread") : tr("Ask agent"));
     const ui::SizeF  sz  = _toolbar->measure(ui::kInf, ui::kInf);
-    const ui::RectF  rr  = _toolbarRow->windowRect();
+    const ui::RectF  rr  = row->windowRect();
     const ui::PointF o   = mapFromWindow({rr.x, rr.y});
     // Above the message, 12 px from the right: its bottom tenth over the
     // row's top edge (so the pointer goes from the row onto it), the rest
@@ -1713,6 +1732,7 @@ void MessageList::hideToolbar() {
         _toolbarRow->update();
     }
     _toolbarRow = nullptr;
+    _keyed      = false;
     if (_toolbar)
         _toolbar->setVisible(false);
 }
@@ -1723,7 +1743,98 @@ void MessageList::hideFileBar() {
         _fileBar->setVisible(false);
 }
 
+// Up/Down move the toolbar's row, as the pointer does; Enter replies, the
+// Menu key or Shift+F10 opens its menu. Coming in by Tab chooses the last one.
+// Only with the focus ring on the list: after a click these keys scroll it.
+bool MessageList::selectKey(const ui::Event &e) {
+    using K             = plat::Key;
+    const uint32_t mods = e.mods & ui::kModMask;
+    const bool     in   = e.type == ui::EventType::FocusIn;
+    if (in || e.type == ui::EventType::FocusOut) {
+        const bool  back = e.raw || _inPopup; // not a move: the window, or a popup closed
+        const auto *top  = window()->topPopup();
+        _inPopup         = !in && top && top->modal();
+        if (_keyed)
+            placeToolbar();
+        if (!in || back || _keyed)
+            return false;
+    } else if (e.type != ui::EventType::KeyDown || !_list->focused()) {
+        return false;
+    }
+    if (!window()->focusVisible())
+        return false;
+    if (e.key == K::Escape && _keyed) // the ring goes too (Shell::closeThreadOnEscape)
+        hideToolbar();
+    if (e.key == K::Up || e.key == K::Down)
+        _list->layout(); // the last key's scrolling may still wait for a frame
+    const MessageRow *cur = rowInView();
+    if (cur && (e.key == K::Menu || (e.key == K::F10 && mods == plat::ModShift))) {
+        const ui::RectF r = cur->windowRect(); // what shows of it
+        return openMenu(cur->ts(), {r.x + 24, r.y + 24});
+    }
+    if (cur && (e.key == K::Enter || e.key == K::KpEnter) && !mods && _toolbar &&
+        _toolbar->visible() && _tbReply->visible()) {
+        _tbReply->onClick();
+        return true;
+    }
+    const bool up = in || e.key == K::Up;
+    if (mods || (!up && e.key != K::Down))
+        return false;
+    int i = up ? _list->lastVisible() + 1 : _list->firstVisible() - 1;
+    if (!in && cur) {
+        const ui::RectF r = cur->frame();
+        if (up ? r.y < -1 : r.bottom() > _list->height() + 1)
+            return false; // more of it to scroll to first
+        i = _list->indexOf(cur);
+    }
+    do
+        i += up ? -1 : 1;
+    while (i >= 0 && i < int(_items.size()) && _items[size_t(i)].kind != Kind::Message);
+    auto *row = static_cast<MessageRow *>(_list->viewFor(i));
+    if (!row)
+        return false;
+    hideToolbar();
+    _toolbarRow = row;
+    _keyed      = true;
+    _keyPointer = window()->pointerPos();
+    row->update();
+    placeToolbar();
+    using Align = ui::VirtualList::ItemAlign; // a tall one from its top
+    _list->scrollToItem(i, row->height() > _list->height() ? Align::Start : Align::Nearest, false);
+    return true;
+}
+
+bool MessageList::keyChosen() const {
+    return _keyed && window() &&
+           (_inPopup ? window()->topPopup() != nullptr
+                     : _list->focused() && window()->focusVisible());
+}
+
+bool MessageList::marked(const MessageRow *row) const {
+    return _keyed ? row == _toolbarRow && keyChosen() : row == _toolbarRow || row->hovered();
+}
+
+MessageRow *MessageList::rowInView() const {
+    if (!_toolbarRow || !_toolbarRow->visible())
+        return nullptr;
+    const ui::RectF r = _toolbarRow->frame();
+    return r.y < _list->height() && r.bottom() > 0 ? _toolbarRow : nullptr;
+}
+
+void MessageList::pointerOn(MessageRow *row, bool pressed) {
+    const ui::PointF p = window()->pointerPos();
+    if (!_keyed || (!pressed && p.x == _keyPointer.x && p.y == _keyPointer.y))
+        return; // at rest: the rows moved under it
+    hideToolbar();
+    rowHovered(row, true);
+}
+
 void MessageList::rowHovered(MessageRow *row, bool on) {
+    if (_keyed) {
+        if (on)
+            pointerOn(row, false);
+        return;
+    }
     if (on) {
         if (_toolbarRow == row)
             return;
@@ -1731,6 +1842,7 @@ void MessageList::rowHovered(MessageRow *row, bool on) {
             _toolbarRow->update();
         }
         _toolbarRow = row;
+        row->update();
         placeToolbar();
         return;
     }
@@ -1738,7 +1850,7 @@ void MessageList::rowHovered(MessageRow *row, bool on) {
     // this event, so decide once it has.
     std::weak_ptr<char> alive = _alive;
     _ctx.app.platform().post([this, alive, row] {
-        if (alive.expired() || _toolbarRow != row)
+        if (alive.expired() || _toolbarRow != row || _keyed)
             return;
         if (!row->hovered() && !(_toolbar && _toolbar->hovered()) &&
             !(_fileBar && _fileBar->hovered()))
@@ -1816,7 +1928,8 @@ bool MessageList::onEvent(ui::Event &e) {
         }
         return false;
     case ui::EventType::PointerLeave:
-        hideToolbar();
+        if (!_keyed)
+            hideToolbar();
         hideFileBar();
         return false;
     // Files dropped anywhere on the list attach to the composer below it.
