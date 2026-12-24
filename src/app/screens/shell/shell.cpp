@@ -2461,7 +2461,9 @@ void Shell::closeThreadOnEscape() {
         closeThread();
     } else if (_win.focusVisible()) { // the ring goes, and typing with it to the composer
         _win.setFocus(nullptr);
-        if (shown(_composer))
+        if (_search->shown()) // over the composer
+            _search->field().focus();
+        else if (shown(_composer))
             _composer->edit().focus();
     }
 }
@@ -2576,11 +2578,11 @@ bool Shell::moveInSidebar(const Event &e) {
 
 // Tab goes from pane to pane: the sidebar, the messages, their composer, the
 // thread's messages and its composer, past what is hidden (the messages under
-// a full-width thread) or takes no focus (a locked composer). Dialogs, menus
-// and pages keep the usual Tab.
+// a full-width thread) or takes no focus (a locked composer). Dialogs, menus,
+// the search and pages keep the usual Tab.
 void Shell::focusPane(bool back) {
     if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow() ||
-        !_messages->visible() || !shown(_thread->parent())) {
+        _search->shown() || !_messages->visible() || !shown(_thread->parent())) {
         _win.focusNext(back);
         return;
     }

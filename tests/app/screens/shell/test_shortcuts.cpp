@@ -841,6 +841,17 @@ TEST("shortcuts: Tab goes round a thread that covers the messages") {
     CHECK_STR(tabStops(h, 4), "strs");
 }
 
+TEST("shortcuts: Tab stays in the open search, and Esc never goes behind it") {
+    Harness h;
+    h.chord(kCtrl, K::F);
+    REQUIRE(h.sh->messageSearch()->field().focused());
+    h.key(K::Tab);
+    CHECK(h.sh->messageSearch()->isAncestorOf(h.win->focusView()));
+    h.sh->sidebar().focusSelected();
+    h.key(K::Escape);
+    CHECK(h.sh->messageSearch()->field().focused());
+}
+
 TEST("shortcuts: Tab goes from pane to pane while \"Undo\" is offered") {
     Harness h;
     h.edit().insertText("hello");
