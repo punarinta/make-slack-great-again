@@ -169,6 +169,14 @@ sockaddr_un unixAddr(const std::string &path) {
     return a;
 }
 
+// What a later launch sends: its working directory, then its arguments.
+std::vector<std::string> launchStrings(const std::vector<std::string> &args) {
+    char                     cwd[PATH_MAX];
+    std::vector<std::string> strings{getcwd(cwd, sizeof cwd) ? cwd : ""};
+    strings.insert(strings.end(), args.begin(), args.end());
+    return strings;
+}
+
 enum class Forward : uint8_t { Sent, NoListener, NoAnswer };
 
 // Second instance: hand our arguments to the primary.
@@ -475,10 +483,7 @@ bool CocoaApp::claimSingleInstance(std::string_view key, const std::vector<std::
             close(lock);
             // A primary lives. It may have taken the lock a moment ago and
             // not be listening yet: retry the connection briefly.
-            std::vector<std::string> strings;
-            char                     cwd[PATH_MAX];
-            strings.emplace_back(getcwd(cwd, sizeof cwd) ? cwd : "");
-            strings.insert(strings.end(), args.begin(), args.end());
+            const std::vector<std::string> strings = launchStrings(args);
             for (int i = 0; i < 20; ++i) {
                 const Forward f = forwardToPrimary(path, strings);
                 if (f == Forward::Sent)
@@ -853,9 +858,7 @@ bool forwardToInstance(std::string_view key, const std::vector<std::string> &arg
     const auto path = socketPathFor(key);
     if (path.empty())
         return false;
-    std::vector<std::string> strings(1); // empty working directory in the instance frame
-    strings.insert(strings.end(), args.begin(), args.end());
-    return forwardToPrimary(path, strings) == Forward::Sent;
+    return forwardToPrimary(path, launchStrings(args)) == Forward::Sent;
 }
 
 bool instanceRunning(std::string_view key) {

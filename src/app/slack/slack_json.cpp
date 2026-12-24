@@ -791,8 +791,9 @@ File toFile(const Value &o) {
         f.width  = int32_t(o["thumb_video_w"].integer());
         f.height = int32_t(o["thumb_video_h"].integer());
     }
-    if (f.isCanvas())
-        f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
+    f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
+    if (f.title == f.name)
+        f.title.clear(); // most uploads: not kept twice
     if (f.original == f.path)
         f.original.clear(); // source() falls back to path
     return f;
