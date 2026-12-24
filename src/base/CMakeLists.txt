@@ -2,7 +2,6 @@
 add_library(msga_base STATIC
     utf8.cpp
     json.cpp
-    sort.cpp
     file.cpp
     log.cpp
     time.cpp

@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace mattermost {
 
@@ -522,7 +523,7 @@ struct Backend::Impl {
     // reply found alone (search, loadMessage) gets its thread's Ts. Bounded.
     void ensureRoots(std::vector<std::string> roots, prim::Fn<void()> then) {
         std::erase_if(roots, [this](const std::string &r) { return r.empty() || knownTs(r); });
-        std::sort(roots.begin(), roots.end());
+        prim::sort(roots.begin(), roots.end());
         roots.erase(std::unique(roots.begin(), roots.end()), roots.end());
         if (roots.size() > 20)
             roots.resize(20);
@@ -1501,7 +1502,7 @@ struct Backend::Impl {
                                                              : own(c["display_name"]);
                     list.push_back(std::move(x));
                 }
-                std::sort(list.begin(), list.end(), [](const Command &x, const Command &y) {
+                prim::sort(list.begin(), list.end(), [](const Command &x, const Command &y) {
                     return x.name < y.name;
                 });
                 serverCmds = std::move(list);
@@ -1946,7 +1947,7 @@ struct Backend::Impl {
                         } else {
                             full = std::move(m);
                         }
-                    std::sort(replies.begin(), replies.end(), [](const auto &a, const auto &b) {
+                    prim::sort(replies.begin(), replies.end(), [](const auto &a, const auto &b) {
                         return a.ts < b.ts;
                     });
                     if (replies.size() > size_t(kThreadCardReplies))

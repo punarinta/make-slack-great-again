@@ -2,7 +2,6 @@
 // Settings dialog's choices (app/screens/settings), in
 // <configDir>/settings.json (app/identity.h; tests and the demo recorder
 // point HOME/XDG_CONFIG_HOME at a throwaway directory), written owner-only.
-// The first start imports the settings of earlier versions (app/legacy).
 // The secrets — API keys, the Slack app secret and token, the GIPHY key —
 // are not in the file but in the secret store (base/secret.h), unless that
 // store refuses them.
@@ -128,6 +127,9 @@ struct Settings {
     // instead of recreating its toplevel, which the compositor would open on
     // the current workspace (Window::activateInPlace).
     bool        notifyKeepInPlace   = false;
+    // On: a new DM, mention or reply in a followed thread flags the unfocused
+    // window (Window::requestAttention). Off by default: GNOME notifies twice.
+    bool        requestAttention    = false;
     std::string soundId             = "bundled:notify";
 
     // ── AI assistance ───────────────────────────────────────────────────────

@@ -1141,6 +1141,14 @@ msgid "Next"
 msgstr "次へ"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Page %1 of %2"
+msgstr "%2 ページ中 %1 ページ目"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Couldn't show this page"
+msgstr "このページを表示できませんでした"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "No messages yet"
 msgstr "まだメッセージはありません"
 
@@ -1176,11 +1184,11 @@ msgstr "スレッドで返信"
 msgid "Forward message"
 msgstr "メッセージを転送"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Save for later"
 msgstr "後で見るために保存"
 
-#: src/app/screens/messages/message_list.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_links.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Ask agent"
 msgstr "エージェントに質問"
 
@@ -1517,6 +1525,10 @@ msgstr "スレッドを閉じる"
 msgid "View thread"
 msgstr "スレッドを表示"
 
+#: src/app/screens/messages/rows.cpp
+msgid "Sent using %1"
+msgstr "%1 を使用して送信"
+
 #: src/app/screens/messages/rows.cpp src/app/slack/slack_json.cpp
 msgid "A huddle happened"
 msgstr "ハドルが行われました"
@@ -1633,7 +1645,7 @@ msgstr "会話を要約しています…"
 msgid "Discussion summary"
 msgstr "会話の要約"
 
-#: src/app/screens/messages/summary.cpp src/app/screens/shell/shortcuts.cpp
+#: src/app/screens/messages/summary.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Open settings"
 msgstr "設定を開く"
 
@@ -2174,6 +2186,14 @@ msgstr "アプリアイコンのバッジ"
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "All unread messages"
 msgstr "すべての未読メッセージ"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Ask for attention on direct messages, mentions and followed threads"
+msgstr "ダイレクトメッセージ、メンション、フォロー中のスレッドで注意を促す"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "While msga isn't focused, its taskbar button, Dock icon or window title is highlighted."
+msgstr "msga にフォーカスがない間、タスクバーのボタン、Dock アイコン、またはウィンドウのタイトルが強調表示されます。"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Workspace icon dots"
@@ -3473,12 +3493,20 @@ msgid "Sort"
 msgstr "並べ替え"
 
 #: src/app/screens/shell/files_page.cpp
+msgid "Go to message"
+msgstr "メッセージに移動"
+
+#: src/app/screens/shell/files_page.cpp
 msgid "Couldn't load the files."
 msgstr "ファイルを読み込めませんでした。"
 
 #: src/app/screens/shell/files_page.cpp
 msgid "No files have been shared here yet."
 msgstr "ここではまだファイルが共有されていません。"
+
+#: src/app/screens/shell/files_page.cpp
+msgid "Couldn't find the message with this file."
+msgstr "このファイルを含むメッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/gif_search.cpp
 msgid "GIPHY rate limit reached. Try again shortly."
@@ -3710,6 +3738,10 @@ msgstr "このチャットのみ"
 msgid "No results found."
 msgstr "結果が見つかりませんでした。"
 
+#: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
+msgid "Couldn't find the message."
+msgstr "メッセージが見つかりませんでした。"
+
 #: src/app/screens/shell/profile_card.cpp
 msgid "Workspace Owner"
 msgstr "ワークスペースのオーナー"
@@ -3895,6 +3927,10 @@ msgid "Log in to workspace"
 msgstr "ワークスペースにログイン"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Reconnect to send messages"
+msgstr "メッセージを送信するには再接続してください"
+
+#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
 
@@ -3917,6 +3953,14 @@ msgstr "ウィンドウの固定を解除"
 #: src/app/screens/shell/shell.cpp src/app/screens/shell/signin_dialogs.cpp
 msgid "Add workspace"
 msgstr "ワークスペースを追加"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Slack sign-in expired. Showing cached messages."
+msgstr "Slack のサインインの有効期限が切れました。キャッシュされたメッセージを表示しています。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Reconnect"
+msgstr "再接続"
 
 #: src/app/screens/shell/shell.cpp
 msgid "The same app keys are running on another device and keep interrupting your Slack connection."
@@ -3951,6 +3995,18 @@ msgid "Your %1 session has expired. Click to sign in again."
 msgstr "%1 のセッションの期限が切れました。クリックして再度サインインしてください。"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Point at a sent message, or choose one with Tab and the arrow keys, then press %1."
+msgstr "送信済みのメッセージにカーソルを合わせるか、Tabと矢印キーで選んでから、%1 を押してください。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "This workspace is connected with Slack app keys, which can't save messages. Convert it to a Slack session in Settings → System."
+msgstr "このワークスペースはSlackのアプリキーで接続されているため、メッセージを保存できません。設定 → システムでSlackセッションに切り替えてください。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Messages can't be saved for later in this workspace."
+msgstr "このワークスペースでは、メッセージを後で見るために保存できません。"
+
+#: src/app/screens/shell/shell.cpp
 msgid "That message or channel isn't available here."
 msgstr "そのメッセージまたはチャンネルはここでは利用できません。"
 
@@ -3965,10 +4021,6 @@ msgstr "チャットを開けませんでした。"
 #: src/app/screens/shell/shell.cpp
 msgid "This Slack file has no shareable link."
 msgstr "このSlackファイルには共有できるリンクがありません。"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Couldn't find the message."
-msgstr "メッセージが見つかりませんでした。"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Keep looking"
@@ -4234,6 +4286,14 @@ msgstr "今すぐ再起動"
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
 msgstr "セッションはもうありません。"
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "This is the agent's own workspace: just write to it here."
+msgstr "ここはエージェント自身のワークスペースです。ここに直接書き込んでください。"
+
+#: src/app/screens/shell/shell_links.cpp
+msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."
+msgstr "エージェントがまだ設定されていません。Claude Codeのワークスペースを追加するか、設定 → AIアシスタンスで外部エージェントを追加してください。"
 
 #: src/app/screens/shell/shell_notify.cpp
 msgid "Someone"
@@ -5101,6 +5161,10 @@ msgstr "読み込めませんでした"
 #: src/app/slack/slack_actions.cpp
 msgid "Some files weren't sent: %1"
 msgstr "一部のファイルは送信されませんでした: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Couldn't also send to the channel: %1"
+msgstr "チャンネルにも送信できませんでした: %1"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't set the reminder: %1"

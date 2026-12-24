@@ -196,19 +196,6 @@ foreach(group common messages settings shell)
 endforeach()
 # ────────────────────────────────────────────────────────────────────────────
 
-# The upgrade from earlier versions' data (legacy/legacy.h): delete this block and the
-# directory to drop it.
-# Not in the Flatpak, whose data starts afresh in its own folder.
-if(MSGA_FLATPAK)
-    set(_legacy_default OFF)
-else()
-    set(_legacy_default ON)
-endif()
-option(MSGA_LEGACY_IMPORT "Import the settings and caches of earlier versions" ${_legacy_default})
-if(MSGA_LEGACY_IMPORT)
-    add_subdirectory(legacy)
-endif()
-
 # A size probe: an executable that pulls in every public entry point of
 # msga_base + msga_app_core, so the linker map shows what the libraries cost
 # once dead code is stripped (tools/size_report.py <exe>.map). It drives the

@@ -70,6 +70,12 @@ public:
     );
     ~Shell();
 
+    // The open workspace is signed out and shown from its cache: a banner
+    // with "Reconnect", locked composers.
+    void             setWorkspaceNeedsSignIn(bool on);
+    bool             workspaceNeedsSignIn() const { return _workspaceNeedsSignIn; }
+    prim::Fn<void()> onReconnectWorkspace;
+
     // Signed in to a workspace (the default), or not: then the rail shows no
     // workspace and the "Log in to workspace" page replaces the
     // sidebar and the conversation.
@@ -169,6 +175,7 @@ public:
     // A channel opened, joined first when I'm not in it (an error shown
     // when that fails).
     void           openJoining(model::ConvRef conv);
+    void           focusPane(bool back); // Tab, Shift+Tab
     void           openThread(model::ConvRef conv, model::Ts root);
     void           closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):
@@ -438,6 +445,10 @@ private:
     void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
+    void        pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
+    bool        offerAgentSetup();   // …the latter with no agent to ask
+    bool        offerSaving();       // …the former where messages can't be saved
+    void        offerSettings(const char *title, const char *text, uint8_t page);
     void        addWorkspace(ui::PointF anchor);
     void        togglePin();  // "Pin window on top"
     void        syncChrome(); // the OS-drawn chrome follows the app theme
@@ -545,7 +556,7 @@ private:
     void          waitForTray(int leftMs); // startHidden's: shows the window if none comes
     // The open chat is on screen and the window focused
     // (not hidden, minimized or in the background); updateReading tells the
-    // message list.
+    // message list and the thread panel's.
     bool          reading() const;
     void          updateReading();
     // Agent workspace (shell_agents.cpp): the teammate page's wiring, leaving
@@ -606,6 +617,7 @@ private:
     // composer's lock and suggestion, slash commands that msga runs itself,
     // the footer's zen toggle, the thread panel's "Open as session".
     void applyComposerAccess();
+    void applyThreadAccess();
     void runCommand(
         model::ConvRef conv, model::Ts thread, const std::string &name, const std::string &args
     );
@@ -651,7 +663,7 @@ private:
     std::string            _activeKey;
     bool                   _haveWorkspaces = false; // setWorkspaces was called
     ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
-    bool                   _signedIn = true;
+    bool                   _signedIn = true, _workspaceNeedsSignIn = false;
 
     // The workspace whose collapsed sections the sidebar holds: they are
     // stored under it, and loaded again only for another one.
@@ -778,6 +790,7 @@ private:
     // The error banner (5 s), and what the composer was last given
     // (applyComposerAccess hands changes on only).
     ui::View                  *_errorBar         = nullptr; // the banner: text + close
+    ui::View                  *_reconnectBar     = nullptr;
     ui::Label                 *_errorBanner      = nullptr;
     bool                       _ownsBackendError = false; // set ctx.backend.onError
     plat::TimerId              _errorTimer       = 0;

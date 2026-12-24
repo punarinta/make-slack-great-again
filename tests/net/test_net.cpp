@@ -28,6 +28,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 #if !defined(_WIN32) && !defined(__PEOS__) // PEOS: no child processes, no rusage
 #include <csignal>
@@ -910,11 +911,22 @@ TEST("http: repeated headers keep order") {
 TEST("http: keep-alive reuses the connection") {
     NEED_SERVER();
     net::Client c(app());
-    std::string first, second;
-    c.send({.url = srv.base + "/keepalive"}, [&](net::Response r) { first = r.body; });
-    REQUIRE(pumpUntil([&] { return !first.empty(); }));
-    c.send({.url = srv.base + "/keepalive"}, [&](net::Response r) { second = r.body; });
-    REQUIRE(pumpUntil([&] { return !second.empty(); }));
+    const auto  port = [&] { // the connection's, as the server sees it
+        std::string body;
+        c.send({.url = srv.base + "/keepalive"}, [&](net::Response r) { body = r.body; });
+        CHECK(pumpUntil([&] { return !body.empty(); }));
+        return body;
+    };
+    std::string first = port(), second = port();
+    REQUIRE(!first.empty());
+#ifdef __APPLE__
+    // NSURLSession pools a connection in its own time, now and then after the
+    // answer is in: a later request finds one then.
+    for (int i = 0; i < 8 && second != first; ++i) {
+        std::printf("  keep-alive: %s, then %s\n", first.c_str(), second.c_str());
+        first = std::exchange(second, port());
+    }
+#endif
     CHECK_STR(second, first);
 }
 

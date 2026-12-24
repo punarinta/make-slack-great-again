@@ -1,10 +1,10 @@
 #include "app/model/backend.h"
-#include "base/sort.h"
 
 #include "base/str.h"
 
 #include <algorithm>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace model {
 
@@ -78,9 +78,11 @@ void Backend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesP
             for (const Message &m : t.replies)
                 if (m.ts != t.root) // the root is among the messages
                     take(m);
-        base::stableSort(out.files, [](const SharedFile &a, const SharedFile &b) {
-            return a.created > b.created;
-        });
+        prim::sort(
+            out.files.begin(), out.files.end(), [](const SharedFile &a, const SharedFile &b) {
+                return a.created > b.created;
+            }
+        );
     }
     if (done)
         done(std::move(out));

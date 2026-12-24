@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace claude {
 
@@ -1071,7 +1072,7 @@ void Backend::search(
                     hits.emplace_back(x.ts, std::move(h));
                 }
             }
-            std::sort(hits.begin(), hits.end(), [](const auto &a, const auto &b) {
+            prim::sort(hits.begin(), hits.end(), [](const auto &a, const auto &b) {
                 return a.first > b.first;
             });
             for (auto &[ts, h] : hits)

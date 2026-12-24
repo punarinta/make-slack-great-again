@@ -8,6 +8,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "plat/plat.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -561,7 +562,7 @@ void BrowserLogin::collectCookies(const json::Value &result) {
         setProgress(i18n::tr("Signed in \xE2\x80\x94 looking up your workspaces\xE2\x80\xA6"));
     }
     // Bounded: a long sign-in polls the same domains every second.
-    std::sort(_hosts.begin(), _hosts.end());
+    prim::sort(_hosts.begin(), _hosts.end());
     _hosts.erase(std::unique(_hosts.begin(), _hosts.end()), _hosts.end());
 }
 

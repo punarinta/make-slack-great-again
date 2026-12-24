@@ -14,3 +14,9 @@ msga_add_test(message_list_model_tests COMMAND msga_app_tests test_message_list_
 # rows_model.h's free functions: a bare model::Attachment/Block, no ui:: dependency.
 target_sources(msga_app_tests PRIVATE test_rows_model.cpp)
 msga_add_test(rows_model_tests COMMAND msga_app_tests test_rows_model LABELS messages)
+
+# The file viewer's PDF pages (POSIX: stand-in shell scripts).
+if(MSGA_FREEDESKTOP)
+    target_sources(msga_app_tests PRIVATE test_pdf_pages.cpp)
+    msga_add_test(pdf_pages_tests COMMAND msga_app_tests test_pdf_pages LABELS messages)
+endif()

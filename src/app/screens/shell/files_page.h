@@ -34,7 +34,8 @@ public:
     const std::string &statusText() const { return _statusText; }
     bool               loading() const { return _loading; }
     void               activate(size_t i); // a click on row i
-    void               loadMore();         // the next page, if there is one
+    void               goToMessage(size_t i);
+    void               loadMore(); // the next page, if there is one
 
     void layout() override;
 
@@ -56,6 +57,7 @@ private:
     model::ConvRef                 _conv     = model::kNoConv;
     int                            _nextPage = 0; // 0 = no more
     uint64_t                       _seq      = 0; // invalidates answers for an earlier open
+    uint64_t                       _jumpSeq  = 0; // the last click wins over a late goToMessage
     bool                           _loading  = false;
     bool                           _queued   = false; // loadMoreSoon posted
     std::shared_ptr<bool>          _alive    = std::make_shared<bool>(true);

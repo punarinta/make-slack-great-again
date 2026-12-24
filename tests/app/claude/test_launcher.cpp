@@ -513,9 +513,9 @@ TEST("launcher: stop waits for the worker; remove says why it kept a job") {
     CHECK_STR(resumed.error, "");
     CHECK_STR(f.calls().back(), "--bg --resume " + std::string(kSid1) + " -- again");
     CHECK_STR(resumed.id, kSid1);
-    CHECK(
-        f.text("jobs/abcdef11/state.json").find("\"cwd\":\"" + f.work + "\"") != std::string::npos
-    ); // run in the project
+    // Run in the project, named as the script's shell sees it: macOS's /tmp is a link.
+    const std::string ranIn = "\"cwd\":\"" + base::test::realPath(f.work) + "\"";
+    CHECK(f.text("jobs/abcdef11/state.json").find(ranIn) != std::string::npos);
     const std::string nowhere = f.home + "/never-there";
     size_t            calls   = f.calls().size();
     stopped                   = false;

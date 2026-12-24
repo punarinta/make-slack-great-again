@@ -89,13 +89,25 @@ public:
         _sub = col->add<Label>(std::move(sub), Font::Small, C::TextMuted);
         _sub->setMaxLines(1);
         _sub->setHitTransparent(true);
-        onClick = [&page, index] { page.activate(index); };
+        _goTo = add<Button>(gfx::Icon::MessageSquare, std::string(tr("Go to message")));
+        _goTo->setFocusable(false);
+        _goTo->setVisible(false);
+        _goTo->onClick = [&page, index] { page.goToMessage(index); };
+        onClick        = [&page, index] { page.activate(index); };
     }
+    bool onEvent(Event &e) override {
+        const bool taken = Clickable::onEvent(e);
+        if (e.type == EventType::PointerEnter || e.type == EventType::PointerLeave)
+            refreshHover();
+        return taken;
+    }
+    void        refreshHover() { _goTo->setVisible(hovered()); }
     std::string accessibleName() const override { return _name->text(); }
     std::string text() const { return _name->text() + "\n" + _sub->text(); }
 
 private:
-    Label *_name = nullptr, *_sub = nullptr;
+    Label  *_name = nullptr, *_sub = nullptr;
+    Button *_goTo = nullptr;
 };
 
 FilesPage::FilesPage(screens::Context &ctx) : _ctx(ctx) {
@@ -122,6 +134,9 @@ FilesPage::~FilesPage() {
 }
 
 void FilesPage::open(model::ConvRef conv) {
+    ++_jumpSeq;
+    for (Row *r : _rows) // hidden under the pointer, a row gets no PointerLeave
+        r->refreshHover();
     if (conv != _conv) {
         clear();
         _conv = conv;
@@ -133,6 +148,7 @@ void FilesPage::open(model::ConvRef conv) {
 
 void FilesPage::clear() {
     ++_seq;
+    ++_jumpSeq;
     _list->clearChildren();
     _rows.clear();
     _files.clear();
@@ -250,6 +266,7 @@ std::string FilesPage::rowText(size_t i) const {
 void FilesPage::activate(size_t i) {
     if (i >= _files.size())
         return;
+    ++_jumpSeq;
     const model::File &f = _files[i].file;
     if (f.isCanvas()) {
         if (_ctx.openCanvas) {
@@ -264,6 +281,25 @@ void FilesPage::activate(size_t i) {
     }
 #endif
     screens::openFileContent(_ctx, f, _alive);
+}
+
+void FilesPage::goToMessage(size_t i) {
+    if (i >= _files.size() || !_ctx.openMessage)
+        return;
+    _ctx.backend().findFileMessage(
+        _conv,
+        _files[i].file.id,
+        [this, alive = std::weak_ptr<bool>(_alive), conv = _conv, seq = ++_jumpSeq](
+            model::Ts ts, model::Ts thread
+        ) {
+            if (alive.expired() || seq != _jumpSeq || !visible())
+                return; // gone elsewhere meanwhile
+            if (ts)
+                _ctx.openMessage(conv, ts, thread);
+            else if (_ctx.backend.onError)
+                _ctx.backend.onError(tr("Couldn't find the message with this file."));
+        }
+    );
 }
 
 } // namespace shell

@@ -1,5 +1,7 @@
 #include "ui/scroll.h"
 
+#include "ui/widgets.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -61,6 +63,10 @@ RectF ScrollArea::barZone() const {
     return {width() - kBarZone, 0, kBarZone, height()};
 }
 
+bool ScrollArea::canBlit() const {
+    return opaqueBackground() && !(focused() && window()->focusVisible());
+}
+
 void ScrollArea::moved(float oldOffset, float newOffset, bool blit) {
     if (oldOffset == newOffset)
         return;
@@ -69,10 +75,10 @@ void ScrollArea::moved(float oldOffset, float newOffset, bool blit) {
             const float s = w->scale();
             const int   d =
                 int(std::lround(snapPx(newOffset) * s) - std::lround(snapPx(oldOffset) * s));
-            if (d && opaqueBackground())
+            if (d && canBlit())
                 w->scrollBlit(this, d);
             else if (d)
-                update(); // transparent: what shows through does not move
+                update();
         }
         update(barZone());
         w->refreshHover();
@@ -117,6 +123,7 @@ View *ScrollArea::hitTest(PointF p) {
 }
 
 void ScrollArea::paintOver(gfx::Painter &p) {
+    paintFocusRing(*this, p, bounds(), 0);
     if (!canScroll())
         return;
     const RectF r = thumbRect();
@@ -285,8 +292,8 @@ bool ScrollArea::onEvent(Event &e) {
     case EventType::KeyDown: {
         // The usual scroll-area keys: a page for PageUp/PageDown (plus the
         // macOS alternates), a line for Up/Down whatever the modifiers, and
-        // a jump to a defined boundary for Home and End.
-        const bool home = e.key == plat::Key::Home && _homeKeyEnabled;
+        // a jump to the top or the bottom for Home and End.
+        const bool home = e.key == plat::Key::Home;
         if ((home || e.key == plat::Key::End) && !(e.mods & kModMask) && canScroll()) {
             if (home)
                 scrollTo(0);

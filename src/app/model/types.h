@@ -113,7 +113,8 @@ struct File {
     std::string transcript;    // voice clips: Slack's preview line
     std::string transcriptVtt; // …and its WebVTT (an auth download); "" = none
     // A non-image file's prerendered picture (a PDF's first page, Slack's
-    // thumb_pdf): shown and opened like an image; width/height are its size.
+    // thumb_pdf): shown and opened like an image; or a video's still
+    // (thumb_video). width/height are its size.
     std::string thumb;
     // Slack's display title (canvas emoji and mentions kept); "" = the name.
     std::string title;
@@ -141,6 +142,11 @@ struct File {
     // kept, else its Slack page, else the content.
     const std::string &webUrl() const {
         return !external.empty() ? external : !permalink.empty() ? permalink : path;
+    }
+    // A video with its still: shown with a play badge, opened as the file.
+    bool hasPoster() const {
+        return mime.compare(0, 6, "video/") == 0 && !isAudio() && !thumb.empty() && width > 0 &&
+               height > 0;
     }
 };
 

@@ -443,6 +443,29 @@ TEST("slack json: a feed thread's replies by people new to the Store still know 
     CHECK(std::count(t.parentIsMe.begin(), t.parentIsMe.end(), 1) == 40);
 }
 
+TEST("slack json: a video's still and length; none while Slack processes it, or for sound") {
+    model::Store   store;
+    json::Document doc;
+    REQUIRE(doc.parse(R"({"ts": "1.0", "user": "U1", "text": "", "files": [
+      {"id": "F1", "name": "clip.mp4", "mimetype": "video/mp4", "subtype": "slack_video",
+       "url_private": "https://f/clip.mp4", "duration_ms": 83400, "original_w": 1920,
+       "original_h": 1080, "thumb_video": "https://f/t.jpeg", "thumb_video_w": 640,
+       "thumb_video_h": 360},
+      {"id": "F2", "name": "new.mp4", "mimetype": "video/mp4",
+       "url_private": "https://f/new.mp4"},
+      {"id": "F3", "name": "voice", "mimetype": "video/webm", "subtype": "slack_audio",
+       "url_private": "https://f/voice.webm", "thumb_video": "https://f/v.jpeg",
+       "thumb_video_w": 640, "thumb_video_h": 360}]})"));
+    const model::Message m = slack::mapjson::toMessage(doc.root(), store);
+    REQUIRE(m.files().size() == 3);
+    const model::File &clip = m.files()[0];
+    CHECK_STR(clip.thumb, "https://f/t.jpeg");
+    CHECK(clip.width == 640 && clip.height == 360 && clip.durationMs == 83400);
+    CHECK(clip.hasPoster() && !clip.hasPreview()); // never in the picture viewer
+    CHECK(m.files()[1].thumb.empty() && !m.files()[1].hasPoster());
+    CHECK(m.files()[2].isAudio() && !m.files()[2].hasPoster());
+}
+
 TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas titles") {
     model::Store   store;
     json::Document doc;
@@ -457,7 +480,7 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
                     {"type": "raw_text", "text": "B"}], [{"type": "rich_text", "elements": [
                     {"type": "rich_text_section", "elements": [{"type": "text", "text": "c",
                      "style": {"bold": true}}]}]}, {"type": "raw_text", "text": "d"}]]}],
-      "files": [{"id": "F1", "name": "spec.pdf", "mimetype": "application/pdf",
+      "files": [{"id": "F1", "name": "spec.pdf", "title": "Q&amp;A", "mimetype": "application/pdf",
                  "url_private": "https://f/spec.pdf", "thumb_pdf": "https://f/p.png",
                  "thumb_pdf_w": 900, "thumb_pdf_h": 1200},
                 {"id": "F2", "name": "notes", "title": "Notes &amp; plans",
@@ -465,7 +488,8 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
       "attachments": [{"id": 1, "is_msg_unfurl": true, "author_name": "Jonas",
                        "author_icon": "https://a/j.png", "author_subname": "bot",
                        "channel_id": "C9", "ts": "1699999000.000000", "text": "quoted",
-                       "files": [{"id": "F3", "name": "a.txt", "mimetype": "text/plain"}]},
+                       "files": [{"id": "F3", "name": "a.txt", "title": "a.txt",
+                                  "mimetype": "text/plain"}]},
                       {"id": 2, "blocks": [{"type": "table", "rows": [[{"type": "raw_text",
                        "text": "x"}]]}]}]})"));
     const model::Message m = slack::mapjson::toMessage(doc.root(), store);
@@ -483,11 +507,13 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
     CHECK(m.attachments().size() == 2); // no image attachment from the block any more
     const model::File &pdf = m.files()[0];
     CHECK(pdf.hasPreview() && pdf.thumb == "https://f/p.png" && pdf.width == 900);
+    CHECK_STR(pdf.title, "Q&A");
     CHECK(m.files()[1].isCanvas() && m.files()[1].title == "Notes & plans");
     const model::Attachment &u = m.attachments()[0];
     CHECK(u.msgUnfurl && u.app && u.id == 1 && u.channel == "C9");
     CHECK(u.authorIcon == "https://a/j.png" && u.ts == model::parseTs("1699999000.000000"));
     CHECK(u.files.size() == 1 && u.files[0].name == "a.txt");
+    CHECK(u.files[0].title.empty()); // the name again: not kept twice
     const model::Attachment &t = m.attachments()[1];
     CHECK(t.blocks.size() == 1 && t.text.empty()); // drawn as the table, not as text
     // Text-only blocks stay mrkdwn: no structure kept.
@@ -496,6 +522,27 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
       "blocks": [{"type": "rich_text", "elements": []}]})"));
     const model::Message p = slack::mapjson::toMessage(plain.root(), store);
     CHECK(!p.extra || p.extra->blocks.empty());
+}
+
+TEST("slack: a forwarded message is content, a permalink's card a preview (issue #305)") {
+    model::Store   store;
+    json::Document d;
+    REQUIRE(d.parse(R"({"ts": "1.0", "user": "U1", "text": "", "attachments": [
+      {"id": 1, "is_share": true, "is_msg_unfurl": true, "author_name": "Jonas",
+       "channel_id": "C9", "ts": "1699999000.000000", "text": "fun times",
+       "from_url": "https://x.slack.com/archives/C9/p1699999000000000"},
+      {"id": 2, "is_share": true, "is_msg_unfurl": false, "author_name": "Jonas",
+       "channel_id": "C9", "ts": "1699999000.000000", "text": "fun times"},
+      {"id": 3, "is_msg_unfurl": true, "author_name": "Jonas", "channel_id": "C9",
+       "ts": "1699999000.000000", "text": "fun times",
+       "from_url": "https://x.slack.com/archives/C9/p1699999000000000"}]})"));
+    const model::Message m = slack::mapjson::toMessage(d.root(), store);
+    REQUIRE(m.attachments().size() == 3);
+    for (const model::Attachment &a : m.attachments())
+        CHECK(a.msgUnfurl && a.channel == "C9" && a.text == "fun times");
+    CHECK_FALSE(m.attachments()[0].linkPreview);
+    CHECK_FALSE(m.attachments()[1].linkPreview);
+    CHECK(m.attachments()[2].linkPreview);
 }
 
 TEST("slack: a code block's one-word first line is code (issue #287)") {

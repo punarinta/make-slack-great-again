@@ -2,11 +2,11 @@
 // mrkdwn, so Block Kit blocks that say more than its text become the
 // equivalent mrkdwn once, at mapping time.
 #include "app/slack/slack_json.h"
-#include "base/sort.h"
 
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/i18n.h"
 #include "base/str.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cmath>
@@ -750,7 +750,6 @@ File toFile(const Value &o) {
     static const StrField<File> kStrings[] = {
         {"id", &File::id},
         {"name", &File::name},
-        {"title", &File::title},
         {"mimetype", &File::mime},
         {"pretty_type", &File::prettyType},
         {"subtype", &File::subtype},
@@ -786,9 +785,15 @@ File toFile(const Value &o) {
         f.thumb  = owned(o["thumb_pdf"]);
         f.width  = int32_t(o["thumb_pdf_w"].integer());
         f.height = int32_t(o["thumb_pdf_h"].integer());
+    } else if (str::startsWith(f.mime, "video/")) {
+        // A still from it; none until Slack has processed the upload.
+        f.thumb  = owned(o["thumb_video"]);
+        f.width  = int32_t(o["thumb_video_w"].integer());
+        f.height = int32_t(o["thumb_video_h"].integer());
     }
-    if (f.isCanvas())
-        f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
+    f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
+    if (f.title == f.name)
+        f.title.clear(); // most uploads: not kept twice
     if (f.original == f.path)
         f.original.clear(); // source() falls back to path
     return f;
@@ -869,8 +874,10 @@ model::Attachment toAttachment(const Value &o) {
     }
     for (const Value f : o["fields"])
         a.fields.push_back({owned(f["title"]), owned(f["value"])});
-    a.id        = int32_t(o["id"].integer());
-    a.msgUnfurl = o["is_msg_unfurl"].boolean();
+    a.id             = int32_t(o["id"].integer());
+    // Forwarded into the conversation, not a card for a link in the text.
+    const bool share = o["is_share"].boolean();
+    a.msgUnfurl      = share || o["is_msg_unfurl"].boolean();
     if (a.msgUnfurl) {
         // A shared message: who wrote it, where and when, and its files.
         a.authorIcon = owned(o["author_icon"]);
@@ -884,10 +891,11 @@ model::Attachment toAttachment(const Value &o) {
     std::string_view fallback = o["fallback"].str();
     a.blocks                  = toBlocks(o["blocks"], &fallback);
     // Generated previews: app cards, shared-message links, URL unfurls. Bot
-    // attachments without unfurl metadata stay standalone content.
-    a.linkPreview             = o["is_msg_unfurl"].boolean() || o["is_app_unfurl"].boolean() ||
-                                o["is_unfurl"].boolean() || !o["original_url"].str().empty() ||
-                                !o["from_url"].str().empty();
+    // attachments without unfurl metadata stay standalone content, and so
+    // does a forwarded message (it has a from_url too).
+    a.linkPreview =
+        !share && (a.msgUnfurl || o["is_app_unfurl"].boolean() || o["is_unfurl"].boolean() ||
+                   !o["original_url"].str().empty() || !o["from_url"].str().empty());
     // A card of buttons alone shows them, not the fallback ("[no preview
     // available]"): computed first, so an unknown block can't hand the
     // fallback to blocksToMrkdwn before this guard gets to see it.
@@ -960,7 +968,9 @@ std::vector<model::Bookmark> toBookmarks(const json::Value &list) {
         ranked.push_back({owned(o["rank"]), std::move(b)});
     }
     // Slack's order: rank, a string compared bytewise.
-    base::stableSort(ranked, [](const Ranked &a, const Ranked &b) { return a.rank < b.rank; });
+    prim::sort(ranked.begin(), ranked.end(), [](const Ranked &a, const Ranked &b) {
+        return a.rank < b.rank;
+    });
     std::vector<model::Bookmark> out;
     out.reserve(ranked.size());
     for (Ranked &r : ranked)

@@ -1166,38 +1166,34 @@ namespace plat {
 
 namespace {
 
-// The primary's mutex (held open while this handle lives) and its pipe name.
-HANDLE openPrimary(std::string_view key, std::wstring *pipe) {
+// The running primary's pipe name; "" when its mutex does not exist. The mutex
+// is not kept open: a launch meanwhile would take our handle for a primary.
+std::wstring primaryPipe(std::string_view key) {
     using namespace win32;
     const UserSid user    = currentUser();
     DWORD         session = 0;
     if (user.text.empty() || !ProcessIdToSessionId(GetCurrentProcessId(), &session))
-        return nullptr;
-    *pipe                = instancePipeName(user.text, session, key);
-    const auto mutexName = L"Local\\" + pipe->substr(9);
-    return OpenMutexW(SYNCHRONIZE, FALSE, mutexName.c_str());
+        return {};
+    std::wstring pipe  = instancePipeName(user.text, session, key);
+    const HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, (L"Local\\" + pipe.substr(9)).c_str());
+    if (!mutex)
+        return {};
+    CloseHandle(mutex);
+    return pipe;
 }
 
 } // namespace
 
 bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
     using namespace win32;
-    std::wstring pipe;
-    HANDLE       mutex = openPrimary(key, &pipe);
-    if (!mutex)
-        return false;
-    const bool sent =
-        Win32App::forwardToPrimary(pipe, encodeInstanceMessage({}, args), kInstanceTimeoutMs);
-    CloseHandle(mutex);
-    return sent;
+    const std::wstring pipe = primaryPipe(key);
+    return !pipe.empty() && Win32App::forwardToPrimary(
+                                pipe, encodeInstanceMessage(currentDir(), args), kInstanceTimeoutMs
+                            );
 }
 
 bool instanceRunning(std::string_view key) {
-    std::wstring pipe;
-    HANDLE       mutex = openPrimary(key, &pipe);
-    if (mutex)
-        CloseHandle(mutex);
-    return mutex != nullptr;
+    return !primaryPipe(key).empty();
 }
 
 } // namespace plat

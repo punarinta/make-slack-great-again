@@ -6,8 +6,7 @@
 //
 // On disk: <configDir>/workspaces.json (app/identity.h), owner-only. A
 // switch writes only workspaces.json.active, in place and without fsync (a
-// torn or lost one opens the file's own "active" instead). The first start
-// imports the list kept by earlier versions (app/legacy). The
+// torn or lost one opens the file's own "active" instead). The
 // auth blobs live where earlier versions kept them, under the keys
 // "workspace/<key>/auth" (base/secret.h: the macOS Keychain, the old
 // settings store elsewhere); only when that refuses do they stay in the file.
@@ -55,11 +54,6 @@ public:
     // Reorders to `keys`; unknown keys are ignored, missing ones keep their
     // place after the listed ones (no workspace is ever lost).
     void setOrder(const std::vector<std::string> &keys);
-
-    // The first start's import (app/legacy): these records,
-    // in this order, replace the store. An empty auth is already in the
-    // secret store under the old key: it is read from there, not rewritten.
-    void importRecords(std::vector<WorkspaceRecord> records, std::string_view active);
 
     // The workspace the app opens; "" when none (or it was removed).
     const std::string &active() const { return _active; }

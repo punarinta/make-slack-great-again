@@ -6,13 +6,13 @@
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/slack/web_api.h"
 #include "base/file.h"
-#include "base/sort.h"
 #include "base/str.h"
 #include "base/thread.h"
 #include "base/time.h"
 #include "base/utf8.h"
 #include "net/net.h"
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <charconv>
@@ -560,13 +560,10 @@ bool directoryRow(const DirectoryQuery &q, V v, S id, DirectoryRow &row) {
 }
 
 struct DirectoryOrder {
-    const DirectoryRow *rows;
-    bool                ranked;
-    char                sort; // the first letter of id, name or popularity
+    bool ranked;
+    char sort; // the first letter of id, name or popularity
 };
-bool directoryLess(const void *context, uint32_t x, uint32_t y) {
-    const auto &order = *static_cast<const DirectoryOrder *>(context);
-    const auto &a = order.rows[x], &b = order.rows[y];
+bool directoryLess(const DirectoryOrder &order, const DirectoryRow &a, const DirectoryRow &b) {
     const auto &an = a.field[1], &bn = b.field[1];
     if (order.ranked) {
         if (a.rank != b.rank)
@@ -653,13 +650,15 @@ int directories(Ctx &c, int op) {
         if (!addId(cursors, cursor))
             return c.fail(16, "invalid_pagination");
     }
-    const DirectoryOrder by{rows.data(), q.people && !q.resource, sort[0]};
-    const auto           order = base::stableOrder(rows.size(), directoryLess, &by);
-    auto                &out   = c.out;
+    const DirectoryOrder by{q.people && !q.resource, sort[0]};
+    prim::sort(rows.begin(), rows.end(), [&](const DirectoryRow &a, const DirectoryRow &b) {
+        return directoryLess(by, a, b);
+    });
+    auto &out = c.out;
     out.key(q.people ? "users" : "channels").beginArray();
     const size_t end = std::min(rows.size(), size_t(offset) + size_t(limit));
     for (size_t i = size_t(offset); i < end; ++i) {
-        const auto &v = rows[order[i]];
+        const auto &v = rows[i];
         out.beginObject();
         const auto *keys = q.people ? personKeys : channelKeys;
         for (int k = 0; k < (q.people ? 7 : 4); ++k)
@@ -1030,9 +1029,7 @@ struct UnreadRow {
     uint8_t kind;     // index into kinds
     bool    muted;
 };
-bool unreadLess(const void *context, uint32_t x, uint32_t y) {
-    const auto *rows = static_cast<const UnreadRow *>(context);
-    const auto &a = rows[x], &b = rows[y];
+bool unreadLess(const UnreadRow &a, const UnreadRow &b) {
     if (a.kind != b.kind)
         return a.kind < b.kind;
     const auto ma = integer(a.entry, "mention_count"), mb = integer(b.entry, "mention_count");
@@ -1114,15 +1111,15 @@ int unreads(Ctx &c) {
             rows.push_back(row);
         }
     }
-    const auto order = base::stableOrder(rows.size(), unreadLess, rows.data());
-    const auto end   = std::min(
+    prim::sort(rows.begin(), rows.end(), unreadLess);
+    const auto end = std::min(
         rows.size(), size_t(offset) + std::min<size_t>(50, size_t(integer(r, "limit", 50)))
     );
     const int maximum = int(integer(r, "max_messages", 10));
     auto     &out     = c.out;
     out.key("channels").beginArray();
     for (size_t i = size_t(offset); i < end; ++i) {
-        const auto &v     = rows[order[i]];
+        const auto &v     = rows[i];
         const V     entry = v.entry;
         out.beginObject();
         put(out, "id", v.id);
@@ -1600,7 +1597,9 @@ std::string snapshotUnreads(const model::Store &store, bool includeMessages) {
         if (c.member && (c.unread || c.mentions))
             rows.push_back(i);
     }
-    base::stableSort(rows, [&](uint32_t a, uint32_t b) { return snapshotLess(&store, a, b); });
+    prim::sort(rows.begin(), rows.end(), [&](uint32_t a, uint32_t b) {
+        return snapshotLess(&store, a, b);
+    });
     W out;
     out.beginArray();
     for (auto i : rows) {

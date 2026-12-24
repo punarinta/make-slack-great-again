@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <unordered_set>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -996,7 +997,7 @@ matchesOf(std::string_view text, const std::vector<std::vector<uint32_t>> &needl
             }
         }
     }
-    std::sort(found.begin(), found.end());
+    prim::sort(found.begin(), found.end());
     std::vector<std::pair<size_t, size_t>> merged;
     for (const auto &r : found) {
         if (!merged.empty() && r.first <= merged.back().first + merged.back().second) {

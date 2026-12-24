@@ -7,6 +7,7 @@
 #include <limits>
 #include <tuple>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace screens::mention {
 
@@ -285,7 +286,7 @@ void rank(std::vector<Candidate> &cands, size_t keep) {
         std::partial_sort(cands.begin(), cands.begin() + ptrdiff_t(keep), cands.end(), better);
         cands.resize(keep);
     } else {
-        std::sort(cands.begin(), cands.end(), better);
+        prim::sort(cands.begin(), cands.end(), better);
     }
 }
 
