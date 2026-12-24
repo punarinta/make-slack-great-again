@@ -103,9 +103,8 @@ public:
     // "Close thread". The shell keeps it current.
     void setOpenThreadRoot(Ts root);
     // Reading: off while the window is unfocused, hidden or
-    // minimized, so the open conversation builds up unreads; back on, its
-    // newest message is marked read once on screen. A thread reads itself
-    // either way.
+    // minimized, so the open conversation or thread builds up unreads; back
+    // on, its newest message is marked read once on screen.
     void setReading(bool on);
 
     // ── Selection ───────────────────────────────────────────────────────────
@@ -285,6 +284,12 @@ public:
     // Something the toolbar shows changed elsewhere (an agent link came).
     void refreshToolbar() { placeToolbar(); }
     bool askAgent(); // the toolbar's robot, pressed; false when it isn't shown
+    // The toolbar's row was chosen by a key, and the list still has the ring (or
+    // a popup over it has the focus, the message's menu).
+    bool keyChosen() const;
+    bool marked(const MessageRow *row) const; // washed: hovered, or the chosen one
+    // The pointer moved or pressed on a row: it takes over from the keys.
+    void pointerOn(MessageRow *row, bool pressed);
 
     void      layout() override;
     bool      onEvent(ui::Event &e) override;
@@ -294,6 +299,7 @@ public:
 
 private:
     class Adapter;
+    class RowList;
     class ListState;
     void rebuild(bool notify);
     void updateState();
@@ -334,6 +340,13 @@ private:
     void        loadInline(Ts root);
     void        copySelection();
     std::string agentQuote(Ts ts) const;
+    // The list's keys, before it scrolls: Up/Down choose a message.
+    bool        selectKey(const ui::Event &e);
+    MessageRow *rowInView() const; // the toolbar's, null when scrolled out
+    // A key chose _toolbarRow, with the pointer at _keyPointer; it stays
+    // chosen while the focus is elsewhere. _inPopup: that is in a popup.
+    bool        _keyed = false, _inPopup = false;
+    ui::PointF  _keyPointer;
     // A drag's end: the nearest message text to a window point (a header,
     // a gap, a picture or past the list's edge too).
     TextPos     dragPosAt(ui::PointF windowPos) const;

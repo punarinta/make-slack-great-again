@@ -4379,7 +4379,10 @@ TEST("backend: a /btw of a compacted session is a thread in it, after a restart 
     CHECK(rig->listedCount() == 1);
 }
 
-TEST("backend: a message in flight is delivered when its session turns out to be a thread") {
+// A branch msga knows from before a restart takes a message while its
+// session's transcript is away; the transcript is back before the branch's
+// prompt is written: seen on its own (`parentFirst`), or only with it.
+void sendAsParentReturns(bool parentFirst) {
     // After a restart a branch is a thread only once its parent's transcript
     // has been read (detectForks). Here that happens in the very refresh
     // that reads the branch's new prompt: the thread's list starts afresh
@@ -4438,9 +4441,18 @@ exec "$(dirname "$0")/claude-real" "$@"
     TurnLog next;
     rig->backend->continueAgentBranch(branch->id, "next turn", {}, next.fn());
     REQUIRE(rig->wait([&] { return file::exists(home.dir + "/waiting"); }));
-    // Both on disk before msga looks again: the parent back, and the
-    // branch's prompt written.
+    // The parent back, then the branch's prompt written: before msga looks
+    // again, unless it's to see the parent alone (its list has the thread's
+    // root by then).
     REQUIRE(std::rename((sPath + ".away").c_str(), sPath.c_str()) == 0);
+    if (parentFirst)
+        REQUIRE(rig->wait([&] {
+            const ConvRef c = rig->ref(session);
+            if (c == kNoConv)
+                return false;
+            rig->load(c);
+            return rig->byText(c, "what is up") != nullptr;
+        }));
     writeFile(home.dir + "/go", "");
     const auto landed = [&] {
         std::vector<file::DirEntry> all;
@@ -4460,6 +4472,14 @@ exec "$(dirname "$0")/claude-real" "$@"
     // A thread under its session again, never a session in the list.
     CHECK(rig->listedCount() == 1);
     CHECK(rig->errors.empty());
+}
+
+TEST("backend: a message in flight is delivered when its session turns out to be a thread") {
+    sendAsParentReturns(false);
+}
+
+TEST("backend: a thread's old messages aren't taken for the one in flight") {
+    sendAsParentReturns(true);
 }
 
 TEST("backend: a tool call's name says what an agent turn is doing") {

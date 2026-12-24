@@ -18,6 +18,7 @@
 #include <tuple>
 #include <vector>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 using namespace ui;
 using gfx::Icon;
@@ -320,6 +321,7 @@ public:
     void paintOver(gfx::Painter &p) override {
         if (checked())
             p.fillRect({0, height() - 2, width(), 2}, color(C::Accent));
+        IconButton::paintOver(p);
     }
 };
 
@@ -649,7 +651,7 @@ void EmojiPicker::filter(std::string_view q) {
             return true;
         });
         if (hits.size() > 1)
-            std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
+            prim::sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
                 return a.rank < b.rank;
             });
         std::vector<EmojiGrid::Cell> results;

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <utility>
 #include "prim/fn.h"
+#include "prim/sort.h"
 
 namespace claude {
 
@@ -310,7 +311,7 @@ void Links::resumeLink(Link &l) {
         for (Ts ts : l.asked)
             addTs(l.pending, ts);
         l.asked.clear();
-        std::sort(l.pending.begin(), l.pending.end());
+        prim::sort(l.pending.begin(), l.pending.end());
         clearStatus(l);
         save();
     }
@@ -856,7 +857,7 @@ void Links::turnUpdate(const std::string &id, uint32_t gen, const Turn &t) {
         for (Ts ts : l->asked)
             addTs(l->pending, ts);
         l->asked.clear();
-        std::sort(l->pending.begin(), l->pending.end());
+        prim::sort(l->pending.begin(), l->pending.end());
         clearStatus(*l);
         return endTurn(*l);
     }

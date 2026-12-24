@@ -864,6 +864,55 @@ TEST("actions: Copy message is the text as read, with full URLs, and asks the ba
     );
 }
 
+TEST("rows: a \"Sent using\" line is an icon by the name, or beside a grouped message") {
+    Env         e(false);
+    model::User claude;
+    claude.id = "U9", claude.displayName = "Claude", claude.bot = true;
+    const int64_t               t0 = sameDayStart(3600);
+    std::vector<model::Message> ms;
+    ms.push_back(msg(0, t0, "First\n*Sent using* <@U9>"));
+    ms.push_back(msg(0, t0 + 1, "Second\n*Sent using* <@U9>"));
+    ms.push_back(msg(0, t0 + 2, "Typed by me"));
+    const ConvRef c = addConv(e.store, std::move(ms));
+    e.list->showConversation(c);
+    pump(8);
+    CHECK(findByTooltip(e.row(t0 * 1000000), "Sent using") == nullptr);
+    e.store.addUser(claude); // known only now: the rows follow
+    e.store.usersTouched();
+    REQUIRE(until([&] { return findByTooltip(e.row(t0 * 1000000), "Sent using") != nullptr; }));
+    const auto shown = [](ui::View *v, auto &&self) -> std::string {
+        std::string out = v->tooltip().empty() ? v->accessibleName() + "|" : "";
+        for (size_t i = 0; i < v->childCount(); ++i)
+            out += self(v->child(i), self);
+        return out;
+    };
+    for (int i = 0; i < 2; ++i) {
+        ui::View *row = e.row((t0 + i) * 1000000);
+        REQUIRE(row);
+        CHECK(shown(row, shown).find("Sent using") == std::string::npos);
+        ui::View *icon = findByTooltip(row, "Sent using Claude");
+        REQUIRE(icon);
+        CHECK(icon->width() > 0 && icon->windowRect().x + icon->width() <= 800);
+    }
+    CHECK(findByTooltip(e.row((t0 + 2) * 1000000), "Sent using") == nullptr);
+    // The message itself is untouched: a copy has the line.
+    CHECK_STR(e.store.findMessage(c, t0 * 1000000)->text, "First\n*Sent using* <@U9>");
+    e.list->runMenuAction(t0 * 1000000, MessageList::kCopyText);
+    std::string got;
+    bool        done = false;
+    app().platform().requestClipboard(
+        "text/plain;charset=utf-8", [&](std::optional<std::string> s) {
+            got  = s.value_or("");
+            done = true;
+        }
+    );
+    REQUIRE(until([&] { return done; }));
+    CHECK_STR(got, "First\nSent using @Claude");
+    // A selection is what is highlighted, without it.
+    e.list->select({t0 * 1000000, 0}, {t0 * 1000000, 5});
+    CHECK_STR(e.list->selectedText(), "First");
+}
+
 TEST("rows: a mention shows the display name in either Names mode") {
     model::Store s;
     model::User  meg, tom;
@@ -1516,7 +1565,7 @@ Ts threadRoot(Env &e, ConvRef c) {
 
 } // namespace
 
-TEST("thread: Home jumps to the root in a thread but leaves channel history alone") {
+TEST("thread: Home jumps to the root in a thread, to the oldest loaded message in a channel") {
     Env                         e(false);
     const int64_t               start = sameDayStart(7200);
     const Ts                    root  = start * 1000000;
@@ -1554,10 +1603,10 @@ TEST("thread: Home jumps to the root in a thread but leaves channel history alon
     pump();
     list.scrollToBottom();
     pump();
-    const float channelEnd = list.scrollOffset();
-    REQUIRE(channelEnd > 0);
+    REQUIRE(list.scrollOffset() > 0);
     pressHome();
-    CHECK(list.scrollOffset() == channelEnd);
+    CHECK(list.scrollOffset() == 0);
+    CHECK(e.row(root) != nullptr);
 }
 
 TEST("thread: download fetches the thread and writes it in the background, past the panel") {
@@ -2243,6 +2292,35 @@ TEST("actions: a shared message's files open in the viewer, never deleted or for
     pump(2);
 }
 
+TEST("blocks: link previews off never leaves a message blank (issue #305)") {
+    Env e(false);
+    e.ctx.linkPreviews   = false;
+    const int64_t     t0 = sameDayStart(3600);
+    model::Attachment preview;
+    preview.msgUnfurl       = true;
+    preview.linkPreview     = true;
+    preview.author          = "Mira";
+    preview.text            = "fun times";
+    model::Attachment share = preview; // forwarded: the message's own content
+    share.linkPreview       = false;
+    std::vector<model::Message> ms;
+    for (const auto &[text, a] :
+         {std::pair{"a link", &preview}, {"", &preview}, {"a note", &share}, {"", &share}}) {
+        model::Message m = msg(0, t0 + int64_t(ms.size()), text);
+        m.extras().attachments.push_back(*a);
+        ms.push_back(std::move(m));
+    }
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const auto hidden = [&](int i) {
+        return e.list->attachmentHidden(*e.list->message((t0 + i) * 1000000), 0);
+    };
+    CHECK(hidden(0)); // the text still has the link
+    CHECK_FALSE(hidden(1));
+    CHECK_FALSE(hidden(2));
+    CHECK_FALSE(hidden(3));
+}
+
 TEST("actions: the viewer plays a GIF, not a still copy of it over it (issue #201)") {
     Env           e(false);
     const int64_t t0 = sameDayStart(3600);
@@ -2769,6 +2847,291 @@ TEST("actions: an alert that is all attachment is quoted for the agent with what
     CHECK(
         quote.starts_with("> Disk almost full\n> Host: db-1\n> Deploy failed\n> Exit code 3\n\n")
     );
+}
+
+TEST("actions: Up/Down choose a message; Enter replies, Shift+F10 opens its menu") {
+    Env           e(true);
+    const ConvRef design = e.conv("C0DESIGN");
+    e.list->showConversation(design);
+    pump(10);
+    const auto press = [&](plat::Key k, uint32_t mods = 0) {
+        plat::Event ev;
+        ev.type = plat::EventType::KeyDown;
+        ev.key  = k;
+        ev.mods = mods;
+        e.win->handle(ev);
+        pump(4);
+    };
+    std::vector<Ts> shown;
+    for (const auto &it : e.list->items())
+        if (it.kind == Kind::Message)
+            shown.push_back(it.ts);
+    const auto chosen = [&] { return e.list->toolbarRow() ? e.list->toolbarRow()->ts() : Ts(0); };
+    e.win->setFocus(&e.list->list(), true); // as Tab does
+    pump(4);
+    CHECK(chosen() == shown.back());
+    Ts ts = 0;
+    for (size_t i = 2; i <= 6 && i <= shown.size(); ++i) { // past the viewport's top
+        ts = shown[shown.size() - i];
+        for (int n = 0; n < 20 && chosen() != ts; ++n)
+            press(plat::Key::Up); // a tall one scrolls first
+        REQUIRE(chosen() == ts);
+    }
+    press(plat::Key::Enter);
+    REQUIRE(e.threads.size() == 1);
+    CHECK(e.threads[0].second == ts);
+    press(plat::Key::F10, plat::ModShift);
+    CHECK(e.win->topPopup() != nullptr);
+    press(plat::Key::Escape); // the menu, then the choice
+    CHECK(e.win->topPopup() == nullptr && chosen() == ts);
+    press(plat::Key::Escape);
+    CHECK(chosen() == 0);
+}
+
+// The list with the keyboard on it, as Tab leaves it.
+struct KeyEnv : Env {
+    ConvRef design;
+    KeyEnv() : Env(true), design(conv("C0DESIGN")) {
+        list->showConversation(design);
+        pump(10);
+    }
+    void tabIn() {
+        win->setFocus(&list->list(), true);
+        pump();
+    }
+    void press(plat::Key k, uint32_t mods = 0) {
+        plat::Event ev;
+        ev.type = plat::EventType::KeyDown;
+        ev.key  = k;
+        ev.mods = mods;
+        win->handle(ev);
+        pump();
+    }
+    void move(ui::PointF p) {
+        app().platform().testHooks()->injectPointerMove(win->native(), {p.x, p.y});
+        pump();
+    }
+    void settle() { // a glide's end
+        for (float at = -1; at != list->list().scrollOffset();) {
+            at             = list->list().scrollOffset();
+            const double t = app().nowMs() + 60;
+            until([&] { return app().nowMs() > t; });
+        }
+    }
+    Ts         chosen() const { return list->toolbarRow() ? list->toolbarRow()->ts() : Ts(0); }
+    ui::View  *toolbar() const { return list->replyButton()->parent(); }
+    // A point on message ts, clear of its text and of the toolbar's end.
+    ui::PointF on(Ts ts) {
+        const ui::RectF r = row(ts)->windowRect();
+        return {r.x + 300, r.y + r.h / 2};
+    }
+    Ts nth(size_t fromEnd) const { // 1: the newest message
+        for (size_t i = list->items().size(); i-- > 0;)
+            if (list->items()[i].kind == Kind::Message && --fromEnd == 0)
+                return list->items()[i].ts;
+        return 0;
+    }
+};
+
+TEST("actions: after a click Up/Down scroll the list, and Enter does nothing") {
+    KeyEnv e;
+    e.move(e.on(e.nth(2)));
+    REQUIRE(e.chosen() == e.nth(2));
+    e.win->setFocus(&e.list->list()); // as a click does: no ring
+    const float at = e.list->list().scrollOffset();
+    e.press(plat::Key::Enter);
+    CHECK(e.threads.empty());
+    e.press(plat::Key::Up);
+    until([&] { return e.list->list().scrollOffset() <= at - 39; }, 500);
+    CHECK(e.list->list().scrollOffset() <= at - 39);
+}
+
+TEST("actions: moving the mouse takes over from the keys, on the row it was resting on too") {
+    KeyEnv           e;
+    const Ts         rest = e.nth(1);
+    const ui::PointF at   = e.on(rest);
+    e.move(at);
+    e.tabIn();
+    e.press(plat::Key::Up);
+    REQUIRE(e.chosen() != rest);
+    e.move({e.on(rest).x + 1, e.on(rest).y});
+    CHECK(e.chosen() == rest);
+    // Back over the very point it was at when a key chose.
+    e.press(plat::Key::Up);
+    const Ts keyed = e.chosen();
+    REQUIRE(keyed != rest);
+    const ui::PointF was = e.win->pointerPos();
+    e.move(e.on(keyed));
+    CHECK(e.chosen() == keyed);
+    e.move(was);
+    CHECK(e.chosen() == rest);
+}
+
+TEST("actions: the mouse in the menu of the message the keys chose keeps it chosen") {
+    KeyEnv e;
+    e.move(e.on(e.nth(1)));
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.chosen();
+    e.press(plat::Key::F10, plat::ModShift);
+    REQUIRE(e.win->topPopup() != nullptr);
+    CHECK(e.toolbar()->visible()); // which message it is for
+    const ui::RectF m = e.win->topPopup()->windowRect();
+    e.move({m.x + m.w / 2, m.y + m.h / 2});
+    CHECK(e.chosen() == ts);
+    e.press(plat::Key::Escape);
+    CHECK(e.win->topPopup() == nullptr);
+    CHECK(e.chosen() == ts);
+    CHECK(e.toolbar()->visible());
+}
+
+TEST("actions: only Tab into the list chooses its last message") {
+    KeyEnv e;
+    e.tabIn();
+    e.press(plat::Key::Escape); // no choice, the ring still there
+    REQUIRE(e.chosen() == 0);
+    ui::Popup *p = e.win->showPopup(std::make_unique<ui::Popup>());
+    e.win->closePopup(p);
+    CHECK(e.chosen() == 0);
+    plat::Event ev; // back to the window from another
+    ev.type = plat::EventType::FocusOut;
+    e.win->handle(ev);
+    ev.type = plat::EventType::FocusIn;
+    e.win->handle(ev);
+    CHECK(e.chosen() == 0);
+}
+
+TEST("actions: Down scrolls through a message taller than the list, then goes on") {
+    KeyEnv      e;
+    std::string text = "line";
+    for (int i = 0; i < 60; ++i)
+        text += "\nline";
+    model::Message tall = msg(0, model::tsSecs(e.nth(2)), text.c_str());
+    tall.ts             = e.nth(2) + 1;
+    e.store.addMessage(e.design, std::move(tall));
+    pump();
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.nth(2);
+    REQUIRE(e.chosen() == ts);
+    const float h = e.list->list().height();
+    REQUIRE(e.row(ts)->height() > h + 100);
+    CHECK(std::fabs(e.row(ts)->frame().y) <= 1); // from its top
+    e.press(plat::Key::Down);
+    e.settle();
+    CHECK(e.chosen() == ts);
+    CHECK(e.row(ts)->frame().y < -20);
+    for (int n = 0; n < 60 && e.chosen() == ts; ++n) {
+        e.press(plat::Key::Down);
+        if (e.chosen() == ts)
+            e.settle();
+        else
+            CHECK(e.row(ts)->frame().bottom() <= h + 1);
+    }
+    CHECK(e.chosen() == e.nth(1));
+}
+
+TEST("actions: keys faster than the frames each move the choice") {
+    KeyEnv e;
+    e.tabIn();
+    plat::Event ev;
+    ev.type = plat::EventType::KeyDown;
+    ev.key  = plat::Key::Up;
+    for (int i = 0; i < 4; ++i)
+        e.win->handle(ev);
+    CHECK(e.chosen() == e.nth(5));
+}
+
+TEST("actions: the chosen message scrolled out of view has no toolbar and takes no keys") {
+    KeyEnv e;
+    e.tabIn();
+    const ui::RectF view = e.list->list().windowRect();
+    for (int i = 0; i < 60; ++i) { // up and down past it by the pixel
+        e.list->list().scrollBy(i < 30 ? -30.f : 30.f);
+        pump();
+        const MessageRow *row   = e.list->toolbarRow();
+        const ui::RectF   r     = row ? row->windowRect() : ui::RectF{};
+        const bool        shown = row && r.y < view.bottom() && r.bottom() > view.y;
+        CHECK(e.toolbar()->visible() == shown);
+        if (row && row->ts() != e.nth(1))
+            CHECK(row->ts() == e.nth(1));
+    }
+    e.press(plat::Key::Home);
+    pump(10);
+    const size_t before = e.threads.size();
+    e.press(plat::Key::Enter);
+    CHECK(e.threads.size() == before);
+}
+
+TEST("actions: the toolbar of a message the keys chose goes with the focus, and comes back") {
+    KeyEnv    e;
+    ui::View *other = e.win->root().add<ui::View>();
+    other->setFocusable(true);
+    e.tabIn();
+    e.press(plat::Key::Up);
+    const Ts ts = e.chosen();
+    REQUIRE(e.toolbar()->visible());
+    e.win->setFocus(other, true);
+    pump();
+    CHECK_FALSE(e.toolbar()->visible());
+    e.tabIn();
+    CHECK(e.chosen() == ts);
+    CHECK(e.toolbar()->visible());
+}
+
+// The wash under a pointer at rest comes from the hover, not the toolbar,
+// which scrolling hides.
+TEST("actions: the hovered message stays washed when the wheel scrolls it") {
+    KeyEnv e;
+    Ts     tall = 0;
+    for (size_t i = 1; !tall && e.nth(i); ++i)
+        if (const ui::View *r = e.row(e.nth(i)); r && r->visible() && r->height() > 200)
+            tall = e.nth(i);
+    REQUIRE(tall != 0);
+    e.list->list().scrollToItem(
+        e.list->list().indexOf(e.row(tall)), ui::VirtualList::ItemAlign::Start, false
+    );
+    pump();
+    const ui::RectF r = e.row(tall)->windowRect();
+    e.move({r.x + r.w - 60, r.y + 120});
+    REQUIRE(e.chosen() == tall);
+    const auto wash = [&] {
+        uint32_t c = 0;
+        app().platform().testHooks()->readPixel(
+            e.win->native(), int(r.x + r.w - 60), int(r.y + 120), &c
+        );
+        return c & 0xffffff;
+    };
+    const uint32_t hovered = wash();
+    REQUIRE(hovered != (ui::color(ui::C::Surface) & 0xffffff));
+    app().platform().testHooks()->injectScroll(e.win->native(), 0, 1);
+    e.settle();
+    CHECK(e.row(tall)->hovered());
+    CHECK(wash() == hovered);
+}
+
+// The focus ring stays at the list's edges: scrolling must not carry it along.
+TEST("actions: the focused list scrolls without smearing its ring") {
+    KeyEnv     e;
+    const auto grab = [&] {
+        std::vector<uint32_t> px;
+        for (int y = 0; y < 600; ++y)
+            for (int x = 0; x < 780; x += 20) { // not the scrollbar
+                uint32_t c = 0;
+                app().platform().testHooks()->readPixel(e.win->native(), x, y, &c);
+                px.push_back(c);
+            }
+        return px;
+    };
+    e.tabIn();
+    for (plat::Key k : {plat::Key::Up, plat::Key::PageUp, plat::Key::Down}) {
+        e.press(k);
+        e.settle();
+        const auto got = grab();
+        e.win->damageAll();
+        pump();
+        CHECK(got == grab());
+    }
 }
 
 TEST("actions: the file bar on hovered files; right click opens the message menu") {
@@ -4392,6 +4755,86 @@ TEST("blocks: headers, dividers, images and tables; ten rows and the pill; cards
     CHECK(findLeaf(row2, "quoted words") == nullptr);
 }
 
+TEST("image: a video shows its still under a play badge, and opens as a file") {
+    Env           e(false);
+    const int64_t t0 = sameDayStart(3600);
+    model::File   v;
+    v.id             = "FVID";
+    v.name           = "demo.mp4";
+    v.mime           = "video/mp4";
+    v.path           = "https://files.slack.com/files-pri/T1-FVID/demo.mp4";
+    v.thumb          = asset("images/atlas-dashboard.png");
+    v.width          = 1200;
+    v.height         = 760;
+    v.durationMs     = 83400;
+    model::File bare = v; // no still yet
+    bare.name        = "new.mp4";
+    bare.thumb.clear();
+    bare.width = bare.height = 0;
+    model::File pic;
+    pic.name         = "pic.png";
+    pic.mime         = "image/png";
+    pic.path         = asset("images/blog-hero.png");
+    pic.width        = 1200;
+    pic.height       = 630;
+    model::Message m = msg(1, t0, "one"), g = msg(1, t0 + 60, "both");
+    m.extras().files = {v, bare};
+    g.extras().files = {pic, v};
+    std::vector<model::Message> ms;
+    ms.push_back(std::move(m));
+    ms.push_back(std::move(g));
+    e.list->showConversation(addConv(e.store, std::move(ms)));
+    pump(8);
+    const Ts                                           ts = t0 * 1000000;
+    prim::Fn<ui::View *(ui::View *, std::string_view)> find =
+        [&](ui::View *at, std::string_view name) -> ui::View * {
+        if (at->role() == ui::Role::Button && at->accessibleName() == name)
+            return at;
+        for (size_t i = 0; i < at->childCount(); ++i)
+            if (ui::View *f = find(at->child(i), name))
+                return f;
+        return nullptr;
+    };
+    ui::View *row = e.row(ts), *both = e.row(ts + 60 * 1000000);
+    REQUIRE(row != nullptr);
+    REQUIRE(both != nullptr);
+    ui::View *still = find(row, "demo.mp4"), *card = find(row, "new.mp4");
+    REQUIRE(still != nullptr);
+    REQUIRE(card != nullptr);
+    CHECK(card->height() == 60 && card->childCount() == 0); // the file card
+    REQUIRE(still->childCount() == 1);
+    CHECK_STR(static_cast<CachedImage *>(still->child(0))->path(), v.thumb);
+    CHECK(still->width() == 400 && still->height() == 253);
+    ui::View *tile = find(both, "demo.mp4"); // beside a picture: a gallery tile
+    REQUIRE(tile != nullptr);
+    CHECK(tile->height() == 180);
+    CHECK(e.backend.asked.empty()); // nothing but stills until a click
+    REQUIRE(until([&] { return e.images.pending() == 0; }));
+    dump(e, "video");
+    auto *h = app().platform().testHooks();
+    e.list->list().scrollToItem(0, ui::VirtualList::ItemAlign::Start, false);
+    pump(4);
+    still = find(e.row(ts), "demo.mp4");
+    REQUIRE(still != nullptr);
+    const ui::RectF r = still->windowRect();
+    h->injectPointerMove(e.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+    pump(2);
+    ui::View *save = findByTooltip(e.list, "Download"); // the file bar
+    CHECK(save != nullptr && save->parent()->visible());
+    CHECK_STR(menuLabels(e.list->fileMenuItems(ts, v.path)), "Copy link to file");
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump(4);
+    CHECK(e.win->topPopup() == nullptr);  // not the picture viewer
+    REQUIRE(e.backend.asked.size() == 1); // the video itself (which the fake has not)
+    CHECK_STR(e.backend.asked[0].url, v.path);
+    e.win->setFocus(still); // Enter opens it too
+    h->injectKey(e.win->native(), plat::Key::Enter, true);
+    h->injectKey(e.win->native(), plat::Key::Enter, false);
+    pump(2);
+    CHECK(e.backend.asked.size() == 2);
+}
+
 TEST("blocks: a click on the × beside a link preview hides it") {
     Env                         e(false);
     auto                       *h  = app().platform().testHooks();
@@ -4563,6 +5006,12 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     tv->onEvent(up);
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
+    // So does a middle click.
+    down.button = up.button = plat::Button::Middle;
+    CHECK(tv->onEvent(down));
+    tv->onEvent(up);
+    REQUIRE(urls.size() == 2);
+    CHECK_STR(urls[1], "https://example.com/paper");
     // Off the link: no tooltip, a press there is the list's (selection).
     ui::Event off{ui::EventType::PointerMove, {14, 40}, tv->mapToWindow({14, 40})};
     tv->onEvent(off);
@@ -4584,8 +5033,46 @@ TEST("blocks: a link in a table cell is a link, inline and in the full table") {
     REQUIRE(urls.size() == 1);
     CHECK_STR(urls[0], "https://example.com/paper");
     CHECK(e.win->topPopup() == viewer); // a URL keeps the viewer open
+    vdown.button = vup.button = plat::Button::Middle;
+    viewer->onEvent(vdown);
+    viewer->onEvent(vup);
+    CHECK(urls.size() == 2);
     viewer->close();
     pump(2);
+}
+
+TEST("blocks: only a left click on a table's pill opens the full table") {
+    Env                                   e(false);
+    std::vector<std::vector<std::string>> cells{{"*Name*", "Uses"}};
+    for (int i = 0; i < 12; ++i)
+        cells.push_back({"Cove", "A framework"});
+    auto *tv = e.win->root().add<TableView>(e.ctx, cells);
+    pump(3);
+    REQUIRE(tv->clipped());
+    int opened     = 0;
+    tv->onOpenFull = [&] { ++opened; };
+    // The pill shows on hover.
+    auto *hk       = app().platform().testHooks();
+    REQUIRE(hk);
+    const ui::PointF in = tv->mapToWindow({14, 40});
+    hk->injectPointerMove(e.win->native(), {in.x, in.y});
+    pump(3);
+    // No links in the cells: the hand is over the pill only.
+    ui::PointF at{-1, -1};
+    for (float y = 1; y < tv->height() && at.x < 0; y += 4)
+        for (float x = 1; x < tv->width() && at.x < 0; x += 4)
+            if (tv->cursorAt({x, y}) == uint8_t(plat::Cursor::Hand))
+                at = tv->mapToWindow({x + 4, y + 4});
+    REQUIRE(at.x >= 0);
+    hk->injectPointerMove(e.win->native(), {at.x, at.y});
+    pump(2);
+    for (plat::Button b : {plat::Button::Middle, plat::Button::Right, plat::Button::Left}) {
+        CHECK(opened == 0);
+        hk->injectButton(e.win->native(), b, true);
+        hk->injectButton(e.win->native(), b, false);
+        pump(2);
+    }
+    CHECK(opened == 1);
 }
 
 TEST("blocks: the full table is rich; a canvas card names mentions and draws emoji") {

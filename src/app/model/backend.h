@@ -503,6 +503,12 @@ public:
     virtual void sendBroadcast(ConvRef conv, std::string text, Ts threadTs, Done done) {
         send(conv, std::move(text), threadTs, std::move(done));
     }
+    // The same with files attached.
+    virtual void sendFilesBroadcast(
+        ConvRef conv, std::string text, Ts threadTs, std::vector<std::string> files, Done done
+    ) {
+        sendWithFiles(conv, std::move(text), threadTs, std::move(files), std::move(done));
+    }
     // Posts at `postAt` (epoch secs) instead of now; a thread reply when
     // `threadTs` is set.
     virtual void
@@ -708,6 +714,14 @@ public:
         (void)id;
         if (done)
             done({}, "not_supported");
+    }
+
+    // The message in conv that first shared the file (thread: its root when it
+    // is a reply); ts 0: none found.
+    virtual void findFileMessage(
+        ConvRef /*conv*/, const std::string & /*id*/, prim::Fn<void(Ts ts, Ts thread)> done
+    ) {
+        done(0, 0);
     }
 
     // One message by ts — top-level, a thread root or a reply — as a copy, for

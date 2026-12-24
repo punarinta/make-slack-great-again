@@ -5,6 +5,7 @@
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/str.h"
 #include "base/utf8.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -361,7 +362,7 @@ extractKeywords(const VoiceContext &ctx, const std::vector<std::string> &glossar
     ranked.reserve(byFolded.size());
     for (auto &kv : byFolded)
         ranked.push_back(std::move(kv.second));
-    std::sort(ranked.begin(), ranked.end(), [](const Scored &a, const Scored &b) {
+    prim::sort(ranked.begin(), ranked.end(), [](const Scored &a, const Scored &b) {
         return a.score != b.score ? a.score > b.score : a.order < b.order;
     });
     for (Scored &s : ranked)

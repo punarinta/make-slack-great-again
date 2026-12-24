@@ -954,9 +954,6 @@ TEST("settings: round trip through the file") {
     CHECK(l.threadWidth == 500);
     CHECK(l.zenMode("claude-code:local")); // per workspace
     CHECK_FALSE(l.zenMode("slack:T0OTHER"));
-    // Earlier builds' one global toggle goes to the Claude Code workspace.
-    REQUIRE(file::writeAtomic(d + "/old.json", R"({"zenMode":true})"));
-    CHECK(shell::Settings::load(d + "/old.json").zenMode("claude-code:local"));
     const shell::Settings missing = shell::Settings::load(std::string(d) + "/nope.json");
     CHECK(missing.width == 1200);
 }
@@ -3346,6 +3343,42 @@ TEST("workspace rail: a tile per workspace; a click or its tray item switches") 
     CHECK_STR(switched[1], kClaudeKey);
 }
 
+TEST("focus ring: apart from the open workspace's own ring; the pill's ink on the selected row") {
+    Harness h;
+    twoWorkspaces(h);
+    const auto px = [&](const ui::View *v, float x, float y) {
+        const ui::RectF r   = v->windowRect();
+        const float     sc  = h.win->scale();
+        uint32_t        out = 0;
+        CHECK(hooks().readPixel(h.win->native(), int((r.x + x) * sc), int((r.y + y) * sc), &out));
+        return out;
+    };
+    ui::View *tile = h.sh->workspaceTile(kSlackKey); // the open one
+    REQUIRE(tile != nullptr);
+    pump();
+    const uint32_t edge = px(tile, 1, 20), dot = px(tile, 36, 36);
+    CHECK(px(tile, -3, 20) != ui::color(ui::C::SidebarText));
+    h.win->setFocus(tile, true);
+    pump();
+    CHECK(px(tile, -3, 20) == ui::color(ui::C::SidebarText));
+    CHECK(px(tile, 1, 20) == edge);
+    CHECK(px(tile, 36, 36) == dot); // the attention dot stays whole
+
+    // A custom theme's pill may be the ring's usual blue.
+    ui::CustomPalette t;
+    t.highlight1 = ui::color(ui::C::FocusRing);
+    ui::setCustomPalette(t);
+    ui::setPalette(app().dark(), ui::Palette::Custom);
+    ui::View *row = const_cast<ui::View *>(h.sh->sidebar().rowView(h.sh->current()));
+    REQUIRE(row != nullptr);
+    h.win->setFocus(row, true);
+    row->update();
+    pump();
+    CHECK(px(row, 1, row->height() / 2) == ui::color(ui::C::SidebarSelectedText));
+    ui::setCustomPalette({});
+    shell::Settings().applyPalettes();
+}
+
 TEST("workspace rail: dragging a tile reorders the rail, without a click") {
     Harness h;
     twoWorkspaces(h);
@@ -4531,6 +4564,11 @@ struct LiveFake : fake::FakeBackend {
         else
             fake::FakeBackend::loadMessage(c, ts, std::move(done));
     }
+    void loadThread(ConvRef c, Ts root, Done done) override {
+        if (onLoadThread)
+            onLoadThread(c, root);
+        fake::FakeBackend::loadThread(c, root, std::move(done));
+    }
     void loadHistory(ConvRef c, Ts before, Done done) override {
         if (onLoadHistory)
             onLoadHistory(c, before, std::move(done));
@@ -4547,6 +4585,7 @@ struct LiveFake : fake::FakeBackend {
     std::vector<SearchHit>                                 searchHits;
     prim::Fn<void(ConvRef, Ts, MessageDone)>               onLookupMessage;
     prim::Fn<void(ConvRef, Ts, Done)>                      onLoadHistory;
+    prim::Fn<void(ConvRef, Ts)>                            onLoadThread;
     prim::Fn<void(const std::string &, std::string, Done)> onFileDownload;
     std::string                                            requestedFile;
     File                                                   fileForLink;
@@ -5330,6 +5369,55 @@ TEST("updates: opening chats leaves the update check and its events alone") {
     CHECK(h.sh->errorBanner()->visible());
     CHECK_FALSE(h.sh->errorBanner()->text().empty());
     h.sh->setUpdater(nullptr);
+}
+#endif
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("thread panel: a reply isn't read while the window is in the background, nor once closed") {
+    Harness       h;
+    const ConvRef design = h.conv("C0DESIGN");
+    const Ts      root   = h.backend.findTs(design, "Proposal B");
+    REQUIRE(root != 0);
+    h.backend.setThreadFollowed(design, root, true);
+    const UserRef mira  = h.store.findUser("U0MIRA");
+    auto          focus = [&](bool in) {
+        plat::Event e;
+        e.type   = in ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &h.win->native();
+        h.win->handle(e);
+    };
+    auto wait = [] { // well past the list's edge check
+        for (int i = 0; i < 60; ++i)
+            app().pump(5);
+    };
+    h.sh->openThread(design, root);
+    wait();
+    REQUIRE(h.store.unreadThreads() == 0);
+    // Left open in the background: the reply stays unread...
+    focus(false);
+    h.backend.postAs(design, mira, "one more thing", root);
+    h.backend.setThreadFollowed(design, root, true); // the fake counts again
+    wait();
+    CHECK(h.store.unreadThreads() == 1);
+    // ...until the window is back in front.
+    focus(true);
+    CHECK(until([&] { return h.store.unreadThreads() == 0; }));
+    // Focused: read as it lands.
+    h.backend.postAs(design, mira, "and another", root);
+    h.backend.setThreadFollowed(design, root, true);
+    CHECK(until([&] { return h.store.unreadThreads() == 0; }));
+    // Closed: the panel keeps the thread, but nobody sees it.
+    h.sh->closeThread();
+    h.backend.postAs(design, mira, "still with me?", root);
+    h.backend.setThreadFollowed(design, root, true);
+    wait();
+    CHECK(h.store.unreadThreads() == 1);
+    focus(false);
+    focus(true);
+    wait();
+    CHECK(h.store.unreadThreads() == 1);
+    h.sh->openThread(design, root);
+    CHECK(until([&] { return h.store.unreadThreads() == 0; }));
 }
 #endif
 
@@ -6187,6 +6275,197 @@ TEST("search jumps: past five pages it asks before looking back further") {
     CHECK(asked >= 5);
 }
 
+TEST("activity and saved pages: a right click opens the message's menu, loading an old one") {
+    TwoWorkspaces w;
+    const ConvRef conv = w.a.findConversation("C0DESIGN");
+    const Ts      old  = w.a.conversation(conv).messages.front().ts - 1000000000;
+    const auto    make = [&](Ts ts, Ts thread) {
+        Message m;
+        m.ts       = ts;
+        m.threadTs = thread;
+        m.user     = w.a.me;
+        m.text     = "An old message";
+        return m;
+    };
+    w.fa.onLookupMessage = [&](ConvRef, Ts ts, model::Backend::MessageDone done) {
+        done(true, make(ts, 0));
+    };
+    w.fa.onLoadThread = [&](ConvRef c, Ts root) {
+        w.a.setThreadRoot(c, make(root, 0));
+        w.a.addMessage(c, make(root + 1, root));
+    };
+    const auto menu = [&](ui::View *v) {
+        const ui::RectF r = v->windowRect();
+        auto           *h = app().platform().testHooks();
+        h->injectPointerMove(w.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+        h->injectButton(w.win->native(), plat::Button::Right, true);
+        h->injectButton(w.win->native(), plat::Button::Right, false);
+        until([&] { return w.win->topPopup() != nullptr; });
+        return static_cast<ui::Menu *>(w.win->topPopup());
+    };
+    const auto pick = [&](ui::Menu *m, std::string_view label) {
+        REQUIRE(m != nullptr);
+        const auto &items = m->items();
+        const auto  it    = std::find_if(items.begin(), items.end(), [&](const ui::MenuItem &i) {
+            return i.label == label;
+        });
+        REQUIRE(it != items.end());
+        m->setCurrent(int(it - items.begin()));
+        ui::Event enter{ui::EventType::KeyDown};
+        enter.key = plat::Key::Enter;
+        m->onEvent(enter);
+        pump();
+    };
+
+    w.a.setSavedItem(conv, old, true, 0, 5);
+    w.sh->showPage(shell::Shell::Page::Saved);
+    pump();
+    shell::SavedPage &saved = *w.sh->savedPage();
+    REQUIRE(saved.cardCount() == 1);
+    ui::Menu *m = menu(saved.card(0));
+    REQUIRE(m != nullptr);
+    for (const ui::MenuItem &i : m->items())
+        CHECK(i.label != "Edit message" && i.label != "Summarize down");
+    pick(m, "Pin to channel");
+    REQUIRE(w.a.findMessage(conv, old) != nullptr);
+    CHECK(w.a.findMessage(conv, old)->pinned);
+    CHECK(w.a.indexOf(conv, old) == SIZE_MAX); // no gap in the channel
+    pick(menu(saved.card(0)), "Remove from saved");
+    CHECK(saved.cardCount() == 0);
+
+    // A reply comes with its thread.
+    w.a.setSavedItem(conv, old - 999, true, 0, 5); // its thread: old - 1000
+    const Message reply = make(old - 999, old - 1000);
+    w.a.setSavedPreview(conv, reply.ts, &reply);
+    pump();
+    REQUIRE(saved.cardCount() == 1);
+    pick(menu(saved.card(0)), "Delete message\xE2\x80\xA6");
+    CHECK(w.a.findMessage(conv, old - 999) != nullptr);
+    REQUIRE(w.win->topPopup() != nullptr); // asks first
+    w.win->topPopup()->close();
+
+    w.sh->showPage(shell::Shell::Page::Activity);
+    shell::ActivityPage &page = *w.sh->activityPage();
+    waitForActivity(page);
+    const size_t dm = firstOf(page, model::Backend::ActivityItem::Kind::Dm);
+    REQUIRE(dm != SIZE_MAX);
+    pump();
+    pick(menu(&page.row(dm)), "Save for later");
+    CHECK(w.a.findSaved(page.item(dm).conv, page.item(dm).ts) != nullptr);
+    CHECK(w.sh->pageOpen(shell::Shell::Page::Activity)); // not the click's jump
+}
+
+// The Saved messages page with one message on it that isn't loaded, right
+// clicked: `asked` holds the lookup until the test answers it.
+struct ColdSaved {
+    TwoWorkspaces               w;
+    const ConvRef               conv = w.a.findConversation("C0DESIGN");
+    const Ts                    old  = w.a.conversation(conv).messages.front().ts - 1000000000;
+    model::Backend::MessageDone asked;
+
+    ColdSaved() {
+        save(old);
+        w.fa.onLookupMessage = [this](ConvRef, Ts, model::Backend::MessageDone done) {
+            asked = std::move(done);
+        };
+        w.sh->showPage(shell::Shell::Page::Saved);
+        pump();
+    }
+    Message message(Ts ts, Ts thread = 0) const {
+        Message m;
+        m.ts       = ts;
+        m.threadTs = thread;
+        m.user     = w.a.me;
+        m.text     = "An old message";
+        return m;
+    }
+    void save(Ts ts) {
+        const Message m = message(ts); // the page doesn't learn of a thread
+        w.a.setSavedItem(conv, ts, true, 0, 5);
+        w.a.setSavedPreview(conv, ts, &m);
+    }
+    void rightClick(size_t card) {
+        const ui::RectF r = w.sh->savedPage()->card(card)->windowRect();
+        auto           *h = app().platform().testHooks();
+        h->injectPointerMove(w.win->native(), {r.x + r.w / 2, r.y + r.h / 2});
+        h->injectButton(w.win->native(), plat::Button::Right, true);
+        h->injectButton(w.win->native(), plat::Button::Right, false);
+        pump();
+    }
+};
+
+TEST("saved page: a right click finds the thread of a reply the page doesn't know as one") {
+    ColdSaved s;
+    const Ts  root      = s.old - 1000;
+    s.w.fa.onLoadThread = [&](ConvRef c, Ts ts) {
+        CHECK(ts == root);
+        s.w.a.setThreadRoot(c, s.message(root));
+        s.w.a.addMessage(c, s.message(s.old, root));
+    };
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    s.asked(true, s.message(s.old, root));
+    until([&] { return s.w.win->topPopup() != nullptr; });
+    CHECK(s.w.win->topPopup() != nullptr);
+}
+
+TEST("saved page: a message's menu that comes late doesn't open over what came after it") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    const auto first = std::exchange(s.asked, {});
+    // Another card's menu.
+    s.save(s.w.a.conversation(s.conv).messages.back().ts);
+    pump();
+    shell::SavedPage &page = *s.w.sh->savedPage();
+    REQUIRE(page.cardCount() == 2);
+    s.rightClick(0);
+    if (s.asked) // the cards' order: the loaded one is the other
+        s.rightClick(1);
+    ui::Popup *open = s.w.win->topPopup();
+    REQUIRE(open != nullptr);
+    first(true, s.message(s.old));
+    pump();
+    CHECK(s.w.win->topPopup() == open);
+}
+
+TEST("saved page: a message's menu that comes after the page was left doesn't open") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    s.w.sh->open(s.conv);
+    s.w.sh->showPage(shell::Shell::Page::Saved);
+    pump();
+    s.asked(true, s.message(s.old));
+    pump();
+    CHECK(s.w.win->topPopup() == nullptr);
+}
+
+TEST("saved page: a message's menu that comes late doesn't open over a dialog") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    s.w.ctx.forwardMessage(s.conv, s.w.a.conversation(s.conv).messages.back().ts, {});
+    pump();
+    ui::Popup *dialog = s.w.win->topPopup();
+    REQUIRE(dialog != nullptr);
+    s.asked(true, s.message(s.old));
+    pump();
+    CHECK(s.w.win->topPopup() == dialog);
+}
+
+TEST("saved page: a right click on a message that is gone says so") {
+    ColdSaved s;
+    s.rightClick(0);
+    REQUIRE(bool(s.asked));
+    CHECK_FALSE(s.w.sh->errorBanner()->visible());
+    s.asked(false, {});
+    pump();
+    CHECK(s.w.win->topPopup() == nullptr);
+    CHECK(s.w.sh->errorBanner()->visible());
+    CHECK_STR(s.w.sh->errorBanner()->text(), "Couldn't find the message.");
+}
+
 TEST("message jumps: a permalink without thread metadata can still reach a cold reply") {
     TwoWorkspaces w;
     const ConvRef conv   = w.a.findConversation("C0DESIGN");
@@ -6838,6 +7117,76 @@ TEST("notifications: the titles and gates — level, mutes, replies to unloaded 
 // Issue #151: reading a conversation (here or on another client: a Meta
 // with the cursor moved) or a thread takes its notifications back from the
 // OS; other conversations' and threads' stay, and so do the unread ones.
+TEST("notifications: a new DM, mention or followed reply asks for attention, unfocused") {
+    plat::TestHooks *hooks = app().platform().testHooks();
+    using W                = TwoWorkspaces;
+    // Whether `change`, in a window that is (not) focused, asks. A window
+    // each: headless flags one only until it is first activated.
+    auto asks              = [&](bool on, bool focused, const prim::Fn<void(W &)> &change) {
+        W w;
+        w.settings.requestAttention = on;
+        plat::Event e;
+        e.type   = focused ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &w.win->native();
+        w.win->handle(e);
+        change(w);
+        for (int i = 0; i < 20; ++i) // past Shell::attentionSoon's 50 ms
+            app().pump(5);
+        bool asked = false;
+        hooks->wantsAttention(w.win->native(), &asked);
+        return asked;
+    };
+    auto dm    = [](W &w) { w.post(w.b, "D0MIRA", "hi"); };
+    auto ping  = [](W &w) { w.post(w.b, "C0ENG", "<!here> look"); };
+    // A reply in a thread that has an unread one already.
+    auto reply = [](W &w) {
+        const ConvRef c = w.b.findConversation("C0ENG");
+        w.b.setUnreadThreads(1);
+        Message m;
+        m.threadTs = w.b.conversation(c).latest;
+        m.ts       = m.threadTs + 1000;
+        m.user     = w.b.findUser("U0MIRA");
+        m.text     = "one more";
+        w.b.announceReply(c, m);
+    };
+    auto followed = [&](W &w) {
+        w.fb.followedRoot = w.b.conversation(w.b.findConversation("C0ENG")).latest;
+        reply(w);
+    };
+    CHECK(asks(true, false, dm));
+    CHECK(asks(true, false, ping));
+    CHECK(asks(true, false, followed));
+    CHECK(asks(true, false, [&](W &w) { // another DM is read elsewhere at once
+        const ConvRef c = w.a.findConversation("D0MIRA");
+        w.a.updateConversation(c, [](Conversation &x) { x.unread = 0; });
+        dm(w);
+    }));
+    CHECK(asks(true, false, [&](W &w) { // not a notification: its own switch
+        w.settings.notifications = false;
+        dm(w);
+    }));
+
+    CHECK_FALSE(asks(false, false, dm)); // the setting is off by default
+    CHECK_FALSE(asks(true, true, dm));   // focused
+    CHECK_FALSE(asks(true, false, [](W &w) { w.post(w.b, "C0ENG", "plain news"); }));
+    CHECK_FALSE(asks(true, false, reply)); // a thread I don't follow
+    CHECK_FALSE(asks(true, false, [&](W &w) {
+        w.b.workspaceMuted = true;
+        dm(w);
+    }));
+    // Unread, but nothing new: marked so on another client, or a workspace
+    // that connects with what waited there.
+    CHECK_FALSE(asks(true, false, [](W &w) {
+        const ConvRef c = w.b.findConversation("D0MIRA");
+        w.b.updateConversation(c, [](Conversation &x) { ++x.unread; });
+    }));
+    CHECK_FALSE(asks(true, false, [](W &w) {
+        w.sh->detachWorkspace(kKeyB);
+        w.sh->attachWorkspace(kKeyB, w.b, w.fb);
+        w.sh->setWorkspaceLive(kKeyB, true);
+    }));
+}
+
 TEST("notifications: read conversations and threads take theirs back, others stay") {
     TwoWorkspaces                      w;
     Store                             &b       = w.b;

@@ -1,4 +1,5 @@
 #include "screens/shell/sidebar_model.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 
@@ -235,7 +236,7 @@ SidebarLists buildSidebarLists(
     // recent first (the Mattermost apps' order), not each Store's own. Ids
     // differ, so the order is total: no stable sort needed.
     if (!store.directScope.empty())
-        std::sort(out.direct.begin(), out.direct.end(), [&](ConvRef a, ConvRef b) {
+        prim::sort(out.direct.begin(), out.direct.end(), [&](ConvRef a, ConvRef b) {
             const auto &x = store.conversation(a), &y = store.conversation(b);
             return x.activity() != y.activity() ? x.activity() > y.activity() : x.id < y.id;
         });

@@ -1,4 +1,5 @@
 #include "app/cache/workspace_cache.h"
+#include "app/cache/workspace_format.h"
 
 #include "app/identity.h"
 #include "app/model/jobs.h"
@@ -7,6 +8,7 @@
 #include "base/log.h"
 #include "base/str.h"
 #include "base/thread.h"
+#include "net/net.h"
 #include "plat/plat.h"
 
 #include <atomic>
@@ -22,8 +24,6 @@ using model::Ts;
 using model::UserRef;
 
 namespace {
-
-constexpr int64_t kVersion = 1;
 
 // clearAll() calls so far: a cache opened before the last one writes nothing
 // (workers check it too).
@@ -682,15 +682,10 @@ bool WorkspaceCache::load(json::Document *meta) {
                 _store.setDraft(c, d[1].integer(), std::string(d[2].str()), std::move(files));
             }
     }
-    // The user groups: their own file, or where meta.json kept them before.
     std::vector<model::Store::Usergroup> ug;
-    bool                                 migrate = false;
     if (readDoc(file::join(_dir, "usergroups.json"), &groups, &hGroups)) {
         _written["usergroups.json"] = hGroups;
         readUsergroups(groups.root()["g"], &ug);
-    } else if (haveMeta) {
-        readUsergroups(m.root()["x"]["ug"], &ug);
-        migrate = !ug.empty();
     }
     if (!ug.empty())
         _store.setUsergroups(std::move(ug));
@@ -711,8 +706,6 @@ bool WorkspaceCache::load(json::Document *meta) {
         _cursorHash[c]     = h.cursors;
     }
     observe();
-    if (migrate) // the new file now; meta.json drops them with its next write
-        mark(kGroups | kMeta);
     LOG_INFO(
         "cache",
         "%s: %zu conversations, %zu users from the cache",
@@ -942,6 +935,24 @@ void WorkspaceCache::writePending() {
     }
     const model::Store &s = _store;
     if (dirty & kConvs) {
+        // A permalink identifies a workspace by hostname. Keep just its public identity
+        // with the cached roster so a reader can verify links while the app is closed.
+        net::Url url;
+        if (s.workspaceId.starts_with("T") && url.parse(s.workspaceUrl) && url.scheme == "https" &&
+            url.port == 443 && url.host.ends_with(".slack.com")) {
+            json::Writer identity;
+            identity.beginObject()
+                .key("v")
+                .value(kVersion)
+                .key("id")
+                .value(s.workspaceId)
+                .key("name")
+                .value(s.workspaceName)
+                .key("host")
+                .value(url.host)
+                .endObject();
+            write("workspace.json", identity.take());
+        }
         // {"v":1,"c":[record,…]}, each record hashed as it goes: a later
         // Meta that leaves a record as it is writes nothing.
         json::Writer w;
