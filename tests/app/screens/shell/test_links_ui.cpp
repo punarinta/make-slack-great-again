@@ -235,6 +235,9 @@ TEST("links ui: Ctrl+Shift+A saves the message under the pointer, and unsaves it
     key.key  = plat::Key::A;
     key.mods = plat::primaryMod() | plat::ModShift;
     for (bool saved : {true, false}) {
+        key.repeat = false;
+        h.win->handle(key);
+        key.repeat = true; // held down: still the one press
         h.win->handle(key);
         for (int i = 0; i < 6; ++i)
             app().pump(2);

@@ -282,8 +282,8 @@ bool Window::focusNext(bool backward) {
 
 // ── Shortcuts ───────────────────────────────────────────────────────────────
 
-int Window::addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn) {
-    _shortcuts.push_back({_nextShortcut, key, mods, std::move(fn)});
+int Window::addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn, bool once) {
+    _shortcuts.push_back({_nextShortcut, key, mods, std::move(fn), once});
     return _nextShortcut++;
 }
 
@@ -723,6 +723,8 @@ void Window::key(const plat::Event &pe) {
         if (s.mods & kPrimary)
             want |= plat::primaryMod();
         if (s.key == pe.key && want == mods) {
+            if (s.once && pe.repeat)
+                return taken();
             auto fn = s.fn; // the handler may remove its own shortcut
             fn();
             return taken();

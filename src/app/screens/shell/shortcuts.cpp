@@ -341,7 +341,8 @@ void install(ui::Window &w, Id id, prim::Fn<void()> fn) {
             mods |= ui::Window::kPrimary;
         if (b[i].mods & Alt)
             mods |= plat::ModAlt;
-        w.addShortcut(b[i].key, mods, fn);
+        // A toggle that writes to the service: once a press, not while held.
+        w.addShortcut(b[i].key, mods, fn, id == Id::SaveMessage);
     }
 }
 
