@@ -37,8 +37,7 @@ public:
 
     // "Also send to channel": shown for a channel thread where the backend
     // broadcasts replies; the tick is for one reply (the shell clears it
-    // after a send) and is unticked and disabled while `blocked` (an edit,
-    // attachments).
+    // after a send) and is unticked and disabled while `blocked` (an edit).
     ui::CheckBox *broadcast() const { return _broadcast; }
     bool          broadcastShown() const;
     bool          broadcastWanted() const;

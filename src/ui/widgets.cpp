@@ -14,9 +14,9 @@ using text::layoutPlain;
 
 } // namespace
 
-void paintFocusRing(const View &v, gfx::Painter &p, RectF r, float radius) {
+void paintFocusRing(const View &v, gfx::Painter &p, RectF r, float radius, C ring) {
     if (v.focused() && v.window() && v.window()->focusVisible())
-        p.strokeRoundRect(r, radius, 2, color(C::FocusRing));
+        p.strokeRoundRect(r, radius, 2, color(ring));
 }
 
 void fieldFrame(gfx::Painter &p, RectF r, float radius, C fill, C border, float borderW) {
@@ -340,7 +340,8 @@ bool Label::onEvent(Event &e) {
     if (!onLink || !_layout)
         return false;
     const PointF o = textOrigin();
-    if (e.type == EventType::PointerDown && e.button == plat::Button::Left) {
+    if (e.type == EventType::PointerDown &&
+        (e.button == plat::Button::Left || e.button == plat::Button::Middle)) {
         const text::HitResult h = _layout->hitTest({e.pos.x - o.x, e.pos.y - o.y});
         _pressedLink            = h.inside ? h.linkId : 0;
         return _pressedLink != 0;
@@ -422,6 +423,12 @@ void Clickable::paint(gfx::Painter &p) {
         p.fillRoundRect(bounds(), _look.radius, color(c));
     else
         p.fillRect(bounds(), color(c));
+}
+
+void Clickable::paintOver(gfx::Painter &p) {
+    // On the selected pill (any colour in a custom theme), its own ink.
+    const bool pill = checked() && _look.checked == C::SidebarSelected;
+    paintFocusRing(*this, p, bounds(), _look.radius, pill ? C::SidebarSelectedText : _look.ring);
 }
 
 void Clickable::activate() {
@@ -641,7 +648,7 @@ void Button::paint(gfx::Painter &p) {
 void Button::paintOver(gfx::Painter &p) {
     if (_kind == Kind::Tab && checked())
         p.fillRect({0, height() - 2, width(), 2}, color(C::Text));
-    paintFocusRing(*this, p, bounds(), _look.radius);
+    Clickable::paintOver(p);
 }
 
 // ── Badge ───────────────────────────────────────────────────────────────────

@@ -8,6 +8,7 @@
 #include "base/file.h"
 #include "base/json.h"
 #include "base/str.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 
@@ -129,7 +130,7 @@ std::vector<CatalogEntry> scanCatalog(const std::string &projectsDir) {
                 out.push_back(std::move(e));
         }
     }
-    std::sort(out.begin(), out.end(), [](const CatalogEntry &a, const CatalogEntry &b) {
+    prim::sort(out.begin(), out.end(), [](const CatalogEntry &a, const CatalogEntry &b) {
         return a.modifiedMs > b.modifiedMs;
     });
     return out;

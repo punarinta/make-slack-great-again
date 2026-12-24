@@ -4,6 +4,7 @@
 #include "base/json.h"
 #include "base/str.h"
 #include "base/utf8.h"
+#include "prim/sort.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -720,7 +721,7 @@ Composed compose(std::string_view composer, bool alwaysBlocks) {
             std::vector<int> indents;
             for (const Item &it : items)
                 indents.push_back(it.indent);
-            std::sort(indents.begin(), indents.end());
+            prim::sort(indents.begin(), indents.end());
             indents.erase(std::unique(indents.begin(), indents.end()), indents.end());
             for (Item &it : items)
                 it.level = std::min<int>(

@@ -41,8 +41,6 @@ public:
     virtual void scrollTo(float y, bool animated = false);
     virtual void scrollToBottom(bool animated = false);
     void         stopScrolling(); // cancels glide/fling
-    // Lists that load more content above their first row can opt out of Home.
-    void         setHomeKeyEnabled(bool on) { _homeKeyEnabled = on; }
 
     // After every offset change (load older history near the top, etc.).
     prim::Fn<void()> onScroll;
@@ -69,6 +67,9 @@ protected:
     // Call after the content moved from oldOffset to newOffset by scrolling
     // alone: blits (when `blit`) and notifies.
     void          moved(float oldOffset, float newOffset, bool blit = true);
+    // What shows through a transparent area, or the focus ring, does not
+    // move with the content: such an area is repainted instead.
+    bool          canBlit() const;
     RectF         barZone() const; // the strip the scrollbar lives in (local)
     // Custom animation hook for subclasses (VirtualList's jump-to-item).
     virtual bool  tickCustom(double dtMs) { return false; }
@@ -85,8 +86,7 @@ private:
     float  _glideLeft = 0, _velocity = 0, _dragGrab = 0;
     Anim   _anim     = Anim::None;
     bool   _barHover = false, _dragging = false;
-    bool   _homeKeyEnabled = true;
-    C      _thinColor      = C::None; // setThinThumb; None = the default bar
+    C      _thinColor = C::None; // setThinThumb; None = the default bar
 };
 
 // ── ScrollView ──────────────────────────────────────────────────────────────

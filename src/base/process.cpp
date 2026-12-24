@@ -23,6 +23,9 @@
 #include <pthread.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 #include <climits>
 #include <cstdio>
 #include <time.h>
@@ -807,10 +810,13 @@ int statusCode(int status) {
     return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
 }
 
-// Reads what is there now; false once the pipe has ended (or failed).
-bool drain(int fd, std::string &out) {
+// Reads what is there now, up to `max` in all; false once the pipe has ended
+// (or failed).
+bool drain(int fd, std::string &out, size_t max) {
     char buf[8192];
     for (;;) {
+        if (out.size() >= max)
+            return true;
         const ssize_t n = ::read(fd, buf, sizeof buf);
         if (n > 0) {
             out.append(buf, size_t(n));
@@ -956,7 +962,18 @@ RunResult run(const std::string &exe, const std::vector<std::string> &args, cons
         closeFd(pidPipe[0]);
         return r;
     }
-    r.started             = true;
+    r.started = true;
+#ifdef __linux__
+    if (o.maxMemory && !onHost) {
+        const rlimit memory{o.maxMemory, o.maxMemory};
+        ::prlimit(pid, RLIMIT_AS, &memory, nullptr);
+        // Should we be gone before its timeout, nobody else kills it.
+        const rlim_t seconds = rlim_t(o.timeoutMs / 1000 + 1);
+        const rlimit cpu{seconds, seconds};
+        if (o.timeoutMs > 0)
+            ::prlimit(pid, RLIMIT_CPU, &cpu, nullptr);
+    }
+#endif
     // Written before the program starts, so ahead of any output of its own.
     const int     pidWait = o.timeoutMs > 0 ? std::min(o.timeoutMs, 10'000) : 10'000;
     const int64_t hostPid = onHost ? host::readPid(pidPipe[0], pidWait) : 0;
@@ -979,7 +996,11 @@ RunResult run(const std::string &exe, const std::vector<std::string> &args, cons
     }
 
     const int64_t deadline = o.timeoutMs > 0 ? monotonicMs() + o.timeoutMs : 0;
-    auto   left    = [&]() -> int64_t { return deadline ? deadline - monotonicMs() : INT64_MAX; };
+    auto          left     = [&]() -> int64_t {
+        if ((o.stop && *o.stop) || r.output.size() >= o.maxOutput)
+            return 0;
+        return deadline ? deadline - monotonicMs() : INT64_MAX;
+    };
     size_t written = 0;
     bool   outOpen = true, exited = false;
     int    status = 0;
@@ -1001,7 +1022,7 @@ RunResult run(const std::string &exe, const std::vector<std::string> &args, cons
             fds[n++] = {inPipe[1], POLLOUT, 0};
         if (::poll(fds, n, int(std::min<int64_t>(left(), 50))) > 0) {
             if (fds[0].revents)
-                outOpen = drain(outPipe[0], r.output);
+                outOpen = drain(outPipe[0], r.output, o.maxOutput);
             if (n > 1 && fds[1].revents && feedInput(inPipe[1], o.input, written, &epipe))
                 closeFd(inPipe[1]); // the end of its input
         }
@@ -1023,7 +1044,7 @@ RunResult run(const std::string &exe, const std::vector<std::string> &args, cons
         reap(0);
     }
     if (outOpen)
-        drain(outPipe[0], r.output); // what it wrote before it exited
+        drain(outPipe[0], r.output, o.maxOutput); // what it wrote before it exited
     closeFd(outPipe[0]);
     if (feed) {
 #ifndef F_SETNOSIGPIPE

@@ -1,4 +1,4 @@
-# prim — the few string, UTF-8, hash and UTF-16 primitives both plat and base
+# prim — the few string, UTF-8, hash, sort and UTF-16 primitives both plat and base
 # need. plat can't link base, so they live here, below both, with no
 # dependencies: base re-exports them under its own names (str::, utf8::,
 # crypto::fnv1a, base::wide/narrow), plat under core:: and win32::. One copy
@@ -7,6 +7,7 @@ add_library(prim STATIC
     str.cpp
     utf8.cpp
     hash.cpp
+    sort.cpp
 )
 if(MSGA_PORT)
     # The file primitives over the port contract (src/port).

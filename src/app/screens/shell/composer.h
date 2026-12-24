@@ -186,6 +186,8 @@ public:
     // The bar's and the strip's buttons (tests).
     ui::View                                  *workflowBar() const { return _wfBar; }
     ui::View                                  *workflowStrip() const { return _wfStrip; }
+    // Where Tab stops: the editor, or "Send a message" while the bar shows.
+    ui::View *tabStop() const { return workflowBarShown() ? _wfWrite : _edit; }
 
     // ── Agent sessions ──────────────────────────────────────────────────────
     // The prompt history source (newest first): ↑ / ↓ from an empty
@@ -269,6 +271,7 @@ public:
 
     bool onEvent(ui::Event &e) override; // file drops
     void layout() override;
+    void paintOver(gfx::Painter &p) override; // the focus ring, around the box
     void visibilityChanged(bool on) override; // hidden (the canvas tab): no undo offer
     // Hidden by an ancestor: the thread panel closed, another page or workspace
     // shown — the same as being hidden itself.
@@ -287,7 +290,8 @@ public:
     // Set: Enter / Send call it instead of sending (the
     // forward dialog's composer).
     prim::Fn<bool()> onSendRequest;
-    // The messages above: PageUp/PageDown typed here scroll them.
+    // The messages above: PageUp/PageDown typed here scroll them, and
+    // Home/End while there is no text.
     ui::ScrollArea  *pageTarget = nullptr;
 
 private:
@@ -445,7 +449,7 @@ private:
     // Featured workflows: the bar (in the box's place), the strip (atop the
     // box), the list both show, and the conversations ("<scope>/<id>") where
     // "Send a message" was chosen.
-    ui::View                        *_wfBar = nullptr, *_wfStrip = nullptr;
+    ui::View                        *_wfBar = nullptr, *_wfStrip = nullptr, *_wfWrite = nullptr;
     ui::View                        *_wfBarButtons = nullptr, *_wfStripButtons = nullptr;
     std::vector<model::WorkflowLink> _featured;
     std::vector<std::string>         _writingIn;

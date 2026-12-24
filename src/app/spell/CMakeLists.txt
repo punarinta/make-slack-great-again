@@ -3,7 +3,7 @@
 # (AppKit) on macOS, ISpellChecker (spellcheck.h, COM) on Windows. Linux has
 # no system service a static binary can use (Enchant and Sonnet dlopen their
 # providers), so it builds the vendored Hunspell (third_party/hunspell/README:
-# trimmed to ~140 KB of the binary) and reads the distribution's dictionaries
+# trimmed to ~120 KB of the binary) and reads the distribution's dictionaries
 # at runtime. Nothing of it is bundled: no dictionaries, no Unicode tables.
 add_library(msga_app_spell STATIC
     spell_words.cpp
@@ -36,7 +36,6 @@ else()
         ${_hs}/filemgr.cxx
         ${_hs}/hashmgr.cxx
         ${_hs}/hunspell.cxx
-        ${_hs}/hunzip.cxx
         ${_hs}/phonet.cxx
         ${_hs}/replist.cxx
         ${_hs}/suggestmgr.cxx)
