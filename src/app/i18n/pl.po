@@ -2207,7 +2207,7 @@ msgstr "Wszystkie nieprzeczytane wiadomości"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Ask for attention on direct messages, mentions and followed threads"
-msgstr "Zwracaj uwagę na wiadomości bezpośrednie, wzmianki i obserwowane wątki"
+msgstr "Sygnalizuj wiadomości bezpośrednie, wzmianki i obserwowane wątki"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "While msga isn't focused, its taskbar button, Dock icon or window title is highlighted."
