@@ -4003,6 +4003,164 @@ TEST("backend: a live background session is typed to, not stopped, even while it
     CHECK(contains(home.text("calls.log"), "-- fourth"));
 }
 
+// Seen live 2026-12-25: an image sent while a command ran for two minutes was
+// queued by Claude Code at once, yet called unsent a minute later and handed
+// back to the composer — and so sent twice. The job read "blocked" (its last
+// turn ended on a question) and its file had been rewritten since the
+// transcript's last record, so the session didn't count as working.
+TEST("backend: a message Claude Code has isn't given up on, however long its step takes") {
+    LiveRig live;
+    REQUIRE(live.conv != kNoConv);
+    Rig            &rig  = *live.rig;
+    FakeClaudeHome &home = live.home;
+    const ConvRef   conv = live.conv;
+    rig.send(conv, "first");
+    REQUIRE(live.answered("echo first"));
+    const int64_t worker = std::atoll(home.text("wpid-abcdef11").c_str());
+    REQUIRE(worker > 0);
+    rig.pump(300);
+
+    const char       *sid        = "abcdef11-0000-4000-8000-000000000001";
+    const std::string transcript = home.dir + "/projects/-fake/" + sid + ".jsonl";
+    const auto status = [&](const char *s) { home.writeWorker("wabcdef11.json", worker, sid, s); };
+    // The job's file, rewritten now (a command started, say).
+    const auto job    = [&](const char *state, std::string_view more = {}) {
+        writeFile(
+            home.dir + "/jobs/abcdef11/state.json",
+            str::concat(
+                {R"({"state":")",
+                 state,
+                 R"(","sessionId":")",
+                 sid,
+                 R"(","cwd":)",
+                 q(live.work),
+                 R"(,"name":"fake","linkScanPath":)",
+                 q(transcript),
+                 R"(,"updatedAt":")",
+                 isoAt(claude::nowMs()),
+                 "\"",
+                 more,
+                 "}"}
+            )
+        );
+    };
+    // Looked at again and again, well past the time a lost message gets.
+    const auto wait = [&](const char *state, std::string_view more = {}) {
+        for (int i = 0; i < 6; ++i) {
+            job(state, more);
+            rig.pump(400);
+        }
+    };
+    struct Timeout {
+        Timeout() { Backend::setLaunchTimeoutMs(1000); }
+        ~Timeout() { Backend::setLaunchTimeoutMs(0); }
+    } timeout;
+
+    // A turn in a long command: no record until it ends.
+    appendFile(
+        transcript,
+        prompt("is it ready?", isoAt(claude::nowMs())) +
+            toolUse("t1", "Bash", R"({"command":"make e2e"})", isoAt(claude::nowMs()))
+    );
+    status("busy");
+    job("blocked");
+    REQUIRE(rig.wait([&] { return rig.active("claude:" + rig.store.conversation(conv).id); }));
+
+    // An image alone: queued, and shown once for as long as that takes.
+    const std::string image = live.work + "/Pasted image 1.png";
+    writeFile(image, pngBytes(4, 4));
+    writeFile(home.dir + "/attach-mode", "queue");
+    rig.backend->sendWithFiles(conv, {}, 0, {image}, nullptr);
+    REQUIRE(rig.wait([&] { return contains(home.text("typed.log"), "Pasted image 1.png"); }));
+    const auto images = [&] {
+        int n = 0;
+        for (const auto &m : rig.messages(conv))
+            n += m.user == rig.store.me && m.extra && !m.extra->files.empty();
+        return n;
+    };
+    wait("blocked");
+    CHECK(rig.errors.empty());
+    CHECK(rig.unsent.empty());
+    CHECK(images() == 1);
+    // Queued is enough, whatever the session's state looks like meanwhile.
+    status("idle");
+    wait("done");
+    CHECK(rig.errors.empty());
+    CHECK(rig.unsent.empty());
+
+    // The command ends and the turn takes it: the prompt, once.
+    std::string typed(str::trim(home.text("typed.log")));
+    status("busy");
+    appendFile(
+        transcript,
+        str::concat(
+            {R"({"type":"queue-operation","operation":"remove","content":)",
+             q(typed),
+             "}\n",
+             R"({"type":"attachment","uuid":"q1","timestamp":")",
+             isoAt(claude::nowMs()),
+             R"(","attachment":{"type":"queued_command","commandMode":"prompt","prompt":)",
+             q(typed),
+             R"(,"origin":{"kind":"human"}}})",
+             "\n"}
+        )
+    );
+    wait("blocked");
+    CHECK(images() == 1);
+    CHECK(rig.errors.empty());
+
+    // No record of it at all, but the session works: the same.
+    writeFile(home.dir + "/attach-mode", "swallow");
+    rig.send(conv, "lost one");
+    REQUIRE(rig.wait([&] { return contains(home.text("typed.log"), "lost one"); }));
+    wait("blocked");
+    CHECK(rig.errors.empty());
+    CHECK(rig.unsent.empty());
+
+    // Then no sign of it: not at the first look (the time it got while the
+    // session worked doesn't count), but it is given back in the end.
+    status("idle");
+    job("done");
+    rig.pump(500);
+    CHECK(rig.errors.empty());
+    wait("done");
+    REQUIRE(rig.unsent.size() == 1);
+    CHECK_STR(rig.unsent[0].text, "lost one");
+    CHECK(rig.errors.size() == 1);
+    CHECK_FALSE(live.stopped());
+}
+
+// A job that names what it needs of the user waits for them, though a turn is
+// open and the worker busy: until something is written after that.
+TEST("backend: a job that needs the user isn't working, whatever its worker says") {
+    FakeClaudeHome home;
+    home.append(
+        prompt("clean up", "2026-09-25T10:00:00.000Z") +
+        toolUse("b1", "Bash", R"({"command":"rm -rf build"})", "2026-09-25T10:00:01.000Z")
+    );
+    const auto job = [&](std::string_view needs) {
+        home.writeJob(
+            "S1",
+            str::concat(
+                {R"({"state":"blocked",)",
+                 needs,
+                 R"("updatedAt":"2026-09-25T10:00:02.000Z","sessionId":"S1","cwd":"/src/app",)",
+                 R"("name":"cleaner","linkScanPath":)",
+                 q(home.transcript),
+                 "}"}
+            )
+        );
+    };
+    job(R"("needs":"which folder?",)");
+    home.writeWorker("1.json", getpid(), "S1", "busy", {}, "/src/app");
+    Rig rig;
+    REQUIRE(rig.user("claude:S1"));
+    CHECK_FALSE(rig.active("claude:S1"));
+    CHECK_STR(rig.user("claude:S1")->statusText, "Waiting for you");
+    job({}); // nothing needed any more, its time still past the last record
+    REQUIRE(rig.wait([&] { return rig.active("claude:S1"); }, 5000));
+}
+
 // AttachInput's done can run from inside the call that starts it and from
 // cancel(): Stop while a message waits in `attach` for the prompt box is that
 // path — the worker is stopped, nothing typed, and the session goes on.

@@ -29,8 +29,8 @@ inline constexpr char kAssistantPrefix[] = "claude:";
 inline constexpr char kGeneralist[]      = "generalist";
 inline constexpr char kNewPrefix[]       = "new-"; // conversation id of a "+" session
 
-// A turn msga sent that shows no sign of life (no prompt in the transcript, no
-// busy worker) is given up on after this long.
+// A turn msga sent that shows no sign of life (no prompt in the transcript or
+// in Claude Code's queue, no busy worker) is given up on after this long.
 inline constexpr int64_t kLaunchTimeoutMs = 60'000;
 // How long a login `claude auth status` confirmed is taken as still there
 // before a send checks again. One found missing is checked again every time.
@@ -237,8 +237,10 @@ struct Backend::Tracked {
     int64_t                 promptLandedMs  = 0;
     // The message on its way was typed into the live worker (typeLive):
     // Claude Code holds it now, and a turn under way takes it at its next
-    // step — however long that is — so it isn't given up on while it works.
+    // step — however long that is — so it isn't given up on while it works
+    // or has the message queued.
     bool                    handedOver      = false;
+    int64_t                 noSignSinceMs   = 0; // no sign it has it since then, 0 = there is one
     int64_t                 typeLiveAfterMs = 0; // not typed live before this (kTypeRetryMs)
     Done                    inFlight;            // a /btw's done(), until its root lands
     Unsent                  inFlightBack;        // its question, for onUnsent
