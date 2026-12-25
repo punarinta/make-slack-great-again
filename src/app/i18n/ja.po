@@ -1753,6 +1753,10 @@ msgstr "絵文字を選択"
 msgid "Settings"
 msgstr "設定"
 
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell_mobile.cpp
+msgid "Back"
+msgstr "戻る"
+
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Color mode"
 msgstr "カラーモード"
@@ -3049,10 +3053,6 @@ msgstr "招待されたメンバーのみ閲覧・参加できます"
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "Step 2 of 2"
 msgstr "ステップ 2/2"
-
-#: src/app/screens/shell/channel_dialogs.cpp
-msgid "Back"
-msgstr "戻る"
 
 #: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Create"

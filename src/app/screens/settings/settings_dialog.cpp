@@ -1,3 +1,4 @@
+#include "ui/form_factor.h"
 #include "screens/settings/settings_dialog.h"
 
 #include "screens/settings/settings_parts.h"
@@ -262,6 +263,32 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     _content->style().padding(24, 16, 24, 16).spacing(16);
 
     showPage(first);
+    if constexpr (kMobile)
+        phoneLayout(first != Page::Appearance);
+}
+
+// A phone shows the sections or a page, never both: the list first (unless a
+// page was asked for by name), a page with a back arrow in the title row.
+void SettingsDialog::phoneLayout(bool onPage) {
+    auto  arrow = std::make_unique<IconButton>(gfx::Icon::ChevronLeft, tr("Back"));
+    auto *back  = arrow.get();
+    back->style().size(44, 44).noShrink();
+    back->setIconSize(22);
+    _head->adopt(std::move(arrow), 0);
+    _sections->style().width(kAuto).flex(1);
+    const auto show = [this, back](bool page) {
+        _sections->setVisible(!page);
+        _scroll->setVisible(page);
+        back->setVisible(page);
+        _head->style().pad.l = page ? 0.f : 16.f;
+    };
+    back->onClick       = [show] { show(false); };
+    // Every tap counts, the chosen section's too.
+    _sections->onChange = [this, show](int i) {
+        showPage(Page(i));
+        show(true);
+    };
+    show(onPage);
 }
 
 void SettingsDialog::fillWindow() {
@@ -792,11 +819,14 @@ void SettingsDialog::buildAppearance() {
 void SettingsDialog::buildThemeRow(bool dark) {
     View *rows = _p->themeRows;
     body(rows, dark ? tr("Dark theme") : tr("Light theme"));
-    auto *r = rows->add<View>();
-    r->style().row().spacing(8);
+    auto *strip = rows->add<HScroll>(); // a phone is narrower than the cards
+    View *r     = strip->content();
+    r->style().spacing(8);
     for (size_t i = 0; i < size_t(Palette::Count); ++i) {
         auto *card = r->add<ThemeCard>(Palette(i), dark);
         card->setChecked(int(i) == (dark ? _s.paletteDark : _s.paletteLight));
+        if (card->checked())
+            strip->reveal(card);
         _p->cards.push_back(card);
         card->onClick = [this, card, dark, i] {
             // Applies and persists at once: cheap and

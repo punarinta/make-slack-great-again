@@ -116,6 +116,43 @@ private:
     float _offset = 0, _contentH = 0;
 };
 
+// ── HScroll ─────────────────────────────────────────────────────────────────
+// One line of content (a row by default) that scrolls sideways when it is
+// wider than the view: a sideways swipe with the usual fling, a tilted wheel,
+// Shift+wheel, and Tab, which brings the focused item into view. Up/down
+// scrolling goes on to the page around it. Content that fits is left alone.
+class HScroll : public View {
+public:
+    HScroll();
+    View *content() const { return _content; }
+    float scrollOffset() const { return _offset; }
+    bool  canScroll() const { return _contentW > width() + 0.5f; }
+    void  scrollTo(float x);
+    // Scrolls the least amount that shows `item` with the edge of the next
+    // one; before the first layout, at that layout.
+    void  reveal(const View *item);
+    void  revealFocus(const View *descendant) override { reveal(descendant); }
+
+    SizeF measureContent(float availW, float availH) override;
+    void  layout() override;
+    bool  onEvent(Event &e) override;
+    bool  tick(double nowMs) override;
+    void  interruptAnimation() override { _anim = Anim::None; }
+
+private:
+    void startAnim(bool glide);
+
+    enum class Anim : uint8_t { None, Glide, Fling };
+    enum class Axis : uint8_t { Undecided, X, Y };
+    View       *_content  = nullptr;
+    View       *_outer    = nullptr; // takes the rest of an up/down gesture begun here
+    const View *_reveal   = nullptr; // until the first layout
+    double      _lastTick = 0, _lastMove = 0;
+    float       _offset = 0, _contentW = 0, _velocity = 0, _glideLeft = 0;
+    Anim        _anim = Anim::None;
+    Axis        _axis = Axis::Undecided;
+};
+
 // ── VirtualList ─────────────────────────────────────────────────────────────
 // A list of `count()` rows of variable, lazily measured height. Only rows in
 // (or just outside) the viewport exist as views; they are recycled per kind,

@@ -101,6 +101,8 @@ public:
     void syncThemeControls();
 
 private:
+    void phoneLayout(bool onPage); // ui::kMobile
+
     // Building blocks (settings_dialog.cpp).
     ui::Label    *heading(ui::View *parent, const char *text);
     ui::Label    *caption(ui::View *parent, std::string_view text, ui::C c = ui::C::FormTextMuted);

@@ -69,6 +69,7 @@
  */
 
 #include <algorithm>
+#include <iterator>
 #include <assert.h>
 #include <cstdlib>
 #include <cstring>

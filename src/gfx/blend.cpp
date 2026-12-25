@@ -12,6 +12,8 @@
 // fill union exactly — which the capsule-union stroker relies on.
 #include "gfx/internal.h"
 
+#include "gfx/blend_wasm.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -122,13 +124,17 @@ void PainterImpl::span(Painter &p, int y, int x0, int x1, const uint8_t *cov, ui
     const uint8_t *m = clipMask(p, y, x0, x1, cov);
     uint32_t *d = p._target.pixels + size_t(y - p._oy) * size_t(p._target.stride) + (x0 - p._ox);
     const int n = x1 - x0;
+    int       i = 0;
+#ifdef __wasm_simd128__
+    i = simd::span(d, m, n, pm);
+#endif
     if (!m) {
         if ((pm >> 24) == 255) {
-            for (int i = 0; i < n; ++i)
+            for (; i < n; ++i)
                 d[i] = pm;
         } else {
             const uint32_t inv = 255 - (pm >> 24);
-            for (int i = 0; i < n; ++i)
+            for (; i < n; ++i)
                 d[i] = pm + mulPx(d[i], inv);
         }
         return;
@@ -136,7 +142,7 @@ void PainterImpl::span(Painter &p, int y, int x0, int x1, const uint8_t *cov, ui
     // The glyph path for every text pixel: a fully covered pixel of an
     // opaque colour is a plain store.
     const bool opaque = (pm >> 24) == 255;
-    for (int i = 0; i < n; ++i) {
+    for (; i < n; ++i) {
         const uint32_t a = m[i];
         if (!a)
             continue;
@@ -155,7 +161,11 @@ void PainterImpl::spanPx(
     const uint8_t *m = clipMask(p, y, x0, x1, cov);
     uint32_t *d = p._target.pixels + size_t(y - p._oy) * size_t(p._target.stride) + (x0 - p._ox);
     const int n = x1 - x0;
-    for (int i = 0; i < n; ++i) {
+    int       i = 0;
+#ifdef __wasm_simd128__
+    i = simd::spanPx(d, m, n, src, alpha);
+#endif
+    for (; i < n; ++i) {
         uint32_t s = src[i];
         uint32_t a = m ? (alpha == 255 ? m[i] : div255(uint32_t(m[i]) * alpha)) : alpha;
         if (!s || !a)

@@ -6,6 +6,7 @@
 #include "gfx/icons_generated.h"
 #include "screens/common/user_search.h"
 #include "screens/shell/shell_text.h"
+#include "ui/form_factor.h"
 #include "ui/controls.h"
 
 #include <algorithm>
@@ -160,10 +161,15 @@ public:
         content()->style().spacing(0);
 
         // ── Top bar: search + the dialog's buttons + close ──
-        auto *top = addFinderBar(content(), 16, tr("Search for channels"), _search);
+        auto *top     = addFinderBar(content(), 16, tr("Search for channels"), _search);
         // The People tab's second button: a DM between several people.
+        View *buttons = top;
+        if constexpr (kMobile) { // no room beside the search: a line of their own
+            buttons = content()->add<View>();
+            buttons->style().row().spacing(8).padding(24, 0, 24, 8);
+        }
         _groupBtn =
-            top->add<Button>(tr("New group DM"), Button::Kind::Secondary, Button::Form::Normal);
+            buttons->add<Button>(tr("New group DM"), Button::Kind::Secondary, Button::Form::Normal);
         _groupBtn->setFocusable(false);
         _groupBtn->onClick = [this] {
             Window *w = window();
@@ -184,7 +190,7 @@ public:
             d->search().edit().focus(); // the popup takes the focus when it shows
         };
         // "Create Channel": this casing on purpose.
-        addFinderButton(*this, top, tr("Create Channel"), std::move(create));
+        addFinderButton(*this, buttons, tr("Create Channel"), std::move(create));
         addDialogCloseButton(top)->onClick = [this] { reject(); };
 
         // ── Tab bar ──
