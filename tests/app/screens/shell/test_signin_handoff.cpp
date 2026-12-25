@@ -112,9 +112,13 @@ TEST("sign-in handoff: cancellation keeps the workspace and approval opens Slack
 
 TEST("sign-in handoff: a link that launches msga waits for the workspaces to connect") {
     REQUIRE(!fakeslack::server().empty());
+    REQUIRE(fakeslack::ctl("POST", "/_ctl/reset").ok());
+    // An address each, in the order they ask: with one for both, the link would
+    // open whichever connected first.
     REQUIRE(
         fakeslack::ctl("POST", "/_ctl/set", R"({
-        "auth.test":{"__delay":0.3,"ok":true,"user_id":"UME","url":"https://existing.slack.com/"},
+        "auth.test":[{"__delay":0.3,"ok":true,"user_id":"UME","url":"https://existing.slack.com/"},
+                     {"ok":true,"user_id":"UME","url":"https://stored.slack.com/"}],
         "users.conversations":{"ok":true,"channels":[{"id":"C1","name":"general","is_member":true}]}
     })")
             .ok()
@@ -154,6 +158,10 @@ TEST("sign-in handoff: a link that launches msga waits for the workspaces to con
         return condition();
     };
 
+    // The first one has asked (and waits for its answer) before the second does.
+    REQUIRE(waitFor([] {
+        return fakeslack::ctl("GET", "/_ctl/log").body.find("auth.test") != std::string::npos;
+    }));
     REQUIRE(accounts.handleUrl("https://stored.slack.com/ssb/redirect"));
     CHECK(accounts.store().active() == second);
     CHECK(!win.topPopup());
