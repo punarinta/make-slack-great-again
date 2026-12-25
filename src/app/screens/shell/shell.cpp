@@ -3344,7 +3344,18 @@ void Shell::openIn(const std::string &key, ConvRef conv) {
 }
 
 bool Shell::readingNow(const model::Store &st, ConvRef conv) const {
-    return &st == &_ctx.store() && _signedIn && reading() && conv == _current;
+    if (!_signedIn || _current == kNoConv || !reading())
+        return false;
+    const model::Store &mine = _ctx.store();
+#ifdef MSGA_MULTIBACKEND
+    // The same DM, listed by another workspace too (Store::directScope):
+    // read here, whichever of them announces it.
+    if (&st != &mine && !st.directScope.empty() && st.directScope == mine.directScope) {
+        const model::Conversation &c = st.conversation(conv);
+        return c.isDirect() && c.id == mine.conversation(_current).id;
+    }
+#endif
+    return &st == &mine && conv == _current;
 }
 
 void Shell::openTarget(const Notified &to, const std::string &token) {
@@ -5058,6 +5069,7 @@ void Shell::applySettings() {
     f.highlightMentionsOnly              = _settings.boldMentionsOnly;
     f.defaultLevel                       = defaultLevel();
     _sidebar->setFilters(f);
+    loadSorts(); // another window may have changed a shared one (storeSorts)
     for (const auto &r : _running)
         r->dirty = true; // the default level decides what counts
     // Settings → System → Use tray: the icon comes and goes at once. Without
@@ -5240,6 +5252,9 @@ void Shell::storeSorts() {
         const std::string direct = Sidebar::sectionKey(Sidebar::Direct, {});
         save(_activeKey, [&](const std::string &s) { return s != direct; });
         save(scope, [&](const std::string &s) { return s == direct; });
+        // A window with another workspace of the scope sorts by it too.
+        if (onSettingsApplied)
+            onSettingsApplied();
         return;
     }
 #endif

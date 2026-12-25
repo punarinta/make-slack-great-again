@@ -4925,6 +4925,95 @@ TEST("workspaces: DMs another workspace announces don't notify here, or count tw
     pump();
     CHECK(lastNotification(nullptr) > channel);
 }
+
+// Multi-window: two workspaces that share their DMs, a window each.
+struct SharedDmWindows : TwoWorkspaces {
+    screens::Context ctxB{app(), b, fb, ctx.images, {}, {}, {}, {}, {}};
+    ui::Window       winB{plat::WindowDesc{}};
+    shell::Shell     other{ctxB, winB, settings, {}, {}, sh.get()};
+
+    SharedDmWindows() {
+        a.directScope = b.directScope = "mattermost:https://chat.example.com|U1";
+        other.setWorkspaces({{kKeyB, "T0SECOND", "Second Co", "", false}}, kKeyB);
+        other.setSignedIn(true);
+        other.workspaceChanged();
+        // As main() wires them.
+        sh->onSettingsApplied   = [this] { follow(other); };
+        other.onSettingsApplied = [this] { follow(*sh); };
+        sh->readingElsewhere    = [this](const Store &st, ConvRef c) {
+            return other.readingNow(st, c);
+        };
+        pump();
+    }
+    void follow(shell::Shell &s) {
+        if (std::exchange(following, true))
+            return;
+        s.applySettings();
+        following = false;
+    }
+    void focus(ui::Window &x, bool on) {
+        plat::Event e;
+        e.type   = on ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &x.native();
+        x.handle(e);
+    }
+    bool following = false;
+};
+
+TEST("notifications: a shared DM read in one window isn't announced by the other's workspace") {
+    SharedDmWindows w;
+    // Read in the second window; the first one's workspace announces the DMs.
+    w.b.setDirectElsewhere(true);
+    w.other.open(w.b.findConversation("D0MIRA"));
+    w.focus(*w.win, false);
+    w.focus(w.winB, true);
+    const uint64_t before = lastNotification(nullptr);
+    w.post(w.a, "D0MIRA", "being read");
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    // A channel with the same id is another workspace's own.
+    w.other.open(w.b.findConversation("C0GENERAL"));
+    w.post(w.a, "C0GENERAL", "<!here> not this one");
+    pump();
+    const uint64_t channel = lastNotification(nullptr);
+    CHECK(channel > before);
+    // Open there, but that window isn't in use.
+    w.other.open(w.b.findConversation("D0MIRA"));
+    w.focus(w.winB, false);
+    w.post(w.a, "D0MIRA", "nobody looks");
+    pump();
+    const uint64_t dm = lastNotification(nullptr);
+    CHECK(dm > channel);
+    // And the other way round: read in the main window, announced there.
+    w.a.setDirectElsewhere(true);
+    w.b.setDirectElsewhere(false);
+    w.sh->open(w.a.findConversation("D0MIRA"));
+    w.focus(*w.win, true);
+    w.post(w.b, "D0MIRA", "read in the main window");
+    pump();
+    CHECK(lastNotification(nullptr) == dm);
+}
+
+TEST("sort: a shared DM choice changes in every window at once, and stays") {
+    using By = shell::SectionSort::By;
+    SharedDmWindows w;
+    shell::Sidebar &one = w.sh->sidebar(), &two = w.other.sidebar();
+    one.setSort("#direct", {By::Alpha});
+    pump();
+    REQUIRE(two.sorts().count("#direct"));
+    CHECK(two.sorts().at("#direct").by == By::Alpha);
+    // Another sort changed in the second window keeps it.
+    two.setSort("#channels", {By::Recent});
+    pump();
+    REQUIRE(one.sorts().count("#direct"));
+    CHECK(one.sorts().at("#direct").by == By::Alpha);
+    CHECK_FALSE(one.sorts().count("#channels")); // each workspace's own
+    // Back to the default: in both.
+    two.setSort("#direct", {});
+    pump();
+    CHECK_FALSE(one.sorts().count("#direct"));
+    CHECK(two.sorts().at("#channels").by == By::Recent);
+}
 #endif
 
 TEST("notifications: keep-in-place focuses without the Wayland re-map") {
