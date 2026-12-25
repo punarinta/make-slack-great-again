@@ -2941,6 +2941,14 @@ msgstr "すべて確認済みです。"
 msgid "Mentions, replies, reactions and direct messages will appear here."
 msgstr "メンション、返信、リアクション、ダイレクトメッセージがここに表示されます。"
 
+#: src/app/screens/shell/alert_window.cpp
+msgid "Later"
+msgstr "後で"
+
+#: src/app/screens/shell/alert_window.cpp src/app/screens/shell/signin_dialogs.cpp
+msgid "OK"
+msgstr "OK"
+
 #: src/app/screens/shell/canvas_page.cpp
 msgid "Your canvas title"
 msgstr "canvasのタイトル"
@@ -3343,6 +3351,18 @@ msgstr "ワークスペース管理"
 #: src/app/screens/shell/context_menus.cpp
 msgid "Log out"
 msgstr "ログアウト"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move to window"
+msgstr "ウィンドウに移動"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "New window"
+msgstr "新しいウィンドウ"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Main window"
+msgstr "メインウィンドウ"
 
 #: src/app/screens/shell/context_menus.cpp
 msgid "Find a session"
@@ -4019,6 +4039,22 @@ msgid "Quit"
 msgstr "終了"
 
 #: src/app/screens/shell/shell.cpp
+msgid "A new version of msga is ready to install."
+msgstr "msgaの新しいバージョンをインストールする準備ができました。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Open installer"
+msgstr "インストーラーを開く"
+
+#: src/app/screens/shell/shell.cpp
+msgid "A new version of msga has been downloaded. Restart to apply."
+msgstr "msgaの新しいバージョンをダウンロードしました。適用するには再起動してください。"
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/shell_language.cpp
+msgid "Restart now"
+msgstr "今すぐ再起動"
+
+#: src/app/screens/shell/shell.cpp
 msgid "Notification status: %1"
 msgstr "通知の状態: %1"
 
@@ -4226,10 +4262,6 @@ msgstr "MSGA を再起動しますか？"
 #: src/app/screens/shell/shell_language.cpp
 msgid "MSGA switches to %1 when it starts again."
 msgstr "次回の起動時に MSGA は %1 に切り替わります。"
-
-#: src/app/screens/shell/shell_language.cpp src/app/screens/shell/update_bar.cpp
-msgid "Restart now"
-msgstr "今すぐ再起動"
 
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
@@ -4706,10 +4738,6 @@ msgstr "このアカウントはそのサーバーのどのチームにも参加
 msgid "Couldn't sign in: %1"
 msgstr "サインインできませんでした: %1"
 
-#: src/app/screens/shell/signin_dialogs.cpp
-msgid "OK"
-msgstr "OK"
-
 #: src/app/screens/shell/status_dialog.cpp
 msgid "Don't clear"
 msgstr "クリアしない"
@@ -4916,18 +4944,6 @@ msgstr "%1が考え中（%2）…"
 msgid "%1 are thinking…"
 msgstr "%1が考え中…"
 
-#: src/app/screens/shell/update_bar.cpp
-msgid "A new version of msga is ready to install."
-msgstr "msgaの新しいバージョンをインストールする準備ができました。"
-
-#: src/app/screens/shell/update_bar.cpp
-msgid "Open installer"
-msgstr "インストーラーを開く"
-
-#: src/app/screens/shell/update_bar.cpp
-msgid "A new version of msga has been downloaded. Restart to apply."
-msgstr "msgaの新しいバージョンをダウンロードしました。適用するには再起動してください。"
-
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cancel voice input (Esc)"
 msgstr "音声入力をキャンセル（Esc）"
@@ -4947,6 +4963,10 @@ msgstr "文字起こし中…"
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cleaning up…"
 msgstr "整えています…"
+
+#: src/app/screens/shell/windows_model.cpp
+msgid "Window %1"
+msgstr "ウィンドウ %1"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Please fill in this field."

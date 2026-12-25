@@ -2963,6 +2963,14 @@ msgstr "Wszystko nadrobione."
 msgid "Mentions, replies, reactions and direct messages will appear here."
 msgstr "Wzmianki, odpowiedzi, reakcje i wiadomości bezpośrednie pojawią się tutaj."
 
+#: src/app/screens/shell/alert_window.cpp
+msgid "Later"
+msgstr "Później"
+
+#: src/app/screens/shell/alert_window.cpp src/app/screens/shell/signin_dialogs.cpp
+msgid "OK"
+msgstr "OK"
+
 #: src/app/screens/shell/canvas_page.cpp
 msgid "Your canvas title"
 msgstr "Tytuł Twojego canvasu"
@@ -3367,6 +3375,18 @@ msgstr "Administrator workspace’a"
 #: src/app/screens/shell/context_menus.cpp
 msgid "Log out"
 msgstr "Wyloguj się"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Move to window"
+msgstr "Przenieś do okna"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "New window"
+msgstr "Nowe okno"
+
+#: src/app/screens/shell/context_menus.cpp
+msgid "Main window"
+msgstr "Główne okno"
 
 #: src/app/screens/shell/context_menus.cpp
 msgid "Find a session"
@@ -4055,6 +4075,22 @@ msgid "Quit"
 msgstr "Zakończ"
 
 #: src/app/screens/shell/shell.cpp
+msgid "A new version of msga is ready to install."
+msgstr "Nowa wersja msga jest gotowa do zainstalowania."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Open installer"
+msgstr "Otwórz instalator"
+
+#: src/app/screens/shell/shell.cpp
+msgid "A new version of msga has been downloaded. Restart to apply."
+msgstr "Pobrano nową wersję msga. Zrestartuj, aby zastosować."
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/shell_language.cpp
+msgid "Restart now"
+msgstr "Zrestartuj teraz"
+
+#: src/app/screens/shell/shell.cpp
 msgid "Notification status: %1"
 msgstr "Status powiadomień: %1"
 
@@ -4264,10 +4300,6 @@ msgstr "Uruchomić ponownie MSGA?"
 #: src/app/screens/shell/shell_language.cpp
 msgid "MSGA switches to %1 when it starts again."
 msgstr "Po ponownym uruchomieniu MSGA przełączy się na język: %1."
-
-#: src/app/screens/shell/shell_language.cpp src/app/screens/shell/update_bar.cpp
-msgid "Restart now"
-msgstr "Zrestartuj teraz"
 
 #: src/app/screens/shell/shell_links.cpp
 msgid "The session is gone."
@@ -4746,10 +4778,6 @@ msgstr "To konto nie należy do żadnego zespołu na tym serwerze."
 msgid "Couldn't sign in: %1"
 msgstr "Nie udało się zalogować: %1"
 
-#: src/app/screens/shell/signin_dialogs.cpp
-msgid "OK"
-msgstr "OK"
-
 #: src/app/screens/shell/status_dialog.cpp
 msgid "Don't clear"
 msgstr "Nie czyść"
@@ -4960,18 +4988,6 @@ msgstr "%1 myśli (%2)…"
 msgid "%1 are thinking…"
 msgstr "%1 myślą…"
 
-#: src/app/screens/shell/update_bar.cpp
-msgid "A new version of msga is ready to install."
-msgstr "Nowa wersja msga jest gotowa do zainstalowania."
-
-#: src/app/screens/shell/update_bar.cpp
-msgid "Open installer"
-msgstr "Otwórz instalator"
-
-#: src/app/screens/shell/update_bar.cpp
-msgid "A new version of msga has been downloaded. Restart to apply."
-msgstr "Pobrano nową wersję msga. Zrestartuj, aby zastosować."
-
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cancel voice input (Esc)"
 msgstr "Anuluj wejście głosowe (Esc)"
@@ -4991,6 +5007,10 @@ msgstr "Transkrybowanie…"
 #: src/app/screens/shell/voice_strip.cpp
 msgid "Cleaning up…"
 msgstr "Porządkowanie…"
+
+#: src/app/screens/shell/windows_model.cpp
+msgid "Window %1"
+msgstr "Okno %1"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Please fill in this field."

@@ -181,7 +181,9 @@ TEST("slack: a file downloads with its own workspace's credentials") {
     CHECK(slack::fileTeamId("https://avatars.slack-edge.com/2026/T0A1-x.png").empty());
 
     const slack::Auth a{"xoxc-a", "d-a", {}}, b{"xoxp-b", {}, {}}, open{"xoxp-open", {}, {}};
-    const std::vector<slack::TeamAuth> in = {{"T0A1", &a}, {"T0B2", &b}};
+    const std::vector<slack::TeamAuth> in = {
+        {"T0A1", &a, "https://acme.slack.com/"}, {"T0B2", &b, {}}
+    };
     // A background workspace's file: its token, whichever one is on screen.
     CHECK(slack::downloadAuth("https://files.slack.com/files-pri/T0B2-F1/x.png", in, &open) == &b);
     CHECK(
@@ -192,6 +194,8 @@ TEST("slack: a file downloads with its own workspace's credentials") {
         slack::downloadAuth("https://files.slack.com/files-pri/T0C3-F1/x.png", in, &open) == &open
     );
     CHECK(slack::downloadAuth("https://team.slack.com/files/U1/F1/x.png", in, &open) == &open);
+    // On a signed-in workspace's own host: that workspace's, not the open one's.
+    CHECK(slack::downloadAuth("https://acme.slack.com/files/U1/F1/x.png", in, &open) == &a);
     CHECK(
         slack::downloadAuth("https://files.slack.com/files-pri/T0C3-F1/x", in, nullptr) == nullptr
     );

@@ -4925,6 +4925,95 @@ TEST("workspaces: DMs another workspace announces don't notify here, or count tw
     pump();
     CHECK(lastNotification(nullptr) > channel);
 }
+
+// Multi-window: two workspaces that share their DMs, a window each.
+struct SharedDmWindows : TwoWorkspaces {
+    screens::Context ctxB{app(), b, fb, ctx.images, {}, {}, {}, {}, {}};
+    ui::Window       winB{plat::WindowDesc{}};
+    shell::Shell     other{ctxB, winB, settings, {}, {}, sh.get()};
+
+    SharedDmWindows() {
+        a.directScope = b.directScope = "mattermost:https://chat.example.com|U1";
+        other.setWorkspaces({{kKeyB, "T0SECOND", "Second Co", "", false}}, kKeyB);
+        other.setSignedIn(true);
+        other.workspaceChanged();
+        // As main() wires them.
+        sh->onSettingsApplied   = [this] { follow(other); };
+        other.onSettingsApplied = [this] { follow(*sh); };
+        sh->readingElsewhere    = [this](const Store &st, ConvRef c) {
+            return other.readingNow(st, c);
+        };
+        pump();
+    }
+    void follow(shell::Shell &s) {
+        if (std::exchange(following, true))
+            return;
+        s.applySettings();
+        following = false;
+    }
+    void focus(ui::Window &x, bool on) {
+        plat::Event e;
+        e.type   = on ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &x.native();
+        x.handle(e);
+    }
+    bool following = false;
+};
+
+TEST("notifications: a shared DM read in one window isn't announced by the other's workspace") {
+    SharedDmWindows w;
+    // Read in the second window; the first one's workspace announces the DMs.
+    w.b.setDirectElsewhere(true);
+    w.other.open(w.b.findConversation("D0MIRA"));
+    w.focus(*w.win, false);
+    w.focus(w.winB, true);
+    const uint64_t before = lastNotification(nullptr);
+    w.post(w.a, "D0MIRA", "being read");
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    // A channel with the same id is another workspace's own.
+    w.other.open(w.b.findConversation("C0GENERAL"));
+    w.post(w.a, "C0GENERAL", "<!here> not this one");
+    pump();
+    const uint64_t channel = lastNotification(nullptr);
+    CHECK(channel > before);
+    // Open there, but that window isn't in use.
+    w.other.open(w.b.findConversation("D0MIRA"));
+    w.focus(w.winB, false);
+    w.post(w.a, "D0MIRA", "nobody looks");
+    pump();
+    const uint64_t dm = lastNotification(nullptr);
+    CHECK(dm > channel);
+    // And the other way round: read in the main window, announced there.
+    w.a.setDirectElsewhere(true);
+    w.b.setDirectElsewhere(false);
+    w.sh->open(w.a.findConversation("D0MIRA"));
+    w.focus(*w.win, true);
+    w.post(w.b, "D0MIRA", "read in the main window");
+    pump();
+    CHECK(lastNotification(nullptr) == dm);
+}
+
+TEST("sort: a shared DM choice changes in every window at once, and stays") {
+    using By = shell::SectionSort::By;
+    SharedDmWindows w;
+    shell::Sidebar &one = w.sh->sidebar(), &two = w.other.sidebar();
+    one.setSort("#direct", {By::Alpha});
+    pump();
+    REQUIRE(two.sorts().count("#direct"));
+    CHECK(two.sorts().at("#direct").by == By::Alpha);
+    // Another sort changed in the second window keeps it.
+    two.setSort("#channels", {By::Recent});
+    pump();
+    REQUIRE(one.sorts().count("#direct"));
+    CHECK(one.sorts().at("#direct").by == By::Alpha);
+    CHECK_FALSE(one.sorts().count("#channels")); // each workspace's own
+    // Back to the default: in both.
+    two.setSort("#direct", {});
+    pump();
+    CHECK_FALSE(one.sorts().count("#direct"));
+    CHECK(two.sorts().at("#channels").by == By::Recent);
+}
 #endif
 
 TEST("notifications: keep-in-place focuses without the Wayland re-map") {
@@ -5363,14 +5452,42 @@ TEST("updates: opening chats leaves the update check and its events alone") {
     h.sh->open(h.conv("D0MIRA"));
     pump();
     REQUIRE(!h.sh->errorBanner()->visible());
-    u.checkNow(); // nothing listens on 127.0.0.1:9: Failed reaches the banner
-    for (int i = 0; i < 400 && !h.sh->errorBanner()->visible(); ++i)
+    u.checkNow(); // nothing listens on 127.0.0.1:9: Failed reaches the alert
+    for (int i = 0; i < 400 && !h.sh->alertWindow(); ++i)
         app().pump(5);
-    CHECK(h.sh->errorBanner()->visible());
-    CHECK_FALSE(h.sh->errorBanner()->text().empty());
+    // (Multi-window) app-wide news: its own window, not the main window's
+    // banner.
+    CHECK(h.sh->alertWindow() != nullptr);
+    CHECK_FALSE(h.sh->errorBanner()->visible());
     h.sh->setUpdater(nullptr);
 }
 #endif
+
+TEST("alerts: over the window in use; mid-screen while it is hidden in the tray") {
+    if (!app().platform().hasWindows())
+        return;
+    Harness       h;
+    plat::Window &w = h.win->native();
+    w.setSize({1000, 700});
+    w.setPosition({300, 200});
+    pump();
+    h.sh->showAlert("Something for the whole app.", {}, nullptr);
+    pump();
+    REQUIRE(h.sh->alertWindow() != nullptr);
+    auto at = h.sh->alertWindow()->native().position();
+    REQUIRE(at.has_value());
+    CHECK((at->x == 300 + (1000 - 440) / 2 && at->y == 200 + (700 - 150) / 3));
+    // Hidden (closed to the tray): the main monitor's work area, headless
+    // 1920×1040 at 0,0.
+    REQUIRE(h.sh->hideToTray());
+    pump();
+    h.sh->showAlert("Something for the whole app.", {}, nullptr);
+    pump();
+    at = h.sh->alertWindow()->native().position();
+    REQUIRE(at.has_value());
+    CHECK((at->x == (1920 - 440) / 2 && at->y == (1040 - 150) / 3));
+    h.sh->restore({});
+}
 
 #ifdef MSGA_HAVE_MESSAGES
 TEST("thread panel: a reply isn't read while the window is in the background, nor once closed") {
@@ -7185,6 +7302,30 @@ TEST("notifications: a new DM, mention or followed reply asks for attention, unf
         w.sh->attachWorkspace(kKeyB, w.b, w.fb);
         w.sh->setWorkspaceLive(kKeyB, true);
     }));
+}
+
+// Multi-window: the main window's shell decides, the workspace's window asks.
+TEST("notifications: attention is asked by the window the workspace is in") {
+    plat::TestHooks *hooks = app().platform().testHooks();
+    TwoWorkspaces    w;
+    w.settings.requestAttention = true;
+    screens::Context ctx{app(), w.b, w.fb, w.ctx.images, {}, {}, {}, {}, {}};
+    ui::Window       win(plat::WindowDesc{});
+    shell::Shell     other(ctx, win, w.settings, {}, {}, w.sh.get());
+    w.sh->windowFor = [&](const std::string &key) { return key == kKeyB ? &other : nullptr; };
+    for (ui::Window *x : {w.win.get(), &win}) {
+        plat::Event e;
+        e.type   = plat::EventType::FocusOut;
+        e.window = &x->native();
+        x->handle(e);
+    }
+    w.post(w.b, "D0MIRA", "hi");
+    pump();
+    bool main = false, its = false;
+    hooks->wantsAttention(w.win->native(), &main);
+    hooks->wantsAttention(win.native(), &its);
+    CHECK_FALSE(main);
+    CHECK(its);
 }
 
 TEST("notifications: read conversations and threads take theirs back, others stay") {
