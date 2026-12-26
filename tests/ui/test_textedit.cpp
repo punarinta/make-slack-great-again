@@ -390,6 +390,21 @@ TEST("textedit: the menu offers the system's panels for the selected text") {
     const ui::RectF r = e.rangeRect(5, 12);
     CHECK(got.at.x > r.x && got.at.x < r.x + r.w);
     CHECK(got.at.y > r.y && got.at.y < r.y + r.h);
+    // The translation in its place, as one undo step.
+    CHECK(got.replaces);
+    CHECK(hooks->replaceFromTextPanel(t.w->native(), "matin"));
+    CHECK_STR(e.text(), "good matin\neveryone, how are you");
+    CHECK(e.undo());
+    CHECK_STR(e.text(), "good morning\neveryone, how are you");
+    // The text changed while the panel was open: left as it is.
+    e.setSelection(5, 12);
+    e.runStandardItem(id);
+    e.setText("good evening");
+    CHECK(hooks->replaceFromTextPanel(t.w->native(), "matin"));
+    CHECK_STR(e.text(), "good evening");
+    e.setText("hi");
+    CHECK(hooks->replaceFromTextPanel(t.w->native(), "matin"));
+    CHECK_STR(e.text(), "hi");
     // Scrolled out of sight: still inside the field.
     std::string lines;
     for (int i = 0; i < 40; ++i)

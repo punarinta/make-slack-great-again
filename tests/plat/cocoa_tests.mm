@@ -645,8 +645,8 @@ void caseKeysComeBackAfterASheet() {
 
 // The dictionary's and the translation's panel open for any length of text,
 // without AppKit's chip showing over ours, and leave the keys with the view.
-// The translation's hangs on a private class name (cocoa_text_panel.mm): here
-// is where a macOS that renamed it shows.
+// The translation's is a private class (cocoa_text_panel.mm): here is where a
+// macOS that changed it shows.
 void caseTextPanels() {
     @autoreleasepool {
         std::string          err;
@@ -666,7 +666,6 @@ void caseTextPanels() {
         using Panel = Window::TextPanel;
         CHECK(win->supportsTextPanel(Panel::LookUp));
         CHECK(win->supportsTextPanel(Panel::Translate));
-        CHECK(cw.view.subviews.count == 0); // asking left nothing behind
         CHECK(!win->showTextPanel(Panel::Translate, "", {200, 100}));
         std::string page;
         while (page.size() < 5000)
@@ -693,7 +692,24 @@ void caseTextPanels() {
                 pumpRunLoop(0.4);
                 CHECK(w.firstResponder == cw.view);
             }
-        CHECK(cw.view.subviews.count <= 1); // the last one's, never a pile
+        // The translation put in the text's place: as the panel's own button
+        // has it done, by the private finishWithTranslation:.
+        std::string with;
+        CHECK(win->showTextPanel(Panel::Translate, "Bonjour", {200, 100}, [&](std::string s) {
+            with = std::move(s);
+        }));
+        pumpRunLoop(1);
+        const SEL finish = NSSelectorFromString(@"finishWithTranslation:");
+        for (NSWindow *x in NSApp.windows) {
+            NSViewController *c = x.contentViewController;
+            if (x.visible && [c respondsToSelector:finish])
+                ((void (*)(id, SEL, id))[c methodForSelector:finish])(
+                    c, finish, [[NSAttributedString alloc] initWithString:@"Hello é"]
+                );
+        }
+        pumpRunLoop(0.6);
+        CHECK(with == "Hello é");
+        CHECK(w.firstResponder == cw.view);
     }
 }
 

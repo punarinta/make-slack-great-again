@@ -4418,6 +4418,7 @@ TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Esca
         CHECK(got.panel == Panel::Translate);
         CHECK_STR(got.text, expected); // all of it, not as the label has it
         CHECK(got.at.x == 30 && got.at.y == 40);
+        CHECK_FALSE(got.replaces); // someone's message: only to read
         e.list->runMenuAction(b, MessageList::kLookUp);
         REQUIRE(hooks->lastTextPanel(w, &got));
         CHECK(got.panel == Panel::LookUp);

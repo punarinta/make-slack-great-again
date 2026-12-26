@@ -84,9 +84,12 @@ public:
         Window::TextPanel panel = Window::TextPanel::LookUp;
         std::string       text;
         Point             at;
+        bool              replaces = false; // it was given an onReplace
     };
     virtual bool setTextPanels(Window &w, bool on) { return false; }
     virtual bool lastTextPanel(Window &w, TextPanelProbe *out) { return false; }
+    // Its onReplace called with `with`; false: it has none.
+    virtual bool replaceFromTextPanel(Window &w, std::string with) { return false; }
 
     // ── Round 3 ─────────────────────────────────────────────────────────────
     // Make the next showFileDialog() answer with `paths` (empty = cancel), via

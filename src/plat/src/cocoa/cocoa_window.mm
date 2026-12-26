@@ -914,7 +914,7 @@ bool isCaretNavKey(Key k) {
     NSUInteger _captured; // buttons whose press we took from the title bar
 }
 
-// AppKit's text panels (cocoa_text_panel.mm) come with the text itself redrawn
+// AppKit's dictionary panel (cocoa_text_panel.mm) comes with the text redrawn
 // on a yellow chip, laid over the view's own. Ours draws no text AppKit knows
 // of, so the chip would be a stray copy: it stays blank.
 - (void)addChildWindow:(NSWindow *)child ordered:(NSWindowOrderingMode)place {

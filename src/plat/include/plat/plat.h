@@ -544,10 +544,17 @@ public:
     virtual void requestAttention() {}
 
     // The system's own panel about a piece of text, pointing at `at` (logical):
-    // its dictionary's or its translation's (macOS). False: none opened.
+    // its dictionary's or its translation's (macOS). With `onReplace` the
+    // translation's offers to put its result in the text's place, and calls it
+    // with that (once the panel is used: the caller may be gone by then).
+    // False: none opened.
     enum class TextPanel : uint8_t { LookUp, Translate };
     virtual bool supportsTextPanel(TextPanel) const { return false; }
-    virtual bool showTextPanel(TextPanel, std::string_view utf8, Point at) { return false; }
+    virtual bool showTextPanel(
+        TextPanel, std::string_view utf8, Point at, prim::Fn<void(std::string)> onReplace = {}
+    ) {
+        return false;
+    }
 
     // HWND / NSWindow* / wl_surface* / xcb_window_t (cast), for GPU paths
     // and OS APIs the layer does not wrap.
