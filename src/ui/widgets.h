@@ -387,6 +387,17 @@ MenuItem &addMenuItem(
 );
 // Appends a separator, never a leading one and never two in a row.
 void addMenuSeparator(std::vector<MenuItem> &out);
+// Appends "Look up …" and "Translate …" for selected text, after a separator:
+// what the window's system has panels for (plat::Window::showTextPanel:
+// macOS), nothing for blank text.
+void addTextPanelItems(
+    std::vector<MenuItem> &out,
+    Window                *w,
+    std::string_view       text,
+    int                    lookUpId,
+    int                    translateId,
+    bool                   icons
+);
 
 // A popup list of actions (a context menu). Keyboard:
 // an item's hint is its shortcut ("E", "Del", "Ctrl+C" choose it), Up/Down/

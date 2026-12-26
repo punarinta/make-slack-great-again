@@ -4,6 +4,7 @@
 #include "ui/widgets.h"
 
 #include "base/i18n.h"
+#include "base/str.h"
 #include "base/utf8.h"
 
 #include <algorithm>
@@ -22,7 +23,7 @@ inline bool isSpace(char c) {
 }
 
 // Menu ids for the built-in context menu.
-enum : int { kCut = 1, kCopy, kPaste, kSelectAll };
+enum : int { kCut = 1, kCopy, kPaste, kSelectAll, kLookUp, kTranslate };
 
 } // namespace
 
@@ -1131,6 +1132,8 @@ std::vector<MenuItem> TextEdit::standardMenuItems() const {
          Button::kNoIcon,
          !_text.empty()}
     );
+    if (sel && !_masked)
+        addTextPanelItems(items, window(), selectedText(), kLookUp, kTranslate, false);
     return items;
 }
 
@@ -1149,7 +1152,27 @@ void TextEdit::runStandardItem(int id) {
     case kSelectAll:
         selectAll();
         break;
+    case kLookUp:
+    case kTranslate:
+        showTextPanel(id == kTranslate);
+        break;
     }
+}
+
+// The system's panel about the selection, pointing at its first line (or the
+// edge it is scrolled past).
+void TextEdit::showTextPanel(bool translate) {
+    if (!window() || !hasSelection() || _masked)
+        return;
+    using Panel       = plat::Window::TextPanel;
+    const RectF r     = rangeRect(_anchor, _caret);
+    const RectF shown = windowRect();
+    window()->native().showTextPanel(
+        translate ? Panel::Translate : Panel::LookUp,
+        str::trim(selectedText()),
+        {std::clamp(r.x + r.w / 2, shown.x, shown.x + shown.w),
+         std::clamp(r.y + r.h / 2, shown.y, shown.y + shown.h)}
+    );
 }
 
 void TextEdit::showContextMenu(PointF local) {

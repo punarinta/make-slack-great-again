@@ -343,7 +343,6 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
-    void        addTextPanelItems(std::vector<ui::MenuItem> &items) const;
     std::string agentQuote(Ts ts) const;
     // The list's keys, before it scrolls: Up/Down choose a message.
     bool        selectKey(const ui::Event &e);

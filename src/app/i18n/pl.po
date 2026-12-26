@@ -155,6 +155,14 @@ msgstr "Wklej"
 msgid "Select all"
 msgstr "Zaznacz wszystko"
 
+#: src/ui/widgets.cpp
+msgid "Look up “%1”"
+msgstr "Sprawdź „%1”"
+
+#: src/ui/widgets.cpp
+msgid "Translate “%1”"
+msgstr "Przetłumacz „%1”"
+
 #: src/app/claude/approvals.cpp
 msgid "Yes, and don't ask again for %1 commands in %2"
 msgstr "Tak i nie pytaj ponownie o polecenia %1 w %2"
@@ -1295,14 +1303,6 @@ msgstr "Kopiuj zaznaczony tekst"
 #: src/app/screens/messages/message_list.cpp
 msgid "Copy message"
 msgstr "Kopiuj wiadomość"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "Look up “%1”"
-msgstr "Sprawdź „%1”"
-
-#: src/app/screens/messages/message_list.cpp
-msgid "Translate “%1”"
-msgstr "Przetłumacz „%1”"
 
 #: src/app/screens/messages/message_list.cpp
 msgid "Mark unread"
