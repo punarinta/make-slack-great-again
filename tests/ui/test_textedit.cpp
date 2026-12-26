@@ -1,5 +1,7 @@
 #include "harness.h"
 
+#include "plat/testing.h"
+
 #include <cmath>
 
 using namespace uitest;
@@ -348,6 +350,81 @@ TEST("textedit: click places the caret, double click selects a word, triple a li
     t.clickN(r.x + 2, r.y + c8.y + c8.h / 2, 1);
     t.clickN(r.x + c8.x + 1, r.y + c8.y + c8.h / 2, 1, plat::ModShift); // shift extends
     CHECK(t.edit->anchor() == 0 && t.edit->caret() == 8);
+}
+
+// Look up and Translate, where the window has the system's panels (macOS).
+TEST("textedit: the menu offers the system's panels for the selected text") {
+    EditWin          t;
+    ui::TextEdit    &e     = *t.edit;
+    plat::TestHooks *hooks = app().platform().testHooks();
+    const auto       menu  = [&] {
+        std::string out;
+        for (const ui::MenuItem &it : e.standardMenuItems())
+            out += it.separator ? "-|" : it.label + "|";
+        return out;
+    };
+    const std::string plain = "Cut|Copy|Paste|-|Select all|";
+    e.setText("good morning\neveryone, how are you");
+    e.setSelection(0, 21);
+    CHECK_STR(menu(), plain); // a window without them
+    REQUIRE(hooks->setTextPanels(t.w->native(), true));
+    CHECK_STR(
+        menu(), plain + "-|Look up “good morning everyone”|Translate “good morning everyone”|"
+    );
+    e.setSelection(5, 5);
+    CHECK_STR(menu(), plain); // nothing selected
+    e.setSelection(4, 5);
+    CHECK_STR(menu(), plain); // a space
+    // Chosen: the selection, from either end, pointed at where it is.
+    e.setSelection(12, 4);
+    int id = 0;
+    for (const ui::MenuItem &it : e.standardMenuItems())
+        if (it.label == "Translate “morning”")
+            id = it.id;
+    REQUIRE(id != 0);
+    e.runStandardItem(id);
+    plat::TestHooks::TextPanelProbe got;
+    REQUIRE(hooks->lastTextPanel(t.w->native(), &got));
+    CHECK(got.panel == plat::Window::TextPanel::Translate);
+    CHECK_STR(got.text, "morning");
+    const ui::RectF r = e.rangeRect(5, 12);
+    CHECK(got.at.x > r.x && got.at.x < r.x + r.w);
+    CHECK(got.at.y > r.y && got.at.y < r.y + r.h);
+    // The translation in its place, as one undo step.
+    CHECK(got.replaces);
+    CHECK(hooks->replaceFromTextPanel(t.w->native(), "matin"));
+    CHECK_STR(e.text(), "good matin\neveryone, how are you");
+    CHECK(e.undo());
+    CHECK_STR(e.text(), "good morning\neveryone, how are you");
+    // The text changed while the panel was open: left as it is.
+    e.setSelection(5, 12);
+    e.runStandardItem(id);
+    e.setText("good evening");
+    CHECK(hooks->replaceFromTextPanel(t.w->native(), "matin"));
+    CHECK_STR(e.text(), "good evening");
+    e.setText("hi");
+    CHECK(hooks->replaceFromTextPanel(t.w->native(), "matin"));
+    CHECK_STR(e.text(), "hi");
+    // Scrolled out of sight: still inside the field.
+    std::string lines;
+    for (int i = 0; i < 40; ++i)
+        lines += "line\n";
+    e.setMaxLines(3);
+    e.setText("first\n" + lines);
+    t.frame();
+    e.setSelection(0, uint32_t(e.text().size())); // the caret, and the view, at the end
+    e.runStandardItem(id);
+    REQUIRE(hooks->lastTextPanel(t.w->native(), &got));
+    const ui::RectF f = e.windowRect();
+    CHECK(got.at.y >= f.y && got.at.y <= f.y + f.h);
+    // A password never leaves the field.
+    e.setText("hunter2");
+    e.setMasked(true);
+    e.selectAll();
+    CHECK(menu().find("hunter2") == std::string::npos);
+    e.runStandardItem(id);
+    REQUIRE(hooks->lastTextPanel(t.w->native(), &got));
+    CHECK(got.text != "hunter2");
 }
 
 TEST("textedit: caret blinks on the system period while focused") {

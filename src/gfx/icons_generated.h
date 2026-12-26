@@ -47,6 +47,7 @@ enum class Icon : uint16_t {
     HatGlasses,
     Headphones,
     Italic,
+    Languages,
     Leaf,
     Lightbulb,
     Link,
@@ -102,15 +103,15 @@ enum class Icon : uint16_t {
     Tray,
     Logo,
 };
-constexpr int kIconCount = 94;
+constexpr int kIconCount = 95;
 
 // Path data for drawIcon() (format: src/tools/icons.py).
 namespace iconData {
 constexpr int kUnit = 32; // quanta per viewBox unit
 constexpr int kDefaultSize = 768; // viewBox side when the blob says 0
 constexpr int kDefaultStroke = 64; // stroke width when flags has 8
-extern const uint8_t  kData[8351];
-extern const uint16_t kOffsets[95];
+extern const uint8_t  kData[8416];
+extern const uint16_t kOffsets[96];
 } // namespace iconData
 
 } // namespace gfx

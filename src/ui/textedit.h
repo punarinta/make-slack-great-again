@@ -245,6 +245,7 @@ private:
     uint32_t    wordRight(uint32_t o);
     uint32_t    lineEdge(uint32_t o, bool end);
     void        showContextMenu(PointF local);
+    void        showTextPanel(bool translate);
     void        shiftSquiggles(uint32_t pos, size_t removed, size_t inserted);
     void        placeWaves();
     void        paintSquiggles(gfx::Painter &p);

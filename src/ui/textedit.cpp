@@ -4,6 +4,7 @@
 #include "ui/widgets.h"
 
 #include "base/i18n.h"
+#include "base/str.h"
 #include "base/utf8.h"
 
 #include <algorithm>
@@ -22,7 +23,7 @@ inline bool isSpace(char c) {
 }
 
 // Menu ids for the built-in context menu.
-enum : int { kCut = 1, kCopy, kPaste, kSelectAll };
+enum : int { kCut = 1, kCopy, kPaste, kSelectAll, kLookUp, kTranslate };
 
 } // namespace
 
@@ -1131,6 +1132,8 @@ std::vector<MenuItem> TextEdit::standardMenuItems() const {
          Button::kNoIcon,
          !_text.empty()}
     );
+    if (sel && !_masked)
+        addTextPanelItems(items, window(), selectedText(), kLookUp, kTranslate, false);
     return items;
 }
 
@@ -1149,7 +1152,44 @@ void TextEdit::runStandardItem(int id) {
     case kSelectAll:
         selectAll();
         break;
+    case kLookUp:
+    case kTranslate:
+        showTextPanel(id == kTranslate);
+        break;
     }
+}
+
+// The system's panel about the selection, pointing at its first line (or the
+// edge it is scrolled past). A translation may take the selection's place.
+void TextEdit::showTextPanel(bool translate) {
+    if (!window() || !hasSelection() || _masked)
+        return;
+    using Panel                  = plat::Window::TextPanel;
+    const std::string      sel   = selectedText();
+    const std::string_view text  = str::trim(sel);
+    // Without the spaces around it: they stay when it is replaced.
+    const uint32_t         from  = std::min(_caret, _anchor) + uint32_t(text.data() - sel.data());
+    const RectF            r     = rangeRect(from, from + uint32_t(text.size()));
+    const RectF            shown = windowRect();
+    const PointF           at{
+        std::clamp(r.x + r.w / 2, shown.x, shown.x + shown.w),
+        std::clamp(r.y + r.h / 2, shown.y, shown.y + shown.h)
+    };
+    prim::Fn<void(std::string)> replace;
+    if (translate)
+        replace = [this, alive = std::weak_ptr<char>(_alive), from, was = std::string(text)](
+                      std::string with
+                  ) {
+            // Only what was translated: the text may have changed meanwhile.
+            if (alive.expired() || from > _text.size() || _text.compare(from, was.size(), was) != 0)
+                return;
+            setSelection(from, from + uint32_t(was.size()));
+            insertText(with); // one undo step
+            focus();
+        };
+    window()->native().showTextPanel(
+        translate ? Panel::Translate : Panel::LookUp, text, {at.x, at.y}, std::move(replace)
+    );
 }
 
 void TextEdit::showContextMenu(PointF local) {

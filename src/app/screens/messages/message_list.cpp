@@ -2345,6 +2345,7 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (selectionCovers(ts)) {
         addItem(items, kCopySelection);
         addItem(items, kCopyText).hint.clear();
+        ui::addTextPanelItems(items, window(), selectedText(), kLookUp, kTranslate, true);
     } else {
         addItem(items, kCopyText);
     }
@@ -2554,6 +2555,16 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         break;
     case kCopySelection:
         copy = selectedText();
+        break;
+    case kLookUp:
+    case kTranslate:
+        if (window())
+            window()->native().showTextPanel(
+                id == kLookUp ? plat::Window::TextPanel::LookUp
+                              : plat::Window::TextPanel::Translate,
+                str::trim(selectedText()),
+                {at.x, at.y}
+            );
         break;
     case kCopyText: // shortened link labels copy as their full URLs
         copy = plainText(_ctx.store(), msg->text, true);

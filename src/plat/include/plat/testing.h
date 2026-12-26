@@ -78,6 +78,18 @@ public:
     // Whether the window's most recent activation went through
     // activateInPlace() (the Wayland no-re-map path); headless records it.
     virtual bool activatedInPlace(Window &w) { return false; }
+    // Headless: the window has text panels (Window::showTextPanel) from now
+    // on, and what the last one was asked for ("" and LookUp: none yet).
+    struct TextPanelProbe {
+        Window::TextPanel panel = Window::TextPanel::LookUp;
+        std::string       text;
+        Point             at;
+        bool              replaces = false; // it was given an onReplace
+    };
+    virtual bool setTextPanels(Window &w, bool on) { return false; }
+    virtual bool lastTextPanel(Window &w, TextPanelProbe *out) { return false; }
+    // Its onReplace called with `with`; false: it has none.
+    virtual bool replaceFromTextPanel(Window &w, std::string with) { return false; }
 
     // ── Round 3 ─────────────────────────────────────────────────────────────
     // Make the next showFileDialog() answer with `paths` (empty = cancel), via
