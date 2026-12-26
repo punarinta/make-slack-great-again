@@ -543,6 +543,12 @@ public:
     // until the window is activated. No-op if it is already active.
     virtual void requestAttention() {}
 
+    // The system's own panel about a piece of text, pointing at `at` (logical):
+    // its dictionary's or its translation's (macOS). False: none opened.
+    enum class TextPanel : uint8_t { LookUp, Translate };
+    virtual bool supportsTextPanel(TextPanel) const { return false; }
+    virtual bool showTextPanel(TextPanel, std::string_view utf8, Point at) { return false; }
+
     // HWND / NSWindow* / wl_surface* / xcb_window_t (cast), for GPU paths
     // and OS APIs the layer does not wrap.
     virtual void *nativeHandle() const = 0;

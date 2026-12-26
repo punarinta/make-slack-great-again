@@ -1297,6 +1297,14 @@ msgid "Copy message"
 msgstr "Kopiuj wiadomość"
 
 #: src/app/screens/messages/message_list.cpp
+msgid "Look up “%1”"
+msgstr "Sprawdź „%1”"
+
+#: src/app/screens/messages/message_list.cpp
+msgid "Translate “%1”"
+msgstr "Przetłumacz „%1”"
+
+#: src/app/screens/messages/message_list.cpp
 msgid "Mark unread"
 msgstr "Oznacz jako nieprzeczytane"
 

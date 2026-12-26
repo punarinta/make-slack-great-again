@@ -643,6 +643,60 @@ void caseKeysComeBackAfterASheet() {
     }
 }
 
+// The dictionary's and the translation's panel open for any length of text,
+// without AppKit's chip showing over ours, and leave the keys with the view.
+// The translation's hangs on a private class name (cocoa_text_panel.mm): here
+// is where a macOS that renamed it shows.
+void caseTextPanels() {
+    @autoreleasepool {
+        std::string          err;
+        std::unique_ptr<App> app = createCocoaApp(&err);
+        if (!app) {
+            skip("no window-server session: " + err);
+            return;
+        }
+        std::unique_ptr<Window> win = app->createWindow(
+            {.title = "plat text panels", .size = {480, 320}, .decorations = Decorations::Custom}
+        );
+        auto     &cw = static_cast<cocoa::CocoaWindow &>(*win);
+        NSWindow *w  = cw.window;
+        win->show();
+        win->activate();
+        pumpRunLoop(0.3);
+        using Panel = Window::TextPanel;
+        CHECK(win->supportsTextPanel(Panel::LookUp));
+        CHECK(win->supportsTextPanel(Panel::Translate));
+        CHECK(cw.view.subviews.count == 0); // asking left nothing behind
+        CHECK(!win->showTextPanel(Panel::Translate, "", {200, 100}));
+        std::string page;
+        while (page.size() < 5000)
+            page += "Bonjour tout le monde.\n";
+        const NSPoint at = [w convertPointToScreen:[cw.view convertPoint:NSMakePoint(200, 100)
+                                                                  toView:nil]];
+        for (Panel p : {Panel::LookUp, Panel::Translate})
+            for (const std::string &text : {std::string("serendipity"), page}) {
+                CHECK(win->showTextPanel(p, text, {200, 100}));
+                NSWindow *panel = nil;
+                for (int i = 0; i < 30 && !panel; ++i) {
+                    pumpRunLoop(0.1);
+                    for (NSWindow *x in NSApp.windows)
+                        if (x.visible && [NSStringFromClass(x.class) containsString:@"Popover"])
+                            panel = x;
+                }
+                CHECK(panel != nil);
+                // It points at the place asked for.
+                CHECK(NSPointInRect(at, NSInsetRect(panel.frame, -24, -24)));
+                for (NSWindow *x in w.childWindows)
+                    if ([NSStringFromClass(x.class) containsString:@"TextFinderOverlay"])
+                        CHECK(x.contentView.hidden);
+                [panel close];
+                pumpRunLoop(0.4);
+                CHECK(w.firstResponder == cw.view);
+            }
+        CHECK(cw.view.subviews.count <= 1); // the last one's, never a pile
+    }
+}
+
 int main() {
     runCase("a TIFF-only picture is offered and read as PNG", caseTiffOnlyPictureReadsAsPng);
     runCase("partial presents keep every frame", casePartialPresentsKeepEveryFrame);
@@ -660,5 +714,6 @@ int main() {
     );
     runCase("NSTextInputClient replacementRange and deleteBackward", caseTextInputReplacementRange);
     runCase("the keys come back to the view after a sheet", caseKeysComeBackAfterASheet);
+    runCase("the text panels open, bare, where asked", caseTextPanels);
     return summary();
 }

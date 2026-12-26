@@ -219,6 +219,8 @@ public:
         kCopySelection, // "Copy selected text": shown while text is selected
         kHideThread,    // Store::setThreadHidden
         kShowThread,
+        kLookUp,            // the system's panels about the selected text, where it
+        kTranslate,         // has them (plat::Window::showTextPanel: macOS)
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };
@@ -341,6 +343,7 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
+    void        addTextPanelItems(std::vector<ui::MenuItem> &items) const;
     std::string agentQuote(Ts ts) const;
     // The list's keys, before it scrolls: Up/Down choose a message.
     bool        selectKey(const ui::Event &e);

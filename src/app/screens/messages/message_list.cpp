@@ -23,6 +23,7 @@
 #include "base/mime.h"
 #include "base/str.h"
 #include "base/time.h"
+#include "base/utf8.h"
 #include "gfx/icons_generated.h"
 #include "ui/form_factor.h"
 #include "ui/controls.h"
@@ -2202,6 +2203,12 @@ constexpr ui::MenuDef kItemDefs[] = {
      nullptr,
      "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
+    {MessageList::kLookUp, uint16_t(gfx::Icon::Search), N_("Look up “%1”"), nullptr, nullptr},
+    {MessageList::kTranslate,
+     uint16_t(gfx::Icon::Languages),
+     N_("Translate “%1”"),
+     nullptr,
+     nullptr},
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},
@@ -2297,6 +2304,30 @@ int64_t remindDue(int preset, int64_t now) {
 
 } // namespace
 
+// "Look up …" and "Translate …" for the selection, as macOS's own text menus
+// have them.
+void MessageList::addTextPanelItems(std::vector<ui::MenuItem> &items) const {
+    using Panel = plat::Window::TextPanel;
+    if (!window())
+        return;
+    const plat::Window &w  = window()->native();
+    const bool          up = w.supportsTextPanel(Panel::LookUp);
+    const bool          tr = w.supportsTextPanel(Panel::Translate);
+    if (!up && !tr)
+        return;
+    std::string text(str::trim(selectedText()));
+    if (text.empty())
+        return;
+    std::replace(text.begin(), text.end(), '\n', ' ');
+    text = utf8::ellipsize(text, 24);
+    ui::addMenuSeparator(items);
+    for (const auto &[id, on] : {std::pair{kLookUp, up}, {kTranslate, tr}})
+        if (on) {
+            ui::MenuItem &it = addItem(items, id);
+            it.label         = i18n::arg(it.label, text);
+        }
+}
+
 std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     std::vector<ui::MenuItem> items;
     const model::Message     *m = message(ts);
@@ -2345,6 +2376,7 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (selectionCovers(ts)) {
         addItem(items, kCopySelection);
         addItem(items, kCopyText).hint.clear();
+        addTextPanelItems(items);
     } else {
         addItem(items, kCopyText);
     }
@@ -2554,6 +2586,16 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         break;
     case kCopySelection:
         copy = selectedText();
+        break;
+    case kLookUp:
+    case kTranslate:
+        if (window())
+            window()->native().showTextPanel(
+                id == kLookUp ? plat::Window::TextPanel::LookUp
+                              : plat::Window::TextPanel::Translate,
+                str::trim(selectedText()),
+                {at.x, at.y}
+            );
         break;
     case kCopyText: // shortened link labels copy as their full URLs
         copy = plainText(_ctx.store(), msg->text, true);

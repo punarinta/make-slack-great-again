@@ -164,6 +164,8 @@ public:
     void  *nativeHandle() const override { return (__bridge void *)window; }
     void   setDropAction(DropAction a) override { dropReply = a; }
     void   requestAttention() override;
+    bool   supportsTextPanel(TextPanel p) const override; // cocoa_text_panel.mm
+    bool   showTextPanel(TextPanel p, std::string_view utf8, Point at) override; // same
 
     // ── called by PlatView / PlatWindowDelegate / CocoaApp ──────────────────
     void  emit(Event e);
@@ -202,6 +204,7 @@ public:
 private:
     void startFrameClock();
 
+    NSView          *_unseenText   = nil; // what a translation panel hangs on
     id               _displayLink  = nil; // CADisplayLink (macOS 14+), paused when idle
     PlatFrameTarget *_frameTarget  = nil;
     Cursor           _cursor       = Cursor::Arrow;

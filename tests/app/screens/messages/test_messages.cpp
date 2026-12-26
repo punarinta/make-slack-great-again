@@ -34,6 +34,7 @@
 #include "support/test.h"
 #include "gfx/icons_generated.h"
 #include "base/time.h"
+#include "base/utf8.h"
 #include "plat/audio.h"
 #include "plat/testing.h"
 #include "ui/controls.h"
@@ -4396,6 +4397,32 @@ TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Esca
     app().platform().setClipboardText("before");
     e.list->runMenuAction(b, MessageList::kCopySelection);
     CHECK_STR(clipboard(), expected);
+    // The system's text panels, where the window has them (macOS).
+    {
+        using Panel            = plat::Window::TextPanel;
+        plat::TestHooks *hooks = app().platform().testHooks();
+        plat::Window    &w     = e.list->window()->native();
+        CHECK(menuLabels(e.list->menuItems(b)).find("Look up") == std::string::npos);
+        REQUIRE(hooks->setTextPanels(w, true));
+        std::string flat = expected;
+        std::replace(flat.begin(), flat.end(), '\n', ' ');
+        const std::string shown  = utf8::ellipsize(flat, 24);
+        const std::string labels = menuLabels(e.list->menuItems(b));
+        CHECK(
+            labels.find("|Look up “" + shown + "”|Translate “" + shown + "”|") != std::string::npos
+        );
+        CHECK(menuLabels(e.list->menuItems(d)).find("Translate") == std::string::npos);
+        plat::TestHooks::TextPanelProbe got;
+        e.list->runMenuAction(b, MessageList::kTranslate, {}, {30, 40});
+        REQUIRE(hooks->lastTextPanel(w, &got));
+        CHECK(got.panel == Panel::Translate);
+        CHECK_STR(got.text, expected); // all of it, not as the label has it
+        CHECK(got.at.x == 30 && got.at.y == 40);
+        e.list->runMenuAction(b, MessageList::kLookUp);
+        REQUIRE(hooks->lastTextPanel(w, &got));
+        CHECK(got.panel == Panel::LookUp);
+        hooks->setTextPanels(w, false);
+    }
     ui::Event esc = key(plat::Key::Escape, 0);
     CHECK(e.list->onEvent(esc));
     CHECK_FALSE(e.list->hasSelection());

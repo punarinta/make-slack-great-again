@@ -914,6 +914,17 @@ bool isCaretNavKey(Key k) {
     NSUInteger _captured; // buttons whose press we took from the title bar
 }
 
+// AppKit's text panels (cocoa_text_panel.mm) come with the text itself redrawn
+// on a yellow chip, laid over the view's own. Ours draws no text AppKit knows
+// of, so the chip would be a stray copy: it stays blank.
+- (void)addChildWindow:(NSWindow *)child ordered:(NSWindowOrderingMode)place {
+    if ([NSStringFromClass(child.class) containsString:@"TextFinderOverlay"]) {
+        child.contentView.hidden = YES;
+        child.hasShadow          = NO;
+    }
+    [super addChildWindow:child ordered:place];
+}
+
 - (BOOL)titlebarWouldSteal:(NSEvent *)ev {
     NSView *content = self.contentView;
     NSView *frame   = content.superview; // theme frame: hitTest: takes window coords
