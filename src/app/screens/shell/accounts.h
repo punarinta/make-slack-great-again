@@ -54,7 +54,11 @@ public:
     ~Accounts();
 
     // Opens the active workspace, or the signed-out page.
-    void                      start();
+    void start();
+#ifndef MSGA_PORT
+    // A request of the command line (agent_cli/notify.h), by its ID.
+    void handleAgentRequest(std::string_view id);
+#endif
     // The rail's "+" / "Log in to workspace": the service menu at `anchor`.
     void                      promptAdd(ui::PointF anchor);
     // What that menu offers (ids for add()); the macOS app menu lists them too.

@@ -35,6 +35,9 @@ namespace model {
 // Nothing is cancelled: a caller that may be gone by then guards its
 // callback (a weak alive flag).
 void runInBackground(plat::App &app, prim::Fn<void()> work, prim::Fn<void()> then);
+// A running worker needs an intermediate callback on its UI loop. False
+// if shutdown already owns the loop. The callback must check its owner.
+bool postFromBackground(plat::App *app, prim::Fn<void()> callback);
 // The app is shutting down: results still to come are dropped, never posted
 // to a loop that may be gone. Call before the plat::App is destroyed.
 void stopBackground();

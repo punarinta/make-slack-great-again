@@ -57,7 +57,11 @@ public:
     // The final answer (after redirects), just before `done` is posted:
     // parse it here. Not for a cancelled request.
     virtual void finished(Response &r) { (void)r; }
-    bool         streamBody = false;
+    bool         streamBody      = false;
+    // With streamBody: the largest body this handler takes, when it is beyond
+    // the transport's own buffered limit (0 keeps that limit). The handler
+    // still checks the bytes it gets.
+    size_t       maxStreamedBody = 0;
 };
 
 struct Request {

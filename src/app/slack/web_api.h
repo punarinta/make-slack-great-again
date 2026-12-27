@@ -74,6 +74,17 @@ void addParam(std::string &form, std::string_view key, std::string_view value);
 net::RequestId apiCall(
     net::Client &client, const Auth &auth, std::string_view method, std::string form, ApiDone done
 );
+// A single exchange for version-checked CLI operations: no redirects or
+// repetitions. The consumer takes ownership of the parsed reply.
+using OwnedApiDone = prim::Fn<void(json::Document, std::string)>;
+net::RequestId apiCallOnce(
+    net::Client     &client,
+    const Auth      &auth,
+    std::string_view method,
+    std::string      form,
+    int              timeoutMs,
+    OwnedApiDone     done
+);
 // What apiCall makes of an answer, for requests it can't send itself (a
 // multipart upload): fills *doc and returns the ApiDone error.
 std::string parseApiResponse(net::Response r, json::Document *doc);

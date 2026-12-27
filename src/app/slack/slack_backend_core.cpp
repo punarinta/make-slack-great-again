@@ -50,6 +50,28 @@ bool SlackBackend::authError(const std::string &e) {
     return isAuthError(e);
 }
 
+void SlackBackend::apiOnce(
+    std::string_view method, std::string form, int timeoutMs, OwnedApiDone done
+) {
+    if (_authLost) {
+        done({}, "invalid_auth");
+        return;
+    }
+    auto slot = std::make_shared<net::RequestId>(0);
+    *slot     = apiCallOnce(
+        _client,
+        _auth,
+        method,
+        std::move(form),
+        timeoutMs,
+        [this, slot, done = std::move(done)](json::Document reply, std::string error) {
+            std::erase(_inflight, *slot);
+            done(std::move(reply), std::move(error));
+        }
+    );
+    _inflight.push_back(*slot);
+}
+
 void SlackBackend::api(std::string_view method, std::string form, ApiDone done) {
     issueApi(std::string(method), std::move(form), std::move(done), false);
 }

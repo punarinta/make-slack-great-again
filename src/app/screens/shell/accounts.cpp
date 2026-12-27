@@ -1,5 +1,10 @@
 #include "screens/shell/accounts.h"
 
+#ifndef MSGA_PORT
+#include "app/agent_cli/grants.h"
+#include "app/agent_cli/live.h"
+#include "app/agent_cli/request.h"
+#endif
 #include "app/cache/workspace_cache.h"
 #include "app/identity.h"
 #include "app/model/jobs.h"
@@ -127,6 +132,65 @@ struct Accounts::Running {
     mattermost::Backend *mattermost = nullptr; // backend, a Mattermost team
 #endif
 };
+
+#ifndef MSGA_PORT
+void Accounts::handleAgentRequest(std::string_view id) {
+    auto req = agent_cli::takeRequest(identity::cacheDir(_ctx.app.platform()), id);
+    if (!req)
+        return;
+    const auto done = [req](agent_cli::Result r) { req->finish(r); };
+    const auto data = req->document.root()["args"];
+    if (data["action"].str() == "workspaces") {
+        json::Writer out;
+        out.beginObject().key("status").value("done").key("workspaces").beginArray();
+        for (const auto &r : _running) {
+            if (!r->slack || !r->live || r->store.workspaceId.empty())
+                continue;
+            net::Url   url;
+            const bool named = url.parse(r->store.workspaceUrl) && url.scheme == "https" &&
+                               url.port == 443 && url.host.ends_with(".slack.com");
+            out.beginObject()
+                .key("id")
+                .value(r->store.workspaceId)
+                .key("name")
+                .value(r->store.workspaceName)
+                .key("host")
+                .value(named ? url.host : "")
+                .key("active")
+                .value(r.get() == _active)
+                .endObject();
+        }
+        out.endArray().endObject();
+        done({0, out.take()});
+        return;
+    }
+    const auto workspace = data["workspace"].str();
+    const auto grants    = [config = identity::configDir(_ctx.app.platform()), workspace] {
+        return agent_cli::Grants(config, workspace);
+    };
+    const auto permitted = [req, grants] { return grants().permits(req->document.root()["args"]); };
+    if (!permitted())
+        return done(agent_cli::error(30, "local_write_permission_required"));
+    for (const auto &r : _running) {
+        if (r->slack && r->live && r->store.workspaceId == workspace && !workspace.empty()) {
+            auto files     = std::make_shared<agent_cli::DownloadAccess>();
+            files->path    = req->attachment();
+            files->limit   = grants().downloadLimit();
+            files->allowed = [grants](json::Value file) { return grants().mayDownload(file); };
+            agent_cli::runLive(
+                *r->slack,
+                workspace,
+                data,
+                done,
+                [req, permitted] { return req->active() && permitted(); },
+                std::move(files)
+            );
+            return;
+        }
+    }
+    done(agent_cli::error(12, "workspace_not_signed_in"));
+}
+#endif
 
 Accounts::Accounts(
     screens::Context &ctx,
