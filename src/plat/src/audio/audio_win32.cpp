@@ -428,6 +428,16 @@ std::wstring currentWav(const std::wstring &event) {
 bool playFile(const std::string &path) {
     std::wstring w = toWide(path);
     std::replace(w.begin(), w.end(), L'/', L'\\');
+    if (w.size() > 4 && !_wcsicmp(w.c_str() + w.size() - 4, L".mp3")) { // PlaySound knows .wav only
+        mciSendStringW(L"close msga_sound", nullptr, 0, nullptr);
+        return !mciSendStringW(
+                   (L"open \"" + w + L"\" type mpegvideo alias msga_sound").c_str(),
+                   nullptr,
+                   0,
+                   nullptr
+               ) &&
+               !mciSendStringW(L"play msga_sound", nullptr, 0, nullptr);
+    }
     return PlaySoundW(w.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
 }
 

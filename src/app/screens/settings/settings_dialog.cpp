@@ -5,6 +5,7 @@
 
 #include "app/i18n/languages.h"
 #include "app/screens/common/custom_theme.h"
+#include "app/screens/common/file_dialogs.h"
 
 #include "app/media/sounds.h"
 #include "app/mrkdwn/smileys.h"
@@ -1151,7 +1152,8 @@ void SettingsDialog::buildCustomEditor() {
 
 namespace {
 
-// The sound dropdown's options: bundled sounds, a divider, the OS's sounds.
+// The sound dropdown's options: bundled sounds, the user's own file, the
+// chooser of one (id ""), a divider, Slack's and the OS's sounds.
 // The stored id is selected; one that isn't offered (once the OS's list is
 // in: `final`) falls back to the first option, which saving then keeps.
 void fillSounds(
@@ -1162,7 +1164,10 @@ void fillSounds(
     bool                       final
 ) {
     std::vector<sounds::Entry> all = sounds::bundled();
-    const int                  sep = system.empty() ? -1 : int(all.size()) - 1;
+    if (str::startsWith(soundId, sounds::kFilePrefix))
+        all.push_back({soundId, std::string(file::baseName(soundId))});
+    all.push_back({"", tr("Choose a file\xE2\x80\xA6")});
+    const int sep = system.empty() ? -1 : int(all.size()) - 1;
     for (auto &e : system)
         all.push_back(std::move(e));
     std::vector<std::string> labels;
@@ -1220,17 +1225,35 @@ void SettingsDialog::buildNotifications() {
     _p->sound->style().flex(1);
     _p->sound->style().minW = 220;
     _p->sound->onChange     = [this](int i) {
-        if (size_t(i) < _p->soundIds.size()) {
+        if (size_t(i) >= _p->soundIds.size())
+            return;
+        if (!_p->soundIds[size_t(i)].empty()) {
             _s.soundId = _p->soundIds[size_t(i)];
             changed();
+            return;
         }
+        fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, false); // until one is chosen
+        pickFiles(
+            _ctx,
+            [this, alive = std::weak_ptr<char>(_p->alive)](std::vector<std::string> paths) {
+                if (alive.expired() || paths.empty())
+                    return;
+                _s.soundId = str::concat({sounds::kFilePrefix, paths[0]});
+                fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, false);
+                changed();
+            },
+            false,
+            {{tr("Sounds"), {"*.mp3", "*.wav"}}}
+        );
     };
     fillSounds(_p->sound, _p->soundIds, _s.soundId, {}, false);
     sounds::systemSounds(
         _ctx.app.platform(),
         [this, alive = std::weak_ptr<char>(_p->alive)](std::vector<sounds::Entry> sys) {
-            if (!alive.expired())
-                fillSounds(_p->sound, _p->soundIds, _s.soundId, std::move(sys), true);
+            if (alive.expired())
+                return;
+            _p->sounds = std::move(sys);
+            fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, true);
         }
     );
     _p->soundRow->add<Button>(tr("Test"), Button::Kind::Secondary, Button::Form::Small)->onClick =

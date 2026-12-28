@@ -7,6 +7,7 @@
 #include "app/media/sounds.h"
 #include "base/file.h"
 #include "base/i18n.h"
+#include "base/str.h"
 #include "support/test.h"
 #include "plat/audio.h"
 #include "plat/plat.h"
@@ -587,6 +588,42 @@ TEST("sounds: the bundled chime is the default and plays from the cache dir") {
     sounds::play(app(), "system:nothing-like-it");
     REQUIRE(pumpUntil([&] { return !s.read("played").empty(); }, 3000));
     CHECK(s.read("played") == played + "\n");
+}
+
+TEST("sounds: an installed Slack app's are listed and played from there; so is a chosen file") {
+    Scratch           s;
+    const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    const std::string dir =
+        s.path(".local/share/flatpak/app/com.slack.Slack/current/active/files/extra/resources");
+    REQUIRE(file::makeDirs(dir));
+    file::writeAtomic(dir + "/knock_brush.mp3", "x");
+    file::writeAtomic(dir + "/app.asar", "x");
+    file::writeAtomic(s.path("mine.wav"), "x");
+    base::test::setEnv("HOME", s.path(""));
+    std::vector<sounds::Entry> got;
+    bool                       done = false;
+    sounds::systemSounds(app(), [&](std::vector<sounds::Entry> e) {
+        got  = std::move(e);
+        done = true;
+    });
+    REQUIRE(pumpUntil([&] { return done; }, 3000));
+    REQUIRE(!got.empty());
+    CHECK_STR(got[0].id, "slack:knock_brush.mp3");
+    CHECK_STR(got[0].label, "Slack: Knock brush");
+    CHECK(got.size() == 1 || !str::startsWith(got[1].id, "slack:"));
+    s.helper("pw-play", "echo \"$@\" >> '" + s.path("played") + "'");
+    const auto played = [&](const std::string &id) {
+        file::writeAtomic(s.path("played"), "");
+        sounds::play(app(), id);
+        CHECK(pumpUntil([&] { return !s.read("played").empty(); }, 3000));
+        return std::string(file::baseName(str::trim(s.read("played"))));
+    };
+    CHECK_STR(played("slack:knock_brush.mp3"), "knock_brush.mp3");
+    CHECK_STR(played("file:" + s.path("mine.wav")), "mine.wav");
+    // Gone: the chime.
+    CHECK_STR(played("slack:other.mp3"), "sfx-notify.wav");
+    CHECK_STR(played("file:" + s.path("gone.wav")), "sfx-notify.wav");
+    base::test::setEnv("HOME", home);
 }
 
 #else
