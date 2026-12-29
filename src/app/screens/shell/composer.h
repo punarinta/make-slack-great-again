@@ -321,6 +321,7 @@ private:
     void resetPromptHistory();
     void setHistoryText(const std::string &text, bool caretAtStart);
     void prefixLines(std::string_view prefix, bool numbered);
+    bool continueList(); // a new line in a list; false: not in one
     void wrapCodeBlock();
     void wrapInline(std::string_view marker);
     void insertPill(uint32_t from, uint32_t to, const std::string &display, const std::string &raw);

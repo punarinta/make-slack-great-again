@@ -908,6 +908,9 @@ bool Composer::keyDown(const Event &e) {
         send();
         return true;
     }
+    // Any Enter that doesn't send is a new line: in a list, its next item.
+    if ((e.key == plat::Key::Enter || e.key == plat::Key::KpEnter) && continueList())
+        return true;
     if (matches(Id::UndoSend, e) && _edit->empty() && undoSend())
         return true;
     if (matches(Id::SearchPromptHistory, e) && openPromptSearch())
@@ -2052,6 +2055,90 @@ void Composer::prefixLines(std::string_view prefix, bool numbered) {
         ++end;
     _edit->setSelection(end, end);
     _edit->focus();
+}
+
+namespace {
+
+// A list item's start: its indent, then "3. " (number 3) or a bullet
+// (number -1). `end` is where its text begins; 0: the line is no item.
+struct ListMark {
+    size_t           indent = 0, end = 0;
+    int64_t          number = -1;
+    std::string_view bullet; // with its space
+};
+ListMark listMark(std::string_view line) {
+    ListMark m;
+    while (m.indent < line.size() && line[m.indent] == ' ')
+        ++m.indent;
+    const std::string_view rest = line.substr(m.indent);
+    for (const std::string_view b : {"- ", "* ", "\xE2\x80\xA2 "})
+        if (str::startsWith(rest, b)) {
+            m.bullet = b;
+            m.end    = m.indent + b.size();
+            return m;
+        }
+    size_t  digits = 0;
+    int64_t n      = 0;
+    while (digits < rest.size() && digits < 6 && rest[digits] >= '0' && rest[digits] <= '9')
+        n = n * 10 + (rest[digits++] - '0');
+    if (digits && str::startsWith(rest.substr(digits), ". ")) {
+        m.number = n;
+        m.end    = m.indent + digits + 2;
+    }
+    return m;
+}
+
+} // namespace
+
+// A new line in a list item starts the next one ("4. ", "- "), the numbers
+// after it moving up; in an item with nothing in it yet, the list ends.
+bool Composer::continueList() {
+    if (_edit->hasSelection())
+        return false;
+    const std::string text = _edit->text();
+    const size_t      at   = _edit->caret();
+    size_t            from = at;
+    while (from > 0 && text[from - 1] != '\n')
+        --from;
+    const size_t           to   = std::min(text.find('\n', at), text.size());
+    const std::string_view line = std::string_view(text).substr(from, to - from);
+    const ListMark         mark = listMark(line);
+    if (!mark.end || at < from + mark.end)
+        return false;
+    // Code keeps its lines as typed.
+    size_t fences = 0;
+    for (size_t i = text.find("```"); i < from; i = text.find("```", i + 3))
+        ++fences;
+    if (fences % 2)
+        return false;
+    if (str::trim(line.substr(mark.end)).empty()) {
+        _edit->setSelection(uint32_t(from), uint32_t(to));
+        _edit->insertText("");
+        return true;
+    }
+    const std::string indent(mark.indent, ' ');
+    if (mark.number < 0) {
+        _edit->insertText(str::concat({"\n", indent, mark.bullet}));
+        return true;
+    }
+    int64_t n = mark.number + 1;
+    _edit->insertText(str::concat({"\n", indent, str::number(n), ". "}));
+    // The items that follow, up to the first line that isn't one of them.
+    size_t next = _edit->text().find('\n', _edit->caret());
+    while (next != std::string::npos) {
+        const size_t           start = next + 1;
+        const std::string     &now   = _edit->text();
+        const std::string_view after = std::string_view(now).substr(start);
+        const ListMark         m     = listMark(after.substr(0, after.find('\n')));
+        if (m.number < 0 || m.indent != mark.indent)
+            break;
+        if (m.number != ++n)
+            _edit->replaceTyped(
+                uint32_t(start + m.indent), uint32_t(start + m.end - 2), str::number(n)
+            );
+        next = _edit->text().find('\n', start);
+    }
+    return true;
 }
 
 // A selection is fenced (trimmed) with the caret
