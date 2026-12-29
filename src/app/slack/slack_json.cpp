@@ -514,20 +514,42 @@ std::vector<std::string> vipUsers(const json::Value &prefs) {
     return out;
 }
 
+bool channelNotifyPrefs(const json::Value &prefs) {
+    return prefs["all_notifications_prefs"].exists();
+}
+
 bool mutedChannels(const json::Value &prefs, std::vector<std::string> &out) {
     const Value v = prefs["muted_channels"];
-    if (!v.exists())
+    if (!v.exists() && !channelNotifyPrefs(prefs))
         return false;
     out.clear();
     if (v.isArray()) { // defensive: the pref travels as a string today
         for (const Value id : v)
             if (!id.str().empty())
                 out.emplace_back(id.str());
-        return true;
+    } else {
+        for (const std::string_view id : str::split(v.str(), ','))
+            if (!id.empty())
+                out.emplace_back(id);
     }
-    for (const std::string_view id : str::split(v.str(), ','))
-        if (!id.empty())
-            out.emplace_back(id);
+    // Where Slack keeps mutes now: {"channels":{"C1":{"muted":true, …}}, …},
+    // as JSON in a string. A channel's own flag outranks the older list,
+    // which Slack no longer keeps in step.
+    const Value    all = prefs["all_notifications_prefs"];
+    json::Document doc;
+    if (all.isString() && !doc.parse(std::string(all.str()), nullptr))
+        return v.exists();
+    const Value root = all.isString() ? doc.root() : all;
+    for (const Value c : root["channels"]) {
+        const Value muted = c["muted"];
+        if (!muted.exists())
+            continue;
+        const auto at = std::find(out.begin(), out.end(), c.key());
+        if (muted.boolean() && at == out.end())
+            out.emplace_back(c.key());
+        else if (!muted.boolean() && at != out.end())
+            out.erase(at);
+    }
     return true;
 }
 

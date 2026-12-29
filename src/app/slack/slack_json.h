@@ -41,7 +41,13 @@ std::vector<std::string>     vipUsers(const json::Value &prefs);
 // comma-separated string of conversation ids (an array is accepted too).
 // False when the pref is absent, so an old answer can't clear every mute;
 // true with an empty list when Slack says nothing is muted.
+//
+// Mutes live in all_notifications_prefs now (each channel's "muted"), which
+// outranks the older muted_channels; both are read here.
 bool                         mutedChannels(const json::Value &prefs, std::vector<std::string> &out);
+// Whether the account has all_notifications_prefs: mutes are then written a
+// channel at a time with users.prefs.setNotifications.
+bool                         channelNotifyPrefs(const json::Value &prefs);
 // A conversations.list / client.userBoot / im.list / conversations.info
 // channel or IM. Unread falls back to 1 when latest > last_read (Slack often
 // reports unread_count 0 for channels).
