@@ -926,22 +926,24 @@ void addMenuSeparator(std::vector<MenuItem> &out) {
 }
 
 void addTextPanelItems(
-    std::vector<MenuItem> &out,
-    Window                *w,
-    std::string_view       text,
-    int                    lookUpId,
-    int                    translateId,
-    bool                   icons
+    std::vector<MenuItem>     &out,
+    Window                    *w,
+    prim::FnRef<std::string()> text,
+    int                        lookUpId,
+    int                        translateId,
+    bool                       icons
 ) {
     using Panel = plat::Window::TextPanel;
-    text        = str::trim(text);
-    if (!w || text.empty())
+    if (!w)
         return;
     const bool up = w->native().supportsTextPanel(Panel::LookUp);
     const bool tr = w->native().supportsTextPanel(Panel::Translate);
     if (!up && !tr)
         return;
-    std::string shown = utf8::ellipsize(text, 24);
+    const std::string all   = text();
+    std::string       shown = utf8::ellipsize(str::trim(all), 24);
+    if (shown.empty())
+        return;
     std::replace(shown.begin(), shown.end(), '\n', ' ');
     addMenuSeparator(out);
     const auto add = [&](int id, gfx::Icon icon, const char *label) {

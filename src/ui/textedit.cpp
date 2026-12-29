@@ -1133,7 +1133,9 @@ std::vector<MenuItem> TextEdit::standardMenuItems() const {
          !_text.empty()}
     );
     if (sel && !_masked)
-        addTextPanelItems(items, window(), selectedText(), kLookUp, kTranslate, false);
+        addTextPanelItems(
+            items, window(), [this] { return selectedText(); }, kLookUp, kTranslate, false
+        );
     return items;
 }
 

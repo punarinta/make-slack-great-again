@@ -2345,7 +2345,9 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     if (selectionCovers(ts)) {
         addItem(items, kCopySelection);
         addItem(items, kCopyText).hint.clear();
-        ui::addTextPanelItems(items, window(), selectedText(), kLookUp, kTranslate, true);
+        ui::addTextPanelItems(
+            items, window(), [this] { return selectedText(); }, kLookUp, kTranslate, true
+        );
     } else {
         addItem(items, kCopyText);
     }
