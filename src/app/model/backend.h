@@ -126,7 +126,7 @@ public:
     virtual std::string aboutText(std::string_view raw, bool toEdit) const {
         return (void)toEdit, std::string(raw);
     }
-    // Asks for both again (the Store follows): they may have changed unheard.
+    // Asks for both again (the Store follows), where a change may go unheard.
     virtual void refreshAbout(ConvRef) {}
     // Changes them (null: left alone), from the edited text.
     virtual void setAbout(

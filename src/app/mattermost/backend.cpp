@@ -3316,11 +3316,6 @@ std::string Backend::aboutText(std::string_view raw, bool toEdit) const {
     return toEdit ? std::string(raw) : toMrkdwn(raw, _impl->names);
 }
 
-void Backend::refreshAbout(model::ConvRef conv) {
-    if (conv < _store.conversationCount())
-        _impl->reloadChannel(_store.conversation(conv).id);
-}
-
 void Backend::setAbout(
     model::ConvRef             conv,
     std::optional<std::string> topic,

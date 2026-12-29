@@ -1397,11 +1397,15 @@ TEST("slack write: canvases — look-up, meta, content, create, edit one change 
     Env e;
     using Change = model::Backend::CanvasChange;
     script("conversations.info", R"([{"ok":true,"channel":{"id":"C1","name":"general",
+        "topic":{"value":"Today"},"purpose":{"value":"News"},
         "properties":{"canvas":{"file_id":"FC1"}}}}])");
     std::string id = "-";
     e.be->loadChannelCanvas(e.general, [&](std::string f) { id = f; });
     REQUIRE(pumpUntil([&] { return id != "-"; }));
     CHECK_STR(id, "FC1");
+    // Every channel opened asks this: its topic and purpose come along.
+    CHECK_STR(e.store.conversation(e.general).topic, "Today");
+    CHECK_STR(e.store.conversation(e.general).purpose, "News");
     CHECK_STR(e.store.conversation(e.general).canvasId, "FC1");
 
     script("files.info", R"([{"ok":true,"file":{"title":"Plan","permalink":"https://x/FC1"}}])");

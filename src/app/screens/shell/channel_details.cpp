@@ -20,6 +20,27 @@ using model::kNoConv;
 
 namespace shell {
 
+namespace {
+
+// The names the people `raw` mentions show with. Most texts mention nobody:
+// they are done at the look for an '@'.
+std::string mentionNames(const screens::Context &ctx, const std::string &raw) {
+    std::string names;
+    if (raw.find('@') == raw.npos)
+        return names;
+    // As mrkdwn: Mattermost's "@mira" is a mention only once she is known.
+    const std::string text = ctx.backend().aboutText(raw, false);
+    for (size_t i = text.find("<@"); i != text.npos; i = text.find("<@", i + 2)) {
+        const std::string_view id =
+            std::string_view(text).substr(i + 2, text.find_first_of("|>", i) - i - 2);
+        if (const model::UserRef u = ctx.store().findUser(id); u != model::kNoUser)
+            names += str::concat({ctx.store().user(u).mentionLabel(), "\n"});
+    }
+    return names;
+}
+
+} // namespace
+
 ChannelDetails::ChannelDetails(screens::Context &ctx) : _ctx(ctx) {
     setBackground(C::Surface);
     setRole(Role::Group);
@@ -92,14 +113,9 @@ void ChannelDetails::addForm(Part &part, int lines) {
     part.field->edit().setMaxLines(10);
 }
 
-void ChannelDetails::fill(Part &part, const model::Backend::AboutField &f, const std::string &raw) {
-    part.shown->setVisible(f.label != nullptr);
-    part.form->setVisible(f.label != nullptr);
-    if (!f.label)
-        return;
-    part.title->setText(tr(f.label));
-    part.formTitle->setText(tr(f.label));
-    part.field->setMaxLength(f.max);
+void ChannelDetails::fill(Part &part, const std::string &raw) {
+    part.raw   = raw;
+    part.names = mentionNames(_ctx, raw);
     while (part.body->childCount())
         part.body->remove(part.body->child(0));
     const std::string text = _ctx.backend().aboutText(raw, false);
@@ -115,64 +131,74 @@ void ChannelDetails::fill(Part &part, const model::Backend::AboutField &f, const
 }
 
 void ChannelDetails::show(ConvRef conv) {
-    if (conv != _conv) {
-        stash();
-        _conv = conv;
-        _built.clear();
-        setSaving(false);
-        showForm(false);
-        refresh();
-        if (_conv == kNoConv)
-            return;
-        if (const auto it = _edits.find(_ctx.store().conversation(conv).id); it != _edits.end()) {
-            const Edit e = std::move(it->second);
-            _edits.erase(it);
-            edit();
-            _topic.field->setText(e.topic);
-            _purpose.field->setText(e.purpose);
-            _topic.was   = e.topicWas;
-            _purpose.was = e.purposeWas;
-        }
+    if (conv == _conv)
+        return;
+    stash();
+    _conv = conv;
+    setSaving(false);
+    showForm(false);
+    rebuild();
+    if (_conv == kNoConv)
+        return;
+    if (const auto it = _edits.find(_ctx.store().conversation(conv).id); it != _edits.end()) {
+        const Edit e = std::move(it->second);
+        _edits.erase(it);
+        edit();
+        _topic.field->setText(e.topic);
+        _purpose.field->setText(e.purpose);
+        _topic.was   = e.topicWas;
+        _purpose.was = e.purposeWas;
     }
-    _ctx.backend().refreshAbout(conv);
 }
 
+// Runs for every change of the conversation, each unread message too: only
+// what differs is built again.
 void ChannelDetails::refresh() {
     if (_conv == kNoConv || _conv >= _ctx.store().conversationCount())
         return;
-    const model::Conversation &c  = _ctx.store().conversation(_conv);
-    // Every unread message is a change too: built again only for one that shows.
-    const std::string          of = str::concat(
-        {str::number(int(c.kind)),
-         "\n",
-         str::number(c.memberCount),
-         "\n",
-         convTitle(_ctx.store(), _conv),
-         "\x1f",
-         c.topic,
-         "\x1f",
-         c.purpose}
-    );
-    if (of == _built)
+    const model::Conversation &c = _ctx.store().conversation(_conv);
+    _title->setText(std::string(_ctx.store().displayName(_conv)));
+    if (_stale || c.kind != _kind || c.memberCount != _members) {
+        _kind    = c.kind;
+        _members = c.memberCount;
+        _icon->setIcon(convIcon(c));
+        std::string meta;
+        if (!c.isDirect())
+            meta = c.kind == ConvKind::Private ? tr("Private channel") : tr("Public channel");
+        if (!c.isDirect() && c.memberCount)
+            meta += " \xC2\xB7 " + i18n::trn("%n member", "%n members", int64_t(c.memberCount));
+        _meta->setVisible(!meta.empty());
+        _meta->setText(std::move(meta));
+        const model::Backend::About about = _ctx.backend().about(_conv);
+        for (const auto &[part, f] :
+             {std::pair{&_topic, about.topic}, {&_purpose, about.purpose}}) {
+            part->shown->setVisible(f.label != nullptr);
+            part->form->setVisible(f.label != nullptr);
+            if (!f.label)
+                continue;
+            part->title->setText(tr(f.label));
+            part->formTitle->setText(tr(f.label));
+            part->field->setMaxLength(f.max);
+        }
+    }
+    if (_stale || c.topic != _topic.raw)
+        fill(_topic, c.topic);
+    if (_stale || c.purpose != _purpose.raw)
+        fill(_purpose, c.purpose);
+    _stale = false;
+}
+
+void ChannelDetails::usersChanged() {
+    if (_conv == kNoConv)
         return;
-    _built = of;
-    _icon->setIcon(convIcon(c));
-    std::string_view title = _ctx.store().displayName(_conv);
-    _title->setText(std::string(title));
-    std::string meta;
-    if (!c.isDirect())
-        meta = c.kind == ConvKind::Private ? tr("Private channel") : tr("Public channel");
-    if (!c.isDirect() && c.memberCount)
-        meta += " \xC2\xB7 " + i18n::trn("%n member", "%n members", int64_t(c.memberCount));
-    _meta->setText(meta);
-    _meta->setVisible(!meta.empty());
-    const model::Backend::About about = _ctx.backend().about(_conv);
-    fill(_topic, about.topic, c.topic);
-    fill(_purpose, about.purpose, c.purpose);
+    _title->setText(std::string(_ctx.store().displayName(_conv)));
+    for (Part *p : {&_topic, &_purpose})
+        if (mentionNames(_ctx, p->raw) != p->names)
+            fill(*p, std::string(p->raw));
 }
 
 void ChannelDetails::rebuild() {
-    _built.clear();
+    _stale = true;
     refresh();
 }
 
@@ -274,7 +300,6 @@ void ChannelDetails::leave() {
 
 void ChannelDetails::clear() {
     _conv = kNoConv;
-    _built.clear();
     _edits.clear();
     setSaving(false);
     showForm(false);
@@ -309,30 +334,40 @@ TopicLine::TopicLine(screens::Context &ctx) : _ctx(ctx) {
 }
 
 bool TopicLine::setTopic(ConvRef conv) {
-    const model::Conversation *c =
-        conv < _ctx.store().conversationCount() ? &_ctx.store().conversation(conv) : nullptr;
-    std::string text;
-    if (c && _ctx.backend().about(conv).topic.label)
-        text = _ctx.backend().aboutText(c->topic, false);
-    std::replace(text.begin(), text.end(), '\n', ' ');
-    text = str::trim(text);
-    if (text != _built) {
-        _built = text;
-#ifdef MSGA_HAVE_MESSAGES
-        std::vector<std::string>         images;
-        std::vector<screens::LinkTarget> targets;
-        screens::RichOptions             o;
-        o.font  = Font::Small;
-        o.color = C::TextMuted;
-        auto t  = screens::richText(_ctx, text, o, &images, &targets);
-        static_cast<screens::RichLabel *>(_label)->setContent(
-            std::move(t), std::move(targets), std::move(images)
-        );
-#else
-        _label->setText(text);
-#endif
+    static const std::string kNone;
+    const bool               has =
+        conv < _ctx.store().conversationCount() && _ctx.backend().about(conv).topic.label;
+    const std::string &raw = has ? _ctx.store().conversation(conv).topic : kNone;
+    if (conv != _conv || raw != _raw) {
+        _conv = conv;
+        _raw  = raw;
+        build();
     }
-    return !text.empty();
+    return !str::trim(_raw).empty();
+}
+
+void TopicLine::usersChanged() {
+    if (mentionNames(_ctx, _raw) != _names)
+        build();
+}
+
+void TopicLine::build() {
+    _names           = mentionNames(_ctx, _raw);
+    std::string text = _ctx.backend().aboutText(_raw, false);
+    std::replace(text.begin(), text.end(), '\n', ' ');
+#ifdef MSGA_HAVE_MESSAGES
+    std::vector<std::string>         images;
+    std::vector<screens::LinkTarget> targets;
+    screens::RichOptions             o;
+    o.font  = Font::Small;
+    o.color = C::TextMuted;
+    auto t  = screens::richText(_ctx, str::trim(text), o, &images, &targets);
+    static_cast<screens::RichLabel *>(_label)->setContent(
+        std::move(t), std::move(targets), std::move(images)
+    );
+#else
+    _label->setText(std::string(str::trim(text)));
+#endif
 }
 
 std::string TopicLine::shownText() const {

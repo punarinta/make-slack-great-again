@@ -120,7 +120,6 @@ public:
     void        createChannel(std::string name, bool isPrivate, ConvDone done) override;
     About       about(model::ConvRef conv) const override;
     std::string aboutText(std::string_view raw, bool toEdit) const override;
-    void        refreshAbout(model::ConvRef conv) override;
     void        setAbout(
         model::ConvRef             conv,
         std::optional<std::string> topic,

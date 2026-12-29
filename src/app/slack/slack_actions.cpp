@@ -2750,11 +2750,12 @@ void SlackBackend::loadChannelCanvas(ConvRef conv, prim::Fn<void(std::string)> d
                 setCanvas(_store, conv, fileId, {});
                 // The featured workflows as they are now: this answer decides
                 // (the roster's merges keep the last ones; they can't tell).
-                if (conv < _store.conversationCount() &&
-                    _store.conversation(conv).featuredWorkflows != info.featuredWorkflows)
-                    _store.updateConversation(conv, [&](model::Conversation &x) {
-                        x.featuredWorkflows = std::move(info.featuredWorkflows);
-                    });
+                // So are the topic and purpose, which change unheard.
+                _store.updateConversation(conv, [&](model::Conversation &x) {
+                    x.featuredWorkflows = std::move(info.featuredWorkflows);
+                    x.topic             = std::move(info.topic);
+                    x.purpose           = std::move(info.purpose);
+                });
             } else {
                 // Unknown: keep what the Store has.
                 LOG_WARN("slack", "conversations.info (canvas): %s", err.c_str());

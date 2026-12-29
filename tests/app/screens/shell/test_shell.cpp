@@ -5839,6 +5839,40 @@ TEST("topic line: under the title where there is a topic, unless Settings hides 
     click(60);
     CHECK_STR(opened, "https://x.io");
     CHECK_FALSE(h.sh->detailsOpen());
+    // Someone it mentions whose name comes later, there and in the panel.
+    h.store.internUser("ULATE");
+    h.store.updateConversation(design, [](Conversation &c) {
+        c.topic   = "ask <@ULATE>";
+        c.purpose = "run by <@ULATE>";
+    });
+    h.sh->openDetails(design);
+    pump();
+    const auto showing = [&](std::string_view what) {
+        std::vector<const ui::View *> stack{h.sh->details()};
+        while (!stack.empty()) {
+            const ui::View *v = stack.back();
+            stack.pop_back();
+            if (v->accessibleName().find(what) != std::string::npos)
+                return true;
+            for (size_t i = 0; i < v->childCount(); ++i)
+                stack.push_back(v->child(i));
+        }
+        return false;
+    };
+    CHECK(line.shownText().find("Late Larry") == std::string::npos);
+    User late;
+    late.id = "ULATE", late.name = "larry", late.displayName = "Late Larry";
+    h.store.addUser(std::move(late));
+    h.store.usersChanged();
+    pump();
+    CHECK(line.shownText().find("Late Larry") != std::string::npos);
+    CHECK(showing("run by @Late Larry"));
+    h.sh->closeDetails();
+    h.store.updateConversation(design, [](Conversation &c) { c.topic = "  "; });
+    pump();
+    CHECK_FALSE(line.visible()); // nothing to see
+    h.store.updateConversation(design, [](Conversation &c) { c.topic = "back"; });
+    pump();
     h.settings.showTopic = false;
     h.sh->applySettings();
     CHECK_FALSE(line.visible());

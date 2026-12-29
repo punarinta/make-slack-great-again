@@ -23,13 +23,14 @@ class ChannelDetails final : public ui::View {
 public:
     explicit ChannelDetails(screens::Context &ctx);
 
-    // Shows `conv`, its texts asked for again; an edit left there before
-    // goes on. Another one's edit under way is kept for it.
+    // Shows `conv`; an edit left there before goes on. Another one's edit
+    // under way is kept for it.
     void           show(model::ConvRef conv);
-    void           refresh(); // re-read the Store
-    void           rebuild(); // the text size or the like changed
-    void           leave();   // closing: an edit under way is kept
-    void           clear();   // the workspace is going away: so are its edits
+    void           refresh();      // re-read the Store
+    void           usersChanged(); // names in the texts may have come
+    void           rebuild();      // the text size or the like changed
+    void           leave();        // closing: an edit under way is kept
+    void           clear();        // the workspace is going away: so are its edits
     model::ConvRef conv() const { return _conv; }
     // Over the messages: a back arrow in the header leads back to them.
     void           setCovering(bool on);
@@ -53,14 +54,16 @@ private:
         ui::View      *shown = nullptr, *body = nullptr, *form = nullptr;
         ui::Label     *title = nullptr, *formTitle = nullptr;
         ui::TextField *field = nullptr;
-        std::string    was; // the field's text when the edit began
+        std::string    raw;   // what `body` shows, as the Store has it
+        std::string    names; // of the people it mentions
+        std::string    was;   // the field's text when the edit began
     };
     struct Edit {
         std::string topic, purpose, topicWas, purposeWas;
     };
     void addShown(Part &part);
     void addForm(Part &part, int lines);
-    void fill(Part &part, const model::Backend::AboutField &f, const std::string &raw);
+    void fill(Part &part, const std::string &raw);
     void showForm(bool on);
     void setSaving(bool on);
     void stash();
@@ -72,8 +75,10 @@ private:
     GlyphButton                          *_back = nullptr, *_close = nullptr;
     ui::Button                           *_edit = nullptr, *_save = nullptr;
     Part                                  _topic, _purpose;
-    std::string                           _built; // what the view was filled from
-    std::unordered_map<std::string, Edit> _edits; // by conversation id
+    model::ConvKind                       _kind    = model::ConvKind::Channel; // as shown…
+    uint32_t                              _members = 0;
+    bool                                  _stale   = true; // …unless nothing is yet
+    std::unordered_map<std::string, Edit> _edits;          // by conversation id
     model::ConvRef                        _conv   = model::kNoConv;
     bool                                  _saving = false;
     std::shared_ptr<char>                 _alive  = std::make_shared<char>(0);
@@ -84,13 +89,16 @@ public:
     explicit TopicLine(screens::Context &ctx);
     // Shows `conv`'s topic; false: it has none (or no such thing).
     bool        setTopic(model::ConvRef conv);
-    void        rebuild() { _built.clear(); } // as ChannelDetails::rebuild; setTopic follows
+    void        rebuild() { _conv = model::kNoConv; } // the next setTopic builds it again
+    void        usersChanged();                       // a name in it may have come
     std::string shownText() const;
 
 private:
     screens::Context &_ctx;
+    void              build();
     ui::Label        *_label = nullptr;
-    std::string       _built;
+    model::ConvRef    _conv  = model::kNoConv;
+    std::string       _raw, _names; // what it shows, as ChannelDetails::Part's
 };
 
 } // namespace shell
