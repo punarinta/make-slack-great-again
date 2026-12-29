@@ -2258,7 +2258,7 @@ void SlackBackend::joinChannel(ConvRef conv, ConvDone done) {
 model::Backend::About SlackBackend::about(ConvRef conv) const {
     if (conv >= _store.conversationCount() || _store.conversation(conv).isDirect())
         return {};
-    return {{N_("Topic"), 250}, {N_("Description"), 250}};
+    return {{N_("Name"), 80}, {N_("Topic"), 250}, {N_("Description"), 250}};
 }
 
 // They come as mrkdwn: entities escaped, URLs and mentions as <…> tokens.
@@ -2290,36 +2290,60 @@ std::string SlackBackend::aboutText(std::string_view raw, bool toEdit) const {
     return out;
 }
 
-// A call each (conversations.setTopic, setPurpose), one after the other: a
-// refused first one leaves the second alone.
-void SlackBackend::setAbout(
-    ConvRef conv, std::optional<std::string> topic, std::optional<std::string> purpose, Done done
-) {
-    if (!topic && !purpose)
+// A call each (conversations.rename, setTopic, setPurpose), one after the
+// other: a refused one leaves the rest alone.
+void SlackBackend::setAbout(ConvRef conv, AboutEdit edit, Done done) {
+    using Field = std::string model::Conversation::*;
+    static const struct {
+        std::optional<std::string> AboutEdit::*what;
+        const char                            *method, *key;
+        Field                                  field;
+    } kCalls[] = {
+        {&AboutEdit::name, "conversations.rename", "name", &model::Conversation::name},
+        {&AboutEdit::topic, "conversations.setTopic", "topic", &model::Conversation::topic},
+        {&AboutEdit::purpose, "conversations.setPurpose", "purpose", &model::Conversation::purpose},
+    };
+    const auto *call = std::find_if(std::begin(kCalls), std::end(kCalls), [&](const auto &c) {
+        return (edit.*c.what).has_value();
+    });
+    if (call == std::end(kCalls))
         return done ? done(true, {}) : void();
-    const bool        first = topic.has_value();
-    const std::string text  = std::move(first ? *topic : *purpose);
+    const std::string text = std::move(*(edit.*call->what));
+    (edit.*call->what).reset();
     api(
-        first ? "conversations.setTopic" : "conversations.setPurpose",
-        net::formEncode({{"channel", convId(conv)}, {first ? "topic" : "purpose", text}}),
-        [this, conv, first, text](const json::Document &) {
+        call->method,
+        net::formEncode({{"channel", convId(conv)}, {call->key, text}}),
+        [this, conv, text, field = call->field](const json::Document &doc) {
+            // Slack has the last word on a name.
+            const std::string_view named = doc.root()["channel"]["name"].str();
             _store.updateConversation(conv, [&](model::Conversation &c) {
-                (first ? c.topic : c.purpose) = mrkdwn::escapeEntities(str::trim(text));
+                c.*field = field == &model::Conversation::name && !named.empty()
+                               ? std::string(named)
+                               : mrkdwn::escapeEntities(str::trim(text));
             });
         },
-        [this, conv, first, purpose = std::move(purpose), done = std::move(done)](
+        [this, conv, edit = std::move(edit), done = std::move(done)](
             bool ok, const std::string &err
         ) mutable {
-            if (ok && first && purpose)
-                return setAbout(conv, {}, std::move(purpose), std::move(done));
-            const bool denied = err == "restricted_action" || err == "user_is_restricted" ||
-                                err == "no_permission" || err == "not_allowed";
-            if (done)
-                done(
-                    ok,
-                    denied ? std::string(i18n::tr("You don't have permission to change this."))
-                           : withReauthHint(friendlySendError(err), err)
-                );
+            if (ok)
+                return setAbout(conv, std::move(edit), std::move(done));
+            if (!done)
+                return;
+            const auto is = [&err](std::initializer_list<const char *> codes) {
+                return std::find(codes.begin(), codes.end(), err) != codes.end();
+            };
+            if (is({"restricted_action",
+                    "user_is_restricted",
+                    "no_permission",
+                    "not_allowed",
+                    "not_authorized"}))
+                done(false, i18n::tr("You don't have permission to change this."));
+            else if (err == "name_taken")
+                done(false, i18n::tr("That name is already taken."));
+            else if (err.starts_with("invalid_name"))
+                done(false, i18n::tr("Use lowercase letters, numbers, \"-\" and \"_\" only."));
+            else
+                done(false, withReauthHint(friendlySendError(err), err));
         }
     );
 }
@@ -2750,8 +2774,11 @@ void SlackBackend::loadChannelCanvas(ConvRef conv, prim::Fn<void(std::string)> d
                 setCanvas(_store, conv, fileId, {});
                 // The featured workflows as they are now: this answer decides
                 // (the roster's merges keep the last ones; they can't tell).
-                // So are the topic and purpose, which change unheard.
+                // So are the topic, the purpose and a channel's name, which
+                // change unheard.
                 _store.updateConversation(conv, [&](model::Conversation &x) {
+                    if (!x.isDirect() && !info.name.empty())
+                        x.name = std::move(info.name);
                     x.featuredWorkflows = std::move(info.featuredWorkflows);
                     x.topic             = std::move(info.topic);
                     x.purpose           = std::move(info.purpose);

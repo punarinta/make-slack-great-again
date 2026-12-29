@@ -6,6 +6,7 @@
 #include "base/i18n.h"
 #include "base/str.h"
 #include "gfx/icons_generated.h"
+#include "screens/shell/channel_dialogs.h"
 #include "screens/shell/nav_chrome.h"
 #include "screens/shell/shell_text.h"
 
@@ -65,11 +66,11 @@ ChannelDetails::ChannelDetails(screens::Context &ctx) : _ctx(ctx) {
     col->style().column().padding(16, 4, 16, 16).spacing(16);
     auto *head = col->add<View>();
     head->style().column().spacing(4);
-    _name = head->add<View>();
-    _name->style().row().spacing(6).items(Align::Center);
-    _icon = _name->add<IconView>(Icon::Hash, 16, C::Text);
+    auto *name = head->add<View>();
+    name->style().row().spacing(6).items(Align::Center);
+    _icon = name->add<IconView>(Icon::Hash, 16, C::Text);
     _icon->style().noShrink();
-    _title                         = _name->add<Label>("", Font::Title);
+    _title                         = name->add<Label>("", Font::Title);
     _title->style().flex(1).shrink = 1;
     _meta                          = head->add<Label>("", Font::Small, C::TextMuted);
 
@@ -83,6 +84,8 @@ ChannelDetails::ChannelDetails(screens::Context &ctx) : _ctx(ctx) {
 
     _form = col->add<View>();
     _form->style().column().spacing(16);
+    addForm(_name, 0);
+    _name.field->onReturn = [this] { save(); };
     addForm(_topic, 3);
     addForm(_purpose, 3);
     _error = _form->add<Label>("", Font::Small, C::FormError);
@@ -104,11 +107,14 @@ void ChannelDetails::addShown(Part &part) {
     part.body->style().column().spacing(2);
 }
 
+// `lines`: at least that many, 0 for a one-line field.
 void ChannelDetails::addForm(Part &part, int lines) {
     part.form = _form->add<View>();
     part.form->style().column().spacing(4);
     part.formTitle = part.form->add<Label>("", Font::Caption, C::TextMuted);
-    part.field     = part.form->add<TextField>(std::string(), true);
+    part.field     = part.form->add<TextField>(std::string(), lines > 0);
+    if (!lines)
+        return;
     part.field->edit().setMinLines(lines);
     part.field->edit().setMaxLines(10);
 }
@@ -144,10 +150,11 @@ void ChannelDetails::show(ConvRef conv) {
         const Edit e = std::move(it->second);
         _edits.erase(it);
         edit();
-        _topic.field->setText(e.topic);
-        _purpose.field->setText(e.purpose);
-        _topic.was   = e.topicWas;
-        _purpose.was = e.purposeWas;
+        for (size_t i = 0; i < e.size(); ++i) {
+            _parts[i]->field->setText(e[i].text);
+            _parts[i]->was = e[i].was;
+            settle(*_parts[i]);
+        }
     }
 }
 
@@ -171,12 +178,14 @@ void ChannelDetails::refresh() {
         _meta->setText(std::move(meta));
         const model::Backend::About about = _ctx.backend().about(_conv);
         for (const auto &[part, f] :
-             {std::pair{&_topic, about.topic}, {&_purpose, about.purpose}}) {
-            part->shown->setVisible(f.label != nullptr);
+             {std::pair{&_name, about.name}, {&_topic, about.topic}, {&_purpose, about.purpose}}) {
+            if (part->shown)
+                part->shown->setVisible(f.label != nullptr);
             part->form->setVisible(f.label != nullptr);
             if (!f.label)
                 continue;
-            part->title->setText(tr(f.label));
+            if (part->title)
+                part->title->setText(tr(f.label));
             part->formTitle->setText(tr(f.label));
             part->field->setMaxLength(f.max);
         }
@@ -212,11 +221,10 @@ void ChannelDetails::showForm(bool on) {
 void ChannelDetails::edit() {
     if (_conv == kNoConv || editing())
         return;
-    const model::Conversation &c = _ctx.store().conversation(_conv);
-    _topic.was                   = _ctx.backend().aboutText(c.topic, true);
-    _purpose.was                 = _ctx.backend().aboutText(c.purpose, true);
-    _topic.field->setText(_topic.was);
-    _purpose.field->setText(_purpose.was);
+    for (Part *p : _parts) {
+        p->was = now(*p);
+        p->field->setText(p->was);
+    }
     showForm(true);
     tabStop()->focus();
 }
@@ -231,31 +239,40 @@ void ChannelDetails::cancel() {
 void ChannelDetails::setSaving(bool on) {
     _saving = on;
     _save->setEnabled(!on);
-    _topic.field->edit().setEnabled(!on);
-    _purpose.field->edit().setEnabled(!on);
+    for (Part *p : _parts)
+        p->field->edit().setEnabled(!on);
 }
 
 void ChannelDetails::save() {
     if (!editing() || _saving)
         return;
-    // Only what was changed: the other may have been changed by someone since.
+    if (_name.form->visible() &&
+        _ctx.backend().service() != model::Backend::Service::Mattermost) // as created
+        _name.field->setText(channelName(_name.field->text()));
+    // Only what was changed: the rest may have been changed by someone since.
     const auto changed = [](const Part &p) -> std::optional<std::string> {
         if (p.field->text() == p.was)
             return {};
         return std::string(str::trim(p.field->text()));
     };
-    auto topic = changed(_topic), purpose = changed(_purpose);
-    if (!topic && !purpose)
+    model::Backend::AboutEdit edit{changed(_name), changed(_topic), changed(_purpose)};
+    if (edit.empty())
         return cancel();
+    if (edit.name && edit.name->empty()) {
+        _error->setText(tr("A channel needs a name."));
+        _error->setVisible(true);
+        _name.field->edit().focus();
+        return;
+    }
     setSaving(true);
     _error->setVisible(false);
+    _error->setText("");
     // Kept until the service has it, whatever is shown by then.
     const std::string id = _ctx.store().conversation(_conv).id;
-    _edits[id]           = {_topic.field->text(), _purpose.field->text(), _topic.was, _purpose.was};
+    _edits[id]           = kept();
     _ctx.backend().setAbout(
         _conv,
-        std::move(topic),
-        std::move(purpose),
+        std::move(edit),
         [this, alive = std::weak_ptr<char>(_alive), conv = _conv, id](
             bool ok, const std::string &err
         ) {
@@ -273,6 +290,9 @@ void ChannelDetails::save() {
                 }
                 return;
             }
+            if (here) // some of it may have gone through
+                for (Part *p : _parts)
+                    settle(*p);
             const std::string why = i18n::arg(tr("Couldn't save the details: %1"), err);
             if (here && visible()) {
                 _error->setText(why);
@@ -287,11 +307,30 @@ void ChannelDetails::save() {
 void ChannelDetails::stash() {
     if (_conv == kNoConv || !editing() || _saving) // saving: save() keeps it
         return;
-    if (_topic.field->text() == _topic.was && _purpose.field->text() == _purpose.was)
-        return;
-    _edits[_ctx.store().conversation(_conv).id] = {
-        _topic.field->text(), _purpose.field->text(), _topic.was, _purpose.was
-    };
+    if (std::any_of(std::begin(_parts), std::end(_parts), [](const Part *p) {
+            return p->field->text() != p->was;
+        }))
+        _edits[_ctx.store().conversation(_conv).id] = kept();
+}
+
+ChannelDetails::Edit ChannelDetails::kept() const {
+    Edit e;
+    for (size_t i = 0; i < e.size(); ++i)
+        e[i] = {_parts[i]->field->text(), _parts[i]->was};
+    return e;
+}
+
+std::string ChannelDetails::now(const Part &part) const {
+    const model::Conversation &c = _ctx.store().conversation(_conv);
+    if (&part == &_name)
+        return c.name;
+    return _ctx.backend().aboutText(&part == &_topic ? c.topic : c.purpose, true);
+}
+
+// What was typed is what it is now: saved, whatever became of the rest.
+void ChannelDetails::settle(Part &part) const {
+    if (now(part) == str::trim(part.field->text()))
+        part.was = part.field->text();
 }
 
 void ChannelDetails::leave() {
@@ -314,7 +353,7 @@ void ChannelDetails::setCovering(bool on) {
 View *ChannelDetails::tabStop() const {
     if (!editing())
         return _edit;
-    return &(_topic.form->visible() ? _topic : _purpose).field->edit();
+    return &(_name.form->visible() ? _name : _topic).field->edit();
 }
 
 // ── TopicLine ───────────────────────────────────────────────────────────────

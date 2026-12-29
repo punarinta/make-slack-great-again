@@ -1396,14 +1396,15 @@ TEST("slack write: canvases — look-up, meta, content, create, edit one change 
         return;
     Env e;
     using Change = model::Backend::CanvasChange;
-    script("conversations.info", R"([{"ok":true,"channel":{"id":"C1","name":"general",
+    script("conversations.info", R"([{"ok":true,"channel":{"id":"C1","name":"renamed",
         "topic":{"value":"Today"},"purpose":{"value":"News"},
         "properties":{"canvas":{"file_id":"FC1"}}}}])");
     std::string id = "-";
     e.be->loadChannelCanvas(e.general, [&](std::string f) { id = f; });
     REQUIRE(pumpUntil([&] { return id != "-"; }));
     CHECK_STR(id, "FC1");
-    // Every channel opened asks this: its topic and purpose come along.
+    // Every channel opened asks this: its name, topic and purpose come along.
+    CHECK_STR(e.store.conversation(e.general).name, "renamed");
     CHECK_STR(e.store.conversation(e.general).topic, "Today");
     CHECK_STR(e.store.conversation(e.general).purpose, "News");
     CHECK_STR(e.store.conversation(e.general).canvasId, "FC1");
@@ -1734,7 +1735,7 @@ TEST("about: the topic and the description, asked for, edited and set one after 
     const auto  done = [&](bool o, const std::string &w) { ok = o, err = w; };
     const auto  set  = [&](std::optional<std::string> topic, std::optional<std::string> purpose) {
         err = "-";
-        e.be->setAbout(e.general, std::move(topic), std::move(purpose), done);
+        e.be->setAbout(e.general, {{}, std::move(topic), std::move(purpose)}, done);
         return pumpUntil([&] { return err != "-"; });
     };
     script("conversations.setTopic", R"([{"ok":true},{"ok":false,"error":"restricted_action"}])");
@@ -1760,4 +1761,28 @@ TEST("about: the topic and the description, asked for, edited and set one after 
     CHECK(ok);
     CHECK(c.purpose.empty());
     CHECK(Log().count("conversations.setTopic") == 2);
+
+    // The name: first, as Slack made it, and what it has against others.
+    script("conversations.rename", R"([{"ok":true,"channel":{"id":"C1","name":"news-room"}},
+        {"ok":false,"error":"name_taken"},{"ok":false,"error":"invalid_name_specials"},
+        {"ok":false,"error":"not_authorized"}])");
+    script("conversations.setTopic", R"([{"ok":true}])");
+    const auto rename = [&](const char *to, std::optional<std::string> topic = {}) {
+        err = "-";
+        e.be->setAbout(e.general, {to, std::move(topic), {}}, done);
+        return pumpUntil([&] { return err != "-"; });
+    };
+    REQUIRE(rename("news.room", "Both"));
+    CHECK(ok);
+    CHECK_STR(c.name, "news-room");
+    CHECK_STR(c.topic, "Both");
+    CHECK_STR(Log().get("conversations.rename")["form"]["name"].str(), "news.room");
+    REQUIRE(rename("random", "Not this"));
+    CHECK_STR(err, "That name is already taken.");
+    REQUIRE(rename("a!"));
+    CHECK_STR(err, "Use lowercase letters, numbers, \"-\" and \"_\" only.");
+    REQUIRE(rename("mine"));
+    CHECK_STR(err, "You don't have permission to change this.");
+    CHECK_STR(c.name, "news-room");
+    CHECK_STR(c.topic, "Both");
 }

@@ -3306,30 +3306,28 @@ void Backend::createChannel(std::string name, bool isPrivate, ConvDone done) {
 model::Backend::About Backend::about(model::ConvRef conv) const {
     if (conv >= _store.conversationCount())
         return {};
-    About a{{N_("Channel header"), 1024}, {N_("Channel purpose"), 250}};
     if (_store.conversation(conv).isDirect())
-        a = {{N_("Header"), 1024}, {}};
-    return a;
+        return {{}, {N_("Header"), 1024}, {}};
+    return {{N_("Channel name"), 64}, {N_("Channel header"), 1024}, {N_("Channel purpose"), 250}};
 }
 
 std::string Backend::aboutText(std::string_view raw, bool toEdit) const {
     return toEdit ? std::string(raw) : toMrkdwn(raw, _impl->names);
 }
 
-void Backend::setAbout(
-    model::ConvRef             conv,
-    std::optional<std::string> topic,
-    std::optional<std::string> purpose,
-    Done                       done
-) {
-    if (conv >= _store.conversationCount() || (!topic && !purpose))
+// The name is the one shown: the channel's address (its "name" there) stays,
+// and with it the links to it.
+void Backend::setAbout(model::ConvRef conv, AboutEdit edit, Done done) {
+    if (conv >= _store.conversationCount() || edit.empty())
         return done ? done(conv < _store.conversationCount(), {}) : void();
     json::Writer w;
     w.beginObject();
-    if (topic)
-        w.key("header").value(*topic);
-    if (purpose)
-        w.key("purpose").value(*purpose);
+    if (edit.name)
+        w.key("display_name").value(*edit.name);
+    if (edit.topic)
+        w.key("header").value(*edit.topic);
+    if (edit.purpose)
+        w.key("purpose").value(*edit.purpose);
     w.endObject();
     _impl->api(
         "PUT",
@@ -3338,6 +3336,8 @@ void Backend::setAbout(
         [this, conv, done = std::move(done)](const json::Document &doc, const std::string &err) {
             if (err.empty()) // the channel as it is now
                 _store.updateConversation(conv, [&](model::Conversation &c) {
+                    if (const std::string_view n = doc.root()["display_name"].str(); !n.empty())
+                        c.name = std::string(n);
                     c.topic   = std::string(doc.root()["header"].str());
                     c.purpose = std::string(doc.root()["purpose"].str());
                 });

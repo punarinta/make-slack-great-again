@@ -3783,8 +3783,10 @@ void Shell::onChange(const model::Change &ch) {
     if (ch.kind == K::Meta || ch.kind == K::Roster) {
         if (ch.kind == K::Meta && !attached && _live)
             huddleChanged(_ctx.store(), {}, ch.conv);
-        if (ch.conv == _current)
+        if (ch.conv == _current) {
             updateHeader();
+            _composer->refreshPlaceholder(); // renamed
+        }
         if (ch.conv == _current || ch.kind == K::Roster)
             applyComposerAccess(); // the lock flips while the chat is open
         // A poll or a roster reload brings a burst of Meta: count once after

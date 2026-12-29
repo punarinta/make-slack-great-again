@@ -110,29 +110,31 @@ public:
         if (done)
             done(kNoConv, "not supported");
     }
-    // What a conversation says about itself (Conversation::topic, purpose):
-    // the service's names for the two (N_(); null: it has none here) and the
-    // most characters each takes.
+    // What a conversation says about itself (Conversation::name, topic,
+    // purpose): the service's labels for them (N_(); null: it has none here,
+    // or for the name, that it isn't changed) and the most characters each
+    // takes.
     struct AboutField {
         const char *label = nullptr;
         int         max   = 0;
     };
     struct About {
-        AboutField topic, purpose;
+        AboutField name, topic, purpose;
         explicit   operator bool() const { return topic.label || purpose.label; }
     };
     virtual About       about(ConvRef) const { return {}; }
-    // One of the two as mrkdwn to show, or as the text to edit.
+    // The topic or purpose as mrkdwn to show, or as the text to edit.
     virtual std::string aboutText(std::string_view raw, bool toEdit) const {
         return (void)toEdit, std::string(raw);
     }
     // Asks for both again (the Store follows), where a change may go unheard.
     virtual void refreshAbout(ConvRef) {}
     // Changes them (null: left alone), from the edited text.
-    virtual void setAbout(
-        ConvRef, std::optional<std::string> topic, std::optional<std::string> purpose, Done done
-    ) {
-        (void)topic, (void)purpose;
+    struct AboutEdit {
+        std::optional<std::string> name, topic, purpose;
+        bool                       empty() const { return !name && !topic && !purpose; }
+    };
+    virtual void setAbout(ConvRef, AboutEdit, Done done) {
         if (done)
             done(false, "not supported");
     }

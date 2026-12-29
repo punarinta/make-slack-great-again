@@ -119,7 +119,7 @@ msgstr "Ten folder jest pusty"
 msgid "Show hidden files (Ctrl+H)"
 msgstr "Pokaż ukryte pliki (Ctrl+H)"
 
-#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp src/app/slack/slack_actions.cpp
 msgid "Name"
 msgstr "Nazwa"
 
@@ -738,16 +738,20 @@ msgid "Couldn't open the conversation: %1"
 msgstr "Nie udało się otworzyć rozmowy: %1"
 
 #: src/app/mattermost/backend.cpp
+msgid "Header"
+msgstr "Nagłówek"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel name"
+msgstr "Nazwa kanału"
+
+#: src/app/mattermost/backend.cpp
 msgid "Channel header"
 msgstr "Nagłówek kanału"
 
 #: src/app/mattermost/backend.cpp
 msgid "Channel purpose"
 msgstr "Cel kanału"
-
-#: src/app/mattermost/backend.cpp
-msgid "Header"
-msgstr "Nagłówek"
 
 #: src/app/mattermost/backend.cpp src/app/screens/messages/add_emoji.cpp
 msgid "Custom emoji are turned off on this server."
@@ -940,11 +944,11 @@ msgstr "Nadaj mu nazwę."
 msgid "That name is too long (64 characters at most)."
 msgstr "Ta nazwa jest za długa (maks. 64 znaki)."
 
-#: src/app/screens/messages/add_emoji.cpp
+#: src/app/screens/messages/add_emoji.cpp src/app/slack/slack_actions.cpp
 msgid "Use lowercase letters, numbers, \"-\" and \"_\" only."
 msgstr "Używaj tylko małych liter, cyfr, „-” i „_”."
 
-#: src/app/screens/messages/add_emoji.cpp
+#: src/app/screens/messages/add_emoji.cpp src/app/slack/slack_actions.cpp
 msgid "That name is already taken."
 msgstr "Ta nazwa jest już zajęta."
 
@@ -3057,6 +3061,10 @@ msgid_plural "%n members"
 msgstr[0] "%n członek"
 msgstr[1] "%n członkowie"
 msgstr[2] "%n członków"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "A channel needs a name."
+msgstr "Kanał musi mieć nazwę."
 
 #: src/app/screens/shell/channel_details.cpp
 msgid "Couldn't save the details: %1"

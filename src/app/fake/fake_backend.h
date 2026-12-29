@@ -63,16 +63,11 @@ public:
     void openDmGroup(
         const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
-    void  joinChannel(model::ConvRef conv, ConvDone done) override;
+    void        joinChannel(model::ConvRef conv, ConvDone done) override;
     // A new, empty channel with me as its only member.
-    void  createChannel(std::string name, bool isPrivate, ConvDone done) override;
-    About about(model::ConvRef conv) const override;
-    void  setAbout(
-        model::ConvRef             conv,
-        std::optional<std::string> topic,
-        std::optional<std::string> purpose,
-        Done                       done
-    ) override;
+    void        createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    About       about(model::ConvRef conv) const override;
+    void        setAbout(model::ConvRef conv, AboutEdit edit, Done done) override;
     std::string aboutError; // tests: setAbout is refused with it
     void        setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
     void        setSaved(model::ConvRef conv, model::Ts ts, bool saved) override;

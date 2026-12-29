@@ -120,18 +120,13 @@ public:
     void        createChannel(std::string name, bool isPrivate, ConvDone done) override;
     About       about(model::ConvRef conv) const override;
     std::string aboutText(std::string_view raw, bool toEdit) const override;
-    void        setAbout(
-        model::ConvRef             conv,
-        std::optional<std::string> topic,
-        std::optional<std::string> purpose,
-        Done                       done
-    ) override;
-    void loadChannelDirectory() override;
-    void userTyping(model::ConvRef conv, model::Ts threadTs) override;
-    void setPresence(bool away, Done done) override;
-    void setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
-    void loadMembers(model::ConvRef conv, MembersDone done) override;
-    void search(
+    void        setAbout(model::ConvRef conv, AboutEdit edit, Done done) override;
+    void        loadChannelDirectory() override;
+    void        userTyping(model::ConvRef conv, model::Ts threadTs) override;
+    void        setPresence(bool away, Done done) override;
+    void        setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
+    void        loadMembers(model::ConvRef conv, MembersDone done) override;
+    void        search(
         std::string                            query,
         prim::Fn<void(std::vector<SearchHit>)> done,
         model::ConvRef                         onlyIn = model::kNoConv

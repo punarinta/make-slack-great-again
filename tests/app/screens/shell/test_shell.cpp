@@ -5798,6 +5798,50 @@ TEST("details panel: a save refused after moving on says so, and the edit is sti
     CHECK_STR(d.topicField().text(), "Mine");
 }
 
+TEST("details panel: a channel is renamed, as the service spells names") {
+    Harness                h;
+    const ConvRef          design = h.conv("C0DESIGN");
+    shell::ChannelDetails &d      = *h.sh->details();
+    const auto             name   = [&] { return h.store.conversation(design).name; };
+    const auto             saved  = [&] {
+        d.save();
+        for (int i = 0; i < 400 && d.editing() && d.errorText().empty(); ++i)
+            app().pump(5);
+        return !d.editing();
+    };
+    h.sh->openDetails(design);
+    d.edit();
+    CHECK_STR(d.nameField().text(), "design");
+    CHECK(d.tabStop() == &d.nameField().edit());
+    // Never without one: said at once, nothing sent.
+    d.nameField().setText("  ");
+    CHECK_FALSE(saved());
+    CHECK_STR(d.errorText(), "A channel needs a name.");
+    CHECK_STR(name(), "design");
+    d.nameField().setText("Product Design");
+    REQUIRE(saved());
+    CHECK_STR(name(), "product-design");
+    pump();
+    // Everything that names it follows.
+    CHECK_STR(h.sh->header().title()->text(), "#product-design");
+    CHECK_STR(h.sh->composer().edit().accessibleName(), "Message #product-design");
+
+    // The name went through and the topic was refused: trying again sends the
+    // topic alone, not the name over what someone made it since.
+    h.backend.aboutError = "You can't";
+    d.edit();
+    d.nameField().setText("atlas");
+    d.topicField().setText("New topic");
+    d.save();
+    h.store.updateConversation(design, [](Conversation &c) { c.name = "atlas"; });
+    CHECK_FALSE(saved());
+    h.backend.aboutError.clear();
+    h.store.updateConversation(design, [](Conversation &c) { c.name = "by-mira"; });
+    REQUIRE(saved());
+    CHECK_STR(name(), "by-mira");
+    CHECK_STR(h.store.conversation(design).topic, "New topic");
+}
+
 TEST("topic line: under the title where there is a topic, unless Settings hides it") {
     Harness           h;
     const ConvRef     design = h.conv("C0DESIGN");

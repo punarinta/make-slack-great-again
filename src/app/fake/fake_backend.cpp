@@ -523,17 +523,16 @@ void FakeBackend::joinChannel(ConvRef conv, ConvDone done) {
 model::Backend::About FakeBackend::about(ConvRef conv) const {
     if (conv >= _store.conversationCount() || _store.conversation(conv).isDirect())
         return {};
-    return {{N_("Topic"), 250}, {N_("Description"), 250}};
+    return {{N_("Name"), 80}, {N_("Topic"), 250}, {N_("Description"), 250}};
 }
 
-void FakeBackend::setAbout(
-    ConvRef conv, std::optional<std::string> topic, std::optional<std::string> purpose, Done done
-) {
-    later(kReadLatencyMs, [this, conv, topic, purpose, done = std::move(done)] {
+void FakeBackend::setAbout(ConvRef conv, AboutEdit edit, Done done) {
+    later(kReadLatencyMs, [this, conv, edit = std::move(edit), done = std::move(done)] {
         if (aboutError.empty())
             _store.updateConversation(conv, [&](model::Conversation &c) {
-                c.topic   = topic.value_or(c.topic);
-                c.purpose = purpose.value_or(c.purpose);
+                c.name    = edit.name.value_or(c.name);
+                c.topic   = edit.topic.value_or(c.topic);
+                c.purpose = edit.purpose.value_or(c.purpose);
             });
         if (done)
             done(aboutError.empty(), aboutError);

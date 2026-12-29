@@ -1854,7 +1854,7 @@ TEST("mattermost about: a channel's header and purpose, shown, edited and patche
     CHECK(e.be->about(ref).topic.max == 1024 && e.be->about(ref).purpose.max == 250);
     // A DM has a header alone.
     const auto dm = e.be->about(e.store.findConversation("d1"));
-    CHECK(dm.topic.label && !dm.purpose.label);
+    CHECK(dm.topic.label && !dm.purpose.label && !dm.name.label);
 
     std::string err  = "-";
     bool        ok   = false;
@@ -1864,9 +1864,10 @@ TEST("mattermost about: a channel's header and purpose, shown, edited and patche
         app(),
         path,
         R"([{"id":"c1","header":"New","purpose":"By someone since"},
-            {"__status":403,"message":"You do not have the appropriate permissions."}])"
+            {"__status":403,"message":"You do not have the appropriate permissions."},
+            {"id":"c1","name":"town-square","display_name":"Main Hall","header":"New"}])"
     );
-    e.be->setAbout(ref, std::string("New"), {}, done);
+    e.be->setAbout(ref, {{}, "New", {}}, done);
     REQUIRE(pumpUntil([&] { return err != "-"; }));
     CHECK(ok);
     CHECK_STR(c.topic, "New");
@@ -1879,11 +1880,22 @@ TEST("mattermost about: a channel's header and purpose, shown, edited and patche
             sent = std::string(r["method"].str()) + " " + std::string(r["body"].str());
     CHECK_STR(sent, R"(PUT {"header":"New"})"); // only what changed
     err = "-";
-    e.be->setAbout(ref, {}, std::string("Mine"), done);
+    e.be->setAbout(ref, {{}, {}, "Mine"}, done);
     REQUIRE(pumpUntil([&] { return err != "-"; }));
     CHECK_FALSE(ok);
     CHECK_STR(err, "You do not have the appropriate permissions.");
     CHECK_STR(c.purpose, "By someone since");
+    // Renamed: the name shown, its address left as it is.
+    err = "-";
+    e.be->setAbout(ref, {"Main Hall", {}, {}}, done);
+    REQUIRE(pumpUntil([&] { return err != "-"; }));
+    CHECK(ok);
+    CHECK_STR(c.name, "Main Hall");
+    log.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    for (json::Value r : log.root())
+        if (r["path"].str() == path)
+            sent = std::string(r["body"].str());
+    CHECK_STR(sent, R"({"display_name":"Main Hall"})");
     e.be.reset();
     cache::WorkspaceCache::remove(app(), kKey);
 }

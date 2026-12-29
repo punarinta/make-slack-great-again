@@ -142,16 +142,11 @@ public:
     About       about(model::ConvRef conv) const override;
     std::string aboutText(std::string_view raw, bool toEdit) const override;
     void        refreshAbout(model::ConvRef conv) override;
-    void        setAbout(
-        model::ConvRef             conv,
-        std::optional<std::string> topic,
-        std::optional<std::string> purpose,
-        Done                       done
-    ) override;
-    void loadChannelDirectory() override;
-    void setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
-    void setSaved(model::ConvRef conv, model::Ts ts, bool saved) override;
-    void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
+    void        setAbout(model::ConvRef conv, AboutEdit edit, Done done) override;
+    void        loadChannelDirectory() override;
+    void        setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
+    void        setSaved(model::ConvRef conv, model::Ts ts, bool saved) override;
+    void        deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
     void deleteAttachment(model::ConvRef conv, model::Ts ts, int attachmentId, Done done) override;
     void downloadFile(const std::string &url, std::string toPath, Done done) override;
     void setReminder(model::ConvRef conv, model::Ts ts, int64_t dueSecs) override;

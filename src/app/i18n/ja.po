@@ -109,7 +109,7 @@ msgstr "このフォルダは空です"
 msgid "Show hidden files (Ctrl+H)"
 msgstr "隠しファイルを表示 (Ctrl+H)"
 
-#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp src/app/slack/slack_actions.cpp
 msgid "Name"
 msgstr "名前"
 
@@ -724,16 +724,20 @@ msgid "Couldn't open the conversation: %1"
 msgstr "会話を開けませんでした: %1"
 
 #: src/app/mattermost/backend.cpp
+msgid "Header"
+msgstr "ヘッダー"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel name"
+msgstr "チャンネル名"
+
+#: src/app/mattermost/backend.cpp
 msgid "Channel header"
 msgstr "チャンネルヘッダー"
 
 #: src/app/mattermost/backend.cpp
 msgid "Channel purpose"
 msgstr "チャンネルの目的"
-
-#: src/app/mattermost/backend.cpp
-msgid "Header"
-msgstr "ヘッダー"
 
 #: src/app/mattermost/backend.cpp src/app/screens/messages/add_emoji.cpp
 msgid "Custom emoji are turned off on this server."
@@ -924,11 +928,11 @@ msgstr "名前を付けてください。"
 msgid "That name is too long (64 characters at most)."
 msgstr "名前が長すぎます（最大64文字）。"
 
-#: src/app/screens/messages/add_emoji.cpp
+#: src/app/screens/messages/add_emoji.cpp src/app/slack/slack_actions.cpp
 msgid "Use lowercase letters, numbers, \"-\" and \"_\" only."
 msgstr "小文字の英字、数字、「-」と「_」だけを使ってください。"
 
-#: src/app/screens/messages/add_emoji.cpp
+#: src/app/screens/messages/add_emoji.cpp src/app/slack/slack_actions.cpp
 msgid "That name is already taken."
 msgstr "その名前はすでに使われています。"
 
@@ -3033,6 +3037,10 @@ msgstr "パブリックチャンネル"
 msgid "%n member"
 msgid_plural "%n members"
 msgstr[0] "%n人のメンバー"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "A channel needs a name."
+msgstr "チャンネル名を入力してください。"
 
 #: src/app/screens/shell/channel_details.cpp
 msgid "Couldn't save the details: %1"

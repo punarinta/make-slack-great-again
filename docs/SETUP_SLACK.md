@@ -109,7 +109,7 @@ Scroll down to **User Token Scopes** and add the following:
 | `canvases:write` | Create, edit and delete canvases |
 | `channels:history` | Read messages in public channels |
 | `channels:read` | List public channels |
-| `channels:write` | Create public channels, edit their topic and description |
+| `channels:write` | Create public channels, rename them, edit their topic and description |
 | `chat:write` | Send messages |
 | `dnd:read` | See other users' Do Not Disturb state (live `dnd_updated_user` events) |
 | `dnd:write` | Pause/resume notifications (`/dnd`) |
@@ -118,7 +118,7 @@ Scroll down to **User Token Scopes** and add the following:
 | `files:write` | Upload files |
 | `groups:history` | Read messages in private channels |
 | `groups:read` | List private channels |
-| `groups:write` | Create private channels, edit their topic and description |
+| `groups:write` | Create private channels, rename them, edit their topic and description |
 | `im:history` | Read direct messages |
 | `im:read` | List direct message conversations |
 | `im:write` | Create direct message conversations |
