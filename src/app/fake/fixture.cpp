@@ -109,6 +109,7 @@ const StrField<model::Conversation> kConvStrings[] = {
     {"id", &model::Conversation::id},
     {"name", &model::Conversation::name},
     {"topic", &model::Conversation::topic},
+    {"purpose", &model::Conversation::purpose},
 };
 const BoolField<model::Conversation> kConvBools[] = {
     {"starred", &model::Conversation::starred},

@@ -39,7 +39,7 @@ const char *kWorkspace = R"({
    "response_metadata": {"next_cursor": ""}},
  "users.conversations": {"ok": true, "channels": [
      {"id": "C1", "name": "general", "is_channel": true, "is_member": true,
-      "topic": {"value": "Company news"}},
+      "topic": {"value": "Company news"}, "purpose": {"value": "For everyone"}},
      {"id": "D1", "is_im": true, "user": "UMIRA"}],
    "response_metadata": {"next_cursor": ""}},
  "emoji.list": {"ok": true, "emoji": {"party": "https://e/party.png", "yay": "alias:party"}},
@@ -437,6 +437,7 @@ TEST("slack cache: a roster record is written when it changed, not for every Met
     REQUIRE(warm.warm);
     CHECK_STR(warm.c("C1").localName, "General (renamed here)");
     CHECK_STR(warm.c("C1").topic, "Company news");
+    CHECK_STR(warm.c("C1").purpose, "For everyone");
 }
 
 TEST("slack cache: read cursors and badges wait for the slow cadence, or a flush") {

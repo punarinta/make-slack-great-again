@@ -376,6 +376,7 @@ auto metaOf(const Conversation &c) {
         c.id,
         c.name,
         c.topic,
+        c.purpose,
         c.kind,
         c.dmUser,
         c.members,

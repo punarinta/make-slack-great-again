@@ -78,7 +78,8 @@ const char *kWorkspace = R"({
    "response_metadata": {"next_cursor": ""}},
  "users.conversations": {"ok": true, "channels": [
      {"id": "C1", "name": "general", "is_channel": true, "is_member": true,
-      "topic": {"value": "Company news"}, "num_members": 12},
+      "topic": {"value": "Company news"}, "purpose": {"value": "For everyone"},
+      "num_members": 12},
      {"id": "D1", "is_im": true, "user": "UMIRA"}],
    "response_metadata": {"next_cursor": "c2"}},
  "users.conversations?cursor=c2": {"ok": true, "channels": [
@@ -189,6 +190,7 @@ TEST("slack read: connect fills users, conversations, unread, stars, emoji, grou
     REQUIRE(e.conv("C1") != kNoConv && e.conv("C2") != kNoConv && e.conv("G1") != kNoConv);
     const model::Conversation &general = e.store.conversation(e.conv("C1"));
     CHECK_STR(general.topic, "Company news");
+    CHECK_STR(general.purpose, "For everyone");
     CHECK(general.memberCount == 12);
     CHECK(e.store.conversation(e.conv("C2")).muted);
     CHECK(e.store.conversation(e.conv("C2")).extShared);

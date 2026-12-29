@@ -26,6 +26,7 @@
 #include "screens/common/file_dialogs.h"
 #include "screens/common/remote_images.h"
 #include "screens/shell/pick_field.h"
+#include "screens/shell/channel_details.h"
 #include "screens/shell/channel_dialogs.h"
 #include "screens/shell/composer.h"
 #include "screens/shell/context_menus.h"
@@ -1611,7 +1612,7 @@ TEST("menus: channel, DM, group DM and workspace menus, item by item") {
     CHECK_STR(
         labels(m.chatItems(h.conv("C0ENG"))),
         "Star channel|Move to section|-|Notify you about…|All new posts(on)|Just mentions|"
-        "Mute and hide|-|"
+        "Mute and hide|-|Channel details|-|"
         "Leave channel"
     );
     const auto eng = m.chatItems(h.conv("C0ENG"));
@@ -2976,6 +2977,12 @@ TEST("find a channel: the rows — by name, Joined, members · topic; no strange
     CHECK_STR(ch[0].subtitle, "3 members");
     CHECK_STR(ch[1].subtitle, "1 member \xC2\xB7 last");
     CHECK_STR(ch[1].badge, "Joined");
+    // With a purpose as well: the topic, or for Mattermost the purpose.
+    store.updateConversation(store.findConversation("C1"), [](Conversation &c) {
+        c.purpose = "why";
+    });
+    CHECK_STR(shell::channelItems(store)[1].subtitle, "1 member \xC2\xB7 last");
+    CHECK_STR(shell::channelItems(store, true)[1].subtitle, "1 member \xC2\xB7 why");
     User u1, u2, u3;
     u1.id = "U1", u1.name = "bob", u1.displayName = "Bob B";
     u2.id = "U2", u2.name = "gone", u2.deleted = true;
@@ -5682,6 +5689,166 @@ TEST("thread panel: Esc closes it once the focused view has no use for the key")
     h.sh->threadComposer()->edit().focus();
     esc();
     CHECK_FALSE(h.sh->threadOpen());
+}
+
+TEST("details panel: shows and edits the texts beside the messages, following the chat") {
+    Harness       h;
+    const ConvRef design = h.conv("C0DESIGN"), eng = h.conv("C0ENG"), dm = h.conv("D0MIRA");
+    const auto about  = [&](ConvRef c) -> const Conversation  &{ return h.store.conversation(c); };
+    const auto settle = [&](const prim::Fn<bool()> &done) {
+        for (int i = 0; i < 400 && !done(); ++i)
+            app().pump(5);
+        return done();
+    };
+    h.sh->openDetails(eng); // opens the channel too
+    pump();
+    REQUIRE(h.sh->detailsOpen());
+    CHECK(h.sh->current() == eng);
+    shell::ChannelDetails &d = *h.sh->details();
+    CHECK(d.conv() == eng);
+    CHECK(d.width() > 100 && h.sh->composer().visible()); // beside the chat
+    // One panel at a time.
+    const Ts root = h.backend.findTs(design, "Proposal B");
+    h.sh->openThread(design, root);
+    pump();
+    CHECK(h.sh->threadOpen());
+    CHECK_FALSE(h.sh->detailsOpen());
+    h.sh->openDetails(design);
+    pump();
+    CHECK_FALSE(h.sh->threadOpen());
+    REQUIRE(h.sh->detailsOpen());
+
+    // Only what was changed goes out; saved, the panel shows it.
+    d.edit();
+    CHECK_STR(d.topicField().text(), about(design).topic);
+    CHECK(d.purposeField().text().empty());
+    const std::string topic = about(design).topic;
+    d.purposeField().setText("  Where designs are discussed ");
+    h.store.updateConversation(design, [](Conversation &c) { c.topic = "Changed by Mira"; });
+    d.save();
+    REQUIRE(settle([&] { return !d.editing(); }));
+    CHECK_STR(about(design).purpose, "Where designs are discussed");
+    CHECK_STR(about(design).topic, "Changed by Mira");
+
+    // Refused: said there, what was typed kept.
+    h.backend.aboutError = "You can't";
+    d.edit();
+    d.topicField().setText("Mine");
+    d.save();
+    REQUIRE(settle([&] { return !d.errorText().empty(); }));
+    CHECK(d.editing());
+    CHECK_STR(d.errorText(), "Couldn't save the details: You can't");
+    CHECK_STR(d.topicField().text(), "Mine");
+    CHECK_STR(about(design).topic, "Changed by Mira");
+    h.backend.aboutError.clear();
+
+    // It follows the chat; the edit waits where it was left, closed or not.
+    h.sh->open(eng);
+    pump();
+    CHECK(h.sh->detailsOpen() && d.conv() == eng);
+    CHECK_FALSE(d.editing());
+    h.sh->closeDetails();
+    h.sh->openDetails(design);
+    pump();
+    REQUIRE(d.editing());
+    CHECK_STR(d.topicField().text(), "Mine");
+    d.cancel();
+    CHECK_FALSE(d.editing());
+    h.sh->open(eng);
+    h.sh->open(design);
+    CHECK_FALSE(d.editing()); // given up: gone
+    // A DM has none here.
+    h.sh->open(dm);
+    pump();
+    CHECK_FALSE(h.sh->detailsOpen());
+    h.sh->openDetails(dm);
+    CHECK_FALSE(h.sh->detailsOpen());
+
+    // Escape, from inside.
+    h.sh->openDetails(eng);
+    pump();
+    d.tabStop()->focus();
+    plat::Event e;
+    e.type   = plat::EventType::KeyDown;
+    e.window = &h.win->native();
+    e.key    = plat::Key::Escape;
+    h.win->handle(e);
+    pump();
+    CHECK_FALSE(h.sh->detailsOpen());
+}
+
+TEST("details panel: a save refused after moving on says so, and the edit is still there") {
+    Harness                h;
+    const ConvRef          design = h.conv("C0DESIGN"), eng = h.conv("C0ENG");
+    shell::ChannelDetails &d = *h.sh->details();
+    std::string            said;
+    d.onError            = [&](const std::string &m) { said = m; };
+    h.backend.aboutError = "You can't";
+    h.sh->openDetails(design);
+    d.edit();
+    d.topicField().setText("Mine");
+    d.save();
+    h.sh->open(eng);
+    for (int i = 0; i < 400 && said.empty(); ++i)
+        app().pump(5);
+    CHECK_STR(said, "Couldn't save the details: You can't");
+    CHECK(d.errorText().empty());
+    h.sh->open(design);
+    REQUIRE(d.editing());
+    CHECK_STR(d.topicField().text(), "Mine");
+}
+
+TEST("topic line: under the title where there is a topic, unless Settings hides it") {
+    Harness           h;
+    const ConvRef     design = h.conv("C0DESIGN");
+    shell::TopicLine &line   = *h.sh->topicLine();
+    pump();
+    CHECK(line.visible());
+    CHECK_STR(line.shownText(), h.store.conversation(design).topic);
+    // On one line, whatever it holds; gone with the topic.
+    h.store.updateConversation(design, [](Conversation &c) { c.topic = "one\ntwo"; });
+    pump();
+    CHECK_STR(line.shownText(), "one two");
+    h.store.updateConversation(design, [](Conversation &c) { c.topic.clear(); });
+    pump();
+    CHECK_FALSE(line.visible());
+    h.store.updateConversation(design, [](Conversation &c) { c.topic = "see https://x.io now"; });
+    pump();
+    REQUIRE(line.visible());
+    // A click opens the details, and closes them; one on a link opens the link.
+    std::string opened;
+    h.ctx.openUrl    = [&](const std::string &u) { opened = u; };
+    const auto click = [&](float x) {
+        const ui::RectF r = line.windowRect();
+        for (const auto type : {plat::EventType::PointerDown, plat::EventType::PointerUp}) {
+            plat::Event e;
+            e.type   = type;
+            e.window = &h.win->native();
+            e.button = plat::Button::Left;
+            e.clicks = 1;
+            e.pos    = {double(r.x + x), double(r.y + r.h / 2 - 3)};
+            h.win->handle(e);
+        }
+        pump();
+    };
+    click(20);
+    CHECK(h.sh->detailsOpen());
+    CHECK(opened.empty());
+    click(20);
+    CHECK_FALSE(h.sh->detailsOpen());
+    click(60);
+    CHECK_STR(opened, "https://x.io");
+    CHECK_FALSE(h.sh->detailsOpen());
+    h.settings.showTopic = false;
+    h.sh->applySettings();
+    CHECK_FALSE(line.visible());
+    h.settings.showTopic = true;
+    h.sh->applySettings();
+    CHECK(line.visible());
+    // Nor over a page, or a DM without one.
+    h.sh->open(h.conv("D0MIRA"));
+    pump();
+    CHECK_FALSE(line.visible());
 }
 
 TEST("sidebar footer: the avatar menu hides the workspace rail and remembers it") {

@@ -6,6 +6,7 @@ add_library(msga_screens_shell STATIC
     avatars.cpp
     canvas_page.cpp
     canvas_viewer.cpp
+    channel_details.cpp
     channel_dialogs.cpp
     composer.cpp
     composer_popups.cpp

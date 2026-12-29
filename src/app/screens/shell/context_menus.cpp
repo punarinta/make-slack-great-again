@@ -37,6 +37,7 @@ constexpr ui::MenuDef kDefs[] = {
     {Menus::kMute, kNone, N_("Mute"), nullptr, nullptr},
     {Menus::kUnmute, kNone, N_("Unmute"), nullptr, nullptr},
     {Menus::kRename, kNone, N_("Name conversation…"), nullptr, nullptr},
+    {Menus::kDetails, kNone, N_("Channel details"), N_("Conversation details"), nullptr},
     {Menus::kLeave, kNone, N_("Leave channel"), N_("Leave conversation"), nullptr},
     {Menus::kStopSession, kNone, N_("Stop"), nullptr, nullptr},
     {Menus::kNewSection, kNone, N_("New section…"), nullptr, nullptr},
@@ -130,8 +131,11 @@ std::vector<ui::MenuItem> Menus::chatItems(ConvRef c) const {
     add(items, cv.starred ? kUnstar : kStar, direct);
     sectionMoves(items, cv);
     ui::addMenuSeparator(items);
+    const bool details = bool(_ctx.backend().about(c));
     if (cv.kind == ConvKind::Dm) { // showDmContextMenu
         add(items, cv.muted ? kUnmute : kMute);
+        if (details)
+            add(items, kDetails, direct);
         if (_ctx.backend().isAgentSession(c)) {
             // Claude Code: stop a running turn; the session stays in Claude
             // Code when it leaves the list.
@@ -153,6 +157,10 @@ std::vector<ui::MenuItem> Menus::chatItems(ConvRef c) const {
     }
     notifySection(items, _shell.sidebar().level(cv));
     ui::addMenuSeparator(items);
+    if (details) {
+        add(items, kDetails, direct);
+        ui::addMenuSeparator(items);
+    }
     add(items, kLeave, direct);
     return items;
 }
@@ -333,6 +341,9 @@ void Menus::run(int id, uint32_t target) {
             break;
         case kRename:
             _shell.renameConversation(target);
+            break;
+        case kDetails:
+            _shell.openDetails(target);
             break;
         case kLeave: {
             // Leaving the open conversation: go to its neighbour first.

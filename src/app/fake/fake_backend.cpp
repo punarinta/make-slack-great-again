@@ -1,6 +1,7 @@
 #include "app/fake/fake_backend.h"
 
 #include "app/mrkdwn/mrkdwn.h"
+#include "base/i18n.h"
 #include "base/file.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -516,6 +517,26 @@ void FakeBackend::joinChannel(ConvRef conv, ConvDone done) {
         });
         if (done)
             done(conv, {});
+    });
+}
+
+model::Backend::About FakeBackend::about(ConvRef conv) const {
+    if (conv >= _store.conversationCount() || _store.conversation(conv).isDirect())
+        return {};
+    return {{N_("Topic"), 250}, {N_("Description"), 250}};
+}
+
+void FakeBackend::setAbout(
+    ConvRef conv, std::optional<std::string> topic, std::optional<std::string> purpose, Done done
+) {
+    later(kReadLatencyMs, [this, conv, topic, purpose, done = std::move(done)] {
+        if (aboutError.empty())
+            _store.updateConversation(conv, [&](model::Conversation &c) {
+                c.topic   = topic.value_or(c.topic);
+                c.purpose = purpose.value_or(c.purpose);
+            });
+        if (done)
+            done(aboutError.empty(), aboutError);
     });
 }
 

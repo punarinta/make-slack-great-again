@@ -113,11 +113,20 @@ public:
     void openDmGroup(
         const std::vector<model::UserRef> &users, prim::Fn<void(model::ConvRef)> done
     ) override;
-    void setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
-    void deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
-    void downloadFile(const std::string &url, std::string toPath, Done done) override;
-    void joinChannel(model::ConvRef conv, ConvDone done) override;
-    void createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    void        setPinned(model::ConvRef conv, model::Ts ts, bool pinned) override;
+    void        deleteFile(model::ConvRef conv, model::Ts ts, const std::string &fileId) override;
+    void        downloadFile(const std::string &url, std::string toPath, Done done) override;
+    void        joinChannel(model::ConvRef conv, ConvDone done) override;
+    void        createChannel(std::string name, bool isPrivate, ConvDone done) override;
+    About       about(model::ConvRef conv) const override;
+    std::string aboutText(std::string_view raw, bool toEdit) const override;
+    void        refreshAbout(model::ConvRef conv) override;
+    void        setAbout(
+        model::ConvRef             conv,
+        std::optional<std::string> topic,
+        std::optional<std::string> purpose,
+        Done                       done
+    ) override;
     void loadChannelDirectory() override;
     void userTyping(model::ConvRef conv, model::Ts threadTs) override;
     void setPresence(bool away, Done done) override;

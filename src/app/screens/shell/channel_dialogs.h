@@ -47,7 +47,8 @@ ui::Popup *showCreateChannel(
 // The rows, ordered by lower-cased name: every channel the Store
 // knows (joined or not), and everyone but the deactivated and the Slack
 // Connect strangers.
-std::vector<BrowseList::Item> channelItems(const model::Store &store);
+// `purposeFirst`: a channel's purpose tells it apart, not its topic (Mattermost).
+std::vector<BrowseList::Item> channelItems(const model::Store &store, bool purposeFirst = false);
 std::vector<BrowseList::Item> peopleItems(const model::Store &store);
 
 // CreateChannelDialog::channelName().

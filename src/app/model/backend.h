@@ -10,6 +10,7 @@
 #include "base/time.h"
 
 #include "prim/fn.h"
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -108,6 +109,32 @@ public:
         (void)name, (void)isPrivate;
         if (done)
             done(kNoConv, "not supported");
+    }
+    // What a conversation says about itself (Conversation::topic, purpose):
+    // the service's names for the two (N_(); null: it has none here) and the
+    // most characters each takes.
+    struct AboutField {
+        const char *label = nullptr;
+        int         max   = 0;
+    };
+    struct About {
+        AboutField topic, purpose;
+        explicit   operator bool() const { return topic.label || purpose.label; }
+    };
+    virtual About       about(ConvRef) const { return {}; }
+    // One of the two as mrkdwn to show, or as the text to edit.
+    virtual std::string aboutText(std::string_view raw, bool toEdit) const {
+        return (void)toEdit, std::string(raw);
+    }
+    // Asks for both again (the Store follows): they may have changed unheard.
+    virtual void refreshAbout(ConvRef) {}
+    // Changes them (null: left alone), from the edited text.
+    virtual void setAbout(
+        ConvRef, std::optional<std::string> topic, std::optional<std::string> purpose, Done done
+    ) {
+        (void)topic, (void)purpose;
+        if (done)
+            done(false, "not supported");
     }
     // "Find a channel" opened: the channels I'm not in, fetched into the
     // Store as non-members (a Roster change) where the roster lacks them.

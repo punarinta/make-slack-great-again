@@ -26,6 +26,11 @@ namespace shell {
 
 namespace {
 
+// What the service's own channel browser tells channels apart by.
+bool purposeFirst(const screens::Context &ctx) {
+    return ctx.backend().service() == model::Backend::Service::Mattermost;
+}
+
 // One of the dialog's tabs (a checkable button): 8/16 padding,
 // the active one bold in the primary colour over a 2-px accent underline.
 class FinderTab final : public Clickable {
@@ -212,13 +217,13 @@ public:
             _lists[i]              = stack->add<BrowseList>(avatars);
             _lists[i]->onActivated = [this, i](const std::string &id) { activated(i, id); };
         }
-        _lists[0]->setItems(channelItems(ctx.store));
+        _lists[0]->setItems(channelItems(ctx.store, purposeFirst(ctx)));
         _lists[1]->setItems(peopleItems(ctx.store));
         // The channels I'm not in come on demand: the list follows them in.
         _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
             if (ch.kind != model::ChangeKind::Roster)
                 return;
-            _lists[0]->setItems(channelItems(_ctx.store));
+            _lists[0]->setItems(channelItems(_ctx.store, purposeFirst(_ctx)));
             if (_tab == 0)
                 applyFilter();
         });
@@ -382,7 +387,7 @@ private:
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 
-std::vector<BrowseList::Item> channelItems(const model::Store &store) {
+std::vector<BrowseList::Item> channelItems(const model::Store &store, bool purposeFirst) {
     std::vector<ConvRef> channels;
     for (ConvRef c = 0; c < store.conversationCount(); ++c)
         if (!store.conversation(c).isDirect() && !store.conversation(c).id.empty())
@@ -396,7 +401,9 @@ std::vector<BrowseList::Item> channelItems(const model::Store &store) {
     std::vector<BrowseList::Item> items;
     items.reserve(channels.size());
     for (ConvRef r : channels) {
-        const model::Conversation &c = store.conversation(r);
+        const model::Conversation &c     = store.conversation(r);
+        const bool                 first = purposeFirst ? !c.purpose.empty() : c.topic.empty();
+        const std::string         &about = first ? c.purpose : c.topic;
         BrowseList::Item           it;
         it.id    = c.id;
         it.title = c.name;
@@ -406,15 +413,15 @@ std::vector<BrowseList::Item> channelItems(const model::Store &store) {
                 str::number(c.memberCount),
                 c.memberCount == 1 ? tr("member") : tr("members")
             );
-            if (!c.topic.empty())
-                it.subtitle += " \xC2\xB7 " + c.topic;
+            if (!about.empty())
+                it.subtitle += " \xC2\xB7 " + about;
         } else {
-            it.subtitle = c.topic;
+            it.subtitle = about;
         }
         it.titleIcon = uint16_t(convIcon(c));
         if (c.member)
             it.badge = tr("Joined");
-        it.searchKey = utf8::foldCase(str::concat({c.name, " ", c.topic}));
+        it.searchKey = utf8::foldCase(str::concat({c.name, " ", c.topic, " ", c.purpose}));
         items.push_back(std::move(it));
     }
     return items;

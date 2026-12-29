@@ -568,6 +568,13 @@ void SettingsDialog::buildAppearance() {
     heading(_content, tr("Date/Time"));
     boolRadios(_content, {tr("12-hour clock (2:34 PM)"), tr("24-hour clock (14:34)")}, &d.use24h);
 
+    heading(_content, tr("Channels"));
+    {
+        auto *g = group(_content);
+        check(g, tr("Show the channel's topic under its title"), &d.showTopic);
+        caption(g, tr("In Mattermost, that's the channel header."));
+    }
+
     heading(_content, tr("Threads"));
     boolRadios(
         _content,

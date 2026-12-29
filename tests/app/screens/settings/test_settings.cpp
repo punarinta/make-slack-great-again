@@ -311,6 +311,7 @@ TEST("settings: every value survives the file, which is owner-only") {
     s.use24h                             = true;
     s.threadsInline                      = true;
     s.linkPreviews                       = false;
+    s.showTopic                          = false;
     s.ctrlEnterSends                     = true;
     s.relevantDays                       = 45;
     s.names                              = 2;
@@ -371,6 +372,8 @@ TEST("settings: every value survives the file, which is owner-only") {
     CHECK_FALSE(r.linkPreviews);
     CHECK_FALSE(r.animateMedia);
     CHECK(r.playLargeGifs);
+    CHECK(def.showTopic);
+    CHECK_FALSE(r.showTopic);
     CHECK(r.relevantDays == 45);
     CHECK(r.names == 2);
     CHECK(r.notifyLevel == 1);

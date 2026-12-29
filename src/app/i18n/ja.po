@@ -65,7 +65,7 @@ msgstr "表示"
 msgid "Hide"
 msgstr "非表示"
 
-#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/add_emoji.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/add_emoji.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_details.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -85,7 +85,7 @@ msgstr "ファイルを開く"
 msgid "Save file"
 msgstr "ファイルを保存"
 
-#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_details.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Save"
 msgstr "保存"
 
@@ -722,6 +722,18 @@ msgstr "アップロードに失敗しました: %1"
 #: src/app/mattermost/backend.cpp
 msgid "Couldn't open the conversation: %1"
 msgstr "会話を開けませんでした: %1"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel header"
+msgstr "チャンネルヘッダー"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel purpose"
+msgstr "チャンネルの目的"
+
+#: src/app/mattermost/backend.cpp
+msgid "Header"
+msgstr "ヘッダー"
 
 #: src/app/mattermost/backend.cpp src/app/screens/messages/add_emoji.cpp
 msgid "Custom emoji are turned off on this server."
@@ -1833,6 +1845,18 @@ msgstr "12時間表示（午後2:34）"
 msgid "24-hour clock (14:34)"
 msgstr "24時間表示（14:34）"
 
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
+msgid "Channels"
+msgstr "チャンネル"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show the channel's topic under its title"
+msgstr "チャンネル名の下にトピックを表示する"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "In Mattermost, that's the channel header."
+msgstr "Mattermost ではチャンネルヘッダーのことです。"
+
 #: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
 msgid "Threads"
 msgstr "スレッド"
@@ -2363,7 +2387,7 @@ msgstr "「エージェントに質問」の追加の選択肢。1行に1つ、�
 msgid "Connect"
 msgstr "接続"
 
-#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_details.cpp src/app/screens/shell/composer_popups.cpp
 msgid "Edit"
 msgstr "編集"
 
@@ -2985,6 +3009,39 @@ msgstr ""
 msgid "Canvas deletion failed: %1"
 msgstr "canvasの削除に失敗しました: %1"
 
+#: src/app/screens/shell/channel_details.cpp
+msgid "Close details"
+msgstr "詳細を閉じる"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Details"
+msgstr "詳細"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Not set"
+msgstr "未設定"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Private channel"
+msgstr "プライベートチャンネル"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Public channel"
+msgstr "パブリックチャンネル"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
+msgid "%n member"
+msgid_plural "%n members"
+msgstr[0] "%n人のメンバー"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Couldn't save the details: %1"
+msgstr "詳細を保存できませんでした: %1"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/context_menus.cpp
+msgid "Channel details"
+msgstr "チャンネルの詳細"
+
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "New group DM"
 msgstr "グループDMを作成"
@@ -3009,10 +3066,6 @@ msgstr "チャンネルを検索"
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "Create Channel"
 msgstr "チャンネルを作成"
-
-#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
-msgid "Channels"
-msgstr "チャンネル"
 
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "People"
@@ -3317,6 +3370,10 @@ msgid "Name conversation…"
 msgstr "会話に名前を付ける…"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Conversation details"
+msgstr "会話の詳細"
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Leave channel"
 msgstr "チャンネルから退出"
 
@@ -3495,11 +3552,6 @@ msgstr "メンバーを読み込み中…"
 #: src/app/screens/shell/header.cpp
 msgid "%1 (you)"
 msgstr "%1（あなた）"
-
-#: src/app/screens/shell/header.cpp
-msgid "%n member"
-msgid_plural "%n members"
-msgstr[0] "%n人のメンバー"
 
 #: src/app/screens/shell/header.cpp
 msgid "Couldn't load the members (%1)."
@@ -3786,7 +3838,7 @@ msgstr "チームメイトを編集"
 msgid "Copywriter"
 msgstr "コピーライター"
 
-#: src/app/screens/shell/session_dialogs.cpp
+#: src/app/screens/shell/session_dialogs.cpp src/app/slack/slack_actions.cpp
 msgid "Description"
 msgstr "説明"
 
@@ -5137,6 +5189,14 @@ msgstr "メッセージを予約できませんでした: %1"
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't cancel the scheduled message: %1"
 msgstr "予約メッセージを取り消せませんでした: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Topic"
+msgstr "トピック"
+
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to change this."
+msgstr "これを変更する権限がありません。"
 
 #: src/app/slack/slack_actions.cpp
 msgid "Could not update profile: %1"

@@ -54,6 +54,7 @@ struct Settings {
     // The system language whose download offer was turned down (asked once).
     std::string              declinedLanguage;
     bool                     use24h = false, threadsInline = false, linkPreviews = true;
+    bool                     showTopic      = true; // the channel's topic under its title
     // use24h came from the file; without it the clock follows the language
     // (Japanese convention is 24-hour).
     bool                     use24hSaved    = false;

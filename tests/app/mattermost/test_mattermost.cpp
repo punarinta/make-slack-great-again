@@ -1830,3 +1830,60 @@ TEST("mattermost: a custom emoji is uploaded where the server allows them") {
 }
 
 #endif
+
+TEST("mattermost about: a channel's header and purpose, shown, edited and patched") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot(
+        R"J([{"id":"c1","type":"O","team_id":"T1","name":"town-square","display_name":"Town Square",
+             "header":"**On call:** [rota](https://x.io)","purpose":"Everyone","delete_at":0
+},
+            {"id":"c2","type":"O","team_id":"T1","name":"random","display_name":"Random","delete_at":0},
+            {"id":"d1","type":"D","team_id":"","name":"U1__U2","delete_at":0}])J"
+    );
+    MmEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef       ref = e.store.findConversation("c1");
+    const model::Conversation &c   = e.store.conversation(ref);
+    CHECK_STR(c.topic, "**On call:** [rota](https://x.io)");
+    CHECK_STR(c.purpose, "Everyone");
+    // Markdown as typed to edit, mrkdwn to show.
+    CHECK_STR(e.be->aboutText(c.topic, true), c.topic);
+    CHECK_STR(e.be->aboutText(c.topic, false), "*On call:* <https://x.io|rota>");
+    CHECK(e.be->about(ref).topic.max == 1024 && e.be->about(ref).purpose.max == 250);
+    // A DM has a header alone.
+    const auto dm = e.be->about(e.store.findConversation("d1"));
+    CHECK(dm.topic.label && !dm.purpose.label);
+
+    std::string err  = "-";
+    bool        ok   = false;
+    const auto  done = [&](bool o, const std::string &w) { ok = o, err = w; };
+    const char *path = "/api/v4/channels/c1/patch";
+    fakellm::script(
+        app(),
+        path,
+        R"([{"id":"c1","header":"New","purpose":"By someone since"},
+            {"__status":403,"message":"You do not have the appropriate permissions."}])"
+    );
+    e.be->setAbout(ref, std::string("New"), {}, done);
+    REQUIRE(pumpUntil([&] { return err != "-"; }));
+    CHECK(ok);
+    CHECK_STR(c.topic, "New");
+    CHECK_STR(c.purpose, "By someone since"); // the channel as the server has it
+    json::Document log;
+    log.parse(fakellm::ctl(app(), "GET", "/_ctl/log").body, nullptr);
+    std::string sent;
+    for (json::Value r : log.root())
+        if (r["path"].str() == path)
+            sent = std::string(r["method"].str()) + " " + std::string(r["body"].str());
+    CHECK_STR(sent, R"(PUT {"header":"New"})"); // only what changed
+    err = "-";
+    e.be->setAbout(ref, {}, std::string("Mine"), done);
+    REQUIRE(pumpUntil([&] { return err != "-"; }));
+    CHECK_FALSE(ok);
+    CHECK_STR(err, "You do not have the appropriate permissions.");
+    CHECK_STR(c.purpose, "By someone since");
+    e.be.reset();
+    cache::WorkspaceCache::remove(app(), kKey);
+}

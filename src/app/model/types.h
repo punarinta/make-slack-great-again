@@ -325,7 +325,10 @@ struct WorkflowLink {
 struct Conversation {
     std::string               id;
     std::string               name; // channel name without '#'; DMs: the peer's handle
-    std::string               topic;
+    // What the channel is about, as the service has it (Backend::about): what
+    // is on now (Slack's topic, Mattermost's header; an agent session's
+    // folder), and what it is for.
+    std::string               topic, purpose;
     ConvKind                  kind   = ConvKind::Channel;
     UserRef                   dmUser = kNoUser; // Dm peer
     std::vector<UserRef>      members;          // Group participants (me included)

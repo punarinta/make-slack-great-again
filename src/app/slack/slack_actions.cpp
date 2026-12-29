@@ -2253,6 +2253,77 @@ void SlackBackend::joinChannel(ConvRef conv, ConvDone done) {
         });
 }
 
+// Topic and purpose (Slack's app calls that one the description): a
+// channel's; DMs have none worth showing.
+model::Backend::About SlackBackend::about(ConvRef conv) const {
+    if (conv >= _store.conversationCount() || _store.conversation(conv).isDirect())
+        return {};
+    return {{N_("Topic"), 250}, {N_("Description"), 250}};
+}
+
+// They come as mrkdwn: entities escaped, URLs and mentions as <…> tokens.
+// Slack makes those itself, of the plain text it is given.
+std::string SlackBackend::aboutText(std::string_view raw, bool toEdit) const {
+    if (!toEdit)
+        return std::string(raw);
+    std::string out;
+    while (!raw.empty()) {
+        const size_t from = raw.find('<'), to = raw.find('>', from);
+        out += mrkdwn::decodeEntities(raw.substr(0, to == raw.npos ? to : from));
+        if (to == raw.npos)
+            break;
+        const std::string_view token = raw.substr(from + 1, to - from - 1);
+        const std::string_view id    = token.substr(0, token.find('|'));
+        const std::string_view label = id.size() < token.size() ? token.substr(id.size() + 1) : "";
+        if (token.starts_with('#') && !label.empty())
+            out += str::concat({"#", label});
+        else if (
+            const model::UserRef u =
+                token.starts_with('@') ? _store.findUser(id.substr(1)) : model::kNoUser;
+            u != model::kNoUser
+        )
+            out += str::concat({"@", _store.user(u).label()});
+        else
+            out += mrkdwn::decodeEntities(id);
+        raw.remove_prefix(to + 1);
+    }
+    return out;
+}
+
+// A call each (conversations.setTopic, setPurpose), one after the other: a
+// refused first one leaves the second alone.
+void SlackBackend::setAbout(
+    ConvRef conv, std::optional<std::string> topic, std::optional<std::string> purpose, Done done
+) {
+    if (!topic && !purpose)
+        return done ? done(true, {}) : void();
+    const bool        first = topic.has_value();
+    const std::string text  = std::move(first ? *topic : *purpose);
+    api(
+        first ? "conversations.setTopic" : "conversations.setPurpose",
+        net::formEncode({{"channel", convId(conv)}, {first ? "topic" : "purpose", text}}),
+        [this, conv, first, text](const json::Document &) {
+            _store.updateConversation(conv, [&](model::Conversation &c) {
+                (first ? c.topic : c.purpose) = mrkdwn::escapeEntities(str::trim(text));
+            });
+        },
+        [this, conv, first, purpose = std::move(purpose), done = std::move(done)](
+            bool ok, const std::string &err
+        ) mutable {
+            if (ok && first && purpose)
+                return setAbout(conv, {}, std::move(purpose), std::move(done));
+            const bool denied = err == "restricted_action" || err == "user_is_restricted" ||
+                                err == "no_permission" || err == "not_allowed";
+            if (done)
+                done(
+                    ok,
+                    denied ? std::string(i18n::tr("You don't have permission to change this."))
+                           : withReauthHint(friendlySendError(err), err)
+                );
+        }
+    );
+}
+
 // conversations.create; the answer is the new channel.
 void SlackBackend::createChannel(std::string name, bool isPrivate, ConvDone done) {
     api("conversations.create",
