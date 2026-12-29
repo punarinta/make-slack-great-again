@@ -16,7 +16,10 @@
 // straight blit with no per-frame resampling or clipping. Entries are evicted
 // least-recently-used once the total passes the budget (default 48 MB);
 // handed-out bitmaps are shared_ptrs, so eviction never pulls pixels from
-// under a paint. One a view still holds is neither evicted nor counted
+// under a paint. Without waiting for that, a picture no view shows any more
+// goes after a while (kIdleMs), a large one (the file viewer's) within
+// seconds (kLargeIdleMs): its file is on disk, a look back decodes it again.
+// One a view still holds is neither evicted nor counted
 // against the budget: dropping it would free nothing, only cost a decode
 // (a GIF bigger than the whole budget stays while shown, and goes once no
 // view holds it). A file that fails to decode is remembered (no retry storm).
@@ -120,6 +123,9 @@ public:
     // Drop `waiter` from every pending request (call from its destructor).
     void   forget(ui::View *waiter);
 
+    // A view let go of a ready picture: it goes by itself if no other shows it.
+    void released() { dropIdleSoon(); }
+
     // Natural pixel size from the file header (no decode; memoised, also
     // from every decode the worker does). False for a URL not downloaded yet
     // (remembered for a few seconds, and until its download lands here).
@@ -143,15 +149,20 @@ public:
     void setAnimateEmoji(bool on) { _animateEmoji = on; }
     bool animateEmoji() const { return _animateEmoji; }
 
-    size_t bytes() const { return _bytes; } // pictures held by views included
-    size_t cachedBytes() const;             // without them: what clearing frees
-    size_t budget() const { return _budget; }
-    void   setBudget(size_t b);
-    size_t entryCount() const;
+    size_t                  bytes() const { return _bytes; } // pictures held by views included
+    size_t                  cachedBytes() const;             // without them: what clearing frees
+    size_t                  budget() const { return _budget; }
+    void                    setBudget(size_t b);
+    size_t                  entryCount() const;
+    // How long a picture no view shows is kept, and one of kLargeBytes and up.
+    static constexpr int    kIdleMs = 60'000, kLargeIdleMs = 5'000;
+    static constexpr size_t kLargeBytes = size_t(1) << 20;
+    // Drops those (its timer's work; tests pass the time).
+    void                    dropIdle(int64_t nowMs);
     // Requests queued or decoding (tests pump until this is 0).
-    size_t pending() const;
+    size_t                  pending() const;
     // How many naturalSize answers came from the disk, not the memo (tests).
-    size_t sizeProbes() const { return _sizeProbes; }
+    size_t                  sizeProbes() const { return _sizeProbes; }
 
     // The animation `held` came from played from its file, when it is a GIF
     // whose frames passed one animation's share (the cache keeps its first
@@ -194,6 +205,7 @@ private:
         std::string                 streamFrom = {}
     );
     void evict();
+    void dropIdleSoon(); // while something ready may be shown no more
     void lruUnlink(Entry &e);
     void lruPushFront(Entry &e);
     void noteSize(const std::string &path, int w, int h, bool ok);
@@ -206,6 +218,7 @@ private:
     std::unordered_set<Entry *>                              _waited;  // entries with waiters
     std::vector<std::weak_ptr<Entry>> _failed;                       // failed entries, oldest first
     std::unordered_map<uint64_t, prim::Fn<void(gfx::Bitmap)>> _once; // decodeOnce
+    plat::TimerId                                             _idleTimer = 0;
     Entry *_lruHead = nullptr, *_lruTail = nullptr; // ready entries, most recent first
     struct SizeMemo {
         int     w = 0, h = 0;

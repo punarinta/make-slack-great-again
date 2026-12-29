@@ -63,6 +63,7 @@ struct ImageCache::Entry {
     size_t                  bytes = 0;
     uint64_t                id    = 0;
     int64_t                 fresh = 0; // ms delivered to waiters, until one asks again
+    int64_t                 used  = 0; // ms last seen in use, or asked for
     Entry                  *prev = nullptr, *next = nullptr; // the LRU list (Ready only)
     bool                    retry = false; // a failed download: ask again once RemoteImages would
     enum : uint8_t { Loading, Ready, Failed } state = Loading;
@@ -197,6 +198,7 @@ ImageCache::ImageCache(plat::App &app, size_t budget)
 }
 
 ImageCache::~ImageCache() {
+    _app.cancelTimer(_idleTimer);
     _impl->owner = nullptr; // results still in the post queue are dropped
     _impl->worker.stop();   // and queued decodes
 }
@@ -234,6 +236,7 @@ ImageCache::Entry *ImageCache::lookup(const Ref &r, bool animated, ui::View *wai
         Entry &e = *it->second;
         // Asked again: a view holds it from here, or doesn't.
         e.fresh  = 0;
+        e.used   = base::monotonicMs();
         if (e.inLru && _lruHead != &e) { // now the most recently used
             lruUnlink(e);
             lruPushFront(e);
@@ -363,6 +366,7 @@ bool ImageCache::failed(const Ref &r) const {
 }
 
 void ImageCache::forget(ui::View *waiter) {
+    dropIdleSoon(); // what it showed may be shown no more
     // Only loading entries have waiters.
     for (auto it = _waited.begin(); it != _waited.end();) {
         auto &ws = (*it)->waiters;
@@ -398,7 +402,9 @@ void ImageCache::deliver(
             e->still = std::make_shared<const gfx::Bitmap>(std::move(frames.front().frame));
         }
         _bytes += e->bytes;
+        e->used = base::monotonicMs();
         lruPushFront(*e);
+        dropIdleSoon();
         if (!e->waiters.empty())
             e->fresh = base::monotonicMs();
     } else {
@@ -443,6 +449,35 @@ void ImageCache::evict() {
         if (const std::shared_ptr<Entry> e = _failed[i].lock(); e && e->state == Entry::Failed)
             _entries.erase(e->key());
     _failed.erase(_failed.begin(), _failed.begin() + ptrdiff_t(drop));
+}
+
+void ImageCache::dropIdleSoon() {
+    if (!_idleTimer && _lruHead)
+        _idleTimer = _app.addTimer(kLargeIdleMs, false, [this] {
+            _idleTimer = 0;
+            dropIdle(base::monotonicMs());
+        });
+}
+
+void ImageCache::dropIdle(int64_t nowMs) {
+    bool waiting = false; // some are unused, but not for long enough
+    for (Entry *e = _lruTail; e;) {
+        Entry *const prev = e->prev;
+        if (e->inUse(nowMs)) {
+            e->used = nowMs;
+        } else if (nowMs - e->used >= (e->bytes >= kLargeBytes ? kLargeIdleMs : kIdleMs)) {
+            lruUnlink(*e);
+            _bytes -= e->bytes;
+            _entries.erase(e->key());
+        } else {
+            waiting = true;
+        }
+        e = prev;
+    }
+    // With all of them shown there is nothing to wait for: a view that goes
+    // (forget) starts this again.
+    if (waiting)
+        dropIdleSoon();
 }
 
 void ImageCache::setBudget(size_t b) {
@@ -625,6 +660,7 @@ CachedImage::~CachedImage() {
     ui::app()->cancelTimer(_settle);
     if (_waiter) // only then can a pending request name it
         _cache.forget(this);
+    drop();
 }
 
 void CachedImage::setPath(std::string path) {
@@ -674,6 +710,8 @@ void CachedImage::setAnimated(bool on, bool emoji) {
 }
 
 void CachedImage::drop() {
+    if (_still || _frames)
+        _cache.released();
     _frames.reset();
     _stream.reset();
     _streamAsked = false;

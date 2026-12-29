@@ -312,6 +312,47 @@ TEST("image: a held picture bigger than the budget stays, and doesn't push other
     CHECK(cache.get(other) != nullptr);
 }
 
+TEST("image: a picture no view shows goes after a while, a large one soon; a shown one stays") {
+    ImageCache                cache(app().platform());
+    const ImageCache::Request small{asset("avatars/mira.png"), 64, 64};
+    const ImageCache::Request large{asset("avatars/jonas.png"), 600, 600}; // 1.4 MB
+    const ImageCache::Request shown{asset("avatars/lena.png"), 600, 600};
+    for (const auto &r : {small, large, shown})
+        cache.get(r);
+    REQUIRE(until([&] { return cache.pending() == 0; }));
+    ImageCache::Bitmap held = cache.get(shown); // what a view painting it holds
+    cache.get(small);
+    cache.get(large);
+    const int64_t now = base::monotonicMs();
+    cache.dropIdle(now + 1000);
+    CHECK(cache.entryCount() == 3);
+    cache.dropIdle(now + ImageCache::kLargeIdleMs + 1000);
+    CHECK(cache.entryCount() == 2);
+    CHECK(cache.bytes() == 64 * 64 * 4 + 600 * 600 * 4);
+    cache.dropIdle(now + ImageCache::kIdleMs + 1000);
+    CHECK(cache.bytes() == 600 * 600 * 4);
+    CHECK(cache.get(shown) == held);
+    // Asked for again: decoded again.
+    CHECK(cache.get(large) == nullptr);
+    REQUIRE(until([&] { return cache.pending() == 0; }));
+    CHECK(cache.get(large) != nullptr);
+}
+
+TEST("image: closing the view of a large picture frees it within seconds, by itself") {
+    Env              e(false);
+    ImageCache       cache(app().platform());
+    plat::WindowDesc d;
+    d.size     = {700, 700};
+    auto  win  = std::make_unique<ui::Window>(d);
+    auto *view = win->root().add<CachedImage>(cache, asset("avatars/jonas.png"));
+    view->style().size(600, 600);
+    REQUIRE(until([&] { return cache.pending() == 0 && cache.bytes() > 0; }));
+    pump(50); // painted, and past the first look at what is idle
+    CHECK_FALSE(until([&] { return cache.bytes() == 0; }, ImageCache::kLargeIdleMs + 1500));
+    win->root().remove(view);
+    CHECK(until([&] { return cache.bytes() == 0; }, ImageCache::kLargeIdleMs * 3));
+}
+
 TEST("image: a picture delivered to a waiting view stays until the view asks again") {
     ImageCache                cache(app().platform(), 1000);
     ui::View                  waiter;
