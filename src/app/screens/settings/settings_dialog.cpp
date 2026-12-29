@@ -572,7 +572,9 @@ void SettingsDialog::buildAppearance() {
     {
         auto *g = group(_content);
         check(g, tr("Show the channel's topic under its title"), &d.showTopic);
+#ifdef MSGA_MULTIBACKEND
         caption(g, tr("In Mattermost, that's the channel header."));
+#endif
     }
 
     heading(_content, tr("Threads"));
