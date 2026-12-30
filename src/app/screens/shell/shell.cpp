@@ -119,8 +119,8 @@ struct Shell::Running {
 // The workspace bubble on the rail: the icon in
 // a 40 px rounded square (the name's first letter until there is one), a
 // white ring while active or hovered, the attention dot at the corner — red
-// for mentions and DMs, blue for other unread — or in its place, while asked
-// for, the digit that switches to it (setNumber).
+// for mentions and DMs, blue for other unread — and at the other corner,
+// while asked for, the digit that switches to it (setNumber).
 class RailTile final : public Clickable {
 public:
     static constexpr float kSize = 40, kRadius = 10;
@@ -230,23 +230,23 @@ public:
                 active ? 0xc8ffffffU : 0x64ffffffU
             );
         }
-        if (number) {
-            const RectF chip{r.x + r.w - 14, r.y + r.h - 14, 18, 18}; // within the paint outset
-            p.fillRoundRect(chip, 6, color(C::Rail));
-            screens::paintInitial(
-                p,
-                *this,
-                {chip.x + 1.5f, chip.y + 1.5f, 15, 15},
-                4.5f,
-                0xff1d1c1dU,
-                std::string(1, char('0' + number)),
-                numberLayout,
-                11
-            );
-        } else if (dot) {
+        if (dot) {
             const PointF c{r.x + r.w - 3, r.y + r.h - 3};
             p.fillCircle(c, 5 + 1.25f, color(C::Rail));
             p.fillCircle(c, 5 - 1.25f, color(dot == 2 ? C::Badge : C::BadgeActivity));
+        }
+        if (number) { // Slack's: a light disc inside the bottom left corner
+            constexpr float kR = 8.5f;
+            const PointF    c{r.x + kR + 2.5f, r.y + r.h - kR - 2.5f};
+            p.fillCircle(c, kR, 0xf2e4e4e4U);
+            if (!numberLayout)
+                numberLayout = text::layoutPlain(
+                    std::string(1, char('0' + number)),
+                    pxFont(12, text::Weight::Regular, 0xff1d1c1dU),
+                    windowScale()
+                );
+            const text::Layout &l = *numberLayout;
+            l.paint(p, snapPx({c.x - l.width() / 2, c.y - l.height() / 2}));
         }
     }
 
