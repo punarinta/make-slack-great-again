@@ -341,6 +341,9 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
+    // selectedText(), and in *html the same with links and looks (left alone
+    // when there are none).
+    std::string selectedCopy(std::string *html) const;
     std::string agentQuote(Ts ts) const;
     // The list's keys, before it scrolls: Up/Down choose a message.
     bool        selectKey(const ui::Event &e);

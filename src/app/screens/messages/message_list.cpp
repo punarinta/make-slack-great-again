@@ -2503,6 +2503,7 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
     if (!msg)
         return;
     std::string   copy; // what the item puts on the clipboard
+    std::string   html; // …and formatted, when it has links or looks
     const ConvRef conv = _conv;
     if (id == kRemindCustom) {
         if (window())
@@ -2553,11 +2554,16 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         copy = firstLink(msg->text);
         break;
     case kCopySelection:
-        copy = selectedText();
+        copy = selectedCopy(&html);
         break;
     case kCopyText: // shortened link labels copy as their full URLs
-        copy = plainText(_ctx.store(), msg->text, true);
+    {
+        CopyText t = copyText(_ctx.store(), msg->text);
+        if (t.formatted())
+            html = t.html();
+        copy = std::move(t.text);
         break;
+    }
     case kMarkUnread:
         markUnread(ts);
         break;
@@ -2642,7 +2648,7 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         break;
     }
     if (!copy.empty())
-        _ctx.app.platform().setClipboardText(std::move(copy));
+        setClipboard(_ctx.app.platform(), std::move(copy), std::move(html));
 }
 
 // The full image (source(), not the
@@ -3019,8 +3025,20 @@ void MessageList::applySelection(MessageRow &row) const {
 }
 
 std::string MessageList::selectedText() const {
+    return selectedCopy(nullptr);
+}
+
+std::string MessageList::selectedCopy(std::string *html) const {
     if (!hasSelection())
         return {};
+    // The same as HTML, written along: links and looks where there are any.
+    std::string rich;
+    bool        formatted = false;
+    const auto  plain     = [](const std::string &s) {
+        CopyText t;
+        t.append(s);
+        return t.html();
+    };
     TextPos a = _selAnchor, f = _selFocus;
     if (a.ts > f.ts || (a.ts == f.ts && a.offset > f.offset))
         std::swap(a, f);
@@ -3039,12 +3057,12 @@ std::string MessageList::selectedText() const {
         if (!m)
             continue;
         // Joined by '\n', as the offsets count.
-        const std::vector<std::string> parts = selectableTexts(*this, *m);
-        std::string                    text;
+        const std::vector<CopyText> parts = selectableTexts(*this, *m);
+        std::string                 text;
         for (size_t k = 0; k < parts.size(); ++k) {
             if (k)
                 text += '\n';
-            text += parts[k];
+            text += parts[k].text;
         }
         const size_t from = it.ts == a.ts ? std::min<size_t>(a.offset, text.size()) : 0;
         const size_t to   = it.ts == f.ts ? std::min<size_t>(f.offset, text.size()) : text.size();
@@ -3053,21 +3071,39 @@ std::string MessageList::selectedText() const {
         if (first) {
             if (!multiple) {
                 out.insert(0, header(*first));
+                rich.insert(0, plain(header(*first)));
                 multiple = true;
             }
             out += "\n\n";
             out += header(*m);
+            rich += plain("\n\n" + header(*m));
         } else {
             first = m;
         }
         out.append(text, from, to - from);
+        size_t base = 0; // of the part, in the message's text
+        for (size_t k = 0; html && k < parts.size(); ++k) {
+            const size_t n  = parts[k].text.size();
+            const size_t lo = std::max(from, base), hi = std::min(to, base + n);
+            if (k && from < base && to >= base)
+                rich += "<br>"; // the '\n' between the two
+            if (hi > lo) {
+                rich += parts[k].html(lo - base, hi - base);
+                formatted |= parts[k].formatted(lo - base, hi - base);
+            }
+            base += n + 1;
+        }
     }
+    if (html && formatted)
+        *html = std::move(rich);
     return out;
 }
 
 void MessageList::copySelection() {
-    if (hasSelection())
-        _ctx.app.platform().setClipboardText(selectedText());
+    if (!hasSelection())
+        return;
+    std::string html, text = selectedCopy(&html);
+    setClipboard(_ctx.app.platform(), std::move(text), std::move(html));
 }
 
 // What an external agent is told about `ts`: the selection if it takes in the
