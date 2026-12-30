@@ -107,6 +107,8 @@ public:
     // The rail's order (a drag may have changed it), top to bottom.
     std::vector<std::string>      railOrder() const;
     ui::View                     *workspaceTile(const std::string &key) const; // tests
+    // The digit its tile shows while Cmd/Ctrl is held; 0: none.
+    int                           workspaceNumber(const std::string &key) const;
     int workspaceDot(const std::string &key) const; // tests: its tile's dot (0, 1 blue, 2 red)
     // A click on a tile or its tray item, and a drop that reordered the rail.
     prim::Fn<void(const std::string &key)>               onSwitchWorkspace;
@@ -563,6 +565,8 @@ private:
     // Switch to the i-th workspace on the rail (0-based), as Cmd/Ctrl+1..9 do;
     // a no-op when the rail has no such tile or it is already open, and
     // under a dialog or Settings.
+    void          trackNumberHints(const plat::Event &e);
+    void          hideNumberHints();
     void          switchToWorkspaceIndex(size_t i);
     void          refreshRail(); // the tiles' names, icons and active state
     // Settings::showRail, the rail forced on while the sidebar is hidden.
@@ -778,6 +782,7 @@ private:
     void                     styleChanged();        // theme or text size: the window's style walk
     float                    _builtTextScale = 1;
     plat::TimerId            _textScaleTimer = 0;
+    plat::TimerId            _numberTimer = 0; // Cmd/Ctrl held: the digits come (trackNumberHints)
     // What the message views were built with (a change rebuilds them).
     bool                     _builtPreviews = true, _built24h = false, _builtAnimate = true;
     std::string              _builtLanguage; // the date language the rows were built in

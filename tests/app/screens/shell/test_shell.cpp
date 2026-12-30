@@ -3479,6 +3479,95 @@ TEST("workspace rail: Cmd/Ctrl+1..9 switch to the Nth workspace on the rail") {
     CHECK(switched.size() == 1);
 }
 
+TEST("workspace rail: Cmd/Ctrl held alone shows the digits, until let go or used otherwise") {
+    Harness h;
+    twoWorkspaces(h);
+    std::vector<std::string> switched;
+    h.sh->onSwitchWorkspace = [&](const std::string &k) { switched.push_back(k); };
+    auto           *hooks   = app().platform().testHooks();
+    const bool      mac     = plat::primaryMod() == plat::ModSuper;
+    const plat::Key mod     = mac ? plat::Key::SuperLeft : plat::Key::ControlLeft;
+    const auto      key     = [&](plat::Key k, bool down) {
+        hooks->injectKey(h.win->native(), k, down);
+        pump(2);
+    };
+    const auto wait = [&](int ms) {
+        const double end = app().nowMs() + ms;
+        while (app().nowMs() < end)
+            app().pump(10);
+    };
+    // "12", "00": what the two tiles show.
+    const auto shown = [&] {
+        return str::number(h.sh->workspaceNumber(kSlackKey)) +
+               str::number(h.sh->workspaceNumber(kClaudeKey));
+    };
+    key(mod, true);
+    wait(500);
+    CHECK_STR(shown(), "00"); // not at every Cmd+C
+    wait(700);
+    CHECK_STR(shown(), "12");
+    // A digit switches, and they stay for the next one.
+    key(plat::Key::Num2, true);
+    key(plat::Key::Num2, false);
+    REQUIRE(switched.size() == 1);
+    CHECK_STR(shown(), "12");
+    key(mod, false);
+    CHECK_STR(shown(), "00");
+    // A shortcut, held on to: it was for that.
+    key(mod, true);
+    key(plat::Key::C, true);
+    key(plat::Key::C, false);
+    wait(1200);
+    CHECK_STR(shown(), "00");
+    key(mod, false);
+    // With them up, another key or a click puts them away.
+    key(mod, true);
+    wait(1200);
+    CHECK_STR(shown(), "12");
+    key(plat::Key::ShiftLeft, true);
+    CHECK_STR(shown(), "00");
+    key(plat::Key::ShiftLeft, false);
+    key(mod, false);
+    key(mod, true);
+    wait(1200);
+    CHECK_STR(shown(), "12");
+    moveTo(h, {600, 400});
+    CHECK_STR(shown(), "12");
+    button(h, plat::Button::Left, true);
+    button(h, plat::Button::Left, false);
+    CHECK_STR(shown(), "00");
+    key(mod, false);
+    // Let go in another app (Cmd+Tab): this window hears only that it lost the focus.
+    const auto focus = [&](plat::EventType t) {
+        plat::Event e;
+        e.type   = t;
+        e.window = &h.win->native();
+        h.win->handle(e);
+    };
+    key(mod, true);
+    wait(1200);
+    CHECK_STR(shown(), "12");
+    focus(plat::EventType::FocusOut);
+    CHECK_STR(shown(), "00");
+    focus(plat::EventType::FocusIn);
+    key(mod, false);
+    // Under a dialog the digits do nothing, nor with one workspace: none shown.
+    h.sh->showQuickSwitcher();
+    pump();
+    key(mod, true);
+    wait(1200);
+    CHECK_STR(shown(), "00");
+    key(mod, false);
+    h.sh->quickSwitcher()->close();
+    pump();
+    h.sh->setWorkspaces({{kSlackKey, "T0LUMEN", "Lumen Studio", "", false}}, kSlackKey);
+    pump();
+    key(mod, true);
+    wait(1200);
+    CHECK_STR(shown(), "00");
+    key(mod, false);
+}
+
 TEST("workspace rail: a background workspace's menu acts on it") {
     Harness       h;
     shell::Menus &m = h.sh->menus();
