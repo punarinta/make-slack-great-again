@@ -1229,6 +1229,18 @@ bool toFeedThread(const Value &t, model::Store &store, FeedThread &out) {
     return true;
 }
 
+std::string nextFeedCursor(const Value &answer, std::string_view current) {
+    if (!answer["has_more"].boolean())
+        return {};
+    Value last;
+    for (const Value t : answer["threads"])
+        last = t["root_msg"];
+    std::string_view next = last["latest_reply"].str();
+    if (next.empty())
+        next = last["ts"].str();
+    return next == current ? std::string() : std::string(next);
+}
+
 bool toThreadSub(const Value &t, model::Store &store, ThreadSub &out) {
     out.conv     = store.findConversation(t["channel_id"].str());
     out.root     = model::parseTs(t["timestamp"].str());
