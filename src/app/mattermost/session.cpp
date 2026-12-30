@@ -13,6 +13,7 @@ namespace {
 
 constexpr int     kStatusPollMs   = 60000; // others' statuses (the web app's STATUS_INTERVAL)
 constexpr int     kMaxReconnectMs = 60000;
+constexpr int     kAliveMs        = 30000; // checkAlive's round (the web app's ping interval)
 constexpr int64_t kActivityGapUs  = 60'000'000;
 constexpr int64_t kHeldUs         = 60'000'000; // a connection that held this long was fine
 
@@ -32,7 +33,7 @@ Session::Session(plat::App &app, net::Client &client, const Credentials &account
 Session::~Session() {
     *_alive = false;
     _calls.cancelAll();
-    for (plat::TimerId t : {_wsTimer, _statusTimer})
+    for (plat::TimerId t : {_wsTimer, _statusTimer, _aliveTimer})
         if (t)
             _app.cancelTimer(t);
     _ws.reset();
@@ -118,8 +119,44 @@ void Session::start() {
     if (!std::exchange(_started, true)) {
         loadMine();
         openSocket();
+        _aliveTimer = _app.addTimer(kAliveMs, true, [this] { checkAlive(); });
     }
     armPoll();
+}
+
+void Session::reconnect() {
+    if (!_started || _dead)
+        return;
+    LOG_INFO("mattermost", "reconnecting now");
+    _backoff       = 1000;
+    const bool was = std::exchange(_ready, false);
+    openSocket();
+    if (was)
+        each([](Sink &s) {
+            if (s.down)
+                s.down();
+        });
+}
+
+void Session::networkChanged(bool online) {
+    if (!online)
+        return;
+    if (!_ready)
+        return reconnect();
+    // Not a round of its own: these come in bursts. The next one hears.
+    _heard = false;
+    send("ping", [](json::Writer &) {});
+}
+
+void Session::checkAlive() {
+    if (!_ready)
+        return; // its close, or the next try, sees to it
+    if (!std::exchange(_heard, false)) {
+        LOG_WARN("mattermost", "the socket went silent");
+        reconnect();
+        return;
+    }
+    send("ping", [](json::Writer &) {});
 }
 
 void Session::tokenDead() {
@@ -132,8 +169,9 @@ void Session::tokenDead() {
 void Session::openSocket() {
     if (_wsTimer)
         _app.cancelTimer(_wsTimer), _wsTimer = 0;
-    _ws             = std::make_unique<net::WebSocket>(_app);
-    std::string url = _server + "/api/v4/websocket";
+    const uint32_t socket = ++_socket;
+    _ws                   = std::make_unique<net::WebSocket>(_app);
+    std::string url       = _server + "/api/v4/websocket";
     if (str::startsWith(url, "https://"))
         url = "wss://" + url.substr(8);
     else if (str::startsWith(url, "http://"))
@@ -141,15 +179,15 @@ void Session::openSocket() {
     // Signed in by the upgrade's Authorization header: the server says
     // "hello" then (an authentication_challenge would go unanswered).
     _ws->onText   = [this](std::string text) { frame(std::move(text)); };
-    _ws->onClosed = [this](int code, std::string reason) {
+    _ws->onClosed = [this, socket](int code, std::string reason) {
         LOG_INFO("mattermost", "socket closed (%d %s)", code, reason.c_str());
         if (_ready && base::nowMicros() - _readyAt > kHeldUs)
             _backoff = 1000;
         _ready = false;
         // Not from inside the socket's own callback. Meanwhile each team
         // polls its counts and open chat.
-        _app.post([this, a = std::weak_ptr<bool>(_alive)] {
-            if (a.expired() || _dead)
+        _app.post([this, socket, a = std::weak_ptr<bool>(_alive)] {
+            if (a.expired() || _dead || socket != _socket) // replaced already
                 return;
             _ws.reset();
             each([](Sink &s) {
@@ -168,12 +206,21 @@ void Session::openSocket() {
     _ws->open(std::move(url), std::move(h));
 }
 
+void Session::frameForTest(std::string text) {
+    ++_socket;
+    _ws.reset();
+    if (_wsTimer)
+        _app.cancelTimer(_wsTimer), _wsTimer = 0;
+    frame(std::move(text));
+}
+
 void Session::frame(std::string text) {
+    _heard = true;
     json::Document doc;
     if (!doc.parse(std::move(text), nullptr))
         return;
     const json::Value root = doc.root();
-    if (root.has("seq_reply")) // answers to my own actions (typing): nothing to do
+    if (root.has("seq_reply")) // answers to my own actions (typing, a ping)
         return;
     const std::string_view ev = root["event"].str();
     if (ev == "hello") {

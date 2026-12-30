@@ -1830,3 +1830,185 @@ TEST("mattermost: a custom emoji is uploaded where the server allows them") {
 }
 
 #endif
+
+// ── What a gap in the socket hid ────────────────────────────────────────────
+namespace {
+
+constexpr const char *kPosts1 = "/api/v4/channels/c1/posts", *kPosts2 = "/api/v4/channels/c2/posts";
+constexpr const char *kView = "/api/v4/channels/members/me/view";
+
+// A page of posts "<channel>-<n>", numbers from..to, newest first; post n was
+// written at second 1700000000 + n and says "msg n".
+std::string postsPage(const char *channel, int from, int to) {
+    json::Writer w;
+    w.beginObject().key("order").beginArray();
+    for (int n = to; n >= from; --n)
+        w.value(str::concat({channel, "-", str::number(n)}));
+    w.endArray().key("posts").beginObject();
+    for (int n = from; n <= to; ++n) {
+        const std::string id = str::concat({channel, "-", str::number(n)});
+        w.key(id).beginObject();
+        w.key("id").value(id).key("channel_id").value(channel).key("user_id").value("U2");
+        w.key("message").value("msg " + str::number(n));
+        w.key("create_at").value(int64_t(1700000000 + n) * 1000);
+        w.endObject();
+    }
+    w.endObject().endObject();
+    return w.take();
+}
+
+struct GapEnv : MmEnv {
+    int  count(model::ConvRef conv) const { return int(store.conversation(conv).messages.size()); }
+    // Opened, as the shell does it: the list loads one with nothing yet.
+    void open(model::ConvRef conv, const char *path, const std::string &page) {
+        answer(path, page);
+        be->setActiveConversation(conv, 0);
+        bool done = false;
+        be->loadHistory(conv, 0, [&](bool, const std::string &) { done = true; });
+        REQUIRE(pumpUntil([&] { return done; }));
+    }
+    void hello() { be->socketFrameForTest(R"({"event":"hello"})"); }
+    // The socket gone and back, as after a sleep.
+    void gap() {
+        be->reconnectForTest();
+        hello();
+    }
+};
+
+} // namespace
+
+TEST("mattermost gap: messages missed while asleep come, in the open channel and the others") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    GapEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1"), c2 = e.store.findConversation("c2");
+    e.hello();
+    e.open(c2, kPosts2, postsPage("c2", 1, 3));
+    e.open(c1, kPosts1, postsPage("c1", 1, 3));
+    // No gap: going back asks for nothing.
+    e.be->setActiveConversation(c2, 0);
+    e.be->setActiveConversation(c1, 0);
+    app().pump(50);
+    CHECK(requests("GET", kPosts2) == 1);
+
+    answer(kPosts1, postsPage("c1", 1, 5));
+    answer(
+        "/api/v4/users/me/teams/T1/channels",
+        R"([{"id":"c1","type":"O","team_id":"T1","name":"town-square","delete_at":0},
+            {"id":"c2","type":"O","team_id":"T1","name":"random","total_msg_count":4,"delete_at":0}])"
+    );
+    answer(
+        "/api/v4/users/me/teams/T1/channels/members",
+        R"([{"channel_id":"c1","user_id":"U1"},{"channel_id":"c2","user_id":"U1","msg_count":3}])"
+    );
+    e.gap();
+    REQUIRE(pumpUntil([&] { return has(e.store, "c1", "msg 5"); }));
+    CHECK(e.count(c1) == 5);
+    // The other one when it is shown: its badge comes alone.
+    REQUIRE(pumpUntil([&] { return e.store.conversation(c2).unread == 1; }));
+    CHECK(requests("GET", kPosts2) == 1);
+    answer(kPosts2, postsPage("c2", 1, 4));
+    e.be->setActiveConversation(c2, 0);
+    REQUIRE(pumpUntil([&] { return has(e.store, "c2", "msg 4"); }));
+    // Once.
+    e.be->setActiveConversation(c1, 0);
+    e.be->setActiveConversation(c2, 0);
+    app().pump(50);
+    CHECK(requests("GET", kPosts2) == 2);
+    e.be.reset();
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost gap: what a short wake couldn't get is asked for again; no read before it") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    GapEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    e.hello();
+    e.open(c1, kPosts1, postsPage("c1", 1, 3));
+    const int members = requests("GET", "/api/v4/users/me/teams/T1/channels/members");
+    // The socket is up, the rest of the network isn't (nothing answers).
+    e.gap();
+    REQUIRE(pumpUntil([&] { return requests("GET", kPosts1) == 2; }));
+    app().pump(100);
+    // The list has it on screen and says it is read: the server would take
+    // the missing ones for read too.
+    e.be->markRead(c1, e.store.conversation(c1).messages.back().ts);
+    app().pump(1000);
+    CHECK(requests("POST", kView) == 0);
+    answer(kPosts1, postsPage("c1", 1, 4));
+    answer(
+        "/api/v4/users/me/teams/T1/channels",
+        R"([{"id":"c1","type":"O","team_id":"T1","name":"town-square","display_name":"Back","delete_at":0}])"
+    );
+    answer(
+        "/api/v4/users/me/teams/T1/channels/members",
+        R"([{"channel_id":"c1","user_id":"U1","last_viewed_at":0}])"
+    );
+    REQUIRE(pumpUntil([&] { return has(e.store, "c1", "msg 4"); }));
+    REQUIRE(pumpUntil([&] { return e.store.conversation(c1).name == "Back"; })); // and the counts
+    CHECK(requests("GET", "/api/v4/users/me/teams/T1/channels/members") > members);
+    app().pump(1000);
+    CHECK(requests("POST", kView) == 0); // the new one is marked as it is seen
+    // Nothing new after a gap: the read that waited goes out.
+    answer(kPosts1, postsPage("c1", 1, 4));
+    e.gap();
+    e.be->markRead(c1, e.store.conversation(c1).messages.back().ts);
+    REQUIRE(pumpUntil([&] { return requests("POST", kView) == 1; }));
+    e.be.reset();
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost gap: a long one leaves no hole between the old messages and the new") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    GapEnv e;
+    REQUIRE(e.connect());
+    const model::ConvRef c1 = e.store.findConversation("c1");
+    e.hello();
+    e.open(c1, kPosts1, postsPage("c1", 1, 3));
+    // 130 more: three pages, back to the ones held.
+    answer(kPosts1, postsPage("c1", 74, 133));
+    answer(kPosts1, postsPage("c1", 14, 73));
+    answer(kPosts1, postsPage("c1", 1, 13));
+    e.gap();
+    REQUIRE(pumpUntil([&] { return e.count(c1) == 133; }));
+    app().pump(50);
+    CHECK(requests("GET", kPosts1) == 4); // the first, and these
+    const auto &list = e.store.conversation(c1).messages;
+    for (size_t n = 0; n < list.size(); ++n)
+        CHECK_STR(list[n].text, "msg " + str::number(n + 1));
+    e.be.reset();
+    cache::WorkspaceCache::remove(app(), kKey);
+}
+
+TEST("mattermost socket: silent for a whole round it is replaced; an answer keeps it") {
+    if (!haveMmServer())
+        return;
+    cache::WorkspaceCache::remove(app(), kKey);
+    scriptBoot();
+    TwoTeams t;
+    REQUIRE(t.connectBoth());
+    const auto session = t.pool.front().lock();
+    REQUIRE(session);
+    t.b1->socketFrameForTest(R"({"event":"hello"})");
+    REQUIRE(session->live());
+    t.b1->checkAliveForTest(); // it said hello since
+    CHECK(session->live());
+    t.b1->socketFrameForTest(R"({"status":"OK","data":{"text":"pong"},"seq_reply":1})");
+    t.b1->checkAliveForTest();
+    CHECK(session->live());
+    session->networkChanged(true); // a burst of them costs nothing
+    session->networkChanged(true);
+    CHECK(session->live());
+    t.b1->checkAliveForTest(); // not a word since
+    CHECK_FALSE(session->live());
+}

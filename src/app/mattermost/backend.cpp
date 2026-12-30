@@ -96,6 +96,11 @@ constexpr int     kTypingMs             = 6000; // someone typing shows this lon
 constexpr int     kTypingSendMs         = 3000; // my typing goes out at most this often
 constexpr int     kReadDelayMs          = 800;  // read marks gathered this long
 constexpr int     kPageSize             = 60;
+// Catching up after a gap: at most this many pages back to what was held,
+// and a failed round tried again after this long, doubling.
+constexpr int     kCatchUpPages         = 20;
+constexpr int     kResyncMs             = 2000;
+constexpr int     kMaxResyncMs          = 60000;
 constexpr int     kUserPage             = 200;
 // The full user and emoji lists: one under a day old stands in (as Slack's
 // users.list does); a running app fetches them again after a day.
@@ -297,6 +302,19 @@ struct Backend::Impl {
     Ts          activeThread = 0;
     std::string lastId; // the last conversation shown (its file's content)
 
+    // What the socket may have missed. Its gaps are counted: a conversation
+    // whose newest page was asked for before the last one (headOf; never:
+    // the first) lacks what came in it, until it is shown and caught up.
+    // What a gap asks for is owed until it comes: a computer woken for a few
+    // seconds in its sleep gets the socket up and little else.
+    uint32_t                              gaps = 1;
+    std::unordered_map<ConvRef, uint32_t> headOf;
+    std::unordered_set<ConvRef>           catching;             // under way
+    ConvRef                               heldRead   = kNoConv; // read once it has caught up
+    bool                                  countsOwed = false, threadOwed = false;
+    plat::TimerId                         resyncTimer = 0;
+    int                                   resyncMs    = kResyncMs;
+
     // The disk cache (openCache), and when the full user and emoji lists
     // last came (unix secs, kept in it): under a day old they stand in at
     // a boot, and a timer brings them again a day after.
@@ -433,7 +451,8 @@ struct Backend::Impl {
         session->remove(sink);
         *alive = false;
         calls.cancelAll();
-        for (plat::TimerId t : {pollTimer, readTimer, trimTimer, listsTimer, threadsTimer})
+        for (plat::TimerId t :
+             {pollTimer, readTimer, trimTimer, listsTimer, threadsTimer, resyncTimer})
             if (t)
                 app.cancelTimer(t);
         for (const TypingMark &m : typing)
@@ -1635,8 +1654,23 @@ struct Backend::Impl {
     }
 
     void loadHistory(ConvRef conv, Ts before, Done done) {
+        fetchPage(conv, before, [done = std::move(done)](bool ok, const std::string &err, Ts) {
+            if (done)
+                done(ok, err);
+        });
+    }
+
+    // A page of the channel: the newest, or the one before `before`. `done`
+    // hears its oldest post's time when there may be more behind it, else 0.
+    using PageDone = prim::Fn<void(bool ok, const std::string &err, Ts oldest)>;
+    void fetchPage(ConvRef conv, Ts before, PageDone done) {
+        const auto refuse = [&](bool ok, const char *why) {
+            later(
+                [done = std::move(done)](bool ok, const std::string &e) { done(ok, e, 0); }, ok, why
+            );
+        };
         if (conv >= store.conversationCount())
-            return later(std::move(done), false, "channel_not_found");
+            return refuse(false, "channel_not_found");
         std::string path = str::concat(
             {"/channels/",
              convId(conv),
@@ -1650,27 +1684,37 @@ struct Backend::Impl {
                 store.updateConversation(conv, [](model::Conversation &c) {
                     c.hasMoreBefore = false;
                 });
-                return later(std::move(done), true, {});
+                return refuse(true, "");
             }
             path += "&before=" + id;
         }
+        // The newest page of one that held nothing leaves no hole behind it.
+        const bool     whole = !before && store.conversation(conv).messages.empty();
+        const uint32_t asked = gaps;
         api("GET",
             std::move(path),
             {},
-            [this, conv, before, done](const json::Document &doc, const std::string &err) {
+            [this, conv, before, whole, asked, done = std::move(done)](
+                const json::Document &doc, const std::string &err
+            ) {
                 if (!err.empty())
-                    return done ? done(false, err) : void();
+                    return done(false, err, 0);
                 std::vector<model::Message> page = pageOf(doc, true);
-                const bool more = before ? !doc.root()["prev_post_id"].str().empty() ||
-                                               doc.root()["order"].size() >= size_t(kPageSize)
-                                         : doc.root()["order"].size() >= size_t(kPageSize);
+                const bool more   = before ? !doc.root()["prev_post_id"].str().empty() ||
+                                                 doc.root()["order"].size() >= size_t(kPageSize)
+                                           : doc.root()["order"].size() >= size_t(kPageSize);
+                Ts         oldest = 0;
+                if (more)
+                    for (const model::Message &m : page)
+                        oldest = oldest ? std::min(oldest, m.ts) : m.ts;
                 store.addPage(conv, std::move(page));
+                if (whole)
+                    headOf[conv] = asked;
                 store.updateConversation(conv, [more](model::Conversation &c) {
                     c.hasMoreBefore = more;
                 });
                 fetchMissingUsers();
-                if (done)
-                    done(true, {});
+                done(true, {}, oldest);
             });
     }
 
@@ -2063,13 +2107,81 @@ struct Backend::Impl {
             });
     }
 
-    // The open conversation's newest page again (a reconnect, a poll).
-    void refreshActive() {
-        if (active == kNoConv)
+    // ── Catching up after a gap ─────────────────────────────────────────────
+    bool behind(ConvRef conv) const {
+        const auto it = headOf.find(conv);
+        return (it == headOf.end() ? 1 : it->second) != gaps;
+    }
+
+    // The newest messages of `conv`, back to those it held.
+    void catchUp(ConvRef conv) {
+        if (conv >= store.conversationCount() || !catching.insert(conv).second)
             return;
-        loadHistory(active, 0, nullptr);
-        if (activeThread)
-            loadThread(active, activeThread, nullptr);
+        Ts          held = 0;
+        const auto &list = store.conversation(conv).messages;
+        for (auto it = list.rbegin(); it != list.rend() && !held; ++it)
+            if (!it->pending)
+                held = it->ts;
+        catchUpPage(conv, 0, held, gaps, kCatchUpPages);
+    }
+    void catchUpPage(ConvRef conv, Ts before, Ts held, uint32_t asked, int pages) {
+        fetchPage(
+            conv,
+            before,
+            [this, conv, held, asked, pages](bool ok, const std::string &err, Ts oldest) {
+                if (ok && held && oldest > held && pages > 1)
+                    return catchUpPage(conv, oldest, held, asked, pages - 1);
+                catching.erase(conv);
+                if (!ok) {
+                    if (err != "cancelled" && conv == active)
+                        resyncLater();
+                    return;
+                }
+                headOf[conv] = asked;
+                if (behind(conv)) { // another gap meanwhile
+                    if (conv == active)
+                        catchUp(conv);
+                    return;
+                }
+                // New messages are marked read as they are seen; with none,
+                // nobody would ask again.
+                if (std::exchange(heldRead, kNoConv) == conv) {
+                    const auto &list = store.conversation(conv).messages;
+                    if (!list.empty() && list.back().ts == held)
+                        b.markRead(conv, held);
+                }
+            }
+        );
+    }
+
+    void refreshThread() {
+        threadOwed = active != kNoConv && activeThread;
+        if (threadOwed)
+            loadThread(active, activeThread, [this](bool ok, const std::string &err) {
+                if (ok)
+                    threadOwed = false;
+                else if (err != "cancelled")
+                    resyncLater();
+            });
+    }
+
+    // What the last gap still owes, again.
+    void resync() {
+        if (countsOwed)
+            refreshCounts();
+        if (active != kNoConv && behind(active))
+            catchUp(active);
+        if (threadOwed)
+            refreshThread();
+    }
+    void resyncLater() {
+        if (resyncTimer || !session->live()) // down: the poll asks for it all
+            return;
+        resyncTimer = app.addTimer(resyncMs, false, [this] {
+            resyncTimer = 0;
+            resync();
+        });
+        resyncMs    = std::min(resyncMs * 2, kMaxResyncMs);
     }
 
     // Counts and read cursors of every channel (a reconnect, a poll).
@@ -2081,14 +2193,15 @@ struct Backend::Impl {
             {},
             [this, t, chans](json::Document &doc, const std::string &err) {
                 if (!err.empty())
-                    return;
+                    return resyncLater();
                 *chans = std::move(doc);
                 api("GET",
                     str::concat({"/users/me/teams/", t, "/channels/members"}),
                     {},
                     [this, chans](const json::Document &doc, const std::string &err) {
                         if (!err.empty())
-                            return;
+                            return resyncLater();
+                        countsOwed = false;
                         addChannels(chans->root(), doc.root(), true);
                     });
             });
@@ -2098,7 +2211,8 @@ struct Backend::Impl {
         if (session->live() || !connected)
             return;
         refreshCounts();
-        refreshActive();
+        catchUp(active);
+        refreshThread();
     }
 
     // The poll runs only while the socket is down (armed on its close,
@@ -2118,9 +2232,14 @@ struct Backend::Impl {
     // Signed in: the poll stops; after a gap, what it may have missed again.
     void socketReady(bool again) {
         stopPoll();
-        if (again && connected) {
-            refreshCounts();
-            refreshActive();
+        if (!again)
+            return;
+        ++gaps;
+        resyncMs = kResyncMs;
+        if (connected) {
+            countsOwed = true;
+            threadOwed = activeThread != 0;
+            resync();
             refreshUnreadThreads();
         }
     }
@@ -2765,8 +2884,12 @@ void Backend::loadThread(model::ConvRef conv, model::Ts root, Done done) {
 }
 
 void Backend::setActiveConversation(model::ConvRef conv, model::Ts thread) {
-    _impl->active       = conv;
+    const bool shown    = conv != std::exchange(_impl->active, conv);
     _impl->activeThread = thread;
+    // One with nothing yet is loaded by the list that shows it.
+    if (shown && conv < _store.conversationCount() && !_store.conversation(conv).messages.empty() &&
+        (_impl->behind(conv) || !_impl->session->live()))
+        _impl->catchUp(conv);
     if (conv != kNoConv) {
         _impl->rememberLast(conv);
         _impl->session->claim(_impl->sink); // shown: the DMs notify from here
@@ -3108,6 +3231,12 @@ void Backend::react(model::ConvRef conv, model::Ts ts, std::string_view name, bo
 }
 
 void Backend::markRead(model::ConvRef conv, model::Ts ts) {
+    // The server reads the whole channel, what isn't here yet too: the one
+    // shown waits until that has come (catchUp).
+    if (conv == _impl->active && _impl->behind(conv)) {
+        _impl->heldRead = conv;
+        return;
+    }
     _store.markRead(conv, ts);
     _impl->markRead(conv);
 }
@@ -3649,6 +3778,14 @@ void Backend::setWindowVisible(bool visible) {
     if (_impl->pollTimer) // the socket is down: the poll at the new pace
         _impl->armPoll();
     _impl->session->setVisible(_impl->sink, visible);
+}
+
+void Backend::reconnectForTest() {
+    _impl->session->reconnect();
+}
+
+void Backend::checkAliveForTest() {
+    _impl->session->checkAlive();
 }
 
 void Backend::pollStatusesForTest() {

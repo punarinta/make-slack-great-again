@@ -68,6 +68,9 @@ public:
     // A WebSocket frame, as if the server sent it to the session (every team
     // sharing it hears; tests: the fake server has no socket).
     void         socketFrameForTest(std::string text);
+    // The session's reconnect(), checkAlive() (tests: no socket to break).
+    void         reconnectForTest();
+    void         checkAliveForTest();
     // One round of the regular status refresh now (tests: not a minute on).
     void         pollStatusesForTest();
 
