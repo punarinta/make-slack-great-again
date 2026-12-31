@@ -346,6 +346,12 @@ void ScrollView::layout() {
     _content->setFrame({0, -snapPx(_offset), w, std::max(cs.h, h)});
     if (old != _offset && onScroll)
         onScroll();
+    if (_toldContent != _contentH || _toldHeight != h) {
+        _toldContent = _contentH;
+        _toldHeight  = h;
+        if (onExtent)
+            onExtent();
+    }
 }
 
 float ScrollView::scrollPixels(float dy) {

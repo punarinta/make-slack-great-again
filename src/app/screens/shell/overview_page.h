@@ -62,6 +62,19 @@ protected:
     bool         rebuildQueued() const { return _rebuildQueued; }
     virtual void rebuild() {}
     void         setStatus(std::string text);
+    // A list that comes in pages: the next one loads by itself as the end of
+    // what is shown nears the viewport, or doesn't fill it. `more` stays under
+    // the list for what is left to a click: a page that failed, or a list that
+    // stays short however many pages come.
+    ui::Button  *addMore(ui::View *parent, std::string label);
+    // Whether loadNext() has a page to get now (none in flight).
+    virtual bool canLoadNext() const { return false; }
+    virtual void loadNext() {}
+    void         loadNextSoon(); // on the next loop turn, if the end is near then
+    // A page was asked for / came: the button's look, and after a failure
+    // only a click tries again.
+    void         pageAsked(bool first);
+    void         pageCame(bool ok);
     // The message list's menu for a message of the page (without Edit, which
     // needs its composer); one the Store lacks is loaded first.
     void         messageMenu(model::ConvRef, model::Ts ts, model::Ts thread, ui::PointF windowPos);
@@ -79,8 +92,12 @@ protected:
 private:
     std::string              _statusText;
     bool                     _rebuildQueued = false;
-    uint32_t                 _menuAsk       = 0; // the last messageMenu: an older load opens none
-    model::Store::ObserverId _observer      = 0;
+    ui::Button              *_moreBtn       = nullptr; // addMore
+    std::string              _moreLabel;
+    bool                     _nextQueued = false, _nextFailed = false;
+    int                      _unscrolled = 0; // pages got since the last scroll
+    uint32_t                 _menuAsk    = 0; // the last messageMenu: an older load opens none
+    model::Store::ObserverId _observer   = 0;
 };
 
 // The conversation line over a card: its glyph and name, a click on the

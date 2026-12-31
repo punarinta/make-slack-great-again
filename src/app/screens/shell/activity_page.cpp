@@ -8,6 +8,8 @@
 #include "screens/shell/header.h"
 #include "screens/shell/message_search.h"
 
+#include <algorithm>
+
 using namespace ui;
 using i18n::arg;
 using i18n::tr;
@@ -196,11 +198,7 @@ ActivityPage::ActivityPage(screens::Context &ctx, Avatars &avatars)
     _card->setBorder(C::Border);
     _card->setClipChildren(true);
     _card->setVisible(false);
-    _more = _list->add<Button>(tr("Show more"), Button::Kind::Secondary, Button::Form::Small);
-    _more->setFocusable(false);
-    _more->style().alignSelf(Align::Start);
-    _more->setVisible(false);
-    _more->onClick = [this] { showMore(); };
+    _more = addMore(_list, tr("Show more"));
 }
 
 void ActivityPage::setFilter(Filter f) {
@@ -246,9 +244,9 @@ void ActivityPage::showMore() {
 void ActivityPage::loadPage(std::string cursor) {
     if (_loading)
         return;
-    _loading = true;
-    _more->setEnabled(false);
+    _loading         = true;
     const bool first = cursor.empty();
+    pageAsked(first);
     if (first) {
         _items.clear();
         _nextCursor.clear();
@@ -265,7 +263,7 @@ void ActivityPage::loadPage(std::string cursor) {
             if (alive.expired() || gen != _generation)
                 return;
             _loading = false;
-            _more->setEnabled(true);
+            pageCame(ok);
             if (!ok) {
                 // Slack's code with it: the one clue a report can carry.
                 if (_items.empty())
@@ -282,11 +280,19 @@ void ActivityPage::loadPage(std::string cursor) {
                 return;
             }
             const size_t from = _items.size();
-            for (Item &it : page.items)
-                if (it.conv < _ctx.store().conversationCount())
+            for (Item &it : page.items) {
+                // New activity while paging pushes items onto the next page:
+                // shown once.
+                const bool seen = std::any_of(_items.begin(), _items.end(), [&](const Item &o) {
+                    return !it.key.empty() && o.key == it.key;
+                });
+                if (!seen && it.conv < _ctx.store().conversationCount())
                     _items.push_back(std::move(it));
+            }
             _nextCursor = std::move(page.nextCursor);
-            addRows(from); // "Show more" keeps the rows already shown
+            addRows(from); // the rows already shown stay
+            if (from == _items.size())
+                loadNextSoon(); // nothing new in it, so no layout asks
             setStatus(
                 !_items.empty() ? std::string()
                 : _unreadOnly   ? std::string(tr("You're all caught up."))

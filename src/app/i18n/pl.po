@@ -984,7 +984,7 @@ msgstr "%1 · przepisane przez %2"
 msgid "Transcript (auto-generated)"
 msgstr "Transkrypcja (automatyczna)"
 
-#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/files_page.cpp
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/files_page.cpp src/app/screens/shell/overview_page.cpp
 msgid "Loading…"
 msgstr "Ładowanie…"
 
