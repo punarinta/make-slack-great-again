@@ -373,6 +373,8 @@ public:
     // Tab moved the focus to `descendant`: a scroll container scrolls it into
     // view.
     virtual void    revealFocus(const View *descendant) {}
+    // A sideways swipe here scrolls it, rather than going back or forward.
+    bool            scrollsX() const { return flag(ScrollsX); }
 
     static constexpr uint8_t kCursorInherit = 0xff;
 
@@ -404,6 +406,7 @@ protected:
         WatchesHide    = 1u << 15,
         ScrollKeys     = 1u << 16,
         TextEditor     = 1u << 17,
+        ScrollsX       = 1u << 18, // takes sideways swipes (an HScroll that overflows)
         UserFlag0      = 1u << 24, // free for subclasses
         UserFlag1      = 1u << 25,
         UserFlag2      = 1u << 26,
@@ -469,13 +472,14 @@ public:
 
     // ── Shortcuts ───────────────────────────────────────────────────────────
     // Fires on an unhandled KeyDown with exactly these modifiers. kPrimary
-    // means Cmd on macOS and Ctrl elsewhere. Returns an id for removeShortcut.
-    static constexpr uint32_t     kPrimary = 1u << 16;
-    int                           addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn);
-    void                          removeShortcut(int id);
+    // means Cmd on macOS and Ctrl elsewhere. Held down it fires again, unless
+    // `once`. Returns an id for removeShortcut.
+    static constexpr uint32_t kPrimary = 1u << 16;
+    int  addShortcut(plat::Key key, uint32_t mods, prim::Fn<void()> fn, bool once = false);
+    void removeShortcut(int id);
     // Sees every KeyDown before the focused view does (an app-wide key
     // filter): return true to consume it.
-    prim::Fn<bool(const Event &)> keyFilter;
+    prim::Fn<bool(const Event &)>       keyFilter;
     // Sees every PointerDown/PointerUp, Scroll and touchpad gesture before
     // any view does (app-wide back/forward from side buttons and swipes):
     // return true to consume it.
@@ -572,6 +576,7 @@ private:
         plat::Key        key;
         uint32_t         mods;
         prim::Fn<void()> fn;
+        bool             once;
     };
     struct Blit {
         RectF rect;

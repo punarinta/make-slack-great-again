@@ -61,6 +61,7 @@
 #include "screens/shell/desktop_entry.h"
 #include "screens/shell/settings.h"
 #include "screens/shell/shell.h"
+#include "screens/shell/signin_dialogs.h"
 #include "screens/shell/slack_deep_link.h"
 
 #ifdef MSGA_DEMO
@@ -155,7 +156,12 @@ void gcStaleDemoState(const std::string &tmp, std::string_view prefix) {
 #endif
 
 bool isolateDemoState(std::string *error) {
-#if !defined(MSGA_FREEDESKTOP) && !defined(__APPLE__)
+#if defined(__EMSCRIPTEN__)
+    // The page's file system is in memory: nothing real to touch.
+    (void)error;
+    base::markIsolatedStorage();
+    return true;
+#elif !defined(MSGA_FREEDESKTOP) && !defined(__APPLE__)
     *error = "demo mode redirects HOME/XDG_* and is Linux/BSD/macOS-only for now";
     return false;
 #else
@@ -670,8 +676,19 @@ int main(int argc, char **argv) {
             client,
             auth::WorkspaceStore::defaultPath(pa)
         );
-        shell::Accounts &acc           = *accounts;
-        sh.onAddWorkspace              = [&acc](ui::PointF at) { acc.promptAdd(at); };
+        shell::Accounts &acc = *accounts;
+#ifdef __EMSCRIPTEN__ // the page signs in, before the app starts (web/shell.html)
+        sh.onAddWorkspace = [&win](ui::PointF) {
+            shell::showMessage(
+                win,
+                "Add workspace",
+                "The web version opens one workspace at a time. To use another one, close this tab "
+                "and connect again."
+            );
+        };
+#else
+        sh.onAddWorkspace = [&acc](ui::PointF at) { acc.promptAdd(at); };
+#endif
         sh.addChoices                  = [&acc] { return acc.addChoices(); };
         sh.onAddService                = [&acc](int id) { acc.add(id); };
         sh.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
@@ -715,6 +732,12 @@ int main(int argc, char **argv) {
     else {
         fake::FakeBackend *fb = demoBackend ? &*demoBackend : nullptr;
         model::Backend    &db = fb ? static_cast<model::Backend &>(*fb) : *demoClaude;
+        // No accounts in a demo: say so rather than ignore the button.
+        sh.onAddWorkspace     = [&win](ui::PointF) {
+            shell::showMessage(
+                win, "Add workspace", "This is a demo. Workspaces can't be added to it."
+            );
+        };
         if (demoClaude) { // as Accounts does for a workspace
             demoClaude->onError  = [&sh](const std::string &message) { sh.showError(message); };
             demoClaude->onUnsent = [&sh, &db](
@@ -740,7 +763,8 @@ int main(int argc, char **argv) {
             if (!openId.empty())
                 if (model::ConvRef c = store.findConversation(openId); c != model::kNoConv)
                     start = c;
-            sh.open(start);
+            if (!ui::kMobile || !openId.empty()) // a phone starts on the channel list
+                sh.open(start);
             if (!threadText.empty())
                 if (model::Ts root = fake::findTs(store, start, threadText))
                     sh.openThread(start, root);

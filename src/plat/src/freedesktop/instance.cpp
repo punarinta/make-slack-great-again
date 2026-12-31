@@ -15,6 +15,7 @@
 // socket: "connect refused → unlink the stale socket → bind" is otherwise a
 // race in which two simultaneous launches can both end up primary.
 #include "freedesktop/instance.h"
+#include "plat/instance.h"
 
 #include "core/hash.h"
 #include "core/strings.h"
@@ -130,8 +131,7 @@ bool isOurDir(const char *dir) {
            st.st_uid == getuid();
 }
 
-std::string socketDir() {
-    const char *rt = std::getenv("XDG_RUNTIME_DIR");
+std::string runtimeSocketDir(const char *rt) {
     if (isOurDir(rt)) {
         if (const char *fp = std::getenv("FLATPAK_ID"); fp && *fp) {
             const std::string app = std::string(rt) + "/app/" + fp;
@@ -140,8 +140,16 @@ std::string socketDir() {
         }
         return rt;
     }
-    const std::string tmp = "/tmp/plat-" + std::to_string(getuid());
-    return privateDir(tmp) ? tmp : std::string();
+    return {};
+}
+
+std::string fallbackDir() {
+    return "/tmp/plat-" + std::to_string(getuid());
+}
+
+std::string socketDir() {
+    const std::string rt = runtimeSocketDir(std::getenv("XDG_RUNTIME_DIR"));
+    return !rt.empty() ? rt : privateDir(fallbackDir()) ? fallbackDir() : std::string();
 }
 
 // Key → file name: safe characters only, and short enough for sun_path
@@ -357,6 +365,33 @@ bool forward(int fd, const std::vector<std::string> &args) {
             continue;
         return n == 1 && a == kAck;
     }
+}
+
+// A connection to the primary, or -1. Creates nothing, and never hands out one
+// to another user's process.
+int connectPrimary(std::string_view key) {
+    const char *own    = std::getenv("XDG_RUNTIME_DIR");
+    // SSH and cron sessions may lack the desktop's XDG_RUNTIME_DIR.
+    const auto  login  = "/run/user/" + std::to_string(getuid());
+    std::string dirs[] = {runtimeSocketDir(own), runtimeSocketDir(login.c_str()), fallbackDir()};
+    for (const std::string &dir : dirs) {
+        sockaddr_un addr{};
+        if (!isOurDir(dir.c_str()) || !makeAddr(dir + "/" + socketName(key) + ".sock", &addr))
+            continue;
+        const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0)
+            return -1;
+        const timeval tv{kSecondaryMs / 1000, 0};
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        uid_t uid = 0;
+        if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0 &&
+            peerUid(fd, &uid) && uid == getuid())
+            return fd;
+        close(fd);
+        if (&dir == dirs)
+            break; // this session's own directory decides
+    }
+    return -1;
 }
 
 // ── URL schemes ─────────────────────────────────────────────────────────────
@@ -616,3 +651,22 @@ bool registerUrlScheme(BackendApp &app, std::string_view schemeIn) {
 }
 
 } // namespace plat::linux_instance
+
+namespace plat {
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    const int  fd   = linux_instance::connectPrimary(key);
+    const bool sent = fd >= 0 && linux_instance::forward(fd, args);
+    if (fd >= 0)
+        close(fd);
+    return sent;
+}
+
+bool instanceRunning(std::string_view key) {
+    const int fd = linux_instance::connectPrimary(key);
+    if (fd >= 0)
+        close(fd);
+    return fd >= 0;
+}
+
+} // namespace plat

@@ -100,11 +100,11 @@ public:
     void         setActivityRead(const ActivityItem &item, bool read) override;
     // The demo: members, the Threads entry and Saved messages; no huddles,
     // broadcast replies or scheduled sends. I look phantom-away (no official
-    // client); the toggle and status round-trip but change nothing.
+    // client) until the footer's toggle hides me; the toggle and status stay.
     Capabilities capabilities() const override;
     // The fixture stands in for a Slack workspace (its mark on custom emoji).
     Service      service() const override { return Service::Slack; }
-    SelfPresence selfPresence() const override { return {true, false, false, false}; }
+    SelfPresence selfPresence() const override { return {true, false, false, _hidden}; }
     void         setPresence(bool away, Done done) override;
     void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
     void         loadMembers(model::ConvRef conv, MembersDone done) override;
@@ -190,6 +190,7 @@ private:
     model::Ts            _lastTs = 0;
     std::string          _phone;
     uint32_t             _uploads = 0;
+    bool                 _hidden  = false; // away by hand (setPresence)
     struct ThreadRead {
         model::ConvRef conv;
         model::Ts      root, read;

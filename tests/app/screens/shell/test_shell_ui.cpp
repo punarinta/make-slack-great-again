@@ -625,8 +625,14 @@ TEST("sidebar footer: the presence toggle flips at once and settles on the servi
     CHECK(f.toggle()->tooltip().find("no official Slack app is connected") != std::string::npos);
     f.togglePresence();
     CHECK(f.showsHidden()); // optimistic
-    // The fake service keeps reporting automatic presence: back it goes.
-    REQUIRE(until([&] { return !f.showsHidden(); }));
+    REQUIRE(until([&] { return h.backend.selfPresence().manualAway; }));
+    CHECK(f.showsHidden());
+    CHECK(f.toggle()->tooltip().find("Hidden") == 0);
+    f.togglePresence(); // and visible again
+    CHECK_FALSE(f.showsHidden());
+    REQUIRE(until([&] { return !h.backend.selfPresence().manualAway; }));
+    CHECK_FALSE(f.showsHidden());
+    CHECK(f.toggle()->tooltip().find("no official Slack app is connected") != std::string::npos);
     CHECK_STR(f.avatarButton()->tooltip(), "Profile & status");
 }
 

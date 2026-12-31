@@ -46,7 +46,10 @@ using namespace claude;
 //                 (answered "continue") or Go Back ("back", to "account");
 //                 "sticky": after Enter the box goes on showing the prompt
 //                 (whatever Claude Code draws while it queues one);
-//                 "hint": after Enter the box shows a queued-prompt hint
+//                 "hint": after Enter the box shows a queued-prompt hint;
+//                 "queue": Enter only queues the prompt, as mid-turn: the
+//                 transcript gets the queue's record, no prompt, no answer;
+//                 "swallow": Enter leaves nothing in the transcript at all
 //   typed.log     every prompt submitted, one per line ("\n" as "\\n")
 // When the job's state.json names its transcript (linkScanPath), Enter also
 // writes the prompt and an answer ("echo <text>") there: what the backend
@@ -208,7 +211,13 @@ void submit() {
     for (const char c : input)
         logged += c == '\n' ? std::string("\\n") : std::string(1, c);
     appendText(home + "/typed.log", logged + "\n");
-    if (!transcript.empty()) {
+    if (mode("queue")) {
+        appendText(
+            transcript,
+            R"({"type":"queue-operation","operation":"enqueue","content":)" + jsonString(input) +
+                "}\n"
+        );
+    } else if (!transcript.empty() && !mode("swallow")) {
         static int        n  = 0;
         const std::string id = std::to_string(::getpid()) + "-" + std::to_string(++n);
         appendText(

@@ -1,5 +1,6 @@
 #include "app/fake/fake_backend.h"
 
+#include "app/mrkdwn/list_mark.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/file.h"
 #include "base/str.h"
@@ -671,10 +672,11 @@ void FakeBackend::closeForm(const model::Form &form) {
     std::erase_if(_openForms, [&](const auto &o) { return o.first == form.id; });
 }
 
-void FakeBackend::setPresence(bool, Done done) {
-    // Accepted, and nothing changes: the snapshot it
-    // reports stays phantom-away, so the toggle settles back.
-    later(kReadLatencyMs, [done = std::move(done)] {
+void FakeBackend::setPresence(bool away, Done done) {
+    later(kReadLatencyMs, [this, away, done = std::move(done)] {
+        _hidden = away;
+        if (_store.me != model::kNoUser)
+            _store.usersChanged(_store.me); // my dots: the footer's and my own DM's
         if (done)
             done(true, {});
     });
@@ -914,15 +916,13 @@ std::string canvasMarkdownHtml(std::string_view md, uint32_t *seq) {
             tag = "h1", line.remove_prefix(2);
         else if (str::startsWith(line, "> "))
             tag = "blockquote", line.remove_prefix(2);
-        else if (str::startsWith(line, "- [ ] ") || str::startsWith(line, "- [x] "))
-            li = line[3] == 'x' ? "checked" : "checklist", line.remove_prefix(6);
-        else if (str::startsWith(line, "- ") || str::startsWith(line, "* "))
-            li = "ul", line.remove_prefix(2);
         else if (
-            line.size() > 2 && line[0] >= '0' && line[0] <= '9' &&
-            line.find(". ") != std::string_view::npos && line.find(". ") < 4
-        )
-            li = "ol", line.remove_prefix(line.find(". ") + 2);
+            const mrkdwn::ListMark m =
+                mrkdwn::listMark(line, mrkdwn::kStarMark | mrkdwn::kCheckMark)
+        ) {
+            li = m.check == 'x' ? "checked" : m.check ? "checklist" : m.number < 0 ? "ul" : "ol";
+            line.remove_prefix(m.end);
+        }
         if (!li.empty()) {
             const std::string_view want = li == "ol" ? "ol" : "ul";
             if (list != want) {

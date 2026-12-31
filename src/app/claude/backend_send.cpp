@@ -284,6 +284,32 @@ void Backend::failSends(Tracked &t, const std::string &reason) {
         giveBack(std::move(*it));
 }
 
+namespace {
+int64_t g_launchTimeoutMs = kLaunchTimeoutMs;
+}
+
+void Backend::setLaunchTimeoutMs(int64_t ms) {
+    g_launchTimeoutMs = ms ? ms : kLaunchTimeoutMs;
+}
+
+// Giving up says "couldn't send" and hands the message back to the composer:
+// wrong, it is sent twice. So a message Claude Code has isn't given up on, and
+// the wait starts over whenever it had it a moment ago — one look between two
+// steps (or two turns) that finds no sign of it means nothing by itself.
+bool Backend::givenUpOn(Tracked &t) {
+    if (t.promptLanded || t.launching)
+        return false;
+    if (!t.handedOver)
+        return nowMs() - t.sendStartedMs > g_launchTimeoutMs;
+    if (working(t) || (t.info.running && t.flying && t.parser.promptQueued(t.flying->text))) {
+        t.noSignSinceMs = 0;
+        return false;
+    }
+    if (!t.noSignSinceMs)
+        t.noSignSinceMs = nowMs();
+    return nowMs() - t.noSignSinceMs > g_launchTimeoutMs;
+}
+
 // msga's turn is over once its end is in the transcript — or, failing that,
 // once the session has sat idle and silent for a while since our prompt
 // landed (its last record, not the landing: a turn goes on writing long after
@@ -297,10 +323,7 @@ void Backend::settleTurn(Tracked &t) {
     if (ended) {
         t.sending = false;
         sync(t); // a pending last answer becomes visible now
-    } else if (
-        !t.promptLanded && !t.launching && nowMs() - t.sendStartedMs > kLaunchTimeoutMs &&
-        !(t.handedOver && working(t))
-    ) {
+    } else if (givenUpOn(t)) {
         t.sending = false;
         failSends(t, tr("Claude Code didn't pick up the message."));
     }
@@ -366,9 +389,11 @@ void Backend::typeLive(Tracked &t) {
     t.sending                 = true;
     t.launching               = true;
     t.handedOver              = false;
-    t.sendStartedMs           = nowMs();
-    t.promptLanded            = false;
-    t.flying                  = next;
+    t.noSignSinceMs           = 0;
+    t.parser.forgetQueued(); // the same words queued before aren't this message
+    t.sendStartedMs = nowMs();
+    t.promptLanded  = false;
+    t.flying        = next;
     if (t.watch)
         t.watch->sent = true;
     const std::string convId = t.convId;

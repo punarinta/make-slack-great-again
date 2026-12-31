@@ -850,6 +850,36 @@ const TranscriptParser::TaskEnd *TranscriptParser::taskEnd(const std::string &ta
     return it == _taskEnds.end() ? nullptr : &it->second;
 }
 
+namespace {
+
+// White space aside: the prompt box may trim or expand it.
+uint64_t queueKey(std::string_view prompt) {
+    return crypto::fnv1a(str::simplified(prompt));
+}
+
+} // namespace
+
+void TranscriptParser::noteQueue(std::string_view operation, std::string_view content) {
+    if (operation == "enqueue") {
+        _queued.push_back(queueKey(content));
+        return;
+    }
+    // "remove" (taken by the turn under way) names what went; a "dequeue"
+    // (the next turn's prompt) doesn't, so nothing is known to wait any more.
+    const auto it = operation == "remove"
+                        ? std::find(_queued.begin(), _queued.end(), queueKey(content))
+                        : _queued.end();
+    if (it != _queued.end())
+        _queued.erase(it);
+    else if (operation != "remove")
+        _queued.clear();
+}
+
+bool TranscriptParser::promptQueued(std::string_view prompt) const {
+    return !_queued.empty() &&
+           std::find(_queued.begin(), _queued.end(), queueKey(prompt)) != _queued.end();
+}
+
 bool TranscriptParser::hasRecord(std::string_view uuid) const {
     return !uuid.empty() && _seenUuids.count(crypto::fnv1a(uuid));
 }
@@ -918,7 +948,9 @@ void TranscriptParser::handleLine(std::string_view line, json::Document &doc, Re
     if (type == "queue-operation") {
         // A notification queued for the session, the moment its task stopped
         // (the prompt that delivers it may come much later).
-        if (o["operation"].str() == "enqueue")
+        const std::string_view operation = o["operation"].str();
+        noteQueue(operation, o["content"].str());
+        if (operation == "enqueue")
             noteTaskNotification(o["content"].str(), micros);
         return;
     }

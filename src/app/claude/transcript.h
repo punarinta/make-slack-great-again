@@ -147,6 +147,13 @@ public:
     // subagents' parsers), from then on.
     const std::vector<int64_t> &activity() const { return _activity; }
     void                        keepActivity() { _keepActivity = true; }
+    // Whether `prompt` waits in Claude Code's input queue: typed while Claude
+    // was busy, it is written down as queued at once ("queue-operation"), and
+    // as a prompt only when the turn takes it — at its next step, minutes
+    // later when a long command runs.
+    bool                        promptQueued(std::string_view prompt) const;
+    // Forget what is queued: what's asked for next was typed after it.
+    void                        forgetQueued() { _queued.clear(); }
     // Epoch micros of the latest notification that a background task (a
     // subagent: its agentId) stopped; 0 = none yet. One arrives each time it
     // stops — it may start again, on its own or for a relayed reply. A
@@ -227,6 +234,7 @@ private:
     // A "<task-notification>…" the session was sent: its task(s) stopped at `micros`.
     void    noteTaskNotification(std::string_view text, int64_t micros);
     void    noteTaskStopped(std::string_view taskId, int64_t micros);
+    void    noteQueue(std::string_view operation, std::string_view content);
     void    noteBackgroundCommand(
         std::string_view   taskId,
         std::string_view   toolUseId,
@@ -254,9 +262,10 @@ private:
     int64_t                                  _lastActivity = 0;
     std::vector<int64_t>                     _activity;
     bool                                     _keepActivity = false;
-    std::unordered_map<std::string, int64_t> _taskStopped;      // by task id
-    std::vector<BackgroundCommand>           _commands;         // newest last, stopped dropped
-    std::unordered_map<std::string, TaskEnd> _taskEnds;         // by task id
+    std::vector<uint64_t>                    _queued;      // Claude Code's input queue (hashes)
+    std::unordered_map<std::string, int64_t> _taskStopped; // by task id
+    std::vector<BackgroundCommand>           _commands;    // newest last, stopped dropped
+    std::unordered_map<std::string, TaskEnd> _taskEnds;    // by task id
     std::unordered_map<std::string, std::string> _bashCommands; // Bash calls awaiting results
     int         _openToolGroup = -1;                            // index into _items, -1 when none
     int         _pendingText   = -1; // index of the Pending text, -1 when none

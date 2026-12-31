@@ -1,9 +1,11 @@
+#include "ui/form_factor.h"
 #include "screens/settings/settings_dialog.h"
 
 #include "screens/settings/settings_parts.h"
 
 #include "app/i18n/languages.h"
 #include "app/screens/common/custom_theme.h"
+#include "app/screens/common/file_dialogs.h"
 
 #include "app/media/sounds.h"
 #include "app/mrkdwn/smileys.h"
@@ -14,6 +16,7 @@
 #ifdef MSGA_SELF_UPDATE
 #include "app/update/updater.h"
 #endif
+#include "base/file.h"
 #include "base/i18n.h"
 #include "base/json.h"
 #include "base/str.h"
@@ -262,6 +265,32 @@ SettingsDialog::SettingsDialog(screens::Context &ctx, shell::Settings &s, Hooks 
     _content->style().padding(24, 16, 24, 16).spacing(16);
 
     showPage(first);
+    if constexpr (kMobile)
+        phoneLayout(first != Page::Appearance);
+}
+
+// A phone shows the sections or a page, never both: the list first (unless a
+// page was asked for by name), a page with a back arrow in the title row.
+void SettingsDialog::phoneLayout(bool onPage) {
+    auto  arrow = std::make_unique<IconButton>(gfx::Icon::ChevronLeft, tr("Back"));
+    auto *back  = arrow.get();
+    back->style().size(44, 44).noShrink();
+    back->setIconSize(22);
+    _head->adopt(std::move(arrow), 0);
+    _sections->style().width(kAuto).flex(1);
+    const auto show = [this, back](bool page) {
+        _sections->setVisible(!page);
+        _scroll->setVisible(page);
+        back->setVisible(page);
+        _head->style().pad.l = page ? 0.f : 16.f;
+    };
+    back->onClick       = [show] { show(false); };
+    // Every tap counts, the chosen section's too.
+    _sections->onChange = [this, show](int i) {
+        showPage(Page(i));
+        show(true);
+    };
+    show(onPage);
 }
 
 void SettingsDialog::fillWindow() {
@@ -792,11 +821,14 @@ void SettingsDialog::buildAppearance() {
 void SettingsDialog::buildThemeRow(bool dark) {
     View *rows = _p->themeRows;
     body(rows, dark ? tr("Dark theme") : tr("Light theme"));
-    auto *r = rows->add<View>();
-    r->style().row().spacing(8);
+    auto *strip = rows->add<HScroll>(); // a phone is narrower than the cards
+    View *r     = strip->content();
+    r->style().spacing(8);
     for (size_t i = 0; i < size_t(Palette::Count); ++i) {
         auto *card = r->add<ThemeCard>(Palette(i), dark);
         card->setChecked(int(i) == (dark ? _s.paletteDark : _s.paletteLight));
+        if (card->checked())
+            strip->reveal(card);
         _p->cards.push_back(card);
         card->onClick = [this, card, dark, i] {
             // Applies and persists at once: cheap and
@@ -1121,7 +1153,8 @@ void SettingsDialog::buildCustomEditor() {
 
 namespace {
 
-// The sound dropdown's options: bundled sounds, a divider, the OS's sounds.
+// The sound dropdown's options: bundled sounds, the user's own file, the
+// chooser of one (id ""), a divider, Slack's and the OS's sounds.
 // The stored id is selected; one that isn't offered (once the OS's list is
 // in: `final`) falls back to the first option, which saving then keeps.
 void fillSounds(
@@ -1132,14 +1165,17 @@ void fillSounds(
     bool                       final
 ) {
     std::vector<sounds::Entry> all = sounds::bundled();
-    const int                  sep = system.empty() ? -1 : int(all.size()) - 1;
+    if (str::startsWith(soundId, sounds::kFilePrefix))
+        all.push_back({soundId, std::string(file::baseName(soundId))});
+    all.push_back({"", tr("Choose a file\xE2\x80\xA6")});
+    const int sep = system.empty() ? -1 : int(all.size()) - 1;
     for (auto &e : system)
         all.push_back(std::move(e));
     std::vector<std::string> labels;
     ids.clear();
     int selected = -1;
     for (auto &e : all) {
-        if (e.id == soundId && selected < 0)
+        if (e.id == soundId && selected < 0 && !e.id.empty()) // "" is the chooser's
             selected = int(labels.size());
         ids.push_back(std::move(e.id));
         labels.push_back(std::move(e.label));
@@ -1190,17 +1226,39 @@ void SettingsDialog::buildNotifications() {
     _p->sound->style().flex(1);
     _p->sound->style().minW = 220;
     _p->sound->onChange     = [this](int i) {
-        if (size_t(i) < _p->soundIds.size()) {
+        if (size_t(i) >= _p->soundIds.size())
+            return;
+        if (!_p->soundIds[size_t(i)].empty()) {
             _s.soundId = _p->soundIds[size_t(i)];
             changed();
+            return;
         }
+        fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, false); // until one is chosen
+        // Not pickFiles: that is for attachments, and remembers their folder.
+        plat::FileDialogDesc d;
+        d.mode    = plat::FileDialogDesc::Mode::Open;
+        d.title   = tr("Choose a file\xE2\x80\xA6");
+        d.filters = {{tr("Sounds"), {"*.mp3", "*.wav"}}};
+        fileDialog(
+            _ctx,
+            std::move(d),
+            [this, alive = std::weak_ptr<char>(_p->alive)](std::vector<std::string> paths) {
+                if (alive.expired() || paths.empty())
+                    return;
+                _s.soundId = str::concat({sounds::kFilePrefix, paths[0]});
+                fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, false);
+                changed();
+            }
+        );
     };
     fillSounds(_p->sound, _p->soundIds, _s.soundId, {}, false);
     sounds::systemSounds(
         _ctx.app.platform(),
         [this, alive = std::weak_ptr<char>(_p->alive)](std::vector<sounds::Entry> sys) {
-            if (!alive.expired())
-                fillSounds(_p->sound, _p->soundIds, _s.soundId, std::move(sys), true);
+            if (alive.expired())
+                return;
+            _p->sounds = std::move(sys);
+            fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, true);
         }
     );
     _p->soundRow->add<Button>(tr("Test"), Button::Kind::Secondary, Button::Form::Small)->onClick =
@@ -1217,6 +1275,16 @@ void SettingsDialog::buildNotifications() {
         _content,
         {tr("All unread messages"), tr("Direct messages and mentions only")},
         &d.badgeLevel
+    );
+    check(
+        _content,
+        tr("Ask for attention on direct messages, mentions and followed threads"),
+        &d.requestAttention
+    );
+    caption(
+        _content,
+        tr("While msga isn't focused, its taskbar button, Dock icon or window title is "
+           "highlighted.")
     );
 
     // The dots on the workspace icons down the left.

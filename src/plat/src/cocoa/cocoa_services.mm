@@ -7,6 +7,7 @@
 // notifications and Apple Events are dispatched from the main run loop
 // (inside pump()'s -nextEventMatchingMask:), fd watches are CFFileDescriptor
 // sources, and the one thing on its own queue — the path monitor — posts.
+#include "plat/instance.h"
 #include "cocoa/cocoa_internal.h"
 
 #include "core/hash.h"
@@ -166,6 +167,14 @@ sockaddr_un unixAddr(const std::string &path) {
     a.sun_family = AF_UNIX;
     std::memcpy(a.sun_path, path.c_str(), path.size() + 1);
     return a;
+}
+
+// What a later launch sends: its working directory, then its arguments.
+std::vector<std::string> launchStrings(const std::vector<std::string> &args) {
+    char                     cwd[PATH_MAX];
+    std::vector<std::string> strings{getcwd(cwd, sizeof cwd) ? cwd : ""};
+    strings.insert(strings.end(), args.begin(), args.end());
+    return strings;
 }
 
 enum class Forward : uint8_t { Sent, NoListener, NoAnswer };
@@ -474,10 +483,7 @@ bool CocoaApp::claimSingleInstance(std::string_view key, const std::vector<std::
             close(lock);
             // A primary lives. It may have taken the lock a moment ago and
             // not be listening yet: retry the connection briefly.
-            std::vector<std::string> strings;
-            char                     cwd[PATH_MAX];
-            strings.emplace_back(getcwd(cwd, sizeof cwd) ? cwd : "");
-            strings.insert(strings.end(), args.begin(), args.end());
+            const std::vector<std::string> strings = launchStrings(args);
             for (int i = 0; i < 20; ++i) {
                 const Forward f = forwardToPrimary(path, strings);
                 if (f == Forward::Sent)
@@ -844,3 +850,27 @@ bool CocoaApp::simulateSystemEvent(EventType type, bool online) {
 #endif
 
 } // namespace plat::cocoa
+
+namespace plat {
+
+bool forwardToInstance(std::string_view key, const std::vector<std::string> &args) {
+    using namespace cocoa;
+    const auto path = socketPathFor(key);
+    if (path.empty())
+        return false;
+    return forwardToPrimary(path, launchStrings(args)) == Forward::Sent;
+}
+
+bool instanceRunning(std::string_view key) {
+    using namespace cocoa;
+    const auto path = socketPathFor(key);
+    const int  fd   = path.empty() ? -1 : socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return false;
+    sockaddr_un a    = unixAddr(path);
+    const bool  live = connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+    close(fd);
+    return live;
+}
+
+} // namespace plat

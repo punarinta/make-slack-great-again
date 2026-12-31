@@ -2,6 +2,7 @@
 // the page on screen (reset whenever another page is built).
 #pragma once
 
+#include "app/media/sounds.h"
 #include "screens/settings/settings_dialog.h"
 
 #include <initializer_list>
@@ -58,6 +59,7 @@ struct SettingsDialog::Parts {
     ui::View                    *soundRow      = nullptr;
     ui::Dropdown                *sound         = nullptr;
     std::vector<std::string>     soundIds; // the dropdown's options' ids
+    std::vector<sounds::Entry>   sounds;   // Slack's and the OS's, once listed
     ui::Dropdown                *sample       = nullptr;
     ui::Button                  *sampleTest   = nullptr;
     ui::Label                   *sampleResult = nullptr;

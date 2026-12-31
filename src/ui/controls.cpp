@@ -1,3 +1,4 @@
+#include "ui/form_factor.h"
 #include "ui/controls.h"
 
 #include <cstdlib>
@@ -746,8 +747,8 @@ void SectionList::setSelected(int i) {
 }
 
 void SectionList::choose(int i) {
-    if (i < 0 || i >= int(_items.size()) || i == _selected)
-        return;
+    if (i < 0 || i >= int(_items.size()) || (!kMobile && i == _selected))
+        return; // on a phone the list opens the page: any tap does
     setSelected(i);
     notifyChosen(onChange, i);
 }
@@ -1012,7 +1013,7 @@ void Dialog::setFillsWindow(bool on) {
 
 void Dialog::layout() {
     if (_h <= 0) { // the titled card: as tall as its content
-        const float W = width(), H = height(), avail = std::max(0.f, W - 80);
+        const float W = width(), H = height(), avail = std::max(0.f, W - (kMobile ? 24 : 80));
         const float w =
             _w > 0 ? std::min(_w, avail) : std::clamp(avail, std::min(480.f, avail), 560.f);
         const float need = _panel->measure(w, kInf).h;
@@ -1025,7 +1026,7 @@ void Dialog::layout() {
         _panel->setFrame(f);
         return;
     }
-    if (_fills) {
+    if (_fills || kMobile) { // a phone has no room beside a panel
         _panel->setFrame(bounds());
         return;
     }

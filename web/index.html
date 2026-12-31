@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>msga</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<script>
+// Phones get the phone layout, everything else the desktop one.
+const phone=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<600;
+location.replace((phone?'mobile':'desktop')+'/index.html'+location.search);
+</script><noscript>msga needs JavaScript and WebAssembly.</noscript></body></html>

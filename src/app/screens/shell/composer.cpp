@@ -4,12 +4,14 @@
 #include "app/llm/voice_input.h"
 #include "app/model/jobs.h"
 #include "app/mrkdwn/emoji.h"
+#include "app/mrkdwn/list_mark.h"
 #include "app/spell/spell.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/mrkdwn/smileys.h"
 #include "base/file.h"
 #include "base/i18n.h"
 #include "base/mime.h"
+#include "base/process.h"
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
@@ -34,6 +36,7 @@
 #include <cstdio>
 #include "prim/fn.h"
 #include "prim/sort.h"
+#include "ui/form_factor.h"
 
 using namespace ui;
 namespace mention = screens::mention;
@@ -381,17 +384,18 @@ private:
         };
         const text::Style base = ui::pxFont(12, text::Weight::Regular, ui::color(C::TooltipText));
         text::Style       dim = base, bold = base;
-        dim.color              = ui::color(C::OnDarkDim);
-        bold.weight            = text::Weight::Bold;
-        bold.underline         = hovered();
+        dim.color      = ui::color(C::OnDarkDim);
+        bold.weight    = text::Weight::Bold;
+        bold.underline = hovered();
         // The native key hint for Shortcut::UndoSend ("Ctrl+Z", "⌘Z").
-        const std::string hint = " " + shortcuts::nativeKeys(shortcuts::Id::UndoSend);
-        _a                     = line(tr("Message sent"), base);
-        _dot                   = line("\xC2\xB7", dim);
-        _u                     = line(tr("Undo"), bold);
-        _k                     = line(hint, dim);
-        _w = 12 + _a->width() + 8 + _dot->width() + 8 + _u->width() + _k->width() + 12;
-        _h = 7 + std::max(_a->height(), _u->height()) + 7;
+        const std::string hint =
+            ui::kMobile ? std::string() : " " + shortcuts::nativeKeys(shortcuts::Id::UndoSend);
+        _a   = line(tr("Message sent"), base);
+        _dot = line("\xC2\xB7", dim);
+        _u   = line(tr("Undo"), bold);
+        _k   = line(hint, dim);
+        _w   = 12 + _a->width() + 8 + _dot->width() + 8 + _u->width() + _k->width() + 12;
+        _h   = 7 + std::max(_a->height(), _u->height()) + 7;
     }
     prim::Fn<void()>              _undo;
     std::unique_ptr<text::Layout> _a, _dot, _u, _k;
@@ -537,6 +541,7 @@ Composer::Composer(screens::Context &ctx, DraftStash &drafts) : _ctx(ctx), _draf
     write->setIcon(Icon::MessageCircle);
     write->setIconSize(16);
     write->style().noShrink();
+    _wfWrite       = write;
     write->onClick = [this] {
         showEditor(true);
         _edit->focus();
@@ -795,6 +800,10 @@ bool Composer::scheduleVisible() const {
     return _dropBtn->visible();
 }
 
+void Composer::paintOver(gfx::Painter &p) {
+    ui::paintFocusRing(*_edit, p, _box->frame(), 8);
+}
+
 bool Composer::editBannerShown() const {
     return _editBar->visible();
 }
@@ -900,6 +909,9 @@ bool Composer::keyDown(const Event &e) {
         send();
         return true;
     }
+    // Any Enter that doesn't send is a new line: in a list, its next item.
+    if ((e.key == plat::Key::Enter || e.key == plat::Key::KpEnter) && continueList())
+        return true;
     if (matches(Id::UndoSend, e) && _edit->empty() && undoSend())
         return true;
     if (matches(Id::SearchPromptHistory, e) && openPromptSearch())
@@ -1599,6 +1611,10 @@ bool Composer::send() {
 // ── Undo send ───────────────────────────────────────────────────────────────
 
 void Composer::offerUndo(const std::string &html, const std::vector<std::string> &files) {
+#ifdef __EMSCRIPTEN__             // the read-only trial sends nothing: no "Message sent" there
+    if (!base::isolatedStorage()) // (the demo does "send")
+        return;
+#endif
     // Only where messages can be deleted, never in agent sessions.
     if (_ctx.backend().isAgentSession(_key.conv) || !window())
         return;
@@ -2040,6 +2056,71 @@ void Composer::prefixLines(std::string_view prefix, bool numbered) {
         ++end;
     _edit->setSelection(end, end);
     _edit->focus();
+}
+
+// A new line in a list item starts the next one ("4. ", "- "), the numbers
+// after it moving up; in an item with nothing in it yet, the list ends.
+bool Composer::continueList() {
+    if (_edit->hasSelection())
+        return false;
+    // What is sent as a list, and the "•" of one pasted in.
+    constexpr unsigned kMarks = mrkdwn::kTypedMarks | mrkdwn::kDotMark;
+    const std::string  text   = _edit->text();
+    const size_t       at     = _edit->caret();
+    size_t             from   = at;
+    while (from > 0 && text[from - 1] != '\n')
+        --from;
+    const size_t           to   = std::min(text.find('\n', at), text.size());
+    const std::string_view line = std::string_view(text).substr(from, to - from);
+    const mrkdwn::ListMark mark = mrkdwn::listMark(line, kMarks);
+    if (!mark || at < from + mark.end)
+        return false;
+    // Code keeps its lines as typed.
+    size_t fences = 0;
+    for (size_t i = text.find("```"); i < from; i = text.find("```", i + 3))
+        ++fences;
+    if (fences % 2)
+        return false;
+    if (str::trim(line.substr(mark.end)).empty()) {
+        _edit->setSelection(uint32_t(from), uint32_t(to));
+        _edit->insertText("");
+        return true;
+    }
+    // The new line ends a smiley's word, as a plain one does (finishSmiley).
+    if (at == text.size())
+        finishSmileyAt(uint32_t(at));
+    if (mark.number < 0) {
+        _edit->insertText(str::concat({"\n", line.substr(0, mark.end)}));
+        return true;
+    }
+    const int                   cols  = mrkdwn::indentCols(line);
+    int64_t                     n     = mark.number + 1;
+    const uint32_t              caret = _edit->caret();
+    std::vector<TextEdit::Part> parts;
+    parts.push_back(
+        {caret,
+         caret,
+         str::concat(
+             {"\n", line.substr(0, mark.indent), str::number(n), line.substr(mark.end - 2, 2)}
+         )}
+    );
+    // The items that follow, past those nested in them, up to the first line
+    // that isn't one.
+    const std::string_view now = _edit->text();
+    for (size_t nl = now.find('\n', caret); nl != now.npos; nl = now.find('\n', nl + 1)) {
+        const size_t           start = nl + 1;
+        const std::string_view item  = now.substr(start, now.find('\n', start) - start);
+        const mrkdwn::ListMark m     = mrkdwn::listMark(item, kMarks);
+        const int              in    = mrkdwn::indentCols(item);
+        if (!m || in < cols || (in == cols && m.number < 0))
+            break;
+        if (in == cols && m.number != ++n)
+            parts.push_back(
+                {uint32_t(start + m.indent), uint32_t(start + m.end - 2), str::number(n)}
+            );
+    }
+    _edit->replaceParts(parts);
+    return true;
 }
 
 // A selection is fenced (trimmed) with the caret

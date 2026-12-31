@@ -127,6 +127,9 @@ struct Settings {
     // instead of recreating its toplevel, which the compositor would open on
     // the current workspace (Window::activateInPlace).
     bool        notifyKeepInPlace   = false;
+    // On: a new DM, mention or reply in a followed thread flags the unfocused
+    // window (Window::requestAttention). Off by default: GNOME notifies twice.
+    bool        requestAttention    = false;
     std::string soundId             = "bundled:notify";
 
     // ── AI assistance ───────────────────────────────────────────────────────

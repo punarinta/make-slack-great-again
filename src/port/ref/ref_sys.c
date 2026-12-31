@@ -205,7 +205,13 @@ void port_sleep_ms(uint32_t ms) {
 int port_random(void *buf, size_t n) {
     unsigned char *p = (unsigned char *)buf;
     while (n > 0) {
+
+#ifdef __EMSCRIPTEN__ /* at most 256 bytes a call */
+        const ssize_t got =
+            getentropy(p, n < 256 ? n : 256) == 0 ? (ssize_t)(n < 256 ? n : 256) : -1;
+#else
         const ssize_t got = getrandom(p, n, 0);
+#endif
         if (got < 0) {
             if (errno == EINTR)
                 continue;

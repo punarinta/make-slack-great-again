@@ -120,6 +120,10 @@ public:
         std::vector<std::string> files,
         Done                     done
     ) override;
+    // How long a message that shows no sign of having arrived is waited for
+    // (tests shorten it; 0 = as it was).
+    static void setLaunchTimeoutMs(int64_t ms);
+
     // "Stop": a background session's worker is stopped (`claude stop`) with
     // all it runs, mid-turn, waiting on an approval or idle. Sessions a
     // terminal or another program drives are theirs to stop.
@@ -413,6 +417,7 @@ private:
     void        stopWorker(Tracked &t);
     void        adoptCopy(Tracked &t, const std::string &copyId);
     void        settleTurn(Tracked &t); // msga's turn: ended, or given up on
+    bool        givenUpOn(Tracked &t);  // its prompt never landed, and won't
     std::string cannotStartIn(const std::string &dir) const;
     Tracked &
     createSession(const std::string &dir, bool skipPermissionChecks, const std::string &role);

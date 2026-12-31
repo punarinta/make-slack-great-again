@@ -791,8 +791,9 @@ File toFile(const Value &o) {
         f.width  = int32_t(o["thumb_video_w"].integer());
         f.height = int32_t(o["thumb_video_h"].integer());
     }
-    if (f.isCanvas())
-        f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
+    f.title = mrkdwn::decodeEntities(o["title"].str()); // entity-escaped
+    if (f.title == f.name)
+        f.title.clear(); // most uploads: not kept twice
     if (f.original == f.path)
         f.original.clear(); // source() falls back to path
     return f;
@@ -873,8 +874,10 @@ model::Attachment toAttachment(const Value &o) {
     }
     for (const Value f : o["fields"])
         a.fields.push_back({owned(f["title"]), owned(f["value"])});
-    a.id        = int32_t(o["id"].integer());
-    a.msgUnfurl = o["is_msg_unfurl"].boolean();
+    a.id             = int32_t(o["id"].integer());
+    // Forwarded into the conversation, not a card for a link in the text.
+    const bool share = o["is_share"].boolean();
+    a.msgUnfurl      = share || o["is_msg_unfurl"].boolean();
     if (a.msgUnfurl) {
         // A shared message: who wrote it, where and when, and its files.
         a.authorIcon = owned(o["author_icon"]);
@@ -888,18 +891,20 @@ model::Attachment toAttachment(const Value &o) {
     std::string_view fallback = o["fallback"].str();
     a.blocks                  = toBlocks(o["blocks"], &fallback);
     // Generated previews: app cards, shared-message links, URL unfurls. Bot
-    // attachments without unfurl metadata stay standalone content.
-    a.linkPreview             = o["is_msg_unfurl"].boolean() || o["is_app_unfurl"].boolean() ||
-                                o["is_unfurl"].boolean() || !o["original_url"].str().empty() ||
-                                !o["from_url"].str().empty();
+    // attachments without unfurl metadata stay standalone content, and so
+    // does a forwarded message (it has a from_url too).
+    a.linkPreview =
+        !share && (a.msgUnfurl || o["is_app_unfurl"].boolean() || o["is_unfurl"].boolean() ||
+                   !o["original_url"].str().empty() || !o["from_url"].str().empty());
     // A card of buttons alone shows them, not the fallback ("[no preview
-    // available]"): computed first, so an unknown block can't hand the
-    // fallback to blocksToMrkdwn before this guard gets to see it.
+    // available]"); text blocks next to buttons are read all the same.
     std::vector<model::Button> buttons;
     attachmentButtons(o, 0, buttons);
+    if (!buttons.empty())
+        fallback = {};
     // A blocks-only attachment (its blocks shown as structure, or as
     // their mrkdwn), else the fallback when the card would otherwise be empty.
-    if (a.text.empty() && a.blocks.empty() && buttons.empty())
+    if (a.text.empty() && a.blocks.empty())
         a.text = blocksToMrkdwn(o["blocks"], &fallback);
     if (a.text.empty() && a.title.empty() && a.pretext.empty() && a.fields.empty() &&
         a.image.empty() && a.blocks.empty() && buttons.empty())
@@ -1223,6 +1228,18 @@ bool toFeedThread(const Value &t, model::Store &store, FeedThread &out) {
             std::swap(out.parentIsMe[j], out.parentIsMe[j - 1]);
         }
     return true;
+}
+
+std::string nextFeedCursor(const Value &answer, std::string_view current) {
+    if (!answer["has_more"].boolean())
+        return {};
+    Value last;
+    for (const Value t : answer["threads"])
+        last = t["root_msg"];
+    std::string_view next = last["latest_reply"].str();
+    if (next.empty())
+        next = last["ts"].str();
+    return next == current ? std::string() : std::string(next);
 }
 
 bool toThreadSub(const Value &t, model::Store &store, ThreadSub &out) {

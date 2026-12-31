@@ -55,6 +55,9 @@ add_library(msga_screens_shell STATIC
     voice_strip.cpp
 )
 target_include_directories(msga_screens_shell PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+if(MSGA_MOBILE)
+    target_sources(msga_screens_shell PRIVATE shell_mobile.cpp)
+endif()
 if(MSGA_SELF_UPDATE)
     target_sources(msga_screens_shell PRIVATE update_bar.cpp)
 endif()

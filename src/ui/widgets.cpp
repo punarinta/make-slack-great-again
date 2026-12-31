@@ -1,3 +1,4 @@
+#include "ui/form_factor.h"
 #include "ui/widgets.h"
 
 #include "base/i18n.h"
@@ -907,7 +908,7 @@ MenuItem &addMenuItem(
         if (d.id == id) {
             m.label = i18n::tr(alt && d.alt ? d.alt : d.label);
             m.icon  = d.icon;
-            if (d.hint)
+            if (!kMobile && d.hint) // no keyboard to press it on
                 m.hint = d.hint;
             break;
         }

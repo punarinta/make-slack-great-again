@@ -605,7 +605,7 @@ private:
 // no splitter, until the window is wide enough again.
 class ThreadBody final : public View {
 public:
-    static constexpr float kMessagesW = 360;
+    static constexpr float kMessagesW = kMobile ? 280 : 360;
     static constexpr float kPaneMinW  = 200;
     static constexpr float kSnapW     = 80;
 
@@ -705,7 +705,8 @@ public:
         add<Separator>();
         list = add<MessageStandIn>(ctx, avatars);
         list->style().flex(1);
-        composer = add<Composer>(ctx, drafts);
+        composer             = add<Composer>(ctx, drafts);
+        composer->pageTarget = list;
 #endif
     }
     void show(ConvRef conv, Ts root) {
@@ -720,11 +721,11 @@ public:
 #endif
         composer->setTarget(conv, root);
     }
-    void focusMessages() {
+    void focusMessages(bool visible = false) {
 #ifdef MSGA_HAVE_MESSAGES
-        panel->list().list().focus();
+        window()->setFocus(&panel->list().list(), visible);
 #else
-        list->focus();
+        window()->setFocus(list, visible);
 #endif
     }
     // Over the messages: a back arrow in the header leads back to them.
@@ -1127,11 +1128,17 @@ Shell::Shell(
         if (!topDialog() && !settingsOverWindow() && pageAvailable(Page::Threads))
             showPage(Page::Threads);
     });
+#ifdef MSGA_HAVE_MESSAGES
+    shortcuts::install(win, Id::SaveMessage, [this] { pressTool(screens::MessageList::kSave); });
+    shortcuts::install(win, Id::AskAgent, [this] { pressTool(screens::MessageList::kAskAgent); });
+#endif
     // Cmd/Ctrl+1..9: jump to the Nth workspace on the rail, like Slack.
     for (size_t i = 0; i < 9; ++i)
         shortcuts::install(win, Id(size_t(Id::SwitchWorkspace1) + i), [this, i] {
             switchToWorkspaceIndex(i);
         });
+    win.addShortcut(plat::Key::Tab, 0, [this] { focusPane(false); });
+    win.addShortcut(plat::Key::Tab, plat::ModShift, [this] { focusPane(true); });
     win.keyFilter = [this](const Event &e) {
         noteActivity();
         if (removeIdleSession(e) || moveInSidebar(e))
@@ -1169,6 +1176,8 @@ Shell::Shell(
         _settings.mentionUsage = usage;
         saveSettingsSoon();
     });
+    if constexpr (kMobile)
+        buildMobile();
     applySettings(); // creates the tray icon too
     // The saved size was measured on whatever monitor was attached last time.
     fitToScreen();
@@ -1766,7 +1775,7 @@ void Shell::buildRail(View *parent) {
 void Shell::buildMain(View *parent, bool flushEdges) {
     _mainPane = parent->add<InsetPane>(flushEdges);
     _mainPane->style().flex(1);
-    _mainPane->style().minW = 360;
+    _mainPane->style().minW = kMobile ? 0 : 360;
 
 #ifdef __APPLE__
     // The header is the unified title bar's.
@@ -1894,7 +1903,7 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     _search                    = areaHost->add<MessageSearch>(_ctx);
     _search->onResult = [this](ConvRef conv, Ts ts, Ts thread) { jumpToMessage(conv, ts, thread); };
     _search->onHidden = [this] {
-        if (_current != kNoConv)
+        if (!kMobile && _current != kNoConv)
             _composer->edit().focus();
     };
 
@@ -1955,6 +1964,8 @@ void Shell::setSignedIn(bool on) {
     _signedOut->setVisible(!on);
     // A workspace opening with nothing loaded yet: the waiting state.
     setWaiting(on && !_workspaceNeedsSignIn && _ctx.store().conversationCount() == 0);
+    if constexpr (kMobile)
+        syncPanes();
 }
 
 void Shell::setWorkspaceNeedsSignIn(bool on) {
@@ -1992,6 +2003,8 @@ void Shell::setWaiting(bool on) {
     updateRailVisible();
     _sidebar->setVisible(_signedIn && !on);
     _listHandle->setVisible(_signedIn && !on);
+    if constexpr (kMobile)
+        syncPanes();
     if (on) {
         leaveTeammate();
         leavePages();
@@ -2223,13 +2236,20 @@ void Shell::open(ConvRef conv) {
     if (c.latest && c.latest > c.lastRead)
         _ctx.backend().markRead(conv, c.latest);
 #endif
-    _composer->edit().focus();
+    // On a phone the keyboard would cover half the messages: a tap on the
+    // composer brings it.
+    if constexpr (kMobile)
+        showPane(false);
+    else
+        _composer->edit().focus();
 }
 
 void Shell::leaveWorkspace() {
     leaveTeammate();
     leavePages();
     _ctx.unreadHolds.clear(); // they name the old workspace's conversations
+    if constexpr (kMobile)
+        showPane(true);
     if (_activityPage)
         _activityPage->clear(); // its items point into the old workspace
     if (_threadsPage)
@@ -2310,6 +2330,9 @@ void Shell::noteNav(const NavLocation &loc) {
 }
 
 bool Shell::navigateHistory(bool back) {
+    if constexpr (kMobile)
+        if (back)
+            return mobileBack();
     // The open workspace's entries must still be listed (left since?), its
     // pages still offered; another workspace must still be running, its
     // entry is checked when its conversations are there.
@@ -2379,6 +2402,10 @@ bool Shell::navInput(const plat::Event &e) {
             navigateHistory(e.button == plat::Button::Back);
         return true;
     }
+    if (e.type == T::Scroll)
+        for (View *v = _win.viewAt({float(e.pos.x), float(e.pos.y)}); v; v = v->parent())
+            if (v->scrollsX())
+                return false; // the swipe is the strip's
     using A = SwipeNav::Action;
     switch (const A act = _swipe.feed(e, base::monotonicMs())) {
     case A::Pass:
@@ -2438,19 +2465,84 @@ void Shell::showMessageArea() {
         closeThread();
 }
 
+static bool shown(const View *v) {
+    while (v && v->visible())
+        v = v->parent();
+    return !v;
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+// The toolbar button of the message chosen by a key, else of the one under the
+// pointer, in any list on screen: the messages, the thread, the Threads page's
+// cards.
+void Shell::pressTool(int tool) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow())
+        return;
+    std::vector<View *> lists;
+    if (!_search->shown()) // it covers them
+        lists.push_back(_messages);
+    if (auto *thread = static_cast<screens::ThreadPanel *>(threadPanel()))
+        lists.push_back(&thread->list());
+    for (size_t i = 0; _threadsPage && i < _threadsPage->cardCount(); ++i) {
+        lists.push_back(_threadsPage->card(i).rootList());
+        lists.push_back(_threadsPage->card(i).replyList());
+    }
+    for (const bool byKey : {true, false})
+        for (View *v : lists)
+            if (auto *list = static_cast<screens::MessageList *>(v);
+                shown(list) && list->keyChosen() == byKey && list->pressTool(tool))
+                return;
+    // Nothing to press: never silently.
+    const bool ask = tool == screens::MessageList::kAskAgent;
+    if (!_signedIn || (ask ? offerAgentSetup() : offerSaving()))
+        return;
+    showError(
+        i18n::arg(
+            tr("Point at a sent message, or choose one with Tab and the arrow keys, then press "
+               "%1."),
+            shortcuts::nativeKeys(ask ? shortcuts::Id::AskAgent : shortcuts::Id::SaveMessage)
+        )
+    );
+}
+
+// Ctrl+Shift+A where messages can't be saved, so no bookmark anywhere: why,
+// and for a Slack workspace on app keys, what to change. False: they can be.
+bool Shell::offerSaving() {
+    const model::Backend &b = _ctx.backend();
+    if (b.capabilities().messageReminders)
+        return false;
+    if (b.service() == model::Backend::Service::Slack)
+        offerSettings(
+            tr("Save for later"),
+            tr("This workspace is connected with Slack app keys, which can't save messages. "
+               "Convert it to a Slack session in Settings \xE2\x86\x92 System."),
+            uint8_t(settings::SettingsDialog::Page::System)
+        );
+    else
+        showError(tr("Messages can't be saved for later in this workspace."));
+    return true;
+}
+#endif
+
 // Esc that the focused view passed on: a modal popup first (as the window
 // would), else the open thread, but only from inside it or with no focus. Esc
-// in the channel's composer (a draft there) or elsewhere leaves the thread be.
+// in the channel's composer (a draft there) or elsewhere leaves the thread be
+// and hides the focus ring.
 void Shell::closeThreadOnEscape() {
     if (Popup *p = _win.topPopup(); p && p->modal()) {
         _win.closePopup(p);
         return;
     }
-    if (!threadOpen())
-        return;
-    if (View *f = _win.focusView(); f && !_thread->isAncestorOf(f))
-        return;
-    closeThread();
+    View *f = _win.focusView();
+    if (threadOpen() && (!f || _thread->isAncestorOf(f))) {
+        closeThread();
+    } else if (_win.focusVisible()) { // the ring goes, and typing with it to the composer
+        _win.setFocus(nullptr);
+        if (_search->shown()) // over the composer
+            _search->field().focus();
+        else if (shown(_composer))
+            _composer->edit().focus();
+    }
 }
 
 // Shift+Del on an idle Claude Code session: "Remove from msga". Filtered
@@ -2561,6 +2653,41 @@ bool Shell::moveInSidebar(const Event &e) {
     return true;
 }
 
+// Tab goes from pane to pane: the sidebar, the messages, their composer, the
+// thread's messages and its composer, past what is hidden (the messages under
+// a full-width thread) or takes no focus (a locked composer). Dialogs, menus,
+// the search and pages keep the usual Tab.
+void Shell::focusPane(bool back) {
+    if (_win.topPopup([](const Popup &p) { return p.modal(); }) || settingsOverWindow() ||
+        _search->shown() || !_messages->visible() || !shown(_thread->parent())) {
+        _win.focusNext(back);
+        return;
+    }
+    View *const panes[] = {_sidebar, _messages, _composer, _thread, _thread->composer};
+    View *const stops[] = {
+        _sidebar,
+        _composer->pageTarget,
+        _composer->tabStop(),
+        _thread->composer->pageTarget,
+        _thread->composer->tabStop(),
+    };
+    const int n  = int(std::size(panes));
+    int       at = back ? n : -1;
+    for (int i = 0; i < n; ++i) // the last match: the thread's composer is inside the thread
+        if (View *f = _win.focusView(); f && panes[i]->isAncestorOf(f))
+            at = i;
+    for (int i = 0; i < n; ++i) {
+        at = (at + (back ? n - 1 : 1)) % n;
+        if (!shown(stops[at]) || !stops[at]->enabled())
+            continue;
+        if (at == 0)
+            _sidebar->focusSelected();
+        else
+            _win.setFocus(stops[at], true);
+        return;
+    }
+}
+
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
@@ -2573,6 +2700,8 @@ void Shell::openThread(ConvRef conv, Ts root) {
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(root);
 #endif
     _thread->setVisible(true); // ThreadBody fits the saved width to the window
+    if constexpr (kMobile)
+        syncThreadChrome();
     updateReading();
     _splitter->setVisible(true);
 #ifndef MSGA_HAVE_MESSAGES
@@ -2583,7 +2712,7 @@ void Shell::openThread(ConvRef conv, Ts root) {
     // hands focus to its composer through typeIntoComposer. A reply being
     // typed (the thread opened again) keeps it.
     if (View *f = _win.focusView(); !f || !_thread->composer->isAncestorOf(f))
-        _thread->focusMessages();
+        _thread->focusMessages(_win.focusVisible());
 }
 
 void Shell::closeThread() {
@@ -2593,13 +2722,16 @@ void Shell::closeThread() {
     _thread->composer->stashNow();
     static_cast<ThreadBody *>(_thread->parent())->setFull(false);
     _thread->setVisible(false);
+    if constexpr (kMobile)
+        syncThreadChrome();
     updateReading();
 #ifdef MSGA_HAVE_MESSAGES
     static_cast<screens::MessageList *>(_messages)->setOpenThreadRoot(0);
 #endif
     _splitter->setVisible(false);
     _ctx.backend().setActiveConversation(_current, 0);
-    _composer->edit().focus();
+    if constexpr (!kMobile)
+        _composer->edit().focus();
 }
 
 void Shell::setupComposer(Composer &c) {
@@ -2712,6 +2844,8 @@ void Shell::showPage(Page p) {
             leavePage(o);
     leaveConversationChrome(false);
     _sidebar->selectNav(p);
+    if constexpr (kMobile)
+        showPane(false);
     page->setVisible(true);
     page->open();
     page->scroll().focus();
@@ -3754,6 +3888,9 @@ bool Shell::hideWindow() {
 }
 
 bool Shell::reading() const {
+    if constexpr (kMobile)
+        if (mobileListShown())
+            return false;
     return _win.isActive() && !_hidden;
 }
 
@@ -4275,7 +4412,10 @@ int Shell::workspaceDot(const std::string &key) const {
 // (its footer's avatar menu brings the rail back) is not: signed out or
 // waiting, the rail is the only way to another workspace or a new one.
 void Shell::updateRailVisible() {
-    _rail->setVisible(_settings.showRail || !_signedIn || _waiting || _workspaceNeedsSignIn);
+    if constexpr (kMobile)
+        syncPanes(); // beside the list
+    else
+        _rail->setVisible(_settings.showRail || !_signedIn || _waiting || _workspaceNeedsSignIn);
 }
 
 void Shell::refreshRail() {
@@ -4667,6 +4807,15 @@ void Shell::showShortcutsDialog() {
         if (_shortcutsDlg == p)
             _shortcutsDlg = nullptr;
     };
+}
+
+// What an action misses, and the settings page to add it on.
+void Shell::offerSettings(const char *title, const char *text, uint8_t page) {
+    auto d = ui::Dialog::confirm(
+        title, text, tr("Open settings"), ui::Button::Kind::Primary, ui::themed(ui::C::FormText)
+    );
+    d->onAccepted = [this, page] { openSettingsPage(page); };
+    _win.showPopup(std::move(d));
 }
 
 void Shell::openSettingsPage(uint8_t page) {

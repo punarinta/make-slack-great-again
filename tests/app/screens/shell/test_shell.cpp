@@ -7117,6 +7117,76 @@ TEST("notifications: the titles and gates — level, mutes, replies to unloaded 
 // Issue #151: reading a conversation (here or on another client: a Meta
 // with the cursor moved) or a thread takes its notifications back from the
 // OS; other conversations' and threads' stay, and so do the unread ones.
+TEST("notifications: a new DM, mention or followed reply asks for attention, unfocused") {
+    plat::TestHooks *hooks = app().platform().testHooks();
+    using W                = TwoWorkspaces;
+    // Whether `change`, in a window that is (not) focused, asks. A window
+    // each: headless flags one only until it is first activated.
+    auto asks              = [&](bool on, bool focused, const prim::Fn<void(W &)> &change) {
+        W w;
+        w.settings.requestAttention = on;
+        plat::Event e;
+        e.type   = focused ? plat::EventType::FocusIn : plat::EventType::FocusOut;
+        e.window = &w.win->native();
+        w.win->handle(e);
+        change(w);
+        for (int i = 0; i < 20; ++i) // past Shell::attentionSoon's 50 ms
+            app().pump(5);
+        bool asked = false;
+        hooks->wantsAttention(w.win->native(), &asked);
+        return asked;
+    };
+    auto dm    = [](W &w) { w.post(w.b, "D0MIRA", "hi"); };
+    auto ping  = [](W &w) { w.post(w.b, "C0ENG", "<!here> look"); };
+    // A reply in a thread that has an unread one already.
+    auto reply = [](W &w) {
+        const ConvRef c = w.b.findConversation("C0ENG");
+        w.b.setUnreadThreads(1);
+        Message m;
+        m.threadTs = w.b.conversation(c).latest;
+        m.ts       = m.threadTs + 1000;
+        m.user     = w.b.findUser("U0MIRA");
+        m.text     = "one more";
+        w.b.announceReply(c, m);
+    };
+    auto followed = [&](W &w) {
+        w.fb.followedRoot = w.b.conversation(w.b.findConversation("C0ENG")).latest;
+        reply(w);
+    };
+    CHECK(asks(true, false, dm));
+    CHECK(asks(true, false, ping));
+    CHECK(asks(true, false, followed));
+    CHECK(asks(true, false, [&](W &w) { // another DM is read elsewhere at once
+        const ConvRef c = w.a.findConversation("D0MIRA");
+        w.a.updateConversation(c, [](Conversation &x) { x.unread = 0; });
+        dm(w);
+    }));
+    CHECK(asks(true, false, [&](W &w) { // not a notification: its own switch
+        w.settings.notifications = false;
+        dm(w);
+    }));
+
+    CHECK_FALSE(asks(false, false, dm)); // the setting is off by default
+    CHECK_FALSE(asks(true, true, dm));   // focused
+    CHECK_FALSE(asks(true, false, [](W &w) { w.post(w.b, "C0ENG", "plain news"); }));
+    CHECK_FALSE(asks(true, false, reply)); // a thread I don't follow
+    CHECK_FALSE(asks(true, false, [&](W &w) {
+        w.b.workspaceMuted = true;
+        dm(w);
+    }));
+    // Unread, but nothing new: marked so on another client, or a workspace
+    // that connects with what waited there.
+    CHECK_FALSE(asks(true, false, [](W &w) {
+        const ConvRef c = w.b.findConversation("D0MIRA");
+        w.b.updateConversation(c, [](Conversation &x) { ++x.unread; });
+    }));
+    CHECK_FALSE(asks(true, false, [](W &w) {
+        w.sh->detachWorkspace(kKeyB);
+        w.sh->attachWorkspace(kKeyB, w.b, w.fb);
+        w.sh->setWorkspaceLive(kKeyB, true);
+    }));
+}
+
 TEST("notifications: read conversations and threads take theirs back, others stay") {
     TwoWorkspaces                      w;
     Store                             &b       = w.b;

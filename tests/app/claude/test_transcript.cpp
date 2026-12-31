@@ -1454,6 +1454,37 @@ TEST("transcript: a background command runs until its notification") {
     CHECK(q2.runningCommands().empty());
 }
 
+TEST("transcript: a prompt waits in Claude Code's queue until a turn takes it") {
+    const auto op = [](std::string_view operation, std::string_view content) {
+        return str::concat(
+            {R"({"type":"queue-operation","operation":)",
+             q(operation),
+             content.empty() ? "" : R"(,"content":)",
+             content.empty() ? std::string() : q(content),
+             "}\n"}
+        );
+    };
+    TranscriptParser p;
+    CHECK_FALSE(p.promptQueued("look at this"));
+    p.feed(op("enqueue", "look at  this\nplease") + op("enqueue", "and this"));
+    CHECK(p.promptQueued("look at this please ")); // white space aside
+    CHECK(p.promptQueued("and this"));
+    CHECK_FALSE(p.promptQueued("look at"));
+    CHECK(p.items().empty()); // not a prompt yet
+    // The turn under way takes one, which names it.
+    p.feed(op("remove", "look at  this\nplease"));
+    CHECK_FALSE(p.promptQueued("look at this please"));
+    CHECK(p.promptQueued("and this"));
+    p.feed(op("remove", "something else"));
+    CHECK(p.promptQueued("and this"));
+    // The next turn's prompt goes unnamed: nothing is known to wait.
+    p.feed(op("dequeue", {}));
+    CHECK_FALSE(p.promptQueued("and this"));
+    p.feed(op("enqueue", "and this"));
+    p.forgetQueued();
+    CHECK_FALSE(p.promptQueued("and this"));
+}
+
 TEST("transcript: how a background command ended") {
     const auto notice =
         [](std::string_view id, std::string_view status, std::string_view summary, const char *ts) {

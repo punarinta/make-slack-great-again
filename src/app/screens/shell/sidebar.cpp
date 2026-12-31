@@ -1,4 +1,5 @@
 #include "screens/shell/sidebar.h"
+#include "ui/form_factor.h"
 
 #include "screens/common/tag_badge.h"
 #include "screens/messages/image_cache.h"
@@ -38,7 +39,7 @@ namespace {
 // The list's metrics: one row height for everything (scaled with
 // the text size), a 6 px inset above the first row, pills inset 8 px from the
 // list's edges; icons at kPadH, labels and conversation content at 32.
-constexpr float kRowHBase = 30, kTopPad = 6, kPill = 8, kPadH = 12, kContentX = 32;
+constexpr float kRowHBase = kMobile ? 44 : 30, kTopPad = 6, kPill = 8, kPadH = 12, kContentX = 32;
 constexpr int   kAvatarPx = 40; // 20 logical, sharp at 2x
 
 // The text's scale (ui::font's: the OS's and the app's own).
@@ -284,6 +285,20 @@ public:
         if (onLaidOut)
             onLaidOut();
     }
+    // Up/Down on a row go to the one above or below.
+    bool onEvent(Event &e) override {
+        const bool up = e.key == plat::Key::Up;
+        if (e.type != EventType::KeyDown || (!up && e.key != plat::Key::Down) ||
+            (e.mods & kModMask))
+            return false;
+        View *from = window()->focusView();
+        do // past a header's buttons
+            window()->focusNext(up);
+        while (window()->focusView()->parent() != this && isAncestorOf(window()->focusView()));
+        if (!isAncestorOf(window()->focusView())) // the first or last row
+            window()->setFocus(from, true);
+        return true;
+    }
 };
 
 } // namespace
@@ -390,7 +405,6 @@ public:
         emoji      = std::move(g.unicode);
         emojiImage = std::move(g.image);
         emojiLayout.reset();
-        emojiHeld.reset();
     }
     ~SectionHeader() override { images.forget(this); }
     void refreshLook() override {
@@ -431,7 +445,7 @@ public:
             }
             if (!emojiImage.empty()) {
                 const int sz = int(std::lround(14 * windowScale()));
-                if (auto bmp = images.get({emojiImage, sz, sz}, this, &emojiHeld)) {
+                if (auto bmp = images.get({emojiImage, sz, sz}, this)) {
                     p.drawBitmap(bmp->view(), {kPadH, y, 14, 14});
                     return;
                 }
@@ -450,11 +464,10 @@ public:
     std::string                   emojiImage;
     std::unique_ptr<text::Layout> emojiLayout;
     float                         emojiScale = 0;
-    screens::ImageCache::Handle   emojiHeld;
-    Label                        *label    = nullptr;
-    HeaderButton                 *plus     = nullptr;
-    HeaderButton                 *more     = nullptr;
-    ui::View                     *vipBadge = nullptr; // Vip: the "VIP" pill
+    Label                        *label      = nullptr;
+    HeaderButton                 *plus       = nullptr;
+    HeaderButton                 *more       = nullptr;
+    ui::View                     *vipBadge   = nullptr; // Vip: the "VIP" pill
     std::vector<ConvRow *>        rows;
     std::vector<View *>           extras; // "N more channels", "Add channels"
     bool                          collapsed = false, unread = false, stale = false;
@@ -2051,6 +2064,18 @@ bool Sidebar::scheduledShown() const {
 
 const ui::View *Sidebar::rowView(ConvRef conv) const {
     return rowFor(conv);
+}
+
+void Sidebar::focusSelected() {
+    ConvRow *r = rowFor(_selected);
+    View    *v = !r ? nullptr : r->visible() ? static_cast<View *>(r) : r->section;
+    window()->setFocus(v ? v : _scroll, true);
+    if (!v)
+        window()->focusNext(false); // the first row
+    else if (v->height() > 0)
+        _scroll->ensureVisible(v, 8);
+    else
+        revealSelectedAfterLayout(); // rebuilt just now: no frame yet
 }
 
 ConvRow *Sidebar::rowFor(ConvRef conv) const {

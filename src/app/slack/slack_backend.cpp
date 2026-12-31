@@ -922,7 +922,12 @@ void SlackBackend::Read::connectSettled() {
     refreshScheduled();
     loadEmoji();
     // The safety timer: min(15 s, the open-chat cadence).
-    const int tickMs = int((session ? 5'000 : 15'000) / speed);
+#ifdef __EMSCRIPTEN__
+    const bool often = true; // no socket in a browser: asking is all there is
+#else
+    const bool often = session;
+#endif
+    const int tickMs = int((often ? 5'000 : 15'000) / speed);
     tickTimer        = b._app.addTimer(std::max(tickMs, 1), true, [this] { tick(); });
 }
 
@@ -2949,7 +2954,12 @@ void SlackBackend::Read::tick() {
         pollWatches();
     // (2) The open chat; hidden, client.counts brings it forward when it
     // moves (applyActivity).
-    const int64_t fgGap = !session ? 60'000 : visible ? 5'000 : kHiddenOpenPollGapMs;
+#ifdef __EMSCRIPTEN__
+    const int64_t appGap = visible ? 10'000 : kHiddenOpenPollGapMs; // no socket in a browser
+#else
+    const int64_t appGap = 60'000; // the socket brings the news, this is the backstop
+#endif
+    const int64_t fgGap = !session ? appGap : visible ? 5'000 : kHiddenOpenPollGapMs;
     if (openConv != kNoConv && t - lastFg >= fgGap) {
         lastFg = t;
         pollConversation(openConv, true);
@@ -3579,7 +3589,8 @@ void SlackBackend::loadThreadsView(std::string cursor, ThreadsViewDone done) {
         return;
     }
     std::string form = "limit=10&priority_mode=all"; // every followed thread
-    // Continuation is the previous answer's max_ts (no next_cursor here).
+    // Continuation is the previous answer's last thread (no next_cursor here,
+    // and max_ts is about now: it asks for the first page again).
     if (!cursor.empty())
         addParam(form, "current_ts", cursor);
     r->call(
@@ -3609,8 +3620,8 @@ void SlackBackend::loadThreadsView(std::string cursor, ThreadsViewDone done) {
             const json::Value root = doc.root();
             ThreadsView       page;
             page.totalUnreadReplies = int(root["total_unread_replies"].integer());
-            page.hasMore            = root["has_more"].boolean();
-            page.nextCursor         = std::string(root["max_ts"].str());
+            page.nextCursor         = mapjson::nextFeedCursor(root, cursor);
+            page.hasMore            = !page.nextCursor.empty();
             for (const json::Value t : root["threads"]) {
                 mapjson::FeedThread ft;
                 if (!mapjson::toFeedThread(t, s, ft))
@@ -4090,6 +4101,10 @@ void SlackBackend::setWindowVisible(bool v) {
     // Shown again: the open chat and the presence dots at the next tick.
     if (v)
         r.lastFg = r.lastPresence = 0;
+#ifdef __EMSCRIPTEN__ // a page in the background stands still: catch up now
+    if (v && r.started)
+        r.later(0, [&r] { r.tick(); });
+#endif
 }
 
 // ── For the realtime half ───────────────────────────────────────────────────

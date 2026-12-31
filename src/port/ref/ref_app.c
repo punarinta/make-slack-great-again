@@ -224,6 +224,19 @@ static void emitType(port_app *a, port_window *w, uint32_t type) {
     emit(a, &e);
 }
 
+#ifdef __EMSCRIPTEN__
+static void       webDrain(port_app *a);
+static void       webPresent(port_window *w, const port_rect *damage, size_t count);
+static double     g_webScale = 1.0;
+static atomic_int g_webText, g_webCaretX;
+static int        webFrameReady(int due);
+static int        webTakeFrame(void);
+static void       webDone(void);
+static int        webPickFiles(const port_file_dialog *d);
+static double     g_webPaintAt; /* begin_paint, for web_times */
+double            emscripten_get_now(void);
+#endif
+
 /* ── The loop ──────────────────────────────────────────────────────────── */
 
 int port_app_create(const port_app_desc *d, port_app **out, char *err, size_t cap) {
@@ -398,6 +411,9 @@ void port_app_pump(port_app *a, int32_t timeout_ms) {
         const port_window *w = (const port_window *)a->windows.items[i];
         frameDue             = w->frame_pending && w->visible;
     }
+#ifdef __EMSCRIPTEN__
+    frameDue = webFrameReady(frameDue); /* the page's next animation frame wakes the wait */
+#endif
     int64_t       timeout = frameDue ? 0 : timeout_ms;
     const int64_t t       = msUntilTimer(a);
     if (t >= 0 && (timeout < 0 || t < timeout))
@@ -423,10 +439,18 @@ void port_app_pump(port_app *a, int32_t timeout_ms) {
     a->woken        = 0;
     pthread_mutex_unlock(&a->mutex);
 
+#ifdef __EMSCRIPTEN__
+    webDrain(a);
+#endif
     if (woken && a->cb.on_wake)
         a->cb.on_wake(a->cb.user);
     runDueTimers(a);
     runWatches(a);
+#ifdef __EMSCRIPTEN__
+    webDone();
+    if (!webTakeFrame())
+        return;
+#endif
     /* A snapshot: a FRAME handler may create or destroy windows. */
     const size_t  n    = a->windows.count;
     port_window **snap = n ? (port_window **)malloc(n * sizeof *snap) : NULL;
@@ -607,14 +631,18 @@ int port_window_create(port_app *a, const port_window_desc *d, port_window **out
         free(w);
         return PORT_E_NOMEM;
     }
-    w->app          = a;
-    w->user         = d->user;
-    w->title        = dupStr(d->title);
-    w->w            = d->width;
-    w->h            = d->height;
-    w->min_w        = d->min_width;
-    w->min_h        = d->min_height;
-    w->scale        = 1.0;
+    w->app   = a;
+    w->user  = d->user;
+    w->title = dupStr(d->title);
+    w->w     = d->width;
+    w->h     = d->height;
+    w->min_w = d->min_width;
+    w->min_h = d->min_height;
+#ifdef __EMSCRIPTEN__
+    w->scale = g_webScale;
+#else
+    w->scale = 1.0;
+#endif
     w->custom_decor = (d->flags & PORT_WINDOW_CUSTOM_DECOR) != 0;
     w->drop_reply   = PORT_DROP_COPY;
     if (d->flags & PORT_WINDOW_HAS_POSITION)
@@ -816,6 +844,11 @@ void port_window_set_cursor(port_window *w, uint32_t cursor) {
 }
 
 void port_window_set_text_input(port_window *w, int enabled, port_rect caret) {
+#ifdef __EMSCRIPTEN__
+    atomic_store(&g_webText, enabled);
+    if (enabled)
+        atomic_store(&g_webCaretX, (int)caret.x);
+#endif
     w->text_input = enabled;
     w->caret      = caret;
 }
@@ -839,6 +872,9 @@ void port_window_request_frame(port_window *w) {
 }
 
 int port_window_begin_paint(port_window *w, port_canvas *out) {
+#ifdef __EMSCRIPTEN__
+    g_webPaintAt = emscripten_get_now();
+#endif
     const int32_t pw = (int32_t)(w->w * w->scale + 0.5), ph = (int32_t)(w->h * w->scale + 0.5);
     if (pw != w->pw || ph != w->ph || !w->back) {
         free(w->back);
@@ -854,6 +890,11 @@ int port_window_begin_paint(port_window *w, port_canvas *out) {
 }
 
 void port_window_end_paint(port_window *w, const port_rect *damage, size_t count) {
+#ifdef __EMSCRIPTEN__
+    webPresent(w, damage, count);
+    ++w->frames;
+    return;
+#endif
     (void)damage, (void)count;
     const size_t n = (size_t)w->pw * (size_t)w->ph;
     if (!w->pixels || n == 0) {
@@ -1284,6 +1325,15 @@ void port_file_dialog_show(
     last->filter_count = f ? d.filter_count : 0;
     a->has_last        = 1;
 
+#ifdef __EMSCRIPTEN__
+    if (webPickFiles(&d)) { /* the page answers with event 7 */
+        a->pending_cb   = cb;
+        a->pending_user = user;
+        return;
+    }
+    dialogAnswer(a, cb, user, PORT_DIALOG_UNAVAILABLE, NULL, 0);
+    return;
+#endif
     if (!a->dialog_available) {
         dialogAnswer(a, cb, user, PORT_DIALOG_UNAVAILABLE, NULL, 0);
     } else if (a->has_answer) {
@@ -1691,3 +1741,308 @@ uint32_t port_test_cursor(port_window *w) {
 uint32_t port_test_last_hit(port_window *w) {
     return w->last_hit;
 }
+
+#ifdef __EMSCRIPTEN__
+/* ── The browser (feasibility spike) ─────────────────────────────────────
+ * The app runs on a worker thread (-sPROXY_TO_PTHREAD); the page's thread
+ * pushes DOM events into a queue the loop drains, and each painted frame is
+ * swizzled to RGBA and put on a <canvas>. */
+#include <emscripten.h>
+#include <emscripten/threading.h>
+#ifdef __wasm_simd128__
+#include <wasm_simd128.h>
+#endif
+
+typedef struct web_event {
+    int    type; /* 0 move, 1 button, 2 scroll, 3 key, 4 text, 5 resize, 6 back, 7 files, 8 shown */
+    double a, b, c, d;
+    char   text[32];
+} web_event;
+#define WEB_QUEUE 512
+static pthread_mutex_t g_webLock = PTHREAD_MUTEX_INITIALIZER;
+static web_event       g_web[WEB_QUEUE];
+static int             g_webHead, g_webCount;
+
+/* The caret's x in the focused text field: back where it started, the field is
+ * empty (or on a new line), and the keyboard starts a sentence. */
+EMSCRIPTEN_KEEPALIVE int web_caret_x(void) {
+    return atomic_load(&g_webCaretX);
+}
+
+void web_push(int type, double a, double b, double c, double d, const char *text);
+
+/* The browser's own file chooser; it opens files only (saving and folders are
+ * left to the core's chooser). */
+static int webPickFiles(const port_file_dialog *d) {
+    if (d->mode != PORT_DIALOG_OPEN && d->mode != PORT_DIALOG_OPEN_MULTIPLE)
+        return 0;
+    char accept[256] = "";
+    for (size_t i = 0; i < d->filter_count; ++i)
+        for (size_t j = 0; j < d->filters[i].pattern_count; ++j) {
+            const char *p = d->filters[i].patterns[j];
+            if (p[0] != '*' || p[1] != '.' || p[2] == '*') { /* anything goes */
+                accept[0] = 0;
+                goto open;
+            }
+            if (strlen(accept) + strlen(p) + 1 < sizeof accept)
+                strcat(strcat(accept, accept[0] ? "," : ""), p + 1);
+        }
+open:
+    MAIN_THREAD_EM_ASM(
+        { Module.pickFiles($0, UTF8ToString($1)); }, d->mode == PORT_DIALOG_OPEN_MULTIPLE, accept
+    );
+    return 1;
+}
+
+/* The paths the page copied the chosen files to, one per line ("" = none). */
+static _Atomic(char *)    g_webFiles;
+EMSCRIPTEN_KEEPALIVE void web_files(const char *paths) {
+    free(atomic_exchange(&g_webFiles, strdup(paths)));
+    web_push(7, 0, 0, 0, 0, NULL);
+}
+
+static void webFilesChosen(port_app *a) {
+    char *list = atomic_exchange(&g_webFiles, NULL);
+    if (list && a->pending_cb) {
+        const char *paths[64];
+        size_t      n    = 0;
+        char       *save = NULL;
+        for (char *p = strtok_r(list, "\n", &save); p && n < 64; p = strtok_r(NULL, "\n", &save))
+            paths[n++] = p;
+        port_test_file_dialog_respond(a, paths, n);
+    }
+    free(list);
+}
+
+/* Events pushed by the page, and those the app has finished with. */
+static atomic_int g_webPushed, g_webTaken, g_webDone;
+
+EMSCRIPTEN_KEEPALIVE void web_scale(double s) {
+    g_webScale = s;
+}
+
+EMSCRIPTEN_KEEPALIVE void
+web_push(int type, double a, double b, double c, double d, const char *text) {
+    pthread_mutex_lock(&g_webLock);
+    web_event *last = g_webCount ? &g_web[(g_webHead + g_webCount - 1) % WEB_QUEUE] : NULL;
+    if (type == 0 && last && last->type == 0) { /* only the newest move counts */
+        last->a = a, last->b = b;
+    } else if (g_webCount < WEB_QUEUE) {
+        web_event *e = &g_web[(g_webHead + g_webCount++) % WEB_QUEUE];
+        e->type = type, e->a = a, e->b = b, e->c = c, e->d = d;
+        e->text[0] = 0;
+        if (text)
+            strncat(e->text, text, sizeof e->text - 1);
+        atomic_fetch_add(&g_webPushed, 1);
+    }
+    pthread_mutex_unlock(&g_webLock);
+    if (g_app)
+        port_app_wake(g_app);
+}
+
+/* Whether something on screen takes text: the page shows or hides the phone's
+ * keyboard by it. */
+static atomic_int        g_webText;
+EMSCRIPTEN_KEEPALIVE int web_text_input(void) {
+    return atomic_load(&g_webText);
+}
+
+/* For the page's thread, inside a tap: gives the app up to `ms` to answer it,
+ * then says whether text is wanted. iOS shows its keyboard only for a focus()
+ * made while the tap is still being handled. */
+EMSCRIPTEN_KEEPALIVE int web_text_after(double ms) {
+    const int    want = atomic_load(&g_webPushed);
+    const double end  = emscripten_get_now() + ms;
+    while (atomic_load(&g_webDone) - want < 0 && emscripten_get_now() < end)
+        emscripten_current_thread_process_queued_calls(); /* the app may be presenting */
+    return atomic_load(&g_webText);
+}
+
+/* Frames follow the page's animation frames: one at most for each, and none
+ * while the page is hidden. */
+static atomic_int         g_webVsync;
+static int                g_webAsked;
+EMSCRIPTEN_KEEPALIVE void web_vsync(void) {
+    atomic_store(&g_webVsync, 1);
+    if (g_app)
+        port_app_wake(g_app);
+}
+
+static int webFrameReady(int due) {
+    if (due && !g_webAsked && !atomic_load(&g_webVsync)) {
+        g_webAsked = 1;
+        MAIN_THREAD_ASYNC_EM_ASM({ requestAnimationFrame(Module._web_vsync); });
+    }
+    return due && atomic_load(&g_webVsync);
+}
+
+static int webTakeFrame(void) {
+    if (!atomic_exchange(&g_webVsync, 0))
+        return 0;
+    g_webAsked = 0;
+    return 1;
+}
+
+static void webDone(void) {
+    atomic_store(&g_webDone, atomic_load(&g_webTaken));
+}
+
+static port_window *webWindow(port_app *a) {
+    for (size_t i = a->windows.count; i-- > 0;)
+        if (((port_window *)a->windows.items[i])->visible)
+            return (port_window *)a->windows.items[i];
+    return NULL;
+}
+
+static void webDrain(port_app *a) {
+    for (;;) {
+        pthread_mutex_lock(&g_webLock);
+        const int have = g_webCount > 0;
+        web_event e;
+        if (have) {
+            e         = g_web[g_webHead];
+            g_webHead = (g_webHead + 1) % WEB_QUEUE;
+            --g_webCount;
+            atomic_fetch_add(&g_webTaken, 1);
+        }
+        pthread_mutex_unlock(&g_webLock);
+        port_window *w = have ? webWindow(a) : NULL;
+        if (!w)
+            return;
+        switch (e.type) {
+        case 0:
+            port_test_pointer_move(w, e.a, e.b);
+            break;
+        case 1:
+            port_test_button(w, (uint32_t)e.a, (int)e.b);
+            break;
+        case 2:
+            port_test_phased_scroll(w, e.a, e.b, (uint32_t)e.c);
+            break;
+        case 3: {
+            const int ti  = w->text_input; /* the page sends the text itself */
+            w->text_input = 0;
+            port_test_key(w, (uint32_t)e.a, (int)e.b);
+            if (listHas(&a->windows, w) && !w->text_input)
+                w->text_input = ti;
+            break;
+        }
+        case 4: {
+            port_event t;
+            memset(&t, 0, sizeof t);
+            t.type     = PORT_EV_TEXT_INPUT;
+            t.window   = w;
+            t.text     = e.text;
+            t.text_len = strlen(e.text);
+            emit(a, &t);
+            break;
+        }
+        case 7:
+            webFilesChosen(a);
+            break;
+        case 8: /* the page in front (1) or not (0): the core asks for news slowly while hidden */
+            w->minimized = e.a == 0;
+            emitType(a, w, PORT_EV_STATE_CHANGED);
+            port_window_request_frame(w);
+            break;
+        case 6: /* back: the mouse's side button, which the core maps to it */
+            port_test_button(w, PORT_BUTTON_BACK, 1);
+            if (listHas(&a->windows, w))
+                port_test_button(w, PORT_BUTTON_BACK, 0);
+            break;
+        case 5:
+            w->w = (int32_t)e.a, w->h = (int32_t)e.b, w->scale = g_webScale = e.c;
+            emitType(a, w, PORT_EV_RESIZED);
+            port_window_request_frame(w);
+            break;
+        }
+    }
+}
+
+/* Where a frame's time goes, summed since the last reset (ms): 0 frames,
+ * 1 painting, 2 converting, 3 showing, 4 the longest frame. */
+static double               g_webTimes[5];
+EMSCRIPTEN_KEEPALIVE double web_times(int i) {
+    if (i < 0)
+        memset(g_webTimes, 0, sizeof g_webTimes);
+    return i < 0 || i > 4 ? 0 : g_webTimes[i];
+}
+
+static void webTimed(double painted, double converted) {
+    const double now = emscripten_get_now(), all = now - g_webPaintAt;
+    g_webTimes[0] += 1;
+    g_webTimes[1] += painted - g_webPaintAt;
+    g_webTimes[2] += converted - painted;
+    g_webTimes[3] += now - converted;
+    if (all > g_webTimes[4])
+        g_webTimes[4] = all;
+}
+
+/* One row to the page's RGBA, opaque. */
+static void webRow(uint32_t *out, const uint32_t *in, int32_t n) {
+    int32_t x = 0;
+#ifdef __wasm_simd128__
+    const v128_t opaque = wasm_i32x4_splat((int32_t)0xff000000u);
+    for (; x + 4 <= n; x += 4) {
+        const v128_t p = wasm_v128_load(in + x);
+        wasm_v128_store(
+            out + x,
+            wasm_v128_or(
+                wasm_i8x16_shuffle(p, p, 2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15),
+                opaque
+            )
+        );
+    }
+#endif
+    for (; x < n; ++x) {
+        const uint32_t p = in[x];
+        out[x]           = 0xff000000u | ((p & 0xff) << 16) | (p & 0xff00) | ((p >> 16) & 0xff);
+    }
+}
+
+static void webPresent(port_window *w, const port_rect *damage, size_t count) {
+    const double     painted = emscripten_get_now();
+    static uint32_t *rgba;
+    static size_t    cap;
+    const size_t     n  = (size_t)w->pw * (size_t)w->ph;
+    int32_t          x0 = 0, y0 = 0, x1 = w->pw, y1 = w->ph;
+    if (n > cap) {
+        free(rgba);
+        rgba  = (uint32_t *)malloc(n * 4);
+        cap   = rgba ? n : 0;
+        count = 0;
+    }
+    if (!rgba)
+        return;
+    if (count) {
+        double l = 1e9, t = 1e9, r = 0, b = 0;
+        for (size_t i = 0; i < count; ++i) {
+            const port_rect *d = &damage[i];
+            l = d->x < l ? d->x : l, t = d->y < t ? d->y : t;
+            r = d->x + d->w > r ? d->x + d->w : r, b = d->y + d->h > b ? d->y + d->h : b;
+        }
+        x0 = l > 0 ? (int32_t)l : 0, y0 = t > 0 ? (int32_t)t : 0;
+        x1 = r < x1 ? (int32_t)(r + 0.999) : x1, y1 = b < y1 ? (int32_t)(b + 0.999) : y1;
+    }
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    for (int32_t y = y0; y < y1; ++y) /* packed: the damage's box alone */
+        webRow(
+            rgba + (size_t)(y - y0) * (size_t)(x1 - x0),
+            w->back + (size_t)y * (size_t)w->pw + x0,
+            x1 - x0
+        );
+    const double converted = emscripten_get_now();
+    MAIN_THREAD_EM_ASM(
+        { Module.present(HEAPU8, $0, $1, $2, $3, $4, $5, $6); },
+        rgba,
+        x0,
+        y0,
+        x1 - x0,
+        y1 - y0,
+        w->pw,
+        w->ph
+    );
+    webTimed(painted, converted);
+}
+#endif

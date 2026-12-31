@@ -484,10 +484,13 @@ bool Backend::working(const Tracked &t) const {
         return true;
     // A turn that ends on a question leaves the job "blocked", and the reply's
     // turn doesn't flip it back to "working" (seen 2026-09-26: blocked for 20
-    // minutes over two turns, nothing in between). A turn still open whose
-    // records are newer than that status, its worker busy, is under way.
+    // minutes over two turns, nothing in between). A turn still open, its
+    // worker busy, is under way — unless the job names what it needs of the
+    // user and nothing was written since. (Without that, its time says
+    // nothing: the job's file is rewritten during a turn too, as a command
+    // starts, and a long one writes no record until it ends. Seen 2026-12-25.)
     return statusIsBusy(t.info.workerStatus) && t.parser.turnOpen() &&
-           t.parser.lastActivity() / 1000 > t.info.statusSinceMs;
+           (t.info.needs.empty() || t.parser.lastActivity() / 1000 > t.info.statusSinceMs);
 }
 
 bool Backend::needsUser(const Tracked &t) const {
