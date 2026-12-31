@@ -163,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(json.dumps(self.echo_headers()), ctype='application/json')
         elif path == '/to-localhost':  # another host name for the same (local) server
             self.redirect('http://localhost:%d/final' % self.server.server_address[1])
+        elif path == '/to-plain':  # from https, the same host over plain http
+            self.redirect('http://localhost:%d/final' % Server.plain_port)
         elif path == '/same-host':
             self.redirect('/final')
         elif path == '/loop':
@@ -306,6 +308,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    plain_port = 0  # the plain HTTP server's
     daemon_threads = True
     allow_reuse_address = True
 
@@ -366,6 +369,7 @@ def main():
     host = args[args.index('--host') + 1] if '--host' in args else '127.0.0.1'
     port = int(args[args.index('--port') + 1]) if '--port' in args else 0
     httpd = Server((host, port), Handler)
+    Server.plain_port = httpd.server_address[1]
     print('PORT %d' % httpd.server_address[1], flush=True)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 

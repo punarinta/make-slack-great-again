@@ -204,6 +204,8 @@ TEST("wire: parse errors") {
     CHECK_STR(llm::parseModels(r).error, "The server didn't answer in time");
     r.error = "dns";
     CHECK_STR(llm::parseChat(Format::OpenAiChat, r).error, "Server not found");
+    r.error = "unsupported: NSURLErrorDomain -1022";
+    CHECK_STR(llm::parseModels(r).error, "The system doesn't allow this connection");
     r.error.clear();
     CHECK_STR(llm::parseChat(Format::OpenAiChat, r).error, "network error");
 }

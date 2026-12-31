@@ -304,10 +304,12 @@ void Client::Impl::run(Job &job) {
     if (!agent)
         req.headers.push_back({"User-Agent", detail::kUserAgent});
     const std::string firstHost = url.host;
+    bool              exposed   = false; // redirected from https to http
     // Every hop sends `req` itself, its headers adjusted in place: the body
     // (an upload can be tens of megabytes) is never copied.
     for (int hop = 0;; ++hop) {
-        if (url.host != firstHost) { // credentials never leak to another host, nor come back
+        if (url.host != firstHost ||
+            exposed) { // credentials never leak to another host, nor come back
             for (size_t i = 0; i < req.headers.size();) {
                 if (iequals(req.headers[i].name, "authorization"))
                     req.headers.erase(req.headers.begin() + i);
@@ -351,6 +353,10 @@ void Client::Impl::run(Job &job) {
                     req.headers.erase(req.headers.begin() + i);
                 else
                     ++i;
+        }
+        if (url.secure() && !next.secure()) { // nor cross the network in the clear
+            exposed = true;
+            jar     = Jar();
         }
         url = std::move(next);
     }
