@@ -161,6 +161,10 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
             s.user(r).active = active;
             s.usersChanged(r);
         };
+        rtm->onPref = [this](std::string_view name) {
+            if (name == "all_notifications_prefs" || name == "muted_channels")
+                this->b.rereadMutes(); // muted or unmuted on another client
+        };
         // A message event brings that conversation's poll forward; the
         // frame itself is not applied (polling delivers, as before).
         rtm->onMessage = [this](std::string_view channel) {

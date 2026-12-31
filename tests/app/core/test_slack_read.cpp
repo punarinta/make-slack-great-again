@@ -1525,6 +1525,69 @@ TEST("slack read: muting writes the web client's muted_channels pref") {
     CHECK_STR(prefs.root()["muted_channels"].str(), "C1,C2");
 }
 
+// all_notifications_prefs: JSON in a string, a flag per channel.
+TEST("slack read: mutes are read from both prefs, a channel's own flag first") {
+    std::vector<std::string> ids;
+    json::Document           d;
+    REQUIRE(d.parse(
+        std::string(
+            R"({"muted_channels":"C1,C2","all_notifications_prefs":"{\"channels\":{\"C2\":{\"muted\":false},\"C3\":{\"muted\":true,\"desktop\":\"everything\"},\"C4\":{\"desktop\":\"mentions_dms\"}},\"global\":{}}"})"
+        ),
+        nullptr
+    ));
+    CHECK(slack::mapjson::mutedChannels(d.root(), ids));
+    CHECK(ids.size() == 2 && ids[0] == "C1" && ids[1] == "C3");
+    CHECK(slack::mapjson::channelNotifyPrefs(d.root()));
+}
+
+TEST("slack read: a mute is the channel's own flag where Slack keeps those") {
+    if (!haveServer())
+        return;
+    Env e;
+    set(kMeg);
+    set(R"({"users.prefs.get": {"ok": true, "prefs": {"muted_channels": "",
+              "all_notifications_prefs": "{\"channels\":{\"C1\":{\"muted\":true}}}"}},
+            "users.prefs.setNotifications": {"ok": true}})");
+    REQUIRE(e.connect());
+    REQUIRE(pumpUntil([&] { return e.store.conversation(e.conv("C1")).muted; }, 3000));
+    e.be->setMuted(e.conv("C2"), true);
+    REQUIRE(pumpUntil([&] { return Log().count("users.prefs.setNotifications") == 1; }, 3000));
+    fakeslack::pumpFor(150);
+    {
+        Log               l;
+        const json::Value form = l.get("users.prefs.setNotifications")["form"];
+        CHECK_STR(form["channel_ids"].str(), "C2");
+        CHECK_STR(form["global"].str(), "false");
+        CHECK_STR(form["sync"].str(), "false");
+        CHECK_STR(form["prefs"].str(), R"([{"name":"muted","value":"true","sync":false}])");
+        CHECK(l.count("users.prefs.set") == 0); // the old list is left alone
+    }
+    CHECK(e.store.conversation(e.conv("C2")).muted);
+    CHECK(e.store.conversation(e.conv("C1")).muted);
+    // And off again.
+    e.be->setMuted(e.conv("C1"), false);
+    REQUIRE(pumpUntil([&] { return Log().count("users.prefs.setNotifications") == 2; }, 3000));
+    fakeslack::pumpFor(150);
+    CHECK_STR(
+        Log().get("users.prefs.setNotifications", 1)["form"]["prefs"].str(),
+        R"([{"name":"muted","value":"false","sync":false}])"
+    );
+    CHECK(!e.store.conversation(e.conv("C1")).muted);
+}
+
+TEST("slack read: a refused channel mute goes back") {
+    if (!haveServer())
+        return;
+    Env e;
+    set(kMeg);
+    set(R"({"users.prefs.get": {"ok": true, "prefs": {"all_notifications_prefs": "{\"channels\":{}}"}},
+            "users.prefs.setNotifications": {"ok": false, "error": "invalid_arguments"}})");
+    REQUIRE(e.connect());
+    e.be->setMuted(e.conv("C2"), true);
+    CHECK(e.store.conversation(e.conv("C2")).muted);
+    CHECK(pumpUntil([&] { return !e.store.conversation(e.conv("C2")).muted; }, 3000));
+}
+
 TEST("slack read: a mute keeps what Slack changed since the last read") {
     if (!haveServer())
         return;

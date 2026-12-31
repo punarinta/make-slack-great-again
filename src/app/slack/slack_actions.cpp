@@ -357,8 +357,57 @@ struct SlackBackend::Write {
                     muteConfirmed(std::move(next), true);
                     return;
                 }
+                if (mapjson::channelNotifyPrefs(doc.root()["prefs"])) {
+                    std::vector<std::pair<std::string, bool>> todo;
+                    for (const auto &[id, w] : muteSending)
+                        if (w.want != (now.count(id) != 0))
+                            todo.emplace_back(id, w.want);
+                    muteNotify(std::move(todo), std::move(next));
+                    return;
+                }
                 muteSet(std::move(next));
             }
+        );
+    }
+
+    // The web client's way: each channel's own flag, so nothing else Slack
+    // holds is touched. One after the other; `next`: the list once all are in.
+    void muteNotify(std::vector<std::pair<std::string, bool>> todo, std::vector<std::string> next) {
+        if (todo.empty()) {
+            muteConfirmed(std::move(next), true);
+            return;
+        }
+        const auto [id, want] = todo.back();
+        todo.pop_back();
+        json::Writer w;
+        w.beginArray().beginObject();
+        w.key("name").value("muted");
+        w.key("value").value(want ? "true" : "false");
+        w.key("sync").value(false);
+        w.endObject().endArray();
+        b.api(
+            "users.prefs.setNotifications",
+            net::formEncode(
+                {{"channel_ids", id}, {"global", "false"}, {"sync", "false"}, {"prefs", w.str()}}
+            ),
+            [this,
+             todo = std::move(todo),
+             next = std::move(next)](const json::Document &, const std::string &err) mutable {
+                if (err.empty()) {
+                    muteNotify(std::move(todo), std::move(next));
+                    return;
+                }
+                LOG_WARN("slack", "users.prefs.setNotifications (mute): %s", err.c_str());
+                muteRefused(err);
+            }
+        );
+    }
+
+    void muteRefused(const std::string &err) {
+        muteCheck(
+            (isTransientSlackError(err) || isTransportError(err) || err == "ratelimited" ||
+             err == "cancelled") &&
+            muteRetries < kMuteRetries
         );
     }
 
@@ -382,11 +431,7 @@ struct SlackBackend::Write {
                     return;
                 }
                 LOG_WARN("slack", "users.prefs.set (mute): %s", err.c_str());
-                muteCheck(
-                    (isTransientSlackError(err) || isTransportError(err) || err == "ratelimited" ||
-                     err == "cancelled") &&
-                    muteRetries < kMuteRetries
-                );
+                muteRefused(err);
             }
         );
     }
