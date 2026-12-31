@@ -16,6 +16,7 @@
 #ifdef MSGA_SELF_UPDATE
 #include "app/update/updater.h"
 #endif
+#include "base/file.h"
 #include "base/i18n.h"
 #include "base/json.h"
 #include "base/str.h"
@@ -1174,7 +1175,7 @@ void fillSounds(
     ids.clear();
     int selected = -1;
     for (auto &e : all) {
-        if (e.id == soundId && selected < 0)
+        if (e.id == soundId && selected < 0 && !e.id.empty()) // "" is the chooser's
             selected = int(labels.size());
         ids.push_back(std::move(e.id));
         labels.push_back(std::move(e.label));
@@ -1233,17 +1234,21 @@ void SettingsDialog::buildNotifications() {
             return;
         }
         fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, false); // until one is chosen
-        pickFiles(
+        // Not pickFiles: that is for attachments, and remembers their folder.
+        plat::FileDialogDesc d;
+        d.mode    = plat::FileDialogDesc::Mode::Open;
+        d.title   = tr("Choose a file\xE2\x80\xA6");
+        d.filters = {{tr("Sounds"), {"*.mp3", "*.wav"}}};
+        fileDialog(
             _ctx,
+            std::move(d),
             [this, alive = std::weak_ptr<char>(_p->alive)](std::vector<std::string> paths) {
                 if (alive.expired() || paths.empty())
                     return;
                 _s.soundId = str::concat({sounds::kFilePrefix, paths[0]});
                 fillSounds(_p->sound, _p->soundIds, _s.soundId, _p->sounds, false);
                 changed();
-            },
-            false,
-            {{tr("Sounds"), {"*.mp3", "*.wav"}}}
+            }
         );
     };
     fillSounds(_p->sound, _p->soundIds, _s.soundId, {}, false);

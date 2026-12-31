@@ -4,14 +4,13 @@
 #include "app/model/jobs.h"
 #include "base/file.h"
 #include "base/i18n.h"
+#include "base/process.h"
 #include "base/str.h"
 #include "plat/audio.h"
 #include "plat/plat.h"
 #include "prim/sort.h"
 #include "prim/fn.h"
 
-#include <algorithm>
-#include <cstdlib>
 #include <memory>
 
 using i18n::tr;
@@ -35,8 +34,7 @@ constexpr std::string_view kSlack  = "slack:";
 std::vector<std::string> slackDirs() {
     std::vector<std::string> out;
 #ifdef _WIN32
-    const char                 *local = std::getenv("LOCALAPPDATA");
-    const auto                  root  = str::concat({local ? local : "", "/slack"});
+    const std::string           root = str::concat({base::env("LOCALAPPDATA"), "/slack"});
     std::vector<file::DirEntry> versions;
     file::listDir(root, &versions);
     for (const file::DirEntry &e : versions)
@@ -45,9 +43,8 @@ std::vector<std::string> slackDirs() {
 #elif defined(__APPLE__)
     out = {"/Applications/Slack.app/Contents/Resources"};
 #else
-    const char *home = std::getenv("HOME");
     for (const std::string &flatpak :
-         {std::string("/var/lib"), str::concat({home ? home : "", "/.local/share"})})
+         {std::string("/var/lib"), str::concat({base::homeDir(), "/.local/share"})})
         out.push_back(
             str::concat(
                 {flatpak, "/flatpak/app/com.slack.Slack/current/active/files/extra/resources"}
@@ -65,12 +62,9 @@ void addSlackSounds(std::vector<Entry> &out) {
         std::vector<file::DirEntry> files;
         file::listDir(dir, &files);
         for (const file::DirEntry &e : files) {
-            if (e.isDir || !e.name.ends_with(".mp3"))
+            if (e.isDir || !str::endsWith(e.name, ".mp3"))
                 continue;
-            std::string label = e.name.substr(0, e.name.size() - 4);
-            std::replace(label.begin(), label.end(), '_', ' ');
-            if (label[0] >= 'a' && label[0] <= 'z')
-                label[0] = char(label[0] - 'a' + 'A');
+            const std::string label = str::nameLabel(e.name.substr(0, e.name.size() - 4));
             out.push_back({str::concat({kSlack, e.name}), str::concat({"Slack: ", label})});
         }
         if (!out.empty())

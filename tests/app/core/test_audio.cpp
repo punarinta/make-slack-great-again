@@ -596,7 +596,9 @@ TEST("sounds: an installed Slack app's are listed and played from there; so is a
     const std::string dir =
         s.path(".local/share/flatpak/app/com.slack.Slack/current/active/files/extra/resources");
     REQUIRE(file::makeDirs(dir));
-    file::writeAtomic(dir + "/knock_brush.mp3", "x");
+    std::string mp3;
+    REQUIRE(file::readAll(file::join(MSGA_SOURCE_DIR, "tests/assets/audio/voice-note.mp3"), &mp3));
+    file::writeAtomic(dir + "/knock_brush.mp3", mp3);
     file::writeAtomic(dir + "/app.asar", "x");
     file::writeAtomic(s.path("mine.wav"), "x");
     base::test::setEnv("HOME", s.path(""));
@@ -618,7 +620,12 @@ TEST("sounds: an installed Slack app's are listed and played from there; so is a
         CHECK(pumpUntil([&] { return !s.read("played").empty(); }, 3000));
         return std::string(file::baseName(str::trim(s.read("played"))));
     };
-    CHECK_STR(played("slack:knock_brush.mp3"), "knock_brush.mp3");
+    // An MP3 is decoded in-process, never handed to a player that may not know it.
+    const std::string sink =
+        "cat > '" + s.path("pcm") + "'\necho decoded >> '" + s.path("played") + "'";
+    s.helper("aplay", sink);
+    CHECK_STR(played("slack:knock_brush.mp3"), "decoded");
+    CHECK(s.read("pcm").size() > mp3.size());
     CHECK_STR(played("file:" + s.path("mine.wav")), "mine.wav");
     // Gone: the chime.
     CHECK_STR(played("slack:other.mp3"), "sfx-notify.wav");
