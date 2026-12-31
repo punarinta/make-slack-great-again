@@ -2116,28 +2116,32 @@ bool Composer::continueList() {
         _edit->insertText("");
         return true;
     }
+    // The new line ends a smiley's word, as a plain one does (finishSmiley).
+    if (at == text.size())
+        finishSmileyAt(uint32_t(at));
     const std::string indent(mark.indent, ' ');
     if (mark.number < 0) {
         _edit->insertText(str::concat({"\n", indent, mark.bullet}));
         return true;
     }
-    int64_t n = mark.number + 1;
-    _edit->insertText(str::concat({"\n", indent, str::number(n), ". "}));
-    // The items that follow, up to the first line that isn't one of them.
-    size_t next = _edit->text().find('\n', _edit->caret());
-    while (next != std::string::npos) {
-        const size_t           start = next + 1;
-        const std::string     &now   = _edit->text();
-        const std::string_view after = std::string_view(now).substr(start);
-        const ListMark         m     = listMark(after.substr(0, after.find('\n')));
-        if (m.number < 0 || m.indent != mark.indent)
+    int64_t                     n     = mark.number + 1;
+    const uint32_t              caret = _edit->caret();
+    std::vector<TextEdit::Part> parts;
+    parts.push_back({caret, caret, str::concat({"\n", indent, str::number(n), ". "})});
+    // The items that follow, past those nested in them, up to the first line
+    // that isn't one.
+    const std::string_view now = _edit->text();
+    for (size_t nl = now.find('\n', caret); nl != now.npos; nl = now.find('\n', nl + 1)) {
+        const size_t   start = nl + 1;
+        const ListMark m     = listMark(now.substr(start, now.find('\n', start) - start));
+        if (!m.end || m.indent < mark.indent || (m.indent == mark.indent && m.number < 0))
             break;
-        if (m.number != ++n)
-            _edit->replaceTyped(
-                uint32_t(start + m.indent), uint32_t(start + m.end - 2), str::number(n)
+        if (m.indent == mark.indent && m.number != ++n)
+            parts.push_back(
+                {uint32_t(start + m.indent), uint32_t(start + m.end - 2), str::number(n)}
             );
-        next = _edit->text().find('\n', start);
     }
+    _edit->replaceParts(parts);
     return true;
 }
 

@@ -1193,6 +1193,33 @@ TEST("composer: a new line in a list starts the next item; an empty item ends th
     enter();
     CHECK_STR(e.text(), "9. a\n10. \n11. b\n12. c\nend\n5. x");
     CHECK(e.caret() == 9);
+    REQUIRE(e.undo()); // all of it one step
+    CHECK_STR(e.text(), "9. a\n10. b\n11. c\nend\n5. x");
+    CHECK(e.caret() == 4);
+    REQUIRE(e.redo());
+    CHECK_STR(e.text(), "9. a\n10. \n11. b\n12. c\nend\n5. x");
+    CHECK(e.caret() == 9);
+    // Past the items nested in one; a bullet beside them ends the list. The
+    // text between the numbers keeps its formats.
+    e.setText("1. a\n  1. in\n  - in\n2. b\n- c\n3. d");
+    e.setSelection(23, 24);
+    e.toggleFormat(ui::TextEdit::Bold);
+    e.setSelection(4, 4);
+    enter();
+    CHECK_STR(e.text(), "1. a\n2. \n  1. in\n  - in\n3. b\n- c\n3. d");
+    REQUIRE(e.runs().size() == 3);
+    CHECK(e.runs()[1].start == 27);
+    CHECK(e.runs()[1].end == 28);
+    CHECK(e.runs()[1].format == ui::TextEdit::Bold);
+    // The new line ends a smiley's word, in a list too.
+    for (const char *item : {"1. ok :)", "- ok :)"}) {
+        e.setText("");
+        for (const char *c = item; *c; ++c)
+            e.insertText(std::string(1, *c));
+        enter();
+        CHECK(e.text().find(":)") == std::string::npos);
+        CHECK(e.caret() == e.text().size());
+    }
     // Bullets, as typed and indented.
     e.setText("  - one");
     e.setSelection(7, 7);
