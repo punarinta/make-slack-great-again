@@ -452,9 +452,12 @@ void CanvasPage::rebuildReader() {
     struct Row {
         uint32_t from, to;
     };
-    std::vector<Row> table, code;
-    bool             tableQuoted = false, inCode = false;
-    auto             flushTable = [&] {
+    std::vector<Row>                        table, code;
+    bool                                    tableQuoted = false, inCode = false;
+    // The list being laid out: its markers with their indents. The items of
+    // one level share the width of its widest marker ("10.").
+    std::vector<std::pair<Label *, size_t>> markers;
+    auto                                    flushTable = [&] {
         if (table.empty())
             return;
         View *in   = host(tableQuoted);
@@ -522,6 +525,7 @@ void CanvasPage::rebuildReader() {
         const bool             quoted = p > i;
         const std::string_view line   = std::string_view(t).substr(p, e - p);
         const uint32_t         next   = e + 1;
+        const size_t           listed = markers.size();
 
         if (startsWith(line, "```")) { // a fence opens or closes a code block
             flushTable();
@@ -566,7 +570,14 @@ void CanvasPage::rebuildReader() {
                     auto          *row  = in->add<ReaderBlock>(edit, from);
                     row->style().row().padding(float(mark.indent / 2) * 22, 0, 0, 0);
                     auto *m = row->add<Label>(marker, Font::Body, C::TextMuted);
-                    m->style().width(24).noShrink();
+                    float w = std::max(24.f, m->measure(kInf, kInf).w + 6);
+                    markers.push_back({m, mark.indent});
+                    for (const auto &[other, indent] : markers)
+                        if (indent == mark.indent)
+                            w = std::max(w, other->style().w);
+                    for (const auto &[other, indent] : markers)
+                        if (indent == mark.indent)
+                            other->style().width(w).noShrink();
                     text::Style st = body;
                     if (checked) {
                         st.strike = true;
@@ -576,6 +587,8 @@ void CanvasPage::rebuildReader() {
                 }
             }
         }
+        if (markers.size() == listed)
+            markers.clear(); // not an item: the list is over
         if (e >= t.size())
             break;
         i = next;
