@@ -661,14 +661,37 @@ uint32_t previewCut(std::string_view s, int *maxChars, int *maxLines) {
 
 // buildBody and bodyTexts in one: with a column, the labels are made; with
 // none, only their texts are collected (the same ones, in the same order).
+// A label's text as it is copied: its look, its links by their addresses.
+CopyText toCopy(const text::AttributedText &t, const std::vector<LinkTarget> &targets) {
+    CopyText out;
+    for (const text::Span &sp : t.spans) {
+        const text::Style &s = sp.style;
+        const uint8_t      f = uint8_t(
+            (s.weight >= text::Weight::Bold ? ui::TextEdit::Bold : 0) |
+            (s.italic ? ui::TextEdit::Italic : 0) | (s.strike ? ui::TextEdit::Strike : 0) |
+            (s.mono ? ui::TextEdit::Code : 0)
+        );
+        std::string url;
+        if (s.linkId && s.linkId <= targets.size())
+            url = copiedUrl(targets[s.linkId - 1].kind, targets[s.linkId - 1].data);
+        out.append(std::string_view(t.text).substr(sp.start, sp.end - sp.start), f, url);
+    }
+    // Offsets count on the text being the label's own.
+    if (out.text != t.text) {
+        out = {};
+        out.append(t.text);
+    }
+    return out;
+}
+
 uint32_t walkBody(
-    Context                  &ctx,
-    ui::View                 *column,
-    std::string_view          text,
-    const RichOptions        &o,
-    ui::View                 *waiter,
-    std::vector<std::string> *texts,
-    MessageMenuTarget         message = {}
+    Context               &ctx,
+    ui::View              *column,
+    std::string_view       text,
+    const RichOptions     &o,
+    ui::View              *waiter,
+    std::vector<CopyText> *texts,
+    MessageMenuTarget      message = {}
 ) {
     const mrkdwn::Rich               r      = mrkdwn::parse(text);
     const std::vector<mrkdwn::Block> blocks = mrkdwn::blocks(r);
@@ -692,7 +715,7 @@ uint32_t walkBody(
         if (last && o.edited)
             appendEdited(t);
         if (texts)
-            texts->push_back(t.text);
+            texts->push_back(toCopy(t, b.targets));
         if (l)
             l->setContent(std::move(t), std::move(b.targets), std::move(b.images));
         b.targets = {};
@@ -702,7 +725,7 @@ uint32_t walkBody(
         text::AttributedText e;
         appendEdited(e);
         if (texts)
-            texts->push_back(e.text);
+            texts->push_back(toCopy(e, {}));
         if (RichLabel *l = label(column))
             l->setContent(std::move(e), {}, {});
     };
@@ -830,10 +853,10 @@ text::AttributedText richText(
     return t;
 }
 
-std::vector<std::string> bodyTexts(Context &ctx, std::string_view text, const RichOptions &o) {
-    std::vector<std::string> out;
-    RichOptions              x = o;
-    x.labels                   = nullptr;
+std::vector<CopyText> bodyTexts(Context &ctx, std::string_view text, const RichOptions &o) {
+    std::vector<CopyText> out;
+    RichOptions           x = o;
+    x.labels                = nullptr;
     walkBody(ctx, nullptr, text, x, nullptr, &out);
     return out;
 }

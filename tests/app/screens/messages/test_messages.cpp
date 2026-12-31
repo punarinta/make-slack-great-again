@@ -4399,6 +4399,71 @@ ui::Event key(plat::Key k, uint32_t mods) {
 
 } // namespace
 
+TEST("copy: links and looks come along as HTML") {
+    Env                         e(false);
+    const int64_t               t0 = sameDayStart(3600);
+    std::vector<model::Message> ms;
+    ms.push_back(msg(
+        0, t0, "*See* <https://example.com/a?b=1&amp;c=2|the plan &amp; notes> or https://x.dev now"
+    ));
+    ms.push_back(msg(1, t0 + 600, "just words"));
+    ms.push_back(msg(1, t0 + 1200, "<https://y.dev|two>\n```let x```"));
+    const ConvRef c = addConv(e.store, std::move(ms));
+    e.list->showConversation(c);
+    pump(8);
+    const Ts   a = t0 * 1000000, b = (t0 + 600) * 1000000, d = (t0 + 1200) * 1000000;
+    const auto html = [] {
+        std::string got;
+        bool        done = false;
+        app().platform().requestClipboard("text/html", [&](std::optional<std::string> s) {
+            got  = s.value_or("none");
+            done = true;
+        });
+        until([&] { return done; });
+        return got;
+    };
+    const char *const link = "<a href=\"https://example.com/a?b=1&amp;c=2\">";
+    // "Copy message": the words as before, and where they lead.
+    e.list->runMenuAction(a, MessageList::kCopyText);
+    CHECK_STR(clipboard(), "See the plan & notes or https://x.dev now");
+    std::string h = html();
+    CHECK(h.starts_with("<meta charset=\"utf-8\"><b>See</b> "));
+    CHECK(h.find(link) != std::string::npos);
+    CHECK(
+        h.find("the plan &amp; notes</a> or <a href=\"https://x.dev\">https://x.dev</a> now") !=
+        std::string::npos
+    );
+    // Nothing to add: plain text alone, as ever.
+    e.list->runMenuAction(b, MessageList::kCopyText);
+    CHECK_STR(clipboard(), "just words");
+    CHECK_STR(html(), "none");
+    // Part of a link is still a link; the rest isn't copied.
+    e.list->select({a, 4}, {a, 7});
+    ui::Event copy = key(plat::Key::C, plat::primaryMod());
+    CHECK(e.list->onEvent(copy));
+    CHECK_STR(clipboard(), "the");
+    CHECK_STR(html(), std::string("<meta charset=\"utf-8\">") + link + "the</a>");
+    // Over several messages, code and all: the same words in the same order.
+    e.list->select({a, 0}, {d, 9});
+    CHECK(e.list->onEvent(copy));
+    h = html();
+    CHECK(h.find("just words") != std::string::npos);
+    CHECK(h.find("<a href=\"https://y.dev\">two</a><br><code>let x</code>") != std::string::npos);
+    std::string              back;
+    std::vector<uint16_t>    fmt;
+    std::vector<std::string> links;
+    ui::rich::fromHtml(h, &back, &fmt, &links);
+    std::string plain = clipboard(); // HTML has no double spaces ("Me  3:05 PM")
+    for (size_t at; (at = plain.find("  ")) != std::string::npos;)
+        plain.erase(at, 1);
+    CHECK_STR(back, plain);
+    CHECK(links.size() == 3);
+    // msga's own links and odd schemes lead nowhere elsewhere.
+    CHECK_STR(copiedUrl(mrkdwn::Kind::Link, "javascript:alert(1)"), "");
+    CHECK_STR(copiedUrl(mrkdwn::Kind::Link, "msga://thread/C1/1"), "");
+    CHECK_STR(copiedUrl(mrkdwn::Kind::Link, "mailto:a@b.c"), "mailto:a@b.c");
+}
+
 TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Escape clears") {
     Env                         e(false);
     const int64_t               t0 = sameDayStart(3600);
@@ -4415,8 +4480,10 @@ TEST("selection: drag positions, across messages, Ctrl+C and the menu copy, Esca
     // What a selection runs over, also for rows not on screen.
     const auto texts = selectableTexts(*e.list, *e.store.findMessage(c, b));
     REQUIRE(texts.size() == 2);
-    CHECK_STR(texts[1], "with code");
-    CHECK_STR(selectableTexts(*e.list, *e.store.findMessage(c, d)).back(), "edited text (edited)");
+    CHECK_STR(texts[1].text, "with code");
+    CHECK_STR(
+        selectableTexts(*e.list, *e.store.findMessage(c, d)).back().text, "edited text (edited)"
+    );
     // A point on the first message's text maps to it.
     ui::View *l = findLeaf(e.row(a), "first message here");
     REQUIRE(l != nullptr);
@@ -4523,7 +4590,7 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
         const auto &labels = row->selectionLabels();
         REQUIRE(labels.size() == parts.size());
         for (size_t i = 0; i < parts.size(); ++i)
-            CHECK(labels[i]->textSize() == parts[i].size());
+            CHECK(labels[i]->textSize() == parts[i].text.size());
     };
     checkOffsets();
     e.list->select({ts, 0}, {ts, UINT32_MAX});
@@ -5004,10 +5071,10 @@ TEST("selection: runs over a table's cells, tab apart, a row per line") {
     const Ts   a     = t0 * 1000000;
     const auto texts = selectableTexts(*e.list, *e.store.findMessage(c, a));
     REQUIRE(texts.size() == 2);
-    CHECK_STR(texts[1], "Name\tScore\nAnn\t12\nBob\t7");
+    CHECK_STR(texts[1].text, "Name\tScore\nAnn\t12\nBob\t7");
     auto *tv = static_cast<TableView *>(findLeaf(e.row(a), "*Name* | Score"));
     REQUIRE(tv != nullptr);
-    CHECK(tv->textSize() == texts[1].size());
+    CHECK(tv->textSize() == texts[1].text.size());
     // A cell's start, a point past a row's last cell, through the list.
     const ui::RectF r = tv->windowRect();
     CHECK(tv->textOffsetAt({13, 14}) == 0);

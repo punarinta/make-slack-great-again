@@ -12,6 +12,10 @@
 #include <string_view>
 #include <vector>
 
+namespace plat {
+class App;
+}
+
 namespace screens {
 
 // What entity `e` reads as: "@name" for a known user, "#name" for a channel
@@ -31,6 +35,26 @@ std::string emojiText(std::string unicode, uint8_t skinTone);
 // only — never asks the backend for anything — so it suits a Store that
 // isn't the one on screen (a background workspace's notification).
 std::string plainText(const model::Store &store, std::string_view mrkdwn, bool fullUrls = false);
+
+// Text to copy with what plain text loses: where the links go, and bold,
+// italic, struck and code. One uint16 per byte, as ui::rich::toHtml takes it.
+struct CopyText {
+    std::string              text;
+    std::vector<uint16_t>    fmt;
+    std::vector<std::string> links;
+
+    void        append(std::string_view s, uint8_t format = 0, std::string_view url = {});
+    // The bytes [from, to) as HTML; "" when plain text says it all.
+    std::string html(size_t from = 0, size_t to = SIZE_MAX) const;
+    bool        formatted(size_t from = 0, size_t to = SIZE_MAX) const;
+};
+// plainText(…, true) that way ("Copy message").
+CopyText    copyText(const model::Store &store, std::string_view mrkdwn, bool fullUrls = true);
+// Where a link goes, for a page someone else opens: "" for one of msga's own
+// or a scheme that has no place there.
+std::string copiedUrl(mrkdwn::Kind kind, const std::string &data);
+// Both on the clipboard: programs that take formatted text get the links.
+void        setClipboard(plat::App &app, std::string text, std::string html);
 
 // What an attachment says, a part each and none empty: its pretext, title,
 // text, fields ("title: value") and blocks, through plainText.

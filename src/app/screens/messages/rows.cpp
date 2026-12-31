@@ -1124,13 +1124,13 @@ attachmentBodyOptions(const model::Attachment &attachment, bool expanded, int &c
 
 } // namespace
 
-std::vector<std::string> selectableTexts(const MessageList &list, const model::Message &full) {
-    Context                 &ctx = list.ctx();
-    model::Message           copy;
-    const model::Message    &m = withoutSentUsing(ctx.store, full, copy);
-    std::vector<std::string> out;
-    auto                     appendBody = [&](std::string_view text, const RichOptions &options) {
-        for (std::string &part : bodyTexts(ctx, text, options))
+std::vector<CopyText> selectableTexts(const MessageList &list, const model::Message &full) {
+    Context              &ctx = list.ctx();
+    model::Message        copy;
+    const model::Message &m = withoutSentUsing(ctx.store, full, copy);
+    std::vector<CopyText> out;
+    auto                  appendBody = [&](std::string_view text, const RichOptions &options) {
+        for (CopyText &part : bodyTexts(ctx, text, options))
             out.push_back(std::move(part));
     };
     // What MessageRow registers, in the same order (buildContent and buildAttachment).
@@ -1141,7 +1141,7 @@ std::vector<std::string> selectableTexts(const MessageList &list, const model::M
     } else {
         for (const model::Block &b : m.extra->blocks) {
             if (b.kind == model::Block::Kind::Table) {
-                out.push_back(tableText(ctx, b.rows));
+                out.emplace_back().append(tableText(ctx, b.rows));
                 continue;
             }
             if (b.kind != model::Block::Kind::Text && b.kind != model::Block::Kind::Header)
