@@ -1555,6 +1555,28 @@ TEST("rich: a list item's bullet sits on its first line, however many lines it w
     CHECK(col->child(0)->child(0)->height() < col->child(0)->child(1)->height() / 2);
 }
 
+TEST("rich: a list's numbers stay on one line, its texts line up") {
+    Env   e(false);
+    auto *col = e.win->root().add<ui::View>();
+    col->style().width(400);
+    screens::buildBody(
+        e.ctx, col, "8. eight\n9. nine\n10. ten\n    a. nested\n100. hundred", {}, nullptr
+    );
+    pump();
+    REQUIRE(col->childCount() == 5);
+    const float line = col->child(0)->child(0)->height();
+    const float text = col->child(0)->child(1)->frame().x;
+    for (size_t i = 0; i < 5; ++i) {
+        const ui::View *row = col->child(i);
+        ui::View       *num = row->child(0);
+        CHECK(num->height() == line); // not wrapped
+        CHECK(num->width() >= num->measure(ui::kInf, ui::kInf).w);
+        if (i != 3)
+            CHECK(row->child(1)->frame().x == text);
+    }
+    CHECK(col->child(3)->frame().x == text); // a level in: under the item's text
+}
+
 TEST("thread: day dividers, the root and its replies; the summary opens the thread") {
     Env           e(true);
     const ConvRef design = e.conv("C0DESIGN");
