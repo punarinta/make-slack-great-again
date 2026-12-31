@@ -4,6 +4,7 @@
 #include "app/llm/voice_input.h"
 #include "app/model/jobs.h"
 #include "app/mrkdwn/emoji.h"
+#include "app/mrkdwn/list_mark.h"
 #include "app/spell/spell.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/mrkdwn/smileys.h"
@@ -2057,53 +2058,22 @@ void Composer::prefixLines(std::string_view prefix, bool numbered) {
     _edit->focus();
 }
 
-namespace {
-
-// A list item's start: its indent, then "3. " (number 3) or a bullet
-// (number -1). `end` is where its text begins; 0: the line is no item.
-struct ListMark {
-    size_t           indent = 0, end = 0;
-    int64_t          number = -1;
-    std::string_view bullet; // with its space
-};
-ListMark listMark(std::string_view line) {
-    ListMark m;
-    while (m.indent < line.size() && line[m.indent] == ' ')
-        ++m.indent;
-    const std::string_view rest = line.substr(m.indent);
-    for (const std::string_view b : {"- ", "* ", "\xE2\x80\xA2 "})
-        if (str::startsWith(rest, b)) {
-            m.bullet = b;
-            m.end    = m.indent + b.size();
-            return m;
-        }
-    size_t  digits = 0;
-    int64_t n      = 0;
-    while (digits < rest.size() && digits < 6 && rest[digits] >= '0' && rest[digits] <= '9')
-        n = n * 10 + (rest[digits++] - '0');
-    if (digits && str::startsWith(rest.substr(digits), ". ")) {
-        m.number = n;
-        m.end    = m.indent + digits + 2;
-    }
-    return m;
-}
-
-} // namespace
-
 // A new line in a list item starts the next one ("4. ", "- "), the numbers
 // after it moving up; in an item with nothing in it yet, the list ends.
 bool Composer::continueList() {
     if (_edit->hasSelection())
         return false;
-    const std::string text = _edit->text();
-    const size_t      at   = _edit->caret();
-    size_t            from = at;
+    // What is sent as a list, and the "•" of one pasted in.
+    constexpr unsigned kMarks = mrkdwn::kTypedMarks | mrkdwn::kDotMark;
+    const std::string  text   = _edit->text();
+    const size_t       at     = _edit->caret();
+    size_t             from   = at;
     while (from > 0 && text[from - 1] != '\n')
         --from;
     const size_t           to   = std::min(text.find('\n', at), text.size());
     const std::string_view line = std::string_view(text).substr(from, to - from);
-    const ListMark         mark = listMark(line);
-    if (!mark.end || at < from + mark.end)
+    const mrkdwn::ListMark mark = mrkdwn::listMark(line, kMarks);
+    if (!mark || at < from + mark.end)
         return false;
     // Code keeps its lines as typed.
     size_t fences = 0;
@@ -2119,24 +2089,32 @@ bool Composer::continueList() {
     // The new line ends a smiley's word, as a plain one does (finishSmiley).
     if (at == text.size())
         finishSmileyAt(uint32_t(at));
-    const std::string indent(mark.indent, ' ');
     if (mark.number < 0) {
-        _edit->insertText(str::concat({"\n", indent, mark.bullet}));
+        _edit->insertText(str::concat({"\n", line.substr(0, mark.end)}));
         return true;
     }
+    const int                   cols  = mrkdwn::indentCols(line);
     int64_t                     n     = mark.number + 1;
     const uint32_t              caret = _edit->caret();
     std::vector<TextEdit::Part> parts;
-    parts.push_back({caret, caret, str::concat({"\n", indent, str::number(n), ". "})});
+    parts.push_back(
+        {caret,
+         caret,
+         str::concat(
+             {"\n", line.substr(0, mark.indent), str::number(n), line.substr(mark.end - 2, 2)}
+         )}
+    );
     // The items that follow, past those nested in them, up to the first line
     // that isn't one.
     const std::string_view now = _edit->text();
     for (size_t nl = now.find('\n', caret); nl != now.npos; nl = now.find('\n', nl + 1)) {
-        const size_t   start = nl + 1;
-        const ListMark m     = listMark(now.substr(start, now.find('\n', start) - start));
-        if (!m.end || m.indent < mark.indent || (m.indent == mark.indent && m.number < 0))
+        const size_t           start = nl + 1;
+        const std::string_view item  = now.substr(start, now.find('\n', start) - start);
+        const mrkdwn::ListMark m     = mrkdwn::listMark(item, kMarks);
+        const int              in    = mrkdwn::indentCols(item);
+        if (!m || in < cols || (in == cols && m.number < 0))
             break;
-        if (m.indent == mark.indent && m.number != ++n)
+        if (in == cols && m.number != ++n)
             parts.push_back(
                 {uint32_t(start + m.indent), uint32_t(start + m.end - 2), str::number(n)}
             );

@@ -1229,6 +1229,19 @@ TEST("composer: a new line in a list starts the next item; an empty item ends th
     e.setSelection(uint32_t(e.text().size()), uint32_t(e.text().size()));
     enter();
     CHECK_STR(e.text(), "\xE2\x80\xA2 one\n\xE2\x80\xA2 ");
+    // Every other marker that is sent as a list, its blanks as typed.
+    const char *const kNext[][2] = {
+        {"+ a", "+ a\n+ "},
+        {"* a", "* a\n* "},
+        {"1) a", "1) a\n2) "},
+        {"\t9.\ta", "\t9.\ta\n\t10.\t"}
+    };
+    for (const auto &[typed, then] : kNext) {
+        e.setText(typed);
+        e.setSelection(uint32_t(e.text().size()), uint32_t(e.text().size()));
+        enter();
+        CHECK_STR(e.text(), then);
+    }
     // No list: a year, a decimal, code, before the item's text.
     for (const char *plain : {"2026", "1.5 hours", "```\n1. x", "-dash"}) {
         e.setText(plain);
