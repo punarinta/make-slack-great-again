@@ -2997,13 +2997,13 @@ msgstr "canvasの削除に失敗しました: %1"
 msgid "New group DM"
 msgstr "グループDMを作成"
 
-#: src/app/screens/shell/channel_dialogs.cpp
-msgid "Search for people"
-msgstr "メンバーを検索"
-
 #: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/profile_card.cpp src/app/screens/shell/saved_page.cpp
 msgid "Message"
 msgstr "メッセージ"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Search for people"
+msgstr "メンバーを検索"
 
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "%n person"
@@ -3081,6 +3081,14 @@ msgstr "人のメンバー"
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "Joined"
 msgstr "参加済み"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add people to %1"
+msgstr ""
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add"
+msgstr "追加"
 
 #: src/app/screens/shell/composer.cpp
 msgid "Message sent"
@@ -3499,6 +3507,10 @@ msgstr "メンバーを検索"
 #: src/app/screens/shell/header.cpp
 msgid "Loading members…"
 msgstr "メンバーを読み込み中…"
+
+#: src/app/screens/shell/header.cpp
+msgid "Add people"
+msgstr ""
 
 #: src/app/screens/shell/header.cpp
 msgid "%1 (you)"
@@ -5218,6 +5230,22 @@ msgstr "使い方: /dnd [時間。例: 30m、2h] — 解除は /dnd off"
 msgid "Could not update notifications: %1"
 msgstr "通知設定を更新できませんでした: %1"
 
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to add people to this channel."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "Join the channel first, then add people."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "The channel is archived."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "%1 of %2 people couldn't be added: %3"
+msgstr ""
+
 #: src/app/slack/slack_backend.cpp
 msgid "Slack is rate-limiting requests (%1) — retrying in %n second."
 msgid_plural "Slack is rate-limiting requests (%1) — retrying in %n seconds."
@@ -5538,9 +5566,6 @@ msgstr "ダウンロードした更新ファイルが破損しています（チ
 
 #~ msgid "Enter a valid email address."
 #~ msgstr "有効なメールアドレスを入力してください。"
-
-#~ msgid "Add"
-#~ msgstr "追加"
 
 #~ msgid "%1 needs an app password to sign in"
 #~ msgstr "%1 でサインインするにはアプリパスワードが必要です"

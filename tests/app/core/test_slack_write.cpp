@@ -916,6 +916,48 @@ TEST("slack write: search maps channel, ts and thread; unknown channels are skip
     CHECK_STR(q["sort"].str(), "timestamp");
 }
 
+TEST("slack write: people are added to a channel; who couldn't be, and why") {
+    if (!haveServer())
+        return;
+    Env                               e;
+    const std::vector<model::UserRef> two{e.store.internUser("U2"), e.store.internUser("U3")};
+    bool                              got = false, ok = false;
+    std::string                       err;
+    const auto                        add = [&] {
+        got = false;
+        e.be->addMembers(e.general, two, [&](bool o, const std::string &why) {
+            got = true;
+            ok  = o;
+            err = why;
+        });
+        return pumpUntil([&] { return got; });
+    };
+    script("conversations.invite", R"([
+        {"ok":true,"channel":{"id":"C1"}},
+        {"ok":false,"error":"already_in_channel","errors":[{"user":"U2","ok":false,"error":"already_in_channel"}]},
+        {"ok":false,"error":"cant_invite","errors":[{"user":"U3","ok":false,"error":"cant_invite"}]},
+        {"ok":false,"error":"not_in_channel"}])");
+    REQUIRE(add());
+    CHECK(ok);
+    {
+        const Log         log;
+        const json::Value form = log.get("conversations.invite")["form"];
+        CHECK_STR(form["channel"].str(), "C1");
+        CHECK_STR(form["users"].str(), "U2,U3");
+    }
+    REQUIRE(add());
+    CHECK(ok); // in it already: nothing went wrong
+    REQUIRE(add());
+    CHECK_FALSE(ok);
+    CHECK_STR(
+        err,
+        "1 of 2 people couldn't be added: You don't have permission to add people to this channel."
+    );
+    REQUIRE(add());
+    CHECK_FALSE(ok);
+    CHECK_STR(err, "Join the channel first, then add people.");
+}
+
 TEST("slack write: save and remind use saved.*; a rejection rolls back") {
     if (!haveServer())
         return;

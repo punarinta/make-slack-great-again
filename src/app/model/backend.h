@@ -383,6 +383,7 @@ public:
         bool replyBroadcast   = false; // "Also send to channel" under the thread composer
         bool scheduledSend    = false; // the composer's schedule-send chevron
         bool memberList       = false; // the header's members button opens the list
+        bool addMembers       = false; // …and adds people to a channel (addMembers)
         bool threadsView      = false; // the sidebar's "Threads" entry
         bool activityView     = false; // the sidebar's "Activity" entry
         bool messageReminders = false; // "Saved messages" (while something is saved)
@@ -555,6 +556,13 @@ public:
         (void)conv;
         if (done)
             done({}, {});
+    }
+    // Adds people to a channel (Capabilities::addMembers); the error is in
+    // words, for the banner.
+    virtual void addMembers(ConvRef conv, std::vector<UserRef> users, Done done) {
+        (void)conv, (void)users;
+        if (done)
+            done(false, "not supported");
     }
     // A GIF search service of the backend's own (the demo's stand-in GIPHY);
     // without one the composer's picker asks for a GIPHY key. An empty query

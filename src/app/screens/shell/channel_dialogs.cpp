@@ -10,6 +10,7 @@
 #include "ui/controls.h"
 
 #include <algorithm>
+#include <unordered_set>
 #include <memory>
 #include "prim/fn.h"
 #include "prim/sort.h"
@@ -68,9 +69,13 @@ constexpr int kVisibleRows = 6; // the lists' height, in rows
 class GroupFinder final : public Dialog {
 public:
     GroupFinder(
-        screens::Context &ctx, Avatars &avatars, prim::Fn<void(const std::vector<UserRef> &)> done
+        screens::Context                            &ctx,
+        Avatars                                     &avatars,
+        prim::Fn<void(const std::vector<UserRef> &)> done,
+        std::string                                  title  = tr("New group DM"),
+        std::string                                  action = tr("Message")
     )
-        : Dialog(tr("New group DM"), 560), _ctx(ctx), _done(std::move(done)) {
+        : Dialog(std::move(title), 560), _ctx(ctx), _done(std::move(done)) {
         content()->style().spacing(12);
         _search = content()->add<TextField>(
             tr("Search for people"), TextField::Size::Normal, uint16_t(Icon::Search)
@@ -80,20 +85,19 @@ public:
         BrowseList::Options opt;
         opt.multi = true;
         _list->setOptions(opt);
-        _list->setItems(groupItems(ctx.store));
+        _list->setItems(items());
         _list->onPickedChanged = [this] { refreshMessageButton(); };
         // The people a roster load brings in land in the open list.
         _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
             if (ch.kind != model::ChangeKind::Roster)
                 return;
-            _list->refreshItems(groupItems(_ctx.store));
-            _list->applyFilter(_search->text());
+            refreshList();
         });
         _search->edit().onChange = [this] { _list->applyFilter(_search->text()); };
         _search->edit().onKey    = [this](const Event &e) { return _list->navKey(e); };
 
         Button *cancel = makeButton(tr("Cancel"), V::Secondary);
-        _message       = makeButton(tr("Message"), V::Primary);
+        _message       = makeButton(std::move(action), V::Primary);
         _count         = new Label(std::string(), Font::Small, C::FormTextMuted);
         addButtonRow(_message, cancel, _count);
         _message->onClick = [this] { startConversation(); };
@@ -104,8 +108,24 @@ public:
     BrowseList &list() { return *_list; }
     TextField  &search() { return *_search; }
     Button     &messageButton() { return *_message; }
+    // People not to offer: in the channel already.
+    void        leaveOut(const std::vector<UserRef> &users) {
+        for (const UserRef u : users)
+            if (u < _ctx.store().userCount())
+                _out.insert(_ctx.store().user(u).id);
+        refreshList();
+    }
 
 private:
+    std::vector<BrowseList::Item> items() const {
+        std::vector<BrowseList::Item> all = groupItems(_ctx.store);
+        std::erase_if(all, [&](const BrowseList::Item &it) { return _out.count(it.id) != 0; });
+        return all;
+    }
+    void refreshList() {
+        _list->refreshItems(items());
+        _list->applyFilter(_search->text());
+    }
     // The People list without me: I am in every group DM I start.
     static std::vector<BrowseList::Item> groupItems(const model::Store &store) {
         std::vector<BrowseList::Item> items = peopleItems(store);
@@ -136,6 +156,7 @@ private:
 
     screens::Context                            &_ctx;
     prim::Fn<void(const std::vector<UserRef> &)> _done;
+    std::unordered_set<std::string>              _out; // ids left out
     TextField                                   *_search   = nullptr;
     BrowseList                                  *_list     = nullptr;
     Button                                      *_message  = nullptr;
@@ -475,6 +496,27 @@ Popup *showFindChannel(
     w.showPopup(std::move(d));
     raw->search().edit().focus();
     return raw;
+}
+
+prim::Fn<void(const std::vector<UserRef> &)> showAddPeople(
+    screens::Context                            &ctx,
+    Window                                      &w,
+    Avatars                                     &avatars,
+    const std::string                           &channel,
+    prim::Fn<void(const std::vector<UserRef> &)> done
+) {
+    auto d = std::make_unique<GroupFinder>(
+        ctx, avatars, std::move(done), i18n::arg(tr("Add people to %1"), channel), tr("Add")
+    );
+    auto *raw = d.get();
+    w.showPopup(std::move(d));
+    raw->search().edit().focus();
+    auto token    = std::make_shared<int>(0); // dies with the dialog
+    raw->onClosed = [token] {};
+    return [raw, weak = std::weak_ptr<int>(token)](const std::vector<UserRef> &members) {
+        if (!weak.expired())
+            raw->leaveOut(members);
+    };
 }
 
 Popup *showCreateChannel(

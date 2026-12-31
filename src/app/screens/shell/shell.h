@@ -216,6 +216,7 @@ public:
     void           openBrowseDialog(int tab);
     // "Create a channel": the two-step dialog, then the backend creates it.
     void           openCreateChannel();
+    void           openAddPeople(model::ConvRef conv); // the member list's "Add people"
 
     // The header's tabs: ConvTabs::kMessages, kCanvas or kFiles.
     void                                showTab(int tab);

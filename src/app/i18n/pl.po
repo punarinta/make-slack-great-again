@@ -3019,13 +3019,13 @@ msgstr "Usunięcie canvasu nieudane: %1"
 msgid "New group DM"
 msgstr "Nowy grupowy DM"
 
-#: src/app/screens/shell/channel_dialogs.cpp
-msgid "Search for people"
-msgstr "Szukaj osób"
-
 #: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/profile_card.cpp src/app/screens/shell/saved_page.cpp
 msgid "Message"
 msgstr "Wiadomość"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Search for people"
+msgstr "Szukaj osób"
 
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "%n person"
@@ -3105,6 +3105,14 @@ msgstr "członkowie"
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "Joined"
 msgstr "Dołączono"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add people to %1"
+msgstr ""
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add"
+msgstr ""
 
 #: src/app/screens/shell/composer.cpp
 msgid "Message sent"
@@ -3523,6 +3531,10 @@ msgstr "Znajdź członków"
 #: src/app/screens/shell/header.cpp
 msgid "Loading members…"
 msgstr "Ładowanie członków…"
+
+#: src/app/screens/shell/header.cpp
+msgid "Add people"
+msgstr ""
 
 #: src/app/screens/shell/header.cpp
 msgid "%1 (you)"
@@ -5261,6 +5273,22 @@ msgstr "Użycie: /dnd [czas trwania, np. 30m lub 2h] — lub /dnd off, aby wznow
 #: src/app/slack/slack_actions.cpp
 msgid "Could not update notifications: %1"
 msgstr "Nie udało się zaktualizować powiadomień: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to add people to this channel."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "Join the channel first, then add people."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "The channel is archived."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "%1 of %2 people couldn't be added: %3"
+msgstr ""
 
 #: src/app/slack/slack_backend.cpp
 msgid "Slack is rate-limiting requests (%1) — retrying in %n second."

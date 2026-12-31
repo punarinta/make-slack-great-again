@@ -3103,4 +3103,68 @@ void SlackBackend::loadSidebarTheme(prim::Fn<void(SidebarTheme, std::string)> do
         });
 }
 
+void SlackBackend::addMembers(ConvRef conv, std::vector<model::UserRef> users, Done done) {
+    std::string ids;
+    for (const model::UserRef u : users)
+        if (u < _store.userCount())
+            ids += (ids.empty() ? "" : ",") + _store.user(u).id;
+    if (conv >= _store.conversationCount() || ids.empty())
+        return done ? done(false, "user_not_found") : void();
+    // force: those who can be added are, whatever becomes of the rest.
+    api("conversations.invite",
+        net::formEncode({{"channel", convId(conv)}, {"users", ids}, {"force", "true"}}),
+        [this, conv, n = users.size(), done = std::move(done)](
+            const json::Document &doc, const std::string &err
+        ) {
+            if (err == "cancelled")
+                return;
+            // Each one refused, with why; "already_in_channel" is no failure.
+            std::string why;
+            size_t      refused = 0;
+            for (const json::Value e : doc.root()["errors"])
+                if (e["error"].str() != "already_in_channel") {
+                    ++refused;
+                    why = std::string(e["error"].str());
+                }
+            if (!refused && !err.empty() && err != "already_in_channel") {
+                refused = n;
+                why     = err;
+            }
+            if (refused < n) { // the header's count
+                _store.updateConversation(conv, [&](model::Conversation &c) {
+                    if (c.memberCount)
+                        c.memberCount += uint32_t(n - refused);
+                });
+            }
+            if (!refused)
+                return done ? done(true, {}) : void();
+            LOG_WARN("slack", "conversations.invite: %s", why.c_str());
+            if (!done)
+                return;
+            const auto is = [&why](std::initializer_list<const char *> codes) {
+                return std::find(codes.begin(), codes.end(), why) != codes.end();
+            };
+            std::string text =
+                is({"cant_invite",
+                    "restricted_action",
+                    "user_is_restricted",
+                    "no_permission",
+                    "not_allowed",
+                    "ura_max_channels",
+                    "missing_permission"})
+                    ? i18n::tr("You don't have permission to add people to this channel.")
+                : is({"not_in_channel"}) ? i18n::tr("Join the channel first, then add people.")
+                : is({"is_archived"})    ? i18n::tr("The channel is archived.")
+                                         : friendlySendError(why);
+            if (refused < n)
+                text = i18n::arg(
+                    i18n::tr("%1 of %2 people couldn't be added: %3"),
+                    str::number(int64_t(refused)),
+                    str::number(int64_t(n)),
+                    text
+                );
+            done(false, withReauthHint(std::move(text), why));
+        });
+}
+
 } // namespace slack
