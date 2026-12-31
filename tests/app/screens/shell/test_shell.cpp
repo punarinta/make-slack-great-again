@@ -7408,6 +7408,20 @@ TEST("notifications: a click survives a restart (persisted, resolved by stable c
 #endif
 }
 
+TEST("notifications: a message read already, here or elsewhere, is not news") {
+    TwoWorkspaces  w;
+    const ConvRef  dm     = w.a.findConversation("D0MIRA");
+    const Ts       ts     = w.a.conversation(dm).latest + 1000;
+    const uint64_t before = lastNotification(nullptr);
+    w.a.updateConversation(dm, [&](Conversation &c) { c.lastRead = ts; });
+    w.post(w.a, "D0MIRA", "read on the phone");
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    w.post(w.a, "D0MIRA", "not read");
+    pump();
+    CHECK(lastNotification(nullptr) > before);
+}
+
 TEST("notifications: the persisted clicks keep the newest 500 of the last month") {
     const std::string dir = base::test::makeTempDir("msga_notify_");
     REQUIRE(!dir.empty());

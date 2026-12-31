@@ -199,6 +199,10 @@ void Shell::maybeNotify(
     if (&st == &_ctx.store() && _signedIn && reading() && conv == _current)
         return;
     const model::Conversation &c = st.conversation(conv);
+    // Read already, here or on another client: not news. (A thread has a
+    // cursor of its own.)
+    if (!m.isReply() && m.ts <= c.lastRead)
+        return;
     if (!c.member || effectiveLevel(c) == model::NotifyLevel::Nothing)
         return;
     if (c.isDirect() && st.directElsewhere())
