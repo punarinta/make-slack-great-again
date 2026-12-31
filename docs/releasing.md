@@ -52,6 +52,10 @@ Nothing runs on `master`. The private dev repo has no CI.
    - the PEOS package's core: `prebuilt/` pushed to `peos-research/msga`'s `master` as
      `msga N.0.0 core (make-slack-great-again <sha>)` (job `peos-publish`)
 
+**Without a pull request** (git access only): push a merge commit of `master` to `release`, the
+release notes in its message after the title line. The builds and tests run there first, and it
+publishes only when all of them pass.
+
 Debug symbols (`.debug`, `.dSYM`) are kept as workflow artifacts named `symbols-<os>-<tag>`
 (`symbols-macos-x86_64-<tag>` for the Intel Mac build; `symbols-<os>-multi-<tag>` for the
 Multibackend builds) for 90 days. They're never release assets. Read the Linux and Windows ones
