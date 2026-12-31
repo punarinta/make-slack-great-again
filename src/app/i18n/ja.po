@@ -968,7 +968,7 @@ msgstr "%1 · %2による文字起こし"
 msgid "Transcript (auto-generated)"
 msgstr "文字起こし（自動生成）"
 
-#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/files_page.cpp
+#: src/app/screens/messages/audio_card.cpp src/app/screens/shell/files_page.cpp src/app/screens/shell/overview_page.cpp
 msgid "Loading…"
 msgstr "読み込み中…"
 

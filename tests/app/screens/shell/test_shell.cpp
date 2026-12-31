@@ -4258,6 +4258,130 @@ TEST("activity page: the entry is bright while the feed has unread items; a fail
     CHECK(page.itemCount() == 0);
 }
 
+namespace {
+
+// A feed of `total` mentions, 20 a page, newest first ("k<n>").
+struct PagedFeed : fake::FakeBackend {
+    using FakeBackend::FakeBackend;
+    int  total = 100, asked = 0;
+    bool fail = false;
+    void loadActivity(ActivityFilter, bool, std::string cursor, ActivityDone done) override {
+        ++asked;
+        app().platform().post([this, cursor, done] {
+            ActivityFeed page;
+            if (fail)
+                return done(false, std::move(page));
+            const int from = std::atoi(cursor.c_str());
+            for (int i = from; i < std::min(from + 20, total); ++i) {
+                ActivityItem it;
+                it.key  = "k" + std::to_string(i);
+                it.conv = 0;
+                page.items.push_back(std::move(it));
+            }
+            if (from + 20 < total)
+                page.nextCursor = std::to_string(from + 20);
+            done(true, std::move(page));
+        });
+    }
+};
+
+} // namespace
+
+TEST("activity page: the next page loads by itself as the end comes near") {
+    Harness          h;
+    PagedFeed        feed{h.store, app().platform()};
+    screens::Context ctx{app(), h.store, feed, h.ctx.images, {}, {}, {}, {}, {}};
+    plat::WindowDesc d;
+    d.size = {500, 700};
+    ui::Window win(d);
+    auto      *page = win.root().add<shell::ActivityPage>(ctx, h.sh->avatars());
+    page->style().height(700);
+    page->open();
+    pump(60);
+    // The top is on screen: no more than the view needs.
+    const size_t start = page->itemCount();
+    CHECK(start >= 20);
+    CHECK(start < 100);
+    const int asked = feed.asked;
+    pump(60);
+    CHECK(feed.asked == asked); // at rest, nothing is asked for
+
+    // At the end: the next page, once, with the place kept.
+    page->scroll().scrollToBottom();
+    const float y = page->scroll().scrollOffset();
+    pump(60);
+    CHECK(page->itemCount() == start + 20);
+    CHECK(page->scroll().scrollOffset() == y);
+
+    // A page that fails is not asked for again and again.
+    feed.fail        = true;
+    const int before = feed.asked;
+    page->scroll().scrollToBottom();
+    pump(60);
+    CHECK(feed.asked == before + 1);
+    page->scroll().scrollBy(-20);
+    pump(60);
+    CHECK(feed.asked == before + 1);
+    // "Show more" tries again, then scrolling goes on to the very end.
+    feed.fail = false;
+    page->showMore();
+    pump(60);
+    for (int i = 0; i < 10; ++i) {
+        page->scroll().scrollToBottom();
+        pump(60);
+    }
+    CHECK(page->itemCount() == 100);
+    for (size_t i = 0; i < page->itemCount(); ++i)
+        CHECK_STR(page->item(i).key, "k" + std::to_string(i));
+}
+
+TEST("threads page: the next page loads by itself as the end comes near") {
+    struct PagedThreads : fake::FakeBackend {
+        using FakeBackend::FakeBackend;
+        int  asked = 0;
+        void loadThreadsView(std::string cursor, ThreadsViewDone done) override {
+            ++asked;
+            app().platform().post([cursor, done] {
+                const int   from = std::atoi(cursor.c_str());
+                ThreadsView page;
+                for (int i = from; i < from + 10; ++i) {
+                    FollowedThread t;
+                    t.conv      = 0;
+                    t.root.ts   = Ts(1700000000 - i) * 1000000;
+                    t.root.text = "root";
+                    page.threads.push_back(std::move(t));
+                }
+                page.hasMore    = from + 10 < 60;
+                page.nextCursor = std::to_string(from + 10);
+                done(true, std::move(page));
+            });
+        }
+    };
+    Harness          h;
+    PagedThreads     feed{h.store, app().platform()};
+    screens::Context ctx{app(), h.store, feed, h.ctx.images, {}, {}, {}, {}, {}};
+    plat::WindowDesc d;
+    d.size = {700, 700};
+    ui::Window win(d);
+    auto *page = win.root().add<shell::ThreadsPage>(ctx, h.sh->avatars(), h.sh->drafts(), nullptr);
+    page->style().height(700);
+    page->open();
+    pump(60);
+    const size_t start = page->cardCount();
+    CHECK(start >= 10);
+    CHECK(start < 60);
+    page->scroll().scrollToBottom();
+    pump(60);
+    CHECK(page->cardCount() == start + 10);
+    // Nothing unread: the filter stops at its few tries, it doesn't read on.
+    page->setUnreadOnly(true);
+    pump(120);
+    CHECK_STR(page->statusText(), "You're all caught up.");
+    const int asked = feed.asked;
+    pump(120);
+    CHECK(feed.asked == asked);
+}
+
 TEST(
     "activity page: the conversation tabs still read Messages | canvas | Files | Bookmarks | "
     "Workflows"

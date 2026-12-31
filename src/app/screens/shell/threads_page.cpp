@@ -345,13 +345,8 @@ ThreadsPage::ThreadsPage(
     _markAll->onClick = [this] { markAllRead(); };
     content->adopt(std::move(bar), 0);
 
-    _more = _scroll->content()->add<Button>(
-        tr("Show more threads"), Button::Kind::Secondary, Button::Form::Small
-    );
-    _more->setFocusable(false);
-    _more->style().alignSelf(Align::Start);
-    _more->setVisible(false);
-    _more->onClick = [this] { showMore(); };
+    _more          = addMore(_scroll->content(), tr("Show more threads"));
+    _more->onClick = [this] { showMore(); }; // also with nothing unread shown
 }
 
 void ThreadsPage::notePress(ui::PointF windowPos) {
@@ -472,9 +467,9 @@ void ThreadsPage::clear() {
 void ThreadsPage::loadPage(std::string cursor) {
     if (_loading)
         return;
-    _loading = true;
-    _more->setEnabled(false);
+    _loading         = true;
     const bool first = cursor.empty();
+    pageAsked(first);
     if (first) {
         _autoPages = 0;
         setStatus(tr("Loading threads…"));
@@ -487,7 +482,7 @@ void ThreadsPage::loadPage(std::string cursor) {
             if (alive.expired() || gen != _generation)
                 return;
             _loading = false;
-            _more->setEnabled(true);
+            pageCame(ok);
             refreshMarkAll();
             if (!ok) {
                 // Slack's code with it: the one clue a report can carry.

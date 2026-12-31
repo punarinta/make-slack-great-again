@@ -97,6 +97,62 @@ void OverviewPage::rebuildSoon() {
     });
 }
 
+Button *OverviewPage::addMore(View *parent, std::string label) {
+    _moreLabel = std::move(label);
+    _moreBtn   = parent->add<Button>(_moreLabel, Button::Kind::Secondary, Button::Form::Small);
+    _moreBtn->setFocusable(false);
+    _moreBtn->style().alignSelf(Align::Start);
+    _moreBtn->setVisible(false);
+    _moreBtn->onClick = [this] {
+        if (canLoadNext())
+            loadNext();
+    };
+    _scroll->onScroll = [this] {
+        _unscrolled = 0;
+        loadNextSoon();
+    };
+    _scroll->onExtent = [this] { loadNextSoon(); };
+    return _moreBtn;
+}
+
+void OverviewPage::loadNextSoon() {
+    // How close to the end the next page is asked for, and how many come
+    // without a scroll (a filter may leave next to nothing of each).
+    constexpr float kNear          = 600;
+    constexpr int   kMaxUnscrolled = 5;
+    const auto      due            = [this] {
+        return visible() && !_nextFailed && _unscrolled < kMaxUnscrolled && canLoadNext() &&
+               _scroll->scrollOffset() + _scroll->height() >= _scroll->contentExtent() - kNear;
+    };
+    if (_nextQueued || !due())
+        return;
+    _nextQueued              = true;
+    std::weak_ptr<int> alive = _alive;
+    _ctx.app.platform().post([this, alive, due] {
+        if (alive.expired())
+            return;
+        _nextQueued = false;
+        if (due()) {
+            ++_unscrolled;
+            loadNext();
+        }
+    });
+}
+
+void OverviewPage::pageAsked(bool first) {
+    _nextFailed = false;
+    if (first)
+        _unscrolled = 0;
+    _moreBtn->setEnabled(false);
+    _moreBtn->setLabel(tr("Loading\xE2\x80\xA6"));
+}
+
+void OverviewPage::pageCame(bool ok) {
+    _nextFailed = !ok;
+    _moreBtn->setEnabled(true);
+    _moreBtn->setLabel(_moreLabel);
+}
+
 void OverviewPage::setStatus(std::string text) {
     _statusText = std::move(text);
     _status->setText(_statusText);

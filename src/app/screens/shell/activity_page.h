@@ -53,7 +53,7 @@ public:
     Row        &row(size_t i) const { return *_rows[i]; }
     void        activate(size_t i);   // a click on the item
     void        toggleRead(size_t i); // its "Mark as read" / "Mark as unread"
-    void        showMore();           // "Show more"
+    void        showMore();           // the next page ("Show more", or scrolling near the end)
 
 private:
     void reload();
@@ -61,6 +61,8 @@ private:
     void rebuild() override;
     void addRows(size_t from); // rows for _items[from..], after what is shown
     void onChange(const model::Change &ch) override;
+    bool canLoadNext() const override { return !_loading && !_nextCursor.empty(); }
+    void loadNext() override { showMore(); }
 
     TabStrip          *_tabs   = nullptr;
     ui::CheckBox      *_unread = nullptr; // the "Unread only" filter

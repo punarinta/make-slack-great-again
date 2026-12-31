@@ -102,6 +102,9 @@ public:
     void  ensureVisible(const View *descendant, float margin = 0, bool animated = false);
     void  revealFocus(const View *descendant) override { ensureVisible(descendant, 8); }
 
+    // After a layout that left the content or the viewport at another height.
+    prim::Fn<void()> onExtent;
+
     float contentExtent() const override { return _contentH; }
     SizeF measureContent(float availW, float availH) override;
     void  layout() override;
@@ -114,6 +117,7 @@ protected:
 private:
     View *_content = nullptr;
     float _offset = 0, _contentH = 0;
+    float _toldContent = -1, _toldHeight = -1; // onExtent's last
 };
 
 // ── HScroll ─────────────────────────────────────────────────────────────────
