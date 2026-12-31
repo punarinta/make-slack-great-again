@@ -36,6 +36,8 @@ std::string asciiUpper(std::string_view s);
 // CSS): prim's, shared with plat.
 using prim::icontains;
 using prim::iequals;
+// A file's name as a label ("knock_brush" -> "Knock brush"): prim's too.
+using prim::nameLabel;
 // Every run of Unicode whitespace (utf8::isSpace) becomes
 // one space, none at the ends.
 std::string simplified(std::string_view s);

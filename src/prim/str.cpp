@@ -34,6 +34,16 @@ std::string_view trim(std::string_view s, std::string_view chars) {
     return s.substr(b, s.find_last_not_of(chars) - b + 1);
 }
 
+std::string nameLabel(std::string_view name) {
+    std::string out(name);
+    for (char &c : out)
+        if (c == '-' || c == '_')
+            c = ' ';
+    if (!out.empty() && out[0] >= 'a' && out[0] <= 'z')
+        out[0] = char(out[0] - 'a' + 'A');
+    return out;
+}
+
 int hexDigit(char c) {
     if (c >= '0' && c <= '9')
         return c - '0';
