@@ -52,9 +52,11 @@ public:
     // SEARCH HOOK: the search button (toggling the message search). Shell
     // routes it to Shell::openSearch, where the message
     // search lands; the header itself does nothing more.
-    prim::Fn<void()> onSearch;
+    prim::Fn<void()>               onSearch;
+    // "Add people" in the member list (a channel's, where people can be added).
+    prim::Fn<void(model::ConvRef)> onAddPeople;
     // The member list: shown under `anchor` (window rect).
-    void             openMembers(ui::RectF anchor);
+    void                           openMembers(ui::RectF anchor);
 
     void layout() override;
 

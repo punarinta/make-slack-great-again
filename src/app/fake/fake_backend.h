@@ -108,8 +108,10 @@ public:
     void         setPresence(bool away, Done done) override;
     void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
     void         loadMembers(model::ConvRef conv, MembersDone done) override;
+    void addMembers(model::ConvRef conv, std::vector<model::UserRef> users, Done done) override;
+    std::vector<model::UserRef> added; // tests: addMembers' last
     // My profile round-trips through the Store (the phone is kept here).
-    void         loadMyProfile(prim::Fn<void(MyProfile)> done) override;
+    void                        loadMyProfile(prim::Fn<void(MyProfile)> done) override;
     void updateProfile(std::string name, std::string email, std::string phone, Done done) override;
     void setPhoto(std::string path, Done done) override;
     // The stand-in GIPHY: every GIF in the fixture's gif directory, whatever the query.

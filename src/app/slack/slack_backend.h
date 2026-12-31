@@ -183,6 +183,7 @@ public:
     void refreshScheduled() override;
     void cancelScheduled(const std::string &id, Done done) override;
     void loadMembers(model::ConvRef conv, MembersDone done) override;
+    void addMembers(model::ConvRef conv, std::vector<model::UserRef> users, Done done) override;
     void search(
         std::string                            query,
         prim::Fn<void(std::vector<SearchHit>)> done,

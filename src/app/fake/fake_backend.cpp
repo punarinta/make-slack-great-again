@@ -577,6 +577,7 @@ FakeBackend::Capabilities FakeBackend::capabilities() const {
     c.customSections   = true; // this run only
     c.vips             = true;
     c.groupDms         = true;
+    c.addMembers       = true;
     c.workflows        = !_fx.workflows.empty(); // the fixture's
     return c;
 }
@@ -694,6 +695,15 @@ void FakeBackend::setStatus(std::string emoji, std::string text, int64_t expiry,
         if (done)
             done(true, {});
     });
+}
+
+void FakeBackend::addMembers(ConvRef conv, std::vector<model::UserRef> users, Done done) {
+    added = users;
+    _store.updateConversation(conv, [&](model::Conversation &c) {
+        c.memberCount += uint32_t(users.size());
+    });
+    if (done)
+        done(true, {});
 }
 
 void FakeBackend::loadMembers(ConvRef conv, MembersDone done) {

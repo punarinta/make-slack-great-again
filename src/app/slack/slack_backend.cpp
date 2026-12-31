@@ -4358,6 +4358,7 @@ model::Backend::Capabilities SlackBackend::capabilities() const {
     c.customSections   = _creds.sessionAuth(); // users.channelSections.*: xoxc only
     c.vips             = _creds.sessionAuth(); // users.prefs.get's vip_users: xoxc only
     c.groupDms         = true;                 // conversations.open with several users
+    c.addMembers       = true;                 // conversations.invite
     c.workflows        = _creds.sessionAuth(); // workflows.triggers.trip + the RTM link: xoxc only
     return c;
 }

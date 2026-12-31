@@ -36,6 +36,16 @@ ui::Popup *showFindChannel(
     prim::Fn<void(const std::vector<model::UserRef> &)> people = {}
 );
 
+// "Add people to #name": those picked. The answer takes who is in it already
+// off the list once that is known (nothing after the dialog closed).
+prim::Fn<void(const std::vector<model::UserRef> &members)> showAddPeople(
+    screens::Context                                   &ctx,
+    ui::Window                                         &w,
+    Avatars                                            &avatars,
+    const std::string                                  &channel,
+    prim::Fn<void(const std::vector<model::UserRef> &)> done
+);
+
 // "Create a channel": done(name, isPrivate) after Create; the name is
 // normalised: trimmed, lower-cased, spaces as dashes.
 ui::Popup *showCreateChannel(

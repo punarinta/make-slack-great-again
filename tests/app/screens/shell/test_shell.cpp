@@ -7615,3 +7615,41 @@ TEST("language: the system's is offered once, a picked one offers the restart") 
     base::test::unsetEnv("LANG");
     base::test::removeTree(dir);
 }
+
+TEST("members: Add people offers those not in the channel, and adds who is picked") {
+    Harness       h;
+    const ConvRef eng = h.conv("C0ENG");
+    h.sh->open(eng);
+    // Everyone but Lena is in it.
+    const model::UserRef lena = h.store.findUser("U0LENA");
+    REQUIRE(lena != kNoUser);
+    h.store.updateConversation(eng, [&](Conversation &c) {
+        for (model::UserRef u = 0; u < h.store.userCount(); ++u)
+            if (u != lena)
+                c.members.push_back(u);
+    });
+    h.sh->header().openMembers({800, 0, 40, 40});
+    pump(60);
+    ui::Button *offer = namedButton(h.win->topPopup(), "Add people");
+    REQUIRE(offer != nullptr);
+    offer->onClick();
+    pump(60);
+    auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
+    REQUIRE(dlg != nullptr);
+    typeInto(*h.win, "a"); // everyone's name has one, but only Lena is offered
+    press(*h.win, plat::Key::Down);
+    press(*h.win, plat::Key::Enter);
+    pump();
+    std::vector<ui::View *> named; // the title has the word too
+    findNamed(dlg, "Add", &named);
+    ui::Button *add = nullptr;
+    for (ui::View *v : named)
+        if (v->accessibleName() == "Add")
+            add = static_cast<ui::Button *>(v);
+    REQUIRE(add != nullptr);
+    REQUIRE(add->enabled());
+    add->onClick();
+    pump();
+    REQUIRE(h.backend.added.size() == 1);
+    CHECK(h.backend.added[0] == lena);
+}

@@ -1784,6 +1784,7 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     _header = _mainPane->add<ConvHeader>(_ctx, _avatars);
 #endif
     _header->onSearch     = [this] { openSearch(); };
+    _header->onAddPeople  = [this](ConvRef c) { openAddPeople(c); };
     _tabs                 = _mainPane->add<ConvTabs>();
     _tabs->onSelect       = [this](int tab) { showTab(tab); };
     _tabs->onBookmarks    = [this] { showBookmarksMenu(); };
@@ -4701,6 +4702,32 @@ void Shell::openBrowseDialog(int tab) {
               )
             : nullptr
     );
+}
+
+void Shell::openAddPeople(ConvRef conv) {
+    if (conv >= _ctx.store().conversationCount())
+        return;
+    const std::string id   = _ctx.store().conversation(conv).id;
+    const auto        left = showAddPeople(
+        _ctx,
+        _win,
+        _avatars,
+        searchConvLabel(_ctx.store, conv),
+        [this, id](const std::vector<model::UserRef> &people) {
+            const ConvRef      c     = _ctx.store().findConversation(id);
+            std::weak_ptr<int> alive = _agentAlive;
+            if (c != kNoConv)
+                _ctx.backend().addMembers(
+                    c, people, [this, alive](bool ok, const std::string &err) {
+                        if (!ok && !alive.expired())
+                            showError(err);
+                    }
+                );
+        }
+    );
+    _ctx.backend().loadMembers(conv, [left](std::vector<model::UserRef> in, const std::string &) {
+        left(in);
+    });
 }
 
 void Shell::openCreateChannel() {
