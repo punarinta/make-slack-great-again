@@ -315,22 +315,23 @@ TEST("image: a held picture bigger than the budget stays, and doesn't push other
 TEST("image: a picture no view shows goes after a while, a large one soon; a shown one stays") {
     ImageCache                cache(app().platform());
     const ImageCache::Request small{asset("avatars/mira.png"), 64, 64};
-    const ImageCache::Request large{asset("avatars/jonas.png"), 600, 600}; // 1.4 MB
-    const ImageCache::Request shown{asset("avatars/lena.png"), 600, 600};
+    const ImageCache::Request large{asset("avatars/jonas.png"), 800, 800}; // 2.4 MB
+    const ImageCache::Request shown{asset("avatars/lena.png"), 800, 800};
+    ImageCache::Handle        h; // asked for as a view that keeps it does
     for (const auto &r : {small, large, shown})
-        cache.get(r);
+        cache.get(r, nullptr, &h);
     REQUIRE(until([&] { return cache.pending() == 0; }));
-    ImageCache::Bitmap held = cache.get(shown); // what a view painting it holds
-    cache.get(small);
-    cache.get(large);
+    ImageCache::Bitmap held = cache.get(shown, nullptr, &h); // what a view painting it holds
+    cache.get(small, nullptr, &h);
+    cache.get(large, nullptr, &h);
     const int64_t now = base::monotonicMs();
     cache.dropIdle(now + 1000);
     CHECK(cache.entryCount() == 3);
     cache.dropIdle(now + ImageCache::kLargeIdleMs + 1000);
     CHECK(cache.entryCount() == 2);
-    CHECK(cache.bytes() == 64 * 64 * 4 + 600 * 600 * 4);
+    CHECK(cache.bytes() == 64 * 64 * 4 + 800 * 800 * 4);
     cache.dropIdle(now + ImageCache::kIdleMs + 1000);
-    CHECK(cache.bytes() == 600 * 600 * 4);
+    CHECK(cache.bytes() == 800 * 800 * 4);
     CHECK(cache.get(shown) == held);
     // Asked for again: decoded again.
     CHECK(cache.get(large) == nullptr);
@@ -338,14 +339,41 @@ TEST("image: a picture no view shows goes after a while, a large one soon; a sho
     CHECK(cache.get(large) != nullptr);
 }
 
+TEST("image: one painted straight from the cache (an emoji in a text) isn't dropped as unshown") {
+    ImageCache                cache(app().platform());
+    const ImageCache::Request emoji{asset("avatars/mira.png"), 22, 22};
+    cache.get(emoji);
+    REQUIRE(until([&] { return cache.pending() == 0; }));
+    // Still on screen, not repainted for long: the next paint must find it.
+    cache.dropIdle(base::monotonicMs() + ImageCache::kIdleMs * 10);
+    CHECK(cache.get(emoji) != nullptr);
+}
+
+TEST("image: how long a picture is kept counts from when its view let go") {
+    ImageCache                cache(app().platform());
+    const ImageCache::Request r{asset("avatars/mira.png"), 64, 64};
+    ImageCache::Handle        h;
+    cache.get(r, nullptr, &h);
+    REQUIRE(until([&] { return cache.pending() == 0; }));
+    ImageCache::Bitmap shown = cache.get(r, nullptr, &h);
+    const int64_t      asked = base::monotonicMs();
+    pump(200);
+    cache.released(h);
+    shown.reset();
+    cache.dropIdle(asked + ImageCache::kIdleMs + 100);
+    CHECK(cache.entryCount() == 1);
+    cache.dropIdle(base::monotonicMs() + ImageCache::kIdleMs);
+    CHECK(cache.entryCount() == 0);
+}
+
 TEST("image: closing the view of a large picture frees it within seconds, by itself") {
     Env              e(false);
     ImageCache       cache(app().platform());
     plat::WindowDesc d;
-    d.size     = {700, 700};
+    d.size     = {900, 900};
     auto  win  = std::make_unique<ui::Window>(d);
     auto *view = win->root().add<CachedImage>(cache, asset("avatars/jonas.png"));
-    view->style().size(600, 600);
+    view->style().size(800, 800);
     REQUIRE(until([&] { return cache.pending() == 0 && cache.bytes() > 0; }));
     pump(50); // painted, and past the first look at what is idle
     CHECK_FALSE(until([&] { return cache.bytes() == 0; }, ImageCache::kLargeIdleMs + 1500));

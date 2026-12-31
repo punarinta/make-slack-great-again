@@ -66,6 +66,7 @@ struct ImageCache::Entry {
     int64_t                 used  = 0; // ms last seen in use, or asked for
     Entry                  *prev = nullptr, *next = nullptr; // the LRU list (Ready only)
     bool                    retry = false; // a failed download: ask again once RemoteImages would
+    bool unkept = false; // asked for without a handle: may be on screen with nobody holding it
     enum : uint8_t { Loading, Ready, Failed } state = Loading;
     bool animated                                   = false;
     bool inLru                                      = false;
@@ -229,7 +230,8 @@ void ImageCache::lruPushFront(Entry &e) {
     e.inLru = true;
 }
 
-ImageCache::Entry *ImageCache::lookup(const Ref &r, bool animated, ui::View *waiter) {
+ImageCache::Entry *
+ImageCache::lookup(const Ref &r, bool animated, ui::View *waiter, const Handle *held) {
     if (r.path.empty())
         return nullptr;
     if (const auto it = _entries.find(keyOf(r, animated)); it != _entries.end()) {
@@ -237,6 +239,9 @@ ImageCache::Entry *ImageCache::lookup(const Ref &r, bool animated, ui::View *wai
         // Asked again: a view holds it from here, or doesn't.
         e.fresh  = 0;
         e.used   = base::monotonicMs();
+        e.unkept |= !held;
+        if (held) // the one it takes the place of (another size) may be shown no more
+            dropIdleSoon();
         if (e.inLru && _lruHead != &e) { // now the most recently used
             lruUnlink(e);
             lruPushFront(e);
@@ -262,6 +267,7 @@ ImageCache::Entry *ImageCache::lookup(const Ref &r, bool animated, ui::View *wai
     e->radius   = r.radius;
     e->id       = _nextId++;
     e->animated = animated;
+    e->unkept   = !held;
     if (waiter) {
         e->waiters.push_back(waiter);
         _waited.insert(e.get());
@@ -329,7 +335,7 @@ void ImageCache::decodeOnce(Request r, prim::Fn<void(gfx::Bitmap)> done, bool ur
 }
 
 ImageCache::Bitmap ImageCache::get(const Ref &r, ui::View *waiter, Handle *held) {
-    Entry *e = lookup(r, false, waiter);
+    Entry *e = lookup(r, false, waiter, held);
     if (!e || e->state != Entry::Ready)
         return nullptr;
     if (held)
@@ -338,7 +344,7 @@ ImageCache::Bitmap ImageCache::get(const Ref &r, ui::View *waiter, Handle *held)
 }
 
 ImageCache::Frames ImageCache::frames(const Ref &r, ui::View *waiter, Handle *held) {
-    Entry *e = lookup(r, true, waiter);
+    Entry *e = lookup(r, true, waiter, held);
     if (!e || e->state != Entry::Ready)
         return nullptr;
     if (held)
@@ -420,6 +426,12 @@ void ImageCache::deliver(
     evict();
 }
 
+void ImageCache::remove(Entry &e) {
+    lruUnlink(e);
+    _bytes -= e.bytes;
+    _entries.erase(e.key()); // destroys it; held handles expire
+}
+
 void ImageCache::evict() {
     // Pictures in use stay whatever goes, so they don't count against the
     // budget (one bigger than all of it neither goes nor pushes the rest
@@ -433,11 +445,8 @@ void ImageCache::evict() {
                 held += e->bytes;
         for (Entry *e = _lruTail; e && _bytes - held > _budget;) {
             Entry *const prev = e->prev;
-            if (!e->inUse(now)) {
-                lruUnlink(*e);
-                _bytes -= e->bytes;
-                _entries.erase(e->key()); // destroys it; held handles expire
-            }
+            if (!e->inUse(now))
+                remove(*e);
             e = prev;
         }
     }
@@ -449,6 +458,13 @@ void ImageCache::evict() {
         if (const std::shared_ptr<Entry> e = _failed[i].lock(); e && e->state == Entry::Failed)
             _entries.erase(e->key());
     _failed.erase(_failed.begin(), _failed.begin() + ptrdiff_t(drop));
+}
+
+void ImageCache::released(const Handle &h) {
+    // Shown until now, however long ago it was asked for.
+    if (const std::shared_ptr<Entry> e = h._e.lock())
+        e->used = base::monotonicMs();
+    dropIdleSoon();
 }
 
 void ImageCache::dropIdleSoon() {
@@ -465,10 +481,10 @@ void ImageCache::dropIdle(int64_t nowMs) {
         Entry *const prev = e->prev;
         if (e->inUse(nowMs)) {
             e->used = nowMs;
+        } else if (e->unkept) {
+            // Emoji in a text: on screen or not, only the budget drops it.
         } else if (nowMs - e->used >= (e->bytes >= kLargeBytes ? kLargeIdleMs : kIdleMs)) {
-            lruUnlink(*e);
-            _bytes -= e->bytes;
-            _entries.erase(e->key());
+            remove(*e);
         } else {
             waiting = true;
         }
@@ -711,7 +727,7 @@ void CachedImage::setAnimated(bool on, bool emoji) {
 
 void CachedImage::drop() {
     if (_still || _frames)
-        _cache.released();
+        _cache.released(_held);
     _frames.reset();
     _stream.reset();
     _streamAsked = false;
@@ -797,11 +813,7 @@ void CachedImage::scheduleFrame() {
             }
         } else if (++_unpaintedSteps >= 3) {
             _unpaintedSteps = 0;
-            _frames.reset();
-            _stream.reset(); // its decoder and frames go too; a paint opens it again
-            _streamAsked = false;
-            _heldW = _heldH = 0;
-            _askW = _askH = 0;
+            drop(); // a stream's decoder and frames go too; a paint opens it again
             return;
         }
         scheduleFrame();

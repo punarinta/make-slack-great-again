@@ -405,7 +405,6 @@ public:
         emoji      = std::move(g.unicode);
         emojiImage = std::move(g.image);
         emojiLayout.reset();
-        emojiHeld.reset();
     }
     ~SectionHeader() override { images.forget(this); }
     void refreshLook() override {
@@ -446,7 +445,7 @@ public:
             }
             if (!emojiImage.empty()) {
                 const int sz = int(std::lround(14 * windowScale()));
-                if (auto bmp = images.get({emojiImage, sz, sz}, this, &emojiHeld)) {
+                if (auto bmp = images.get({emojiImage, sz, sz}, this)) {
                     p.drawBitmap(bmp->view(), {kPadH, y, 14, 14});
                     return;
                 }
@@ -465,11 +464,10 @@ public:
     std::string                   emojiImage;
     std::unique_ptr<text::Layout> emojiLayout;
     float                         emojiScale = 0;
-    screens::ImageCache::Handle   emojiHeld;
-    Label                        *label    = nullptr;
-    HeaderButton                 *plus     = nullptr;
-    HeaderButton                 *more     = nullptr;
-    ui::View                     *vipBadge = nullptr; // Vip: the "VIP" pill
+    Label                        *label      = nullptr;
+    HeaderButton                 *plus       = nullptr;
+    HeaderButton                 *more       = nullptr;
+    ui::View                     *vipBadge   = nullptr; // Vip: the "VIP" pill
     std::vector<ConvRow *>        rows;
     std::vector<View *>           extras; // "N more channels", "Add channels"
     bool                          collapsed = false, unread = false, stale = false;
