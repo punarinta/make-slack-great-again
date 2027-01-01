@@ -1062,15 +1062,32 @@ TEST(
         auto *pick = static_cast<ui::Dropdown *>(d.find("msga chime"));
         REQUIRE(pick != nullptr);
         // The OS's sounds arrive from a worker thread.
-        for (int i = 0; i < 500 && pick->options().size() < 3; ++i)
+        for (int i = 0; i < 500 && pick->options().size() < 4; ++i)
             app().pump(5);
-        REQUIRE(pick->options().size() == 3);
+        REQUIRE(pick->options().size() == 4);
         CHECK_STR(pick->options()[0], "msga chime");
-        CHECK_STR(pick->options()[1], "Bell");
-        CHECK_STR(pick->options()[2], "Message new instant");
-        // Chosen from the menu (a divider follows the chime).
+        CHECK_STR(pick->options()[1], "Choose a file\xE2\x80\xA6");
+        CHECK_STR(pick->options()[2], "Bell");
+        CHECK_STR(pick->options()[3], "Message new instant");
+        // A file of the user's: cancelled, nothing changes; then chosen.
+        const auto choose = [&](std::vector<std::string> answer) {
+            hooks().fileDialogRespond(std::move(answer));
+            h.click(pick);
+            REQUIRE(pick->menu() != nullptr);
+            h.key(plat::Key::Down);
+            h.key(plat::Key::Enter);
+            pump();
+        };
+        choose({});
+        CHECK_STR(pick->accessibleName(), "msga chime");
+        CHECK_STR(h.settings.soundId, sounds::kDefaultId);
+        choose({dir + "/knock.mp3"});
+        CHECK_STR(pick->accessibleName(), "knock.mp3");
+        CHECK_STR(h.settings.soundId, "file:" + dir + "/knock.mp3");
+        // Chosen from the menu (a divider follows the chooser).
         h.click(pick);
         REQUIRE(pick->menu() != nullptr);
+        h.key(plat::Key::Down);
         h.key(plat::Key::Down);
         h.key(plat::Key::Enter);
         CHECK_STR(pick->accessibleName(), "Bell");

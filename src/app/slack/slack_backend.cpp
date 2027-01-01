@@ -3589,7 +3589,8 @@ void SlackBackend::loadThreadsView(std::string cursor, ThreadsViewDone done) {
         return;
     }
     std::string form = "limit=10&priority_mode=all"; // every followed thread
-    // Continuation is the previous answer's max_ts (no next_cursor here).
+    // Continuation is the previous answer's last thread (no next_cursor here,
+    // and max_ts is about now: it asks for the first page again).
     if (!cursor.empty())
         addParam(form, "current_ts", cursor);
     r->call(
@@ -3619,8 +3620,8 @@ void SlackBackend::loadThreadsView(std::string cursor, ThreadsViewDone done) {
             const json::Value root = doc.root();
             ThreadsView       page;
             page.totalUnreadReplies = int(root["total_unread_replies"].integer());
-            page.hasMore            = root["has_more"].boolean();
-            page.nextCursor         = std::string(root["max_ts"].str());
+            page.nextCursor         = mapjson::nextFeedCursor(root, cursor);
+            page.hasMore            = !page.nextCursor.empty();
             for (const json::Value t : root["threads"]) {
                 mapjson::FeedThread ft;
                 if (!mapjson::toFeedThread(t, s, ft))

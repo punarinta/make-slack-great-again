@@ -1176,15 +1176,18 @@ TEST("slack read: slow, rate limited and refused boot requests keep their own me
 TEST("slack read: dead credentials fail connect and report the loss") {
     if (!haveServer())
         return;
-    Env e;
-    script("auth.test", R"([{"ok": false, "error": "invalid_auth"}])");
-    std::string err;
-    CHECK(!e.connect(&err));
-    CHECK_STR(err, "invalid_auth");
-    CHECK(slack::SlackBackend::authError(err));
-    REQUIRE(pumpUntil([&] { return !e.lostAuth.empty(); }, 2000));
-    CHECK_STR(e.lostAuth, "invalid_auth");
-    CHECK(Log().count("users.conversations") == 0);
+    // The second: a cookie bound to the browser it was copied from.
+    for (const std::string dead : {"invalid_auth", "dbsc_cookie_invalid"}) {
+        Env e;
+        script("auth.test", R"([{"__status": 403, "ok": false, "error": ")" + dead + R"("}])");
+        std::string err;
+        CHECK(!e.connect(&err));
+        CHECK_STR(err, dead);
+        CHECK(slack::SlackBackend::authError(err));
+        REQUIRE(pumpUntil([&] { return !e.lostAuth.empty(); }, 2000));
+        CHECK_STR(e.lostAuth, dead);
+        CHECK(Log().count("users.conversations") == 0);
+    }
 }
 
 TEST("slack read: Enterprise Grid lists through client.userBoot + im.list") {

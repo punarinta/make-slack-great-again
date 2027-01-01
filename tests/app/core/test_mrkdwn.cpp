@@ -1,6 +1,7 @@
 // The mrkdwn parser (offsets are bytes; they equal UTF-16 offsets for these
 // inputs except where noted), plus the layout view and bare URLs.
 #include "app/mrkdwn/link_labels.h"
+#include "app/mrkdwn/list_mark.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "support/test.h"
 #include "base/time.h"
@@ -693,6 +694,47 @@ TEST("mrkdwn: nested list levels and markers (issue #213)") {
         "a|P|0\xE2\x80\xA2"
         "b"
     );
+}
+
+TEST("mrkdwn: listMark finds an item's marker, of those the caller takes") {
+    const auto is =
+        [](std::string_view line, unsigned marks, uint32_t indent, uint32_t end, int n) {
+            const mrkdwn::ListMark m = mrkdwn::listMark(line, marks);
+            return m.indent == indent && m.end == end && m.number == n;
+        };
+    CHECK(is("- a", 0, 0, 2, -1));
+    CHECK(is("  12. a", 0, 2, 6, 12));
+    CHECK(is("1. ", 0, 0, 3, 1)); // nothing in it yet
+    CHECK(is("123456789. a", 0, 0, 11, 123456789));
+    for (const char *line : {"", "-", "-a", "1.", "1.5", "2026", ". a", "1234567890. a", "a - b"})
+        CHECK(!mrkdwn::listMark(line, ~0u));
+    const struct {
+        const char *line;
+        unsigned    mark;
+    } kAsked[] = {
+        {"* a", mrkdwn::kStarMark},
+        {"+ a", mrkdwn::kPlusMark},
+        {"\xE2\x80\xA2 a", mrkdwn::kDotMark},
+        {"\xE2\x97\xA6 a", mrkdwn::kNestedMark},
+        {"\xE2\x96\xAA a", mrkdwn::kNestedMark},
+        {"\xE2\x96\xAA\xEF\xB8\x8E a", mrkdwn::kNestedMark},
+        {"1) a", mrkdwn::kParenMark},
+        {"  ii. a", mrkdwn::kLetterMark},
+        {"\t- a", mrkdwn::kTabBlanks},
+        {"-\ta", mrkdwn::kTabBlanks},
+    };
+    for (const auto &k : kAsked) {
+        CHECK(mrkdwn::listMark(k.line, k.mark));
+        CHECK(!mrkdwn::listMark(k.line, ~k.mark));
+    }
+    CHECK_STR(mrkdwn::listMark("  ii. a", mrkdwn::kLetterMark).letters, "ii");
+    CHECK(!mrkdwn::listMark("ii. a", ~0u)); // not indented: a word
+    // The box is the marker's only for a caller that draws one.
+    CHECK(is("  - [ ] a", mrkdwn::kCheckMark, 2, 8, -1));
+    CHECK(mrkdwn::listMark("- [ ] a", mrkdwn::kCheckMark).check == ' ');
+    CHECK(mrkdwn::listMark("- [x] a", mrkdwn::kCheckMark).check == 'x');
+    CHECK(is("- [x] a", 0, 0, 2, -1));
+    CHECK(is("- [y] a", mrkdwn::kCheckMark, 0, 2, -1));
 }
 
 TEST("mrkdwn: the fixture's quote-in-the-middle message") {

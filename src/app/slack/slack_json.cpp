@@ -897,13 +897,14 @@ model::Attachment toAttachment(const Value &o) {
         !share && (a.msgUnfurl || o["is_app_unfurl"].boolean() || o["is_unfurl"].boolean() ||
                    !o["original_url"].str().empty() || !o["from_url"].str().empty());
     // A card of buttons alone shows them, not the fallback ("[no preview
-    // available]"): computed first, so an unknown block can't hand the
-    // fallback to blocksToMrkdwn before this guard gets to see it.
+    // available]"); text blocks next to buttons are read all the same.
     std::vector<model::Button> buttons;
     attachmentButtons(o, 0, buttons);
+    if (!buttons.empty())
+        fallback = {};
     // A blocks-only attachment (its blocks shown as structure, or as
     // their mrkdwn), else the fallback when the card would otherwise be empty.
-    if (a.text.empty() && a.blocks.empty() && buttons.empty())
+    if (a.text.empty() && a.blocks.empty())
         a.text = blocksToMrkdwn(o["blocks"], &fallback);
     if (a.text.empty() && a.title.empty() && a.pretext.empty() && a.fields.empty() &&
         a.image.empty() && a.blocks.empty() && buttons.empty())
@@ -1227,6 +1228,18 @@ bool toFeedThread(const Value &t, model::Store &store, FeedThread &out) {
             std::swap(out.parentIsMe[j], out.parentIsMe[j - 1]);
         }
     return true;
+}
+
+std::string nextFeedCursor(const Value &answer, std::string_view current) {
+    if (!answer["has_more"].boolean())
+        return {};
+    Value last;
+    for (const Value t : answer["threads"])
+        last = t["root_msg"];
+    std::string_view next = last["latest_reply"].str();
+    if (next.empty())
+        next = last["ts"].str();
+    return next == current ? std::string() : std::string(next);
 }
 
 bool toThreadSub(const Value &t, model::Store &store, ThreadSub &out) {

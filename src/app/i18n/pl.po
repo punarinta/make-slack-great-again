@@ -2182,6 +2182,10 @@ msgid "Theme copied: paste it into Slack's Import theme field"
 msgstr "Skopiowano motyw: wklej go w pole Importuj motyw w Slacku"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Choose a file…"
+msgstr "Wybierz plik…"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Enable desktop notifications"
 msgstr "Włącz powiadomienia pulpitu"
 
@@ -2224,6 +2228,10 @@ msgstr "Odtwarzaj dźwięk dla powiadomień"
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Sound:"
 msgstr "Dźwięk:"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Sounds"
+msgstr "Dźwięki"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Test"
