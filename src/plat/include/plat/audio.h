@@ -135,7 +135,7 @@ struct SystemSound {
 std::vector<SystemSound> systemSounds();
 
 // Fire and forget: the system sound `name` when it is non-empty and plays,
-// else the sound file `fallbackFile` (a WAV every backend can play). Returns
+// else the sound file `fallbackFile` (a WAV or MP3 every backend can play). Returns
 // at once; on Linux the lookup and the helper run on a short-lived thread.
 void playSound(const std::string &name, const std::string &fallbackFile);
 

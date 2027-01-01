@@ -425,9 +425,31 @@ std::wstring currentWav(const std::wstring &event) {
     return defaultValue(std::wstring(kApps) + L"\\" + event + L"\\.Current");
 }
 
+// PlaySound knows .wav only, so an MP3 goes to MCI, on a thread of its own:
+// opening one can take a while, its device belongs to the thread that opened
+// it, and the file stays locked until that is closed.
+DWORD WINAPI mp3Thread(void *p) {
+    const std::unique_ptr<std::wstring> path(static_cast<std::wstring *>(p));
+    const std::wstring open = L"open \"" + *path + L"\" type mpegvideo alias msga_sound";
+    if (!mciSendStringW(open.c_str(), nullptr, 0, nullptr)) {
+        mciSendStringW(L"play msga_sound wait", nullptr, 0, nullptr);
+        mciSendStringW(L"close msga_sound", nullptr, 0, nullptr);
+    }
+    return 0;
+}
+
 bool playFile(const std::string &path) {
     std::wstring w = toWide(path);
     std::replace(w.begin(), w.end(), L'/', L'\\');
+    if (w.size() > 4 && !_wcsicmp(w.c_str() + w.size() - 4, L".mp3")) {
+        auto  *arg = new std::wstring(std::move(w));
+        HANDLE t   = CreateThread(nullptr, 0, &mp3Thread, arg, 0, nullptr);
+        if (t)
+            CloseHandle(t);
+        else
+            delete arg;
+        return t != nullptr;
+    }
     return PlaySoundW(w.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
 }
 
