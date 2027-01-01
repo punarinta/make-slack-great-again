@@ -1,5 +1,6 @@
 #include "app/screens/common/canvas_doc.h"
 
+#include "app/mrkdwn/list_mark.h"
 #include "base/str.h"
 
 #include <algorithm>
@@ -292,19 +293,22 @@ editorHtml(std::string_view h, const std::vector<std::string> &titles, std::stri
     return lines.out;
 }
 
+namespace {
+
+bool isListLine(std::string_view l) {
+    return bool(mrkdwn::listMark(str::trim(l), mrkdwn::kStarMark));
+}
+
+} // namespace
+
 std::string markdown(const std::string &t, const std::vector<ui::TextEdit::Run> &runs) {
     // Lines of the block kinds that stay together without a blank line.
     auto grouped = [](std::string_view l) {
         l = str::trim(l);
         if (l.empty())
             return false;
-        if (str::startsWith(l, "- ") || str::startsWith(l, "* ") || str::startsWith(l, "> ") ||
-            l[0] == '|' || str::startsWith(l, "```"))
-            return true;
-        size_t d = 0;
-        while (d < l.size() && l[d] >= '0' && l[d] <= '9')
-            ++d;
-        return d > 0 && str::startsWith(l.substr(d), ". ");
+        return l[0] == '|' || str::startsWith(l, "> ") || str::startsWith(l, "```") ||
+               isListLine(l);
     };
     std::string out, prev;
     bool        inFence = false;
@@ -401,16 +405,6 @@ std::string markdown(
 namespace {
 
 using Kind = Chunk::Kind;
-
-bool isListLine(std::string_view l) {
-    l = str::trim(l);
-    if (str::startsWith(l, "- ") || str::startsWith(l, "* "))
-        return true;
-    size_t d = 0;
-    while (d < l.size() && l[d] >= '0' && l[d] <= '9')
-        ++d;
-    return d > 0 && str::startsWith(l.substr(d), ". ");
-}
 
 // The text from the start of `html` with the leading title h1 taken out
 // (editorHtml's rule), and the quip wrapper dropped.

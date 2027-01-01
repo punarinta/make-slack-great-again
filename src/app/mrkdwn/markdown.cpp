@@ -1,5 +1,6 @@
 #include "app/mrkdwn/markdown.h"
 
+#include "app/mrkdwn/list_mark.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "base/json.h"
 #include "base/str.h"
@@ -7,7 +8,6 @@
 #include "prim/sort.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <vector>
 
 namespace mrkdwn {
@@ -122,19 +122,6 @@ std::string slackLink(const std::string &url, std::string label) {
     return str::concat({"<", url, "|", l, ">"});
 }
 
-int indentCols(std::string_view line) {
-    int cols = 0;
-    for (char c : line) {
-        if (c == ' ')
-            ++cols;
-        else if (c == '\t')
-            cols += 4;
-        else
-            break;
-    }
-    return cols;
-}
-
 bool blank(std::string_view line) {
     return str::trim(line).empty();
 }
@@ -155,31 +142,13 @@ struct Item {
 
 // "- a", "* a", "+ a", "1. a", "1) a": a marker, a blank, then something.
 bool listItem(std::string_view line, Item *item, std::string *content) {
-    size_t i = 0;
-    while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
-        ++i;
-    size_t m       = i;
-    bool   ordered = false;
-    if (m < line.size() && (line[m] == '-' || line[m] == '*' || line[m] == '+')) {
-        ++m;
-    } else {
-        while (m < line.size() && m - i < 9 && line[m] >= '0' && line[m] <= '9')
-            ++m;
-        if (m == i || m >= line.size() || (line[m] != '.' && line[m] != ')'))
-            return false;
-        ordered = true;
-        ++m;
-    }
-    if (m >= line.size() || (line[m] != ' ' && line[m] != '\t'))
-        return false;
-    size_t c = m;
-    while (c < line.size() && (line[c] == ' ' || line[c] == '\t'))
-        ++c;
-    if (c >= line.size())
+    const ListMark mark = listMark(line, kTypedMarks);
+    const size_t   c    = mark ? line.find_first_not_of(" \t", mark.end) : line.npos;
+    if (c == line.npos)
         return false;
     item->indent  = indentCols(line);
-    item->ordered = ordered;
-    item->number  = ordered ? std::atoi(std::string(line.substr(i, m - 1 - i)).c_str()) : 1;
+    item->ordered = mark.number >= 0;
+    item->number  = item->ordered ? mark.number : 1;
     *content      = std::string(line.substr(c));
     return true;
 }

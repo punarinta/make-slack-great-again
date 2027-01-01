@@ -3,11 +3,14 @@
 // Notifications and played when a notification fires.
 //
 // A sound's id is the persisted token (Settings::soundId): "bundled:<name>"
-// for a sound shipped in the app, "system:<native>" for an OS sound.
+// for a sound shipped in the app, "system:<native>" for an OS sound,
+// "slack:<name>.mp3" for one of an installed Slack app, "file:<path>" for the
+// user's own file.
 #pragma once
 
 #include "prim/fn.h"
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plat {
@@ -27,9 +30,12 @@ inline constexpr const char *kDefaultId = "bundled:notify";
 // The sounds bundled with the app (just the chime), labels translated.
 std::vector<Entry> bundled();
 
-// The OS's sounds, enumerated on a worker thread (Linux asks gsettings, a
-// fresh list per call so a newly added sound shows up); done(list) on the UI
-// thread, never inside this call.
+// The id of a file of the user's.
+inline constexpr std::string_view kFilePrefix = "file:";
+
+// An installed Slack app's sounds, then the OS's, enumerated on a worker thread (Linux asks
+// gsettings, a fresh list per call so a newly added sound shows up); done(list) on the UI thread,
+// never inside this call.
 void systemSounds(plat::App &app, prim::Fn<void(std::vector<Entry>)> done);
 
 // plat::Notification::silent for every notification the app shows, per OS:
@@ -43,8 +49,8 @@ inline constexpr bool kSilentNotifications = true;
 inline constexpr bool kSilentNotifications = false;
 #endif
 
-// Plays the sound `id` (empty or unresolvable: the default chime, as is a
-// system sound that fails to play). Fire and forget, from the UI thread.
+// Plays the sound `id` (empty or unresolvable, a file that is gone: the
+// default chime, as is a system sound that fails to play). Fire and forget, from the UI thread.
 void play(plat::App &app, const std::string &id);
 
 } // namespace sounds

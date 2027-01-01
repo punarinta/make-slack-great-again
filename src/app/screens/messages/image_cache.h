@@ -16,10 +16,15 @@
 // straight blit with no per-frame resampling or clipping. Entries are evicted
 // least-recently-used once the total passes the budget (default 48 MB);
 // handed-out bitmaps are shared_ptrs, so eviction never pulls pixels from
-// under a paint. One a view still holds is neither evicted nor counted
-// against the budget: dropping it would free nothing, only cost a decode
-// (a GIF bigger than the whole budget stays while shown, and goes once no
-// view holds it). A file that fails to decode is remembered (no retry storm).
+// under a paint. Without waiting for that, a picture no view shows any more
+// goes after a while (kIdleMs), a large one (the file viewer's) within
+// seconds (kLargeIdleMs): its file is on disk, a look back decodes it again.
+// One painted straight from get() (emoji in a text: no `held`) is left to the
+// budget: nothing tells whether it is still on screen. One a view still holds
+// is neither evicted nor counted against the budget: dropping it would free
+// nothing, only cost a decode (a GIF bigger than the whole budget stays while
+// shown, and goes once no view holds it). A file that fails to decode is
+// remembered (no retry storm).
 //
 // A path is an absolute local file (fixture assets, uploads) or an http(s)
 // URL: URLs are downloaded to disk by RemoteImages (setRemote; without one
@@ -109,7 +114,9 @@ public:
     ImageCache &operator=(const ImageCache &) = delete;
 
     // The still image (first frame of a GIF), or null while loading/failed.
-    // With `held`, a ready one's handle is stored there too.
+    // With `held`, a ready one's handle is stored there too: for a view that
+    // keeps the picture while it shows it, and says so when it lets go
+    // (released).
     Bitmap get(const Ref &r, ui::View *waiter = nullptr, Handle *held = nullptr);
     // Every frame of an animation (one frame for a still), or null.
     Frames frames(const Ref &r, ui::View *waiter = nullptr, Handle *held = nullptr);
@@ -119,6 +126,10 @@ public:
     bool   failed(const Ref &r) const;
     // Drop `waiter` from every pending request (call from its destructor).
     void   forget(ui::View *waiter);
+
+    // A view lets go of the picture `h` came with: it goes by itself after a
+    // while, unless another shows it.
+    void released(const Handle &h);
 
     // Natural pixel size from the file header (no decode; memoised, also
     // from every decode the worker does). False for a URL not downloaded yet
@@ -142,6 +153,14 @@ public:
     // reactions) play; off, they show their first frame.
     void setAnimateEmoji(bool on) { _animateEmoji = on; }
     bool animateEmoji() const { return _animateEmoji; }
+
+    // How long a picture no view shows is kept, and one of kLargeBytes and up
+    // (more than a message's picture takes, 400 × 300 at a scale of 2: those
+    // are scrolled back to).
+    static constexpr int    kIdleMs = 60'000, kLargeIdleMs = 5'000;
+    static constexpr size_t kLargeBytes = size_t(2) << 20;
+    // Drops those (its timer's work; tests pass the time).
+    void                    dropIdle(int64_t nowMs);
 
     size_t bytes() const { return _bytes; } // pictures held by views included
     size_t cachedBytes() const;             // without them: what clearing frees
@@ -183,7 +202,7 @@ private:
     };
     static Key keyOf(const Ref &r, bool animated);
 
-    Entry *lookup(const Ref &r, bool animated, ui::View *waiter);
+    Entry *lookup(const Ref &r, bool animated, ui::View *waiter, const Handle *held);
     void   load(Entry &e);
     void   decode(uint64_t id, Request r, bool animated, bool urgent = false);
     void   deliver(
@@ -193,7 +212,9 @@ private:
         bool                        transient  = false,
         std::string                 streamFrom = {}
     );
+    void remove(Entry &e); // a ready one
     void evict();
+    void dropIdleSoon(); // while something ready may be shown no more
     void lruUnlink(Entry &e);
     void lruPushFront(Entry &e);
     void noteSize(const std::string &path, int w, int h, bool ok);
@@ -206,6 +227,7 @@ private:
     std::unordered_set<Entry *>                              _waited;  // entries with waiters
     std::vector<std::weak_ptr<Entry>> _failed;                       // failed entries, oldest first
     std::unordered_map<uint64_t, prim::Fn<void(gfx::Bitmap)>> _once; // decodeOnce
+    plat::TimerId                                             _idleTimer = 0;
     Entry *_lruHead = nullptr, *_lruTail = nullptr; // ready entries, most recent first
     struct SizeMemo {
         int     w = 0, h = 0;
