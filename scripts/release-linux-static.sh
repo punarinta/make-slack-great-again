@@ -3,7 +3,7 @@
 # x86_64 distribution → dist/msga-linux-x86_64 (+ .manifest, + .debug).
 #
 # Built in Docker on Alpine (musl) with clang + lld, against static archives of
-# everything plat links (xcb, xkbcommon, wayland, dbus); FreeType and HarfBuzz
+# everything plat links (xcb, xkbcommon, wayland, dbus) and libwebp; FreeType and HarfBuzz
 # come from msga's own CMake (src/text/font_libs.cmake).
 # The builder image is made once (~5 min) and reused; its tag hashes the
 # Dockerfile below, so editing it rebuilds the image by itself.
@@ -116,6 +116,14 @@ RUN curl -fL https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.24.0/do
     ninja -C build install && cd .. && rm -rf wayland-1.24.0 && \
     ! readelf -SW /usr/lib/libwayland-client.a | grep -q gnu.lto
 
+# libwebp (Slack serves custom emoji as WebP, whatever the URL's extension or
+# the Accept header says): Alpine's libwebp-static is GCC LTO too.
+RUN curl -fL https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz | tar xz && \
+    cd libwebp-1.6.0 && ./configure --prefix=/usr --disable-shared --enable-static \
+        --disable-threading --disable-libwebpmux --enable-libwebpdemux \
+        --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-gl --disable-sdl && \
+    make -j"$(nproc)" install && cd .. && rm -rf libwebp-1.6.0
+
 WORKDIR /
 DOCKERFILE
 
@@ -136,6 +144,7 @@ fi
 CONFIGURE="-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DMSGA_STATIC=ON -DMSGA_DEMO=OFF"
 CONFIGURE+=" -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g -DMSGA_LINK_STRIP=OFF -DMSGA_SIZE_MAP=ON"
 CONFIGURE+=" -DMSGA_LTO=ON" # the tests too: they check what ships
+CONFIGURE+=" -DMSGA_GFX_WEBP=ON"
 if [[ -n "$VARIANT" ]]; then
     CONFIGURE+=" -DMSGA_MULTIBACKEND=ON"
 fi
