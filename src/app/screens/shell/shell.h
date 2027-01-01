@@ -41,6 +41,7 @@ class Downloader;
 namespace shell {
 
 class CanvasPage;
+class ChannelDetails;
 class FilesPage;
 class ConvHeader;
 class OverviewPage;
@@ -56,6 +57,7 @@ class MessageSearch;
 class ProfileCards;
 class QuickSwitcher;
 class ThreadArea;
+class TopicLine;
 class TypingIndicator;
 class UpdateBar;
 class WorkspaceStack;
@@ -172,50 +174,57 @@ public:
     const gfx::Bitmap *customTrayPicture() const { return _trayImage.get(); }  // tests
 
     // Navigation (also wired into the Context).
-    void           open(model::ConvRef conv);
+    void            open(model::ConvRef conv);
     // A channel opened, joined first when I'm not in it (an error shown
     // when that fails).
-    void           openJoining(model::ConvRef conv);
-    void           focusPane(bool back); // Tab, Shift+Tab
-    void           openThread(model::ConvRef conv, model::Ts root);
-    void           closeThread();
+    void            openJoining(model::ConvRef conv);
+    void            focusPane(bool back); // Tab, Shift+Tab
+    void            openThread(model::ConvRef conv, model::Ts root);
+    void            closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):
     // the open chat, thread and teammate page are left (drafts stashed), so
     // nothing points into the old data. The back/forward history stays: it
     // crosses workspaces.
-    void           leaveWorkspace();
+    void            leaveWorkspace();
     // A signed-out workspace: its history entries go.
-    void           purgeHistory(const std::string &key);
+    void            purgeHistory(const std::string &key);
     // ...and its sidebar sections' sorts and collapsed state (signing in
     // again starts afresh).
-    void           forgetSidebarPrefs(const std::string &key);
-    model::ConvRef current() const { return _current; }
-    bool           threadOpen() const;
-    void           showQuickSwitcher();
+    void            forgetSidebarPrefs(const std::string &key);
+    model::ConvRef  current() const { return _current; }
+    bool            threadOpen() const;
+    // The details panel (channel_details.h), in the thread panel's place: one
+    // of the two at a time. It follows the conversation opened.
+    void            openDetails(model::ConvRef conv);
+    void            closeDetails();
+    bool            detailsOpen() const;
+    ChannelDetails *details() const { return _details; }
+    TopicLine      *topicLine() const { return _topicLine; }
+    void            showQuickSwitcher();
     // Back/forward through the conversations opened (NavBack/NavForward),
     // switching workspaces where an entry is another's; false when there is
     // nowhere to go.
-    bool           navigateHistory(bool back);
+    bool            navigateHistory(bool back);
     // CloseFrontmost: the top dialog, else Settings, else the window.
-    void           closeFrontmost();
+    void            closeFrontmost();
     // SearchMessages and the header's search button: toggle the search
     // overlay over the message area.
-    void           openSearch();
-    MessageSearch *messageSearch() const { return _search; }
-    QuickSwitcher *quickSwitcher() const { return _switcher; }
-    void           showCanvas(bool on); // the header's tabs
-    void           lookUpCanvas(model::ConvRef conv);
-    CanvasPage    &canvasPage() const { return *_canvas; }
+    void            openSearch();
+    MessageSearch  *messageSearch() const { return _search; }
+    QuickSwitcher  *quickSwitcher() const { return _switcher; }
+    void            showCanvas(bool on); // the header's tabs
+    void            lookUpCanvas(model::ConvRef conv);
+    CanvasPage     &canvasPage() const { return *_canvas; }
     // The profile card; beside `anchor` (window rect of the avatar/name)
     // when given, else centred near the top.
-    void           showProfile(model::UserRef u, ui::RectF anchor = {});
+    void            showProfile(model::UserRef u, ui::RectF anchor = {});
     // The rename dialog: a local name for a group DM (or agent session).
-    void           renameConversation(model::ConvRef c);
+    void            renameConversation(model::ConvRef c);
     // "Find a channel" on its Channels (0) or
     // People (1) tab — a channel opens (joined first), a person's DM opens.
-    void           openBrowseDialog(int tab);
+    void            openBrowseDialog(int tab);
     // "Create a channel": the two-step dialog, then the backend creates it.
-    void           openCreateChannel();
+    void            openCreateChannel();
 
     // The header's tabs: ConvTabs::kMessages, kCanvas or kFiles.
     void                                showTab(int tab);
@@ -460,6 +469,7 @@ private:
     void        buildMain(ui::View *parent, bool flushEdges);
     void        showMessageArea(); // out of a full-width thread panel
     void        closeThreadOnEscape();
+    void        updateTopicLine();
     void        pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
     bool        offerAgentSetup();   // …the latter with no agent to ask
     bool        offerSaving();       // …the former where messages can't be saved
@@ -696,8 +706,10 @@ private:
     ui::View                     *_welcome  = nullptr; // the shortcuts panel (no conversation open)
     ui::View                     *_splitter = nullptr;
     ThreadArea                   *_thread   = nullptr;
-    QuickSwitcher                *_switcher = nullptr;
-    MessageSearch                *_search   = nullptr;
+    ChannelDetails               *_details  = nullptr;
+    TopicLine                    *_topicLine = nullptr;
+    QuickSwitcher                *_switcher  = nullptr;
+    MessageSearch                *_search    = nullptr;
     std::unique_ptr<Menus>        _menus;
     std::unique_ptr<ProfileCards> _profiles;
 

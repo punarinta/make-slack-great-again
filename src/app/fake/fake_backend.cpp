@@ -2,6 +2,7 @@
 
 #include "app/mrkdwn/list_mark.h"
 #include "app/mrkdwn/mrkdwn.h"
+#include "base/i18n.h"
 #include "base/file.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -517,6 +518,25 @@ void FakeBackend::joinChannel(ConvRef conv, ConvDone done) {
         });
         if (done)
             done(conv, {});
+    });
+}
+
+model::Backend::About FakeBackend::about(ConvRef conv) const {
+    if (conv >= _store.conversationCount() || _store.conversation(conv).isDirect())
+        return {};
+    return {{N_("Name"), 80}, {N_("Topic"), 250}, {N_("Description"), 250}};
+}
+
+void FakeBackend::setAbout(ConvRef conv, AboutEdit edit, Done done) {
+    later(kReadLatencyMs, [this, conv, edit = std::move(edit), done = std::move(done)] {
+        if (aboutError.empty())
+            _store.updateConversation(conv, [&](model::Conversation &c) {
+                c.name    = edit.name.value_or(c.name);
+                c.topic   = edit.topic.value_or(c.topic);
+                c.purpose = edit.purpose.value_or(c.purpose);
+            });
+        if (done)
+            done(aboutError.empty(), aboutError);
     });
 }
 

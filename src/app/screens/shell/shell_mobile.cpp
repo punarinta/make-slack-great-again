@@ -74,9 +74,10 @@ void Shell::syncPanes() {
 // A thread has the pane to itself, under its own header; the conversation's
 // comes back with the messages.
 void Shell::syncThreadChrome() {
-    const bool on = !threadOpen() && _current != kNoConv;
+    const bool on = !threadOpen() && !detailsOpen() && _current != kNoConv;
     _header->setVisible(on);
     _tabs->setVisible(on);
+    updateTopicLine();
     updateHuddleBanner();
 }
 
@@ -95,6 +96,8 @@ bool Shell::mobileBack() {
         _search->hideNow();
     else if (threadOpen())
         closeThread();
+    else if (detailsOpen())
+        closeDetails();
     else
         showPane(true);
     return true;

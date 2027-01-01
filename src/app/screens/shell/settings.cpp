@@ -34,6 +34,7 @@ const struct {
     {"use24h", &Settings::use24h},
     {"threadsInline", &Settings::threadsInline},
     {"linkPreviews", &Settings::linkPreviews},
+    {"showTopic", &Settings::showTopic},
     {"ctrlEnterSends", &Settings::ctrlEnterSends},
     {"spellCheck", &Settings::spellCheck},
     {"markdownFormatting", &Settings::markdownFormatting},

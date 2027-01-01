@@ -553,6 +553,22 @@ void SlackBackend::Live::fetchInfo(
     );
 }
 
+// Slack tells no one a topic changed but by a message in the channel.
+void SlackBackend::refreshAbout(ConvRef conv) {
+    if (conv >= _store.conversationCount())
+        return;
+    _live->fetchInfo(convId(conv), [this, conv](model::Conversation info, const std::string &err) {
+        if (err.empty() && info.id == convId(conv))
+            _store.updateConversation(conv, [&](model::Conversation &c) {
+                if (!info.name.empty())
+                    c.name = std::move(info.name);
+                c.topic       = std::move(info.topic);
+                c.purpose     = std::move(info.purpose);
+                c.memberCount = info.memberCount ? info.memberCount : c.memberCount;
+            });
+    });
+}
+
 void SlackBackend::Live::onReconnected() {
     if (b._authLost)
         return;

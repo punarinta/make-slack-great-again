@@ -55,6 +55,7 @@ public:
         kStopSession,
         kNewSection,        // "Move to section" → "New section…"
         kRemoveFromSection, // "Remove from <section>"
+        kDetails,           // the details panel (channel_details.h)
         // The workspace (no target)
         kWorkspaceAdmin = 40,
         kChangeIcon,

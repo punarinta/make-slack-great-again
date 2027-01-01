@@ -410,6 +410,7 @@ void fields(IO &io, model::Conversation &c) {
         io.close();
     }
     io.close();
+    io.str(c.purpose);
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────

@@ -75,7 +75,7 @@ msgstr "Pokaż"
 msgid "Hide"
 msgstr "Ukryj"
 
-#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/add_emoji.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/controls.cpp src/ui/filebrowser.cpp src/app/screens/messages/add_emoji.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_details.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/signin_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Cancel"
 msgstr "Anuluj"
 
@@ -95,7 +95,7 @@ msgstr "Otwórz pliki"
 msgid "Save file"
 msgstr "Zapisz plik"
 
-#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/filebrowser.cpp src/app/screens/messages/message_dialogs.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_details.cpp src/app/screens/shell/composer_popups.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Save"
 msgstr "Zapisz"
 
@@ -119,7 +119,7 @@ msgstr "Ten folder jest pusty"
 msgid "Show hidden files (Ctrl+H)"
 msgstr "Pokaż ukryte pliki (Ctrl+H)"
 
-#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp
+#: src/ui/filebrowser.cpp src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/session_dialogs.cpp src/app/screens/shell/shell_dialogs.cpp src/app/screens/shell/status_dialog.cpp src/app/slack/slack_actions.cpp
 msgid "Name"
 msgstr "Nazwa"
 
@@ -737,6 +737,22 @@ msgstr "Wysyłanie nieudane: %1"
 msgid "Couldn't open the conversation: %1"
 msgstr "Nie udało się otworzyć rozmowy: %1"
 
+#: src/app/mattermost/backend.cpp
+msgid "Header"
+msgstr "Nagłówek"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel name"
+msgstr "Nazwa kanału"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel header"
+msgstr "Nagłówek kanału"
+
+#: src/app/mattermost/backend.cpp
+msgid "Channel purpose"
+msgstr "Cel kanału"
+
 #: src/app/mattermost/backend.cpp src/app/screens/messages/add_emoji.cpp
 msgid "Custom emoji are turned off on this server."
 msgstr "Niestandardowe emotikony są wyłączone na tym serwerze."
@@ -928,11 +944,11 @@ msgstr "Nadaj mu nazwę."
 msgid "That name is too long (64 characters at most)."
 msgstr "Ta nazwa jest za długa (maks. 64 znaki)."
 
-#: src/app/screens/messages/add_emoji.cpp
+#: src/app/screens/messages/add_emoji.cpp src/app/slack/slack_actions.cpp
 msgid "Use lowercase letters, numbers, \"-\" and \"_\" only."
 msgstr "Używaj tylko małych liter, cyfr, „-” i „_”."
 
-#: src/app/screens/messages/add_emoji.cpp
+#: src/app/screens/messages/add_emoji.cpp src/app/slack/slack_actions.cpp
 msgid "That name is already taken."
 msgstr "Ta nazwa jest już zajęta."
 
@@ -1851,6 +1867,18 @@ msgstr "Zegar 12-godzinny (2:34 PM)"
 msgid "24-hour clock (14:34)"
 msgstr "Zegar 24-godzinny (14:34)"
 
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
+msgid "Channels"
+msgstr "Kanały"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Show the channel's topic under its title"
+msgstr "Pokazuj temat kanału pod jego nazwą"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "In Mattermost, that's the channel header."
+msgstr "W Mattermost jest to nagłówek kanału."
+
 #: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
 msgid "Threads"
 msgstr "Wątki"
@@ -2389,7 +2417,7 @@ msgstr "Dodatkowe pozycje dla „Zapytaj agenta”, po jednej w wierszu: nazwa, 
 msgid "Connect"
 msgstr "Podłącz"
 
-#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/composer_popups.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/channel_details.cpp src/app/screens/shell/composer_popups.cpp
 msgid "Edit"
 msgstr "Edytuj"
 
@@ -3015,6 +3043,45 @@ msgstr ""
 msgid "Canvas deletion failed: %1"
 msgstr "Usunięcie canvasu nieudane: %1"
 
+#: src/app/screens/shell/channel_details.cpp
+msgid "Close details"
+msgstr "Zamknij szczegóły"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Details"
+msgstr "Szczegóły"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Not set"
+msgstr "Nie ustawiono"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Private channel"
+msgstr "Kanał prywatny"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Public channel"
+msgstr "Kanał publiczny"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
+msgid "%n member"
+msgid_plural "%n members"
+msgstr[0] "%n członek"
+msgstr[1] "%n członkowie"
+msgstr[2] "%n członków"
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "A channel needs a name."
+msgstr "Kanał musi mieć nazwę."
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Couldn't save the details: %1"
+msgstr "Nie udało się zapisać szczegółów: %1"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/context_menus.cpp
+msgid "Channel details"
+msgstr "Szczegóły kanału"
+
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "New group DM"
 msgstr "Nowy grupowy DM"
@@ -3041,10 +3108,6 @@ msgstr "Szukaj kanałów"
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "Create Channel"
 msgstr "Utwórz kanał"
-
-#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
-msgid "Channels"
-msgstr "Kanały"
 
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "People"
@@ -3349,6 +3412,10 @@ msgid "Name conversation…"
 msgstr "Nazwij rozmowę…"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Conversation details"
+msgstr "Szczegóły rozmowy"
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Leave channel"
 msgstr "Opuść kanał"
 
@@ -3527,13 +3594,6 @@ msgstr "Ładowanie członków…"
 #: src/app/screens/shell/header.cpp
 msgid "%1 (you)"
 msgstr "%1 (Ty)"
-
-#: src/app/screens/shell/header.cpp
-msgid "%n member"
-msgid_plural "%n members"
-msgstr[0] "%n członek"
-msgstr[1] "%n członkowie"
-msgstr[2] "%n członków"
 
 #: src/app/screens/shell/header.cpp
 msgid "Couldn't load the members (%1)."
@@ -3830,7 +3890,7 @@ msgstr "Edytuj członka zespołu"
 msgid "Copywriter"
 msgstr "Copywriter"
 
-#: src/app/screens/shell/session_dialogs.cpp
+#: src/app/screens/shell/session_dialogs.cpp src/app/slack/slack_actions.cpp
 msgid "Description"
 msgstr "Opis"
 
@@ -5189,6 +5249,14 @@ msgstr "Nie udało się zaplanować wiadomości: %1"
 #: src/app/slack/slack_actions.cpp
 msgid "Couldn't cancel the scheduled message: %1"
 msgstr "Nie udało się anulować zaplanowanej wiadomości: %1"
+
+#: src/app/slack/slack_actions.cpp
+msgid "Topic"
+msgstr "Temat"
+
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to change this."
+msgstr "Nie masz uprawnień, aby to zmienić."
 
 #: src/app/slack/slack_actions.cpp
 msgid "Could not update profile: %1"

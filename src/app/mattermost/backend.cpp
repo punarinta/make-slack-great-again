@@ -801,13 +801,12 @@ struct Backend::Impl {
         c.name                      = own(ch["display_name"]);
         if (c.name.empty())
             c.name = own(ch["name"]);
-        c.topic = own(ch["purpose"]);
-        if (c.topic.empty())
-            c.topic = own(ch["header"]);
-        c.kind = type == "P"   ? model::ConvKind::Private
-                 : type == "D" ? model::ConvKind::Dm
-                 : type == "G" ? model::ConvKind::Group
-                               : model::ConvKind::Channel;
+        c.topic   = own(ch["header"]);
+        c.purpose = own(ch["purpose"]);
+        c.kind    = type == "P"   ? model::ConvKind::Private
+                    : type == "D" ? model::ConvKind::Dm
+                    : type == "G" ? model::ConvKind::Group
+                                  : model::ConvKind::Channel;
         if (c.kind == model::ConvKind::Dm) {
             // "<a>__<b>": the other one (a DM with myself names me twice).
             const std::string_view n     = ch["name"].str();
@@ -3299,6 +3298,53 @@ void Backend::createChannel(std::string name, bool isPrivate, ConvDone done) {
                 if (done)
                     done(c, c == kNoConv ? "channel_not_found" : "");
             });
+        }
+    );
+}
+
+// A channel's header and purpose; a DM or group DM has a header only.
+model::Backend::About Backend::about(model::ConvRef conv) const {
+    if (conv >= _store.conversationCount())
+        return {};
+    if (_store.conversation(conv).isDirect())
+        return {{}, {N_("Header"), 1024}, {}};
+    return {{N_("Channel name"), 64}, {N_("Channel header"), 1024}, {N_("Channel purpose"), 250}};
+}
+
+std::string Backend::aboutText(std::string_view raw, bool toEdit) const {
+    return toEdit ? std::string(raw) : toMrkdwn(raw, _impl->names);
+}
+
+// The name is the one shown: the channel's address (its "name" there) stays,
+// and with it the links to it.
+void Backend::setAbout(model::ConvRef conv, AboutEdit edit, Done done) {
+    if (conv >= _store.conversationCount() || edit.empty())
+        return done ? done(conv < _store.conversationCount(), {}) : void();
+    json::Writer w;
+    w.beginObject();
+    if (edit.name)
+        w.key("display_name").value(*edit.name);
+    if (edit.topic)
+        w.key("header").value(*edit.topic);
+    if (edit.purpose)
+        w.key("purpose").value(*edit.purpose);
+    w.endObject();
+    _impl->api(
+        "PUT",
+        str::concat({"/channels/", _store.conversation(conv).id, "/patch"}),
+        w.take(),
+        [this, conv, done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err.empty()) // the channel as it is now
+                _store.updateConversation(conv, [&](model::Conversation &c) {
+                    if (const std::string_view n = doc.root()["display_name"].str(); !n.empty())
+                        c.name = std::string(n);
+                    c.topic   = std::string(doc.root()["header"].str());
+                    c.purpose = std::string(doc.root()["purpose"].str());
+                });
+            // Refused: the server says why in my language.
+            const std::string_view why = doc.root()["message"].str();
+            if (done)
+                done(err.empty(), err.empty() || why.empty() ? err : std::string(why));
         }
     );
 }
