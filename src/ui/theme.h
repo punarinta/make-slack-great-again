@@ -87,9 +87,6 @@ enum class C : uint8_t {
     BannerBg, // "applied the next time msga starts"
     BannerBorder,
     BannerText,
-    UpdateBannerBg, // updateBanner.*: the update bar
-    UpdateBannerBorder,
-    UpdateBannerText,
     TitleBar, // titleBar.bg / controlDefault: the palette's, a custom theme's pins
     TitleBarControl,
     // The icon/composer/badge tokens the shell paints with

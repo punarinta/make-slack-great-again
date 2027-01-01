@@ -16,6 +16,7 @@
 
 #include "prim/fn.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace shell {
@@ -28,10 +29,14 @@ public:
     // one the Store holds (its name and mute state are read from there).
     // `store`: its Store while it runs (active or not), else null.
     struct Workspace {
-        std::string         key, name;
-        bool                muted  = false;
-        bool                active = true;
-        const model::Store *store  = nullptr;
+        std::string                                   key, name;
+        bool                                          muted  = false;
+        bool                                          active = true;
+        const model::Store                           *store  = nullptr;
+        // Multi-window (experimental): the window it is in (0: the main
+        // one) and the other windows there are, with their labels.
+        uint32_t                                      window = 0;
+        std::vector<std::pair<uint32_t, std::string>> windows;
     };
     // What the accounts controller does (unset: the items show disabled).
     // `key` is the workspace's; "" = the active one.
@@ -39,6 +44,9 @@ public:
         prim::Fn<void(const std::string &key)>             changeWorkspaceIcon;
         prim::Fn<void(const std::string &key)>             signOut;
         prim::Fn<void(const std::string &key, bool muted)> muteWorkspace; // saved
+        // Multi-window (experimental): the workspace to another window
+        // (`window`: -1 a new one, 0 the main one, else that one).
+        prim::Fn<void(const std::string &key, int window)> moveWorkspace;
     };
 
     enum Id : int {
@@ -61,8 +69,12 @@ public:
         kMuteWorkspace,
         kUnmuteWorkspace,
         kSignOut,
+        kMoveToWindowMenu, // "Move to window" → …
+        kMoveToNewWindow,
+        kMoveToMainWindow,
+        kMoveToWindow = 50, // → window n (1…kMoveWindows): kMoveToWindow + n
         // An agent workspace's Sessions "+" / "Add sessions" (no target)
-        kFindSession = 60,
+        kFindSession  = 60,
         kCreateSession,
         kCreateUnsafeSession,
         // A teammate's row in the Team section (target: its role id)
@@ -84,6 +96,10 @@ public:
         // "Move to section" → the n-th section (target: ConvRef)
         kMoveToSection = 200,
     };
+    // "Move to window" offers windows 1…this by name (later ones only as
+    // New window or Main window); the ids stop short of kFindSession.
+    static constexpr int kMoveWindows = 9;
+    static_assert(kMoveToWindow + kMoveWindows < kFindSession);
 
     Menus(Shell &shell, screens::Context &ctx, ui::Window &win);
     Hooks hooks;

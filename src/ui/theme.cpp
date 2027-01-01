@@ -79,9 +79,6 @@ constexpr Color kLight[] = {
     0xfffff8ee, // BannerBg
     0xffe8a917, // BannerBorder
     0xff7a5800, // BannerText
-    0xfffffde7, // UpdateBannerBg
-    0xfff9a825, // UpdateBannerBorder
-    0xff1d1c1d, // UpdateBannerText
     0xff3f0e40, // TitleBar (from the palette)
     0xffcfc3cf, // TitleBarControl (from the palette)
     0xffc6920a, // IconStarred
@@ -188,9 +185,6 @@ constexpr Color kDark[] = {
     0xff332b18, // BannerBg
     0xffc99a2c, // BannerBorder
     0xffe3c36b, // BannerText
-    0xff33301c, // UpdateBannerBg
-    0xfff9a825, // UpdateBannerBorder (the light one: dark never set its own)
-    0xffe6e6e6, // UpdateBannerText
     0xff1a1d21, // TitleBar (from the palette)
     0xffcfc3cf, // TitleBarControl (from the palette)
     0xffe0b341, // IconStarred

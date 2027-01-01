@@ -47,9 +47,9 @@
 #include "screens/shell/standin.h"
 #include "screens/shell/status_dialog.h"
 #include "screens/shell/typing_indicator.h"
+#include "screens/shell/windows_model.h"
 #include "screens/shell/workflow_form.h"
 #ifdef MSGA_SELF_UPDATE
-#include "screens/shell/update_bar.h"
 #endif
 #include "app/model/jobs.h"
 #ifdef MSGA_SELF_UPDATE
@@ -889,18 +889,28 @@ Shell::Shell(
     Window           &win,
     Settings         &settings,
     std::string       settingsPath,
-    std::string       notifyPath
+    std::string       notifyPath,
+    Shell            *mainShell
 )
     : _ctx(ctx), _win(win), _settings(settings), _settingsPath(std::move(settingsPath)),
-      _notifyPath(std::move(notifyPath)), _avatars(ctx.images) {
+      _notifyPath(std::move(notifyPath)),
+      _ownAvatars(mainShell ? nullptr : std::make_unique<Avatars>(ctx.images)),
+      _avatars(mainShell ? mainShell->_avatars : *_ownAvatars), _main(mainShell) {
+    _primary = !mainShell; // before applySettings below: no tray for another window
     loadNotified();
-    // Decoded avatars fill the bitmaps the views already hold: repaint.
-    _avatars.setRemote(ctx.remote);
-    // Only the views showing a picture that landed (every view drawing an
-    // Avatars bitmap answers View::showsBitmap).
-    _avatars.onLoaded = [this](const std::vector<Avatars::Picture> &landed) {
-        _win.damageShowing(landed);
-    };
+    if (_main) {
+        _main->_others.push_back(this);
+    } else {
+        // Decoded avatars fill the bitmaps the views already hold: repaint.
+        _avatars.setRemote(ctx.remote);
+        // Only the views showing a picture that landed (every view drawing an
+        // Avatars bitmap answers View::showsBitmap), in every window.
+        _avatars.onLoaded = [this](const std::vector<Avatars::Picture> &landed) {
+            _win.damageShowing(landed);
+            for (Shell *o : _others)
+                o->_win.damageShowing(landed);
+        };
+    }
     shortcuts::setCtrlEnterSends(settings.ctrlEnterSends);
     setMarkdownFormatting(settings.markdownFormatting);
     _drafts.setStoreOf([this](const std::string &key) { return storeFor(key); });
@@ -957,10 +967,6 @@ Shell::Shell(
 #endif
     if (hideDecorations)
         _titleBar->setVisible(false);
-#ifdef MSGA_SELF_UPDATE
-    _updateBar            = screen->add<UpdateBar>();
-    _updateBar->onRestart = [this] { applyUpdate(); };
-#endif
     auto *body = screen->add<View>();
     body->style().row().flex(1);
     buildRail(body);
@@ -1470,6 +1476,8 @@ void Shell::showForm(model::Backend *be, model::Form form) {
 }
 
 Shell::~Shell() {
+    if (_main)
+        std::erase(_main->_others, this);
     _ctx.app.cancelTimer(_errorTimer);
     for (plat::TimerId id : _resolveTimers)
         _ctx.app.cancelTimer(id);
@@ -1499,7 +1507,6 @@ Shell::~Shell() {
     if (_shortcutsDlg)
         _shortcutsDlg->onClosed = nullptr;
     // Settings' own window goes first, without telling us it closed.
-    _ctx.app.cancelTimer(_settingsWinTimer);
     if (_settingsWin) {
         if (_settingsDlg)
             _settingsDlg->onClosed = nullptr;
@@ -1631,8 +1638,11 @@ void Shell::buildTitleBar(View *parent) {
             updateTitleButtons();
             syncFullScreenChrome();
             syncWindowVisible(); // minimised or back
-        } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut)
+        } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut) {
+            if (e.type == plat::EventType::FocusIn) // ordered across the app's windows
+                _focusedAt = uint64_t(base::monotonicUs());
             updateReading();
+        }
         // Dragged onto another monitor: re-fit.
         if (e.type == plat::EventType::Moved) {
             const uint64_t on = _win.native().monitor();
@@ -2119,7 +2129,13 @@ void Shell::syncWindowVisible() {
         return;
     _windowVisible = visible;
     _sidebar->setWindowShown(visible);
-    eachBackend([visible](model::Backend &b) { b.setWindowVisible(visible); });
+    // This window's workspaces only: one in another window polls as that
+    // one shows.
+    if (_running.empty())
+        _ctx.backend().setWindowVisible(visible);
+    for (const auto &r : _running)
+        if (!(windowFor && windowFor(r->key)))
+            r->backend->setWindowVisible(visible);
 }
 
 // The Settings dialog's sample notification with the workspace
@@ -2343,6 +2359,10 @@ bool Shell::navigateHistory(bool back) {
             const ConvRef c = _ctx.store().findConversation(l.conv);
             return c != kNoConv && _sidebar->rowState(c).exists;
         }
+        // Multi-window (experimental): a workspace moved to another window
+        // is passed over; each window goes back through its own.
+        if (windowFor && windowFor(l.key))
+            return false;
         return findRunning(l.key) != nullptr && onSwitchWorkspace;
     };
     const NavLocation target = back ? _nav.goBack(valid) : _nav.goForward(valid);
@@ -3306,6 +3326,39 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
             _ctx.app.platform().openUrl(to.join);
         return;
     }
+    // A workspace in another window: opened there, that window raised.
+    if (Shell *other = windowFor && !to.key.empty() ? windowFor(to.key) : nullptr) {
+        other->openTarget(to, token);
+        return;
+    }
+    openTarget(to, token);
+}
+
+void Shell::openIn(const std::string &key, ConvRef conv) {
+    // The same path as a notification's click: the workspace, then the chat.
+    if (!(key == _activeKey && _signedIn) && onSwitchWorkspace)
+        onSwitchWorkspace(key);
+    const Running *r = findRunning(key);
+    if (r && r->store == &_ctx.store() && _signedIn)
+        open(conv);
+}
+
+bool Shell::readingNow(const model::Store &st, ConvRef conv) const {
+    if (!_signedIn || _current == kNoConv || !reading())
+        return false;
+    const model::Store &mine = _ctx.store();
+#ifdef MSGA_MULTIBACKEND
+    // The same DM, listed by another workspace too (Store::directScope):
+    // read here, whichever of them announces it.
+    if (&st != &mine && !st.directScope.empty() && st.directScope == mine.directScope) {
+        const model::Conversation &c = st.conversation(conv);
+        return c.isDirect() && c.id == mine.conversation(_current).id;
+    }
+#endif
+    return &st == &mine && conv == _current;
+}
+
+void Shell::openTarget(const Notified &to, const std::string &token) {
     // Another workspace's: switch to it first, then the chat if it is the one shown —
     // a reply's thread with it, a reminder's message flashed.
     if (!to.key.empty() && !(to.key == _activeKey && _signedIn) && onSwitchWorkspace)
@@ -3914,14 +3967,27 @@ void Shell::setUpdater(update::Updater *u) {
     rebuildMenuBar(); // Help → Check for updates comes and goes with it
     if (!u)
         return;
+    // App-wide news: in a window of its own, not in any one workspace's.
     _updateListener = u->listen([this](const update::Updater::Event &e) {
         using K = update::Updater::Event::Kind;
         if (e.kind == K::Ready)
-            _updateBar->showUpdateReady();
-        else if (e.kind == K::Failed)
-            showError(e.message); // the error banner
+#ifdef __APPLE__
+            showAlert(
+                tr("A new version of msga is ready to install."), tr("Open installer"), [this] {
+                    applyUpdate();
+                }
+            );
+#else
+            showAlert(
+                tr("A new version of msga has been downloaded. Restart to apply."),
+                tr("Restart now"),
+                [this] { applyUpdate(); }
+            );
+#endif
+        else if (e.kind == K::Failed && !_settingsDlg) // else its page says
+            showAlert(e.message, {}, nullptr);
     });
-    u->onChecked    = [this](int64_t when) {
+    u->onChecked = [this](int64_t when) {
         _settings.lastUpdateCheck = when; // when the last check ran
         saveSettingsSoon();
     };
@@ -3996,6 +4062,15 @@ void Shell::handleAppEvent(const plat::Event &e) {
         openSettingsPage(uint8_t(settings::SettingsDialog::Page::About));
         break;
     case T::AppMenuItem:
+        // In-window actions: in the window being used, else the one used
+        // last, brought forward (shown again from the tray).
+        if (Shell *t = menuTarget ? menuTarget() : this;
+            t && t != this &&
+            (e.id == kAppMenuAddWorkspace || e.id == kAppMenuShortcuts ||
+             e.id >= kAppMenuAddService)) {
+            t->handleAppEvent(e);
+            break;
+        }
         if (e.id == kAppMenuAddWorkspace) {
             restore({});
             // The rail's + when it shows, as if it were clicked; else the
@@ -4012,6 +4087,8 @@ void Shell::handleAppEvent(const plat::Event &e) {
                 onAddService(int(e.id - kAppMenuAddService));
             }
         } else if (e.id == kAppMenuShortcuts) {
+            if (!_win.isActive())
+                restore({}); // shown where it can be seen
             showShortcutsDialog();
 #ifdef MSGA_SELF_UPDATE
         } else if (e.id == kAppMenuCheckUpdates) {
@@ -4119,7 +4196,7 @@ void Shell::updateAttention() {
     const Attention sum   = sumAttention(unmuted);
     const int       n     = sum.important;
     const AppBadge  badge = appBadge(sum, _settings.badgeLevel == 0);
-    if (badge != _lastBadge)
+    if (badge != _lastBadge && _primary)
         _ctx.app.platform().setBadgeCount(badge.count, badge.dot);
     // The tray picture has three states (dot() reads the same two facts
     // refreshTrayIcon draws), so a new count alone draws nothing new.
@@ -4223,14 +4300,12 @@ void Shell::openSettings() {
 }
 
 void Shell::openAiSettings() {
-    // An open dialog turns to the page.
-    if (_settingsDlg)
-        _settingsDlg->showPage(settings::SettingsDialog::Page::Ai);
-    else
-        openSettingsAt(uint8_t(settings::SettingsDialog::Page::Ai));
+    openSettingsPage(uint8_t(settings::SettingsDialog::Page::Ai)); // an open dialog turns to it
 }
 
 void Shell::openSettingsAt(uint8_t page) {
+    if (_main) // (multi-window) the app's one Settings window is the main shell's
+        return _main->openSettingsAt(page);
     if (_settingsDlg) {
         if (_settingsWin) // in its own window: bring that forward
             _settingsWin->native().activate();
@@ -4336,19 +4411,11 @@ void Shell::openSettingsWindow(settings::SettingsDialog *dlg) {
     const ui::SizeF  sz = settings::SettingsDialog::panelSize();
     const int        w0 = int(sz.w), h0 = int(sz.h);
     plat::WindowDesc desc;
-    desc.title   = tr("Settings");
-    desc.size    = {w0, h0};
-    desc.minSize = {w0 * 4 / 5, h0 * 4 / 5};
-    if (const auto at = _win.native().position()) {
-        const plat::Size main = _win.native().size();
-        desc.position         = plat::Point{
-            at->x + std::max(0, (main.w - w0) / 2), at->y + std::max(0, (main.h - h0) / 2)
-        };
-    }
-    _ctx.app.cancelTimer(_settingsWinTimer);
-    _settingsWinTimer  = 0;
-    _settingsWin       = std::make_unique<ui::Window>(desc);
-    ui::Window &w      = *_settingsWin;
+    desc.title    = tr("Settings");
+    desc.size     = {w0, h0};
+    desc.minSize  = {w0 * 4 / 5, h0 * 4 / 5};
+    desc.position = ownWindowPosition(inUseRect(), _ctx.app.platform().monitors(), desc.size, 2);
+    ui::Window &w = _settingsWin.open(desc);
     // Its close button and Cmd+W close Settings; the window goes after.
     w.onCloseRequested = [this] {
         if (_settingsDlg)
@@ -4359,21 +4426,37 @@ void Shell::openSettingsWindow(settings::SettingsDialog *dlg) {
             _settingsDlg->close();
     });
     dlg->onClosed = [this, dlg] {
-        if (_settingsDlg == dlg)
-            _settingsDlg = nullptr;
-        // Not from inside its own event: once this one is through.
-        _ctx.app.cancelTimer(_settingsWinTimer);
-        _settingsWinTimer = _ctx.app.addTimer(0, false, [this] {
-            _settingsWinTimer = 0;
-            if (!_settingsDlg)
-                _settingsWin.reset();
-        });
+        if (_settingsDlg != dlg) // an older one's: the window is the newer one's
+            return;
+        _settingsDlg = nullptr;
+        _settingsWin.closeSoon(); // not from inside its own event
     };
     dlg->fillWindow();
     syncChrome();
     w.showPopup(std::unique_ptr<Popup>(dlg));
     w.native().activate();
     dlg->sections().focus();
+}
+
+void Shell::showAlert(const std::string &text, const std::string &action, prim::Fn<void()> act) {
+    _alert.show(
+        text,
+        action,
+        std::move(act),
+        ownWindowPosition(inUseRect(), _ctx.app.platform().monitors(), AlertWindow::kSize)
+    );
+}
+
+std::optional<plat::Rect> Shell::inUseRect() {
+    Shell *in = menuTarget ? menuTarget() : this;
+    if (!in || in->_hidden || in->_win.native().isMinimized())
+        return std::nullopt;
+    const plat::Window &w  = in->_win.native();
+    const auto          at = w.position(); // none on Wayland
+    if (!at)
+        return std::nullopt;
+    const plat::Size s = w.size();
+    return plat::Rect{int(at->x), int(at->y), s.w, s.h};
 }
 
 std::string Shell::workspaceIconPath() const {
@@ -4422,11 +4505,13 @@ void Shell::refreshRail() {
     // Without the accounts controller (the demo, tests) the rail shows the
     // Store's workspace alone while signed in.
     std::vector<std::string> keys;
-    if (_haveWorkspaces)
+    if (_haveWorkspaces) {
         for (const Workspace &w : _workspaces)
-            keys.push_back(w.key);
-    else if (_signedIn)
+            if (!w.elsewhere) // another window's: on its rail
+                keys.push_back(w.key);
+    } else if (_signedIn) {
         keys.push_back(_activeKey);
+    }
     if (!_wsStack->dragging() && keys != _wsStack->keys())
         _wsStack->setKeys(keys);
     plat::App &pa = _ctx.app.platform();
@@ -4594,16 +4679,21 @@ void Shell::onWorkspaceChange(const std::string &key, const model::Change &ch) {
     Running *r = findRunning(key);
     if (!r)
         return;
+    // Another window's shell counts its rail's attention and no more: the
+    // main window's decides and posts every notification.
     if (ch.kind == K::Meta || ch.kind == K::ThreadRead)
-        withdrawRead(*r->store, key, ch);
+        if (_primary)
+            withdrawRead(*r->store, key, ch);
     if (ch.kind == K::Meta || ch.kind == K::Roster) {
         r->dirty = true;
         if (r->store != &_ctx.store())
             attentionSoon(); // the open one's view observer counts at once
-        if (ch.kind == K::Meta && r->live)
+        if (ch.kind == K::Meta && r->live && _primary)
             huddleChanged(*r->store, key, ch.conv);
         return;
     }
+    if (!_primary)
+        return;
     if ((ch.kind == K::Append || ch.kind == K::Arrived) && r->live && ch.conv != kNoConv)
         messagesArrived(*r->store, key, ch);
 }
@@ -4630,6 +4720,10 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
             w.name  = x.name;
             w.muted = x.muted;
         }
+    if (windowOf)
+        w.window = windowOf(key);
+    if (windowList)
+        w.windows = windowList();
     _menus->showWorkspace(w, at);
 }
 
@@ -4719,6 +4813,8 @@ void Shell::openCreateChannel() {
 }
 
 void Shell::rebuildMenuBar() {
+    if (!_primary) // the app's one menu bar: the main window's
+        return;
     using K = plat::MenuItem::Kind;
     std::vector<plat::MenuItem> sizes;
     const char *const           names[] = {N_("Small"), N_("Medium (default)"), N_("Large")};
@@ -4779,6 +4875,8 @@ void Shell::rebuildMenuBar() {
 // The app menu's Add workspace: a submenu of the services to sign in to;
 // without the list (no accounts controller), the rail's menu at the +.
 void Shell::rebuildAppMenu() {
+    if (!_primary)
+        return;
     using K = plat::MenuItem::Kind;
     std::vector<ui::MenuItem> choices;
     if (addChoices)
@@ -4819,6 +4917,8 @@ void Shell::offerSettings(const char *title, const char *text, uint8_t page) {
 }
 
 void Shell::openSettingsPage(uint8_t page) {
+    if (_main)
+        return _main->openSettingsPage(page);
     if (_settingsDlg) {
         _settingsDlg->showPage(settings::SettingsDialog::Page(page));
         if (_settingsWin)
@@ -4830,6 +4930,8 @@ void Shell::openSettingsPage(uint8_t page) {
 
 #ifdef MSGA_SELF_UPDATE
 void Shell::checkForUpdates() {
+    if (_main) // the updater is the main shell's
+        return _main->checkForUpdates();
     openSettingsPage(uint8_t(settings::SettingsDialog::Page::System));
     if (_updater && !_updater->busy())
         _updater->checkNow(); // the page shows it from Started on
@@ -4967,11 +5069,12 @@ void Shell::applySettings() {
     f.highlightMentionsOnly              = _settings.boldMentionsOnly;
     f.defaultLevel                       = defaultLevel();
     _sidebar->setFilters(f);
+    loadSorts(); // another window may have changed a shared one (storeSorts)
     for (const auto &r : _running)
         r->dirty = true; // the default level decides what counts
     // Settings → System → Use tray: the icon comes and goes at once. Without
     // it the window's close quits and minimizing leaves it on the taskbar.
-    if (_settings.useTray && !_tray) {
+    if (_settings.useTray && !_tray && _primary) {
         _tray = _ctx.app.platform().createTray();
         if (_tray) {
             _tray->setTooltip("MSGA");
@@ -4984,6 +5087,10 @@ void Shell::applySettings() {
     }
     _lastTray = -1; // the tray picture may have changed
     updateAttention();
+    // The settings are the app's: the other windows follow (main's hook
+    // keeps it from coming back here).
+    if (onSettingsApplied)
+        onSettingsApplied();
 }
 
 void Shell::showQuickSwitcher() {
@@ -5004,12 +5111,11 @@ void Shell::showQuickSwitcher() {
     );
     auto *raw       = p.get();
     raw->onChooseIn = [this](const std::string &key, ConvRef conv) {
-        // The same path as a notification's click: the workspace, then the chat.
-        if (onSwitchWorkspace)
-            onSwitchWorkspace(key);
-        const Running *r = findRunning(key);
-        if (r && r->store == &_ctx.store() && _signedIn)
-            open(conv);
+        // Another window's workspace: picked there.
+        if (Shell *other = windowFor ? windowFor(key) : nullptr)
+            other->openIn(key, conv);
+        else
+            openIn(key, conv);
     };
     const SizeF ws = _win.size();
     p->setAnchor({(ws.w - 520) / 2, 90, 520, 0}, Popup::Place::Below);
@@ -5146,6 +5252,9 @@ void Shell::storeSorts() {
         const std::string direct = Sidebar::sectionKey(Sidebar::Direct, {});
         save(_activeKey, [&](const std::string &s) { return s != direct; });
         save(scope, [&](const std::string &s) { return s == direct; });
+        // A window with another workspace of the scope sorts by it too.
+        if (onSettingsApplied)
+            onSettingsApplied();
         return;
     }
 #endif
@@ -5178,11 +5287,20 @@ void Shell::storeCollapsed() {
 }
 
 void Shell::saveState(bool now) {
+    if (_primary && beforeSave) // the other windows' sizes, with the main one's
+        beforeSave();
     _composer->stashNow();
     storeVisited();
     if (_thread)
         _thread->composer->stashNow();
-    plat::Window &nat   = _win.native();
+    plat::Window &nat = _win.native();
+    if (!_primary) { // another window's size is kept by whoever opened it
+        if (now)
+            saveSettingsNow();
+        else
+            saveSettingsAsync();
+        return;
+    }
     _settings.maximized = nat.isMaximized();
     if (!_settings.maximized && !nat.isFullscreen()) {
         const plat::Size s = nat.size();

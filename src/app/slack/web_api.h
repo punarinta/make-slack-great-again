@@ -95,10 +95,12 @@ std::string fileTeamId(std::string_view url);
 
 // The credentials a download of `url` carries: none off Slack's own https hosts (its CDNs,
 // *.slack-edge.com, are public), else the file's own workspace when it is
-// one of `signedIn` (fileTeamId), else `onScreen` (may be null).
+// one of `signedIn` (fileTeamId), else the one whose own address the URL is
+// on (acme.slack.com/…), else `onScreen` (may be null).
 struct TeamAuth {
     std::string_view teamId;
     const Auth      *auth = nullptr;
+    std::string_view workspaceUrl; // https://acme.slack.com/ ("": unknown)
 };
 const Auth *
 downloadAuth(std::string_view url, const std::vector<TeamAuth> &signedIn, const Auth *onScreen);

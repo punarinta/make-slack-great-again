@@ -46,6 +46,9 @@ constexpr ui::MenuDef kDefs[] = {
     {Menus::kMuteWorkspace, kNone, N_("Mute"), nullptr, nullptr},
     {Menus::kUnmuteWorkspace, kNone, N_("Unmute"), nullptr, nullptr},
     {Menus::kSignOut, kNone, N_("Log out"), nullptr, nullptr},
+    {Menus::kMoveToWindowMenu, kNone, N_("Move to window"), nullptr, nullptr},
+    {Menus::kMoveToNewWindow, kNone, N_("New window"), nullptr, nullptr},
+    {Menus::kMoveToMainWindow, kNone, N_("Main window"), nullptr, nullptr},
     {Menus::kFindSession, kNone, N_("Find a session"), nullptr, nullptr},
     {Menus::kCreateSession, kNone, N_("Create a session"), nullptr, nullptr},
     {Menus::kCreateUnsafeSession, kNone, N_("Create an unsafe session"), nullptr, nullptr},
@@ -173,6 +176,21 @@ std::vector<ui::MenuItem> Menus::workspaceItems(const Workspace &w) const {
         add(items, kWorkspaceAdmin, false, bool(_ctx.openUrl));
     add(items, kChangeIcon, false, bool(hooks.changeWorkspaceIcon));
     add(items, (w.active ? st.workspaceMuted : w.muted) ? kUnmuteWorkspace : kMuteWorkspace);
+    if (hooks.moveWorkspace && !w.key.empty()) {
+        // "Move to window" → New window, the main one, the others by name.
+        std::vector<ui::MenuItem> to;
+        add(to, kMoveToNewWindow);
+        if (w.window != 0)
+            add(to, kMoveToMainWindow);
+        for (const auto &[id, label] : w.windows)
+            if (id != w.window && id >= 1 && id <= uint32_t(kMoveWindows)) {
+                ui::MenuItem m;
+                m.id    = kMoveToWindow + int(id);
+                m.label = label;
+                to.push_back(std::move(m));
+            }
+        add(items, kMoveToWindowMenu).sub = std::move(to);
+    }
     const std::string &name = w.active ? st.workspaceName : w.name;
     add(items, kSignOut, false, bool(hooks.signOut)).label =
         name.empty() ? std::string(tr("Log out")) : i18n::arg(tr("Log out from %1"), name);
@@ -382,6 +400,15 @@ void Menus::run(int id, uint32_t target) {
         case kSignOut:
             if (hooks.signOut)
                 hooks.signOut(ws.key);
+            break;
+        case kMoveToNewWindow:
+        case kMoveToMainWindow:
+            if (hooks.moveWorkspace)
+                hooks.moveWorkspace(ws.key, id == kMoveToMainWindow ? 0 : -1);
+            break;
+        default:
+            if (id > kMoveToWindow && id <= kMoveToWindow + kMoveWindows && hooks.moveWorkspace)
+                hooks.moveWorkspace(ws.key, id - kMoveToWindow);
             break;
         }
     }

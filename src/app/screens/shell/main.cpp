@@ -63,6 +63,7 @@
 #include "screens/shell/shell.h"
 #include "screens/shell/signin_dialogs.h"
 #include "screens/shell/slack_deep_link.h"
+#include "screens/shell/windows_model.h"
 
 #ifdef MSGA_DEMO
 #include "app/claude/backend.h"
@@ -85,6 +86,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -505,14 +507,19 @@ int main(int argc, char **argv) {
     alignas(16) static char noCache[16];
     screens::ImageCache    &imageRef = *reinterpret_cast<screens::ImageCache *>(noCache);
 #endif
-    screens::Context ctx{*app, store, *backend, imageRef, {}, {}, {}, {}, {}};
-    ctx.remote = &remote;
+    screens::Context   ctx{*app, store, *backend, imageRef, {}, {}, {}, {}, {}};
     // The AI providers (Settings → AI assistance; the shell keeps them in step).
-    llm::Service ai(pa);
-    ctx.ai = &ai;
+    llm::Service       ai(pa);
     // The inline audio player: one clip at a time, across conversations.
     media::AudioPlayer audio(pa);
-    ctx.audio = &audio;
+    // What every window's screens share (multi-window: the other windows'
+    // Contexts get the same).
+    const auto         shareServices = [&](screens::Context &c) {
+        c.remote = &remote;
+        c.ai     = &ai;
+        c.audio  = &audio;
+    };
+    shareServices(ctx);
 #ifdef MSGA_DEMO
     if (demoBackend) // the fixture's canned answers stand in for an AI server
         ai.setStandIn(
@@ -523,22 +530,27 @@ int main(int argc, char **argv) {
         );
 #endif
 
-    plat::WindowDesc desc;
-    desc.title   = "MSGA";
-    desc.appId   = appId;
-    desc.wmClass = "MSGA"; // WM_CLASS res_class: the application name
+    // What every msga window is (multi-window: the other windows too).
+    const auto baseWindowDesc = [&] {
+        plat::WindowDesc d;
+        d.title   = "MSGA";
+        d.appId   = appId;
+        d.wmClass = "MSGA"; // WM_CLASS res_class: the application name
 #ifdef MSGA_FREEDESKTOP
-    // The logo for the X11 _NET_WM_ICON, at 16 to 256 px.
-    for (int n : {16, 20, 24, 32, 48, 64, 128, 256}) {
-        gfx::Bitmap  b(n, n);
-        gfx::Painter p(b.view(), 1.f);
-        gfx::drawIcon(p, gfx::Icon::Logo, {0, 0, float(n), float(n)}, 0xffffffffU);
-        desc.icon.push_back(shell::toPlatImage(b));
-    }
+        // The logo for the X11 _NET_WM_ICON, at 16 to 256 px.
+        for (int n : {16, 20, 24, 32, 48, 64, 128, 256}) {
+            gfx::Bitmap  b(n, n);
+            gfx::Painter p(b.view(), 1.f);
+            gfx::drawIcon(p, gfx::Icon::Logo, {0, 0, float(n), float(n)}, 0xffffffffU);
+            d.icon.push_back(shell::toPlatImage(b));
+        }
 #endif
-    desc.size        = {settings.width, settings.height};
-    desc.minSize     = shell::Shell::kMinWindowSize; // fitToScreen lowers it on small screens
-    desc.decorations = plat::Decorations::Custom;
+        d.minSize     = shell::Shell::kMinWindowSize; // fitToScreen lowers it on small screens
+        d.decorations = plat::Decorations::Custom;
+        return d;
+    };
+    plat::WindowDesc desc = baseWindowDesc();
+    desc.size             = {settings.width, settings.height};
     if (settings.hasPosition)
         desc.position = plat::Point{double(settings.x), double(settings.y)};
     // Hidden in the tray from the start: not for a launch that brings
@@ -551,9 +563,9 @@ int main(int argc, char **argv) {
         win.native().setMaximized(true);
 
     shell::Shell sh(ctx, win, settings, settingsPath, notifyPath);
-#ifdef __APPLE__
-    sh.settingsInWindow = true; // a window of its own, as Mac apps have
-#endif
+    // A window of its own, as Mac apps have (multi-window: everywhere, one
+    // for the app).
+    sh.settingsInWindow = true;
     // A restart (an applied update, new Slack app keys) runs with the same
     // arguments, minus a one-off deep link, OAuth callback, notification click,
     // --start-minimized (a restart follows a choice made in the window) or
@@ -621,6 +633,16 @@ int main(int argc, char **argv) {
     };
 #endif
 
+    // Multi-window (EXPERIMENTAL POC): the other windows, each with its own
+    // screens' Context and (not primary) Shell; Accounts says which
+    // workspaces they show. Before `accounts`: it lets go of them first.
+    struct ExtraWindow {
+        std::unique_ptr<screens::Context> ctx;
+        std::unique_ptr<ui::Window>       win;
+        std::unique_ptr<shell::Shell>     sh;
+    };
+    std::map<uint32_t, ExtraWindow> extraWindows;
+    bool settingsFollowing = false; // the other windows applying one window's settings
     std::optional<shell::Accounts> accounts;
     const auto openSlack = [&](const std::string &url, const std::string &token = {}) {
         if ((accounts && accounts->handleUrl(url)) || sh.openLink(url)) {
@@ -647,6 +669,9 @@ int main(int argc, char **argv) {
         if (accounts && e.type == plat::EventType::NetworkChanged)
             accounts->networkChanged(e.online);
         sh.handleAppEvent(e);
+        if (e.type == plat::EventType::MonitorsChanged) // every window stays on a screen
+            for (auto &[id, x] : extraWindows)
+                x.sh->handleAppEvent(e);
         // A second (short-lived) process's notification click, handed over
         // as its argument (see the probe above): after the raise above.
         if (e.type == plat::EventType::InstanceActivated)
@@ -676,38 +701,124 @@ int main(int argc, char **argv) {
             client,
             auth::WorkspaceStore::defaultPath(pa)
         );
-        shell::Accounts &acc = *accounts;
+        shell::Accounts &acc  = *accounts;
+        // Every window's shell talks to the one Accounts.
+        const auto       wire = [&](shell::Shell &s) {
 #ifdef __EMSCRIPTEN__ // the page signs in, before the app starts (web/shell.html)
-        sh.onAddWorkspace = [&win](ui::PointF) {
-            shell::showMessage(
-                win,
-                "Add workspace",
-                "The web version opens one workspace at a time. To use another one, close this tab "
-                "and connect again."
-            );
-        };
+            s.onAddWorkspace = [&win](ui::PointF) {
+                shell::showMessage(
+                    win,
+                    "Add workspace",
+                    "The web version opens one workspace at a time. To use another one, close this "
+                    "tab and connect again."
+                );
+            };
 #else
-        sh.onAddWorkspace = [&acc](ui::PointF at) { acc.promptAdd(at); };
+            s.onAddWorkspace = [&acc, self = &s](ui::PointF at) { acc.promptAdd(at, self); };
 #endif
-        sh.addChoices                  = [&acc] { return acc.addChoices(); };
-        sh.onAddService                = [&acc](int id) { acc.add(id); };
-        sh.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
-        sh.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
-            acc.setMuted(key, on);
+            s.addChoices                  = [&acc] { return acc.addChoices(); };
+            s.onAddService                = [&acc, self = &s](int id) { acc.addFrom(id, self); };
+            s.menus().hooks.signOut       = [&acc](const std::string &key) { acc.signOut(key); };
+            s.menus().hooks.muteWorkspace = [&acc](const std::string &key, bool on) {
+                acc.setMuted(key, on);
+            };
+#if !defined(__EMSCRIPTEN__) && !defined(MSGA_MOBILE) // one window is the whole screen there
+            s.menus().hooks.moveWorkspace = [&acc](const std::string &key, int window) {
+                acc.moveWorkspace(key, window);
+            };
+#endif
+            s.windowOf            = [&acc](const std::string &key) { return acc.windowOf(key); };
+            s.windowList          = [&acc] { return acc.windowList(); };
+            s.onSwitchWorkspace   = [&acc](const std::string &key) { acc.switchTo(key); };
+            s.onReorderWorkspaces = [&acc](const std::vector<std::string> &keys) {
+                acc.reorder(keys);
+            };
+            s.onImportSlackSession = [&acc] { acc.importSession(); };
+            s.onReconnectWorkspace = [&acc, self = &s] { acc.reconnectSlack(self); };
+            s.onConvertToSession   = [&acc] { acc.convertToSession(); };
+            s.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
+            s.claudeHost           = [&acc](std::string *dest, std::string *msga) {
+                return acc.claudeHost(dest, msga);
+            };
+            s.setClaudeHost = [&acc](const std::string &dest, const std::string &msga) {
+                acc.setClaudeHost(dest, msga);
+            };
+            // A workspace in another window: its notification clicks and
+            // quick-switcher picks open there.
+            s.windowFor = [&acc, self = &s](const std::string &key) -> shell::Shell * {
+                shell::Shell *o = acc.shellOf(key);
+                return o == self ? nullptr : o;
+            };
+            // Settings are app-wide: a change in one window, every window.
+            s.onSettingsApplied = [&sh, &extraWindows, &settingsFollowing, self = &s] {
+                if (settingsFollowing) // one of those: not round again
+                    return;
+                settingsFollowing = true;
+                if (self != &sh)
+                    sh.applySettings();
+                for (auto &[id, x] : extraWindows)
+                    if (x.sh.get() != self)
+                        x.sh->applySettings();
+                settingsFollowing = false;
+            };
         };
-        sh.onSwitchWorkspace   = [&acc](const std::string &key) { acc.switchTo(key); };
-        sh.onReorderWorkspaces = [&acc](const std::vector<std::string> &keys) {
-            acc.reorder(keys);
+        wire(sh);
+        // The main window notifies for all: not about what another shows.
+        sh.readingElsewhere = [&extraWindows](const model::Store &st, model::ConvRef conv) {
+            for (auto &[id, x] : extraWindows)
+                if (x.sh->readingNow(st, conv))
+                    return true;
+            return false;
         };
-        sh.onImportSlackSession = [&acc] { acc.importSession(); };
-        sh.onReconnectWorkspace = [&acc] { acc.connectSlack(); };
-        sh.onConvertToSession   = [&acc] { acc.convertToSession(); };
-        sh.oauthSlackWorkspaces = [&acc] { return acc.oauthSlackWorkspaces(); };
-        sh.claudeHost           = [&acc](std::string *dest, std::string *msga) {
-            return acc.claudeHost(dest, msga);
+        acc.makeWindow = [&, wire](uint32_t id) -> shell::Accounts::Window {
+            ExtraWindow x;
+            // In place: its slots can't be copied.
+            x.ctx.reset(
+                new screens::Context{*app, store, noWorkspace, imageRef, {}, {}, {}, {}, {}}
+            );
+            shareServices(*x.ctx);
+            plat::WindowDesc d                  = baseWindowDesc();
+            d.size                              = {1000, 700};
+            // Where it was last (Settings::windowGeometry), else cascaded off
+            // the main window.
+            const std::optional<bool> maximized = settings.restoreWindowPlace(id, d);
+            if (!maximized && settings.hasPosition)
+                d.position = plat::Point{
+                    double(settings.x + 40 * int(id)), double(settings.y + 40 * int(id))
+                };
+            x.win = std::make_unique<ui::Window>(d);
+            if (maximized.value_or(false))
+                x.win->native().setMaximized(true);
+            x.sh = std::make_unique<shell::Shell>(*x.ctx, *x.win, settings, settingsPath, "", &sh);
+            x.sh->settingsInWindow = true;
+            wire(*x.sh);
+            // Its Quit (or an update's restart) is the app's: the main
+            // window saves everything first.
+            x.sh->restartArgs = sh.restartArgs;
+            x.sh->onQuit      = [&] { sh.quit(); };
+
+            x.win->onCloseRequested = [&acc, id] { acc.closeWindow(id); };
+            const shell::Accounts::Window w{x.sh.get(), x.ctx.get(), x.win.get()};
+            extraWindows[id] = std::move(x);
+            return w;
         };
-        sh.setClaudeHost = [&acc](const std::string &dest, const std::string &msga) {
-            acc.setClaudeHost(dest, msga);
+        acc.destroyWindow = [&extraWindows](uint32_t id) { extraWindows.erase(id); };
+        // The app menu's in-window actions: the window in use, else the one
+        // used last.
+        sh.menuTarget     = [&sh, &win, &extraWindows]() -> shell::Shell     *{
+            std::vector<shell::WindowFocus> f{{win.isActive(), sh.focusedAt()}};
+            std::vector<shell::Shell *>     shells{&sh};
+            for (const auto &[id, x] : extraWindows) {
+                f.push_back({x.win->isActive(), x.sh->focusedAt()});
+                shells.push_back(x.sh.get());
+            }
+            return shells[shell::menuTargetWindow(f)];
+        };
+        // The other windows' places, saved with the main window's.
+        sh.beforeSave = [&settings, &extraWindows] {
+            settings.windowGeometry.clear();
+            for (const auto &[id, x] : extraWindows)
+                settings.saveWindowPlace(id, x.win->native());
         };
         acc.start();
         for (const std::string &url : urls) {

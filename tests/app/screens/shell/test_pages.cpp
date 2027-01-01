@@ -21,7 +21,6 @@
 #include "screens/shell/workflow_form.h"
 #include "screens/shell/composer.h"
 #ifdef MSGA_SELF_UPDATE
-#include "screens/shell/update_bar.h"
 #endif
 #include "plat/testing.h"
 #include "ui/controls.h"
@@ -666,24 +665,6 @@ TEST("settings: \"Save and restart\" restarts; the sample notification reports b
     CHECK(d->find("No changes to save.") != nullptr);
     CHECK_FALSE(quit);
 }
-
-#ifdef MSGA_SELF_UPDATE
-TEST("update bar: hidden until an update is ready, then its wording") {
-    Harness           h;
-    shell::UpdateBar *bar = h.sh->updateBar();
-    REQUIRE(bar);
-    CHECK_FALSE(bar->visible());
-    bar->showUpdateReady();
-    pump();
-    CHECK(bar->visible());
-#ifdef __APPLE__
-    CHECK_STR(bar->button()->label(), "Open installer");
-#else
-    CHECK_STR(bar->button()->label(), "Restart now");
-    CHECK(findIn(bar, "Restart now") != nullptr);
-#endif
-}
-#endif
 
 // ── Tray picture ────────────────────────────────────────────────────────────
 

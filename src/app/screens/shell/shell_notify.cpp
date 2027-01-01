@@ -196,7 +196,7 @@ void Shell::maybeNotify(
     if (m.subtype() == "progress")
         return;
     // On screen: this workspace, this conversation, the window focused.
-    if (&st == &_ctx.store() && _signedIn && reading() && conv == _current)
+    if (readingNow(st, conv) || (readingElsewhere && readingElsewhere(st, conv)))
         return;
     const model::Conversation &c = st.conversation(conv);
     if (!c.member || effectiveLevel(c) == model::NotifyLevel::Nothing)
@@ -214,12 +214,14 @@ void Shell::maybeNotify(
 
     // Settings → Ask for attention: its own switch, so before the
     // notifications' master one. allowDefer: once a message, not again when
-    // the names below resolve.
-    if (important && allowDefer && _settings.requestAttention && !_win.isActive()) {
+    // the names below resolve. The window the workspace is in asks.
+    Shell *const other = windowFor ? windowFor(key) : nullptr;
+    const Shell &in    = other ? *other : *this;
+    if (important && allowDefer && _settings.requestAttention && !in._win.isActive()) {
 #ifndef __APPLE__ // in the tray there is nothing to flag; a Dock icon stays
-        if (!_hidden)
+        if (!in._hidden)
 #endif
-            _win.native().requestAttention();
+            in._win.native().requestAttention();
     }
     // Huddles notify on their own.
     if (!_settings.notifications || m.isHuddle())
@@ -393,7 +395,7 @@ void Shell::huddleChanged(model::Store &st, const std::string &key, ConvRef conv
         ))
         return;
     _notifiedHuddles.insert(tag);
-    if (&st == &_ctx.store() && _signedIn && reading() && conv == _current)
+    if (readingNow(st, conv) || (readingElsewhere && readingElsewhere(st, conv)))
         return; // the banner says it
     const auto          &ps      = c.huddleParticipants;
     const model::UserRef starter = ps.empty() ? kNoUser : ps.front();
