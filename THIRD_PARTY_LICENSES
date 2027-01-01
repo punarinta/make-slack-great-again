@@ -94,8 +94,8 @@ Optional
 --------
 
 - libwebp (https://chromium.googlesource.com/webm/libwebp), BSD 3-Clause
-  License. Linked from the system only when built with -DMSGA_GFX_WEBP=ON
-  (off by default; no release uses it).
+  License. Linked only when built with -DMSGA_GFX_WEBP=ON (off by default;
+  the static Linux release turns it on).
 
 
 ===============================================================================
