@@ -480,7 +480,7 @@ public:
     // Sees every KeyDown before the focused view does (an app-wide key
     // filter): return true to consume it.
     prim::Fn<bool(const Event &)>       keyFilter;
-    // Sees every PointerDown/PointerUp, Scroll and touchpad gesture before
+    // Sees every key, PointerDown/PointerUp, Scroll and touchpad gesture before
     // any view does (app-wide back/forward from side buttons and swipes):
     // return true to consume it.
     prim::Fn<bool(const plat::Event &)> inputFilter;

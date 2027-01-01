@@ -97,6 +97,8 @@ constexpr float kListW = 240, kListMinW = 160, kListMaxW = 400;
 constexpr float kResizeEdge          = 6;
 // Settings changes are written this long after the first of a burst.
 constexpr int   kSettingsSaveDelayMs = 500;
+// Cmd/Ctrl held alone this long shows the rail's numbers.
+constexpr int   kNumberHintDelayMs   = 1000;
 
 } // namespace
 
@@ -117,7 +119,8 @@ struct Shell::Running {
 // The workspace bubble on the rail: the icon in
 // a 40 px rounded square (the name's first letter until there is one), a
 // white ring while active or hovered, the attention dot at the corner — red
-// for mentions and DMs, blue for other unread.
+// for mentions and DMs, blue for other unread — and at the other corner,
+// while asked for, the digit that switches to it (setNumber).
 class RailTile final : public Clickable {
 public:
     static constexpr float kSize = 40, kRadius = 10;
@@ -145,6 +148,13 @@ public:
     void setActive(bool on) {
         if (on != active) {
             active = on;
+            update();
+        }
+    }
+    void setNumber(int n) { // 1–9; 0 none
+        if (n != number) {
+            number = n;
+            numberLayout.reset();
             update();
         }
     }
@@ -180,6 +190,7 @@ public:
     }
     void styleChanged() override {
         layout.reset();
+        numberLayout.reset();
         Clickable::styleChanged();
     }
     bool showsBitmap(const gfx::Bitmap *b) const override { return bitmap.get() == b; }
@@ -224,6 +235,19 @@ public:
             p.fillCircle(c, 5 + 1.25f, color(C::Rail));
             p.fillCircle(c, 5 - 1.25f, color(dot == 2 ? C::Badge : C::BadgeActivity));
         }
+        if (number) { // Slack's: a light disc inside the bottom left corner
+            constexpr float kR = 8.5f;
+            const PointF    c{r.x + kR + 2.5f, r.y + r.h - kR - 2.5f};
+            p.fillCircle(c, kR, 0xf2e4e4e4U);
+            if (!numberLayout)
+                numberLayout = text::layoutPlain(
+                    std::string(1, char('0' + number)),
+                    pxFont(12, text::Weight::Regular, 0xff1d1c1dU),
+                    windowScale()
+                );
+            const text::Layout &l = *numberLayout;
+            l.paint(p, snapPx({c.x - l.width() / 2, c.y - l.height() / 2}));
+        }
     }
 
     std::string                        key;
@@ -231,10 +255,10 @@ public:
     prim::Fn<void(PointF)>             onMenu; // window position
     std::shared_ptr<const gfx::Bitmap> bitmap;
     std::shared_ptr<gfx::Bitmap>       scaled;
-    int                                dot    = 0;
+    int                                dot = 0, number = 0;
     bool                               active = false, lifted = false;
     std::string                        letter;
-    std::unique_ptr<text::Layout>      layout;
+    std::unique_ptr<text::Layout>      layout, numberLayout;
 };
 
 // The workspace switcher: the workspaces' bubbles kGap apart, the white
@@ -270,6 +294,12 @@ public:
         return out;
     }
     bool dragging() const { return _dragging; }
+    // The digits Cmd/Ctrl+1…9 switch by, on the first nine.
+    void setNumbered(bool on) {
+        _numbered = on;
+        for (size_t i = 0; i < _entries.size(); ++i)
+            _entries[i].tile->setNumber(on && i < 9 ? int(i) + 1 : 0);
+    }
 
     // The workspaces in order: tiles are kept per key (with their place, so
     // one that moved glides to its new slot), new ones made, gone ones dropped.
@@ -307,6 +337,7 @@ public:
         for (const Entry &gone : _entries)
             remove(gone.tile);
         _entries = std::move(next);
+        setNumbered(_numbered);
         invalidateLayout();
         startTicking();
     }
@@ -472,7 +503,7 @@ private:
     std::vector<Entry>       _entries;
     int                      _press = -1, _drag = -1;
     PointF                   _pressPos;
-    bool                     _dragging = false;
+    bool                     _dragging = false, _numbered = false;
     float                    _dragY = 0, _grab = 0;
     std::vector<std::string> _startOrder;
     double                   _lastTick = 0;
@@ -1148,6 +1179,9 @@ Shell::Shell(
     };
     // The mouse's side buttons and trackpad swipes walk the same history.
     win.inputFilter = [this](const plat::Event &e) {
+        trackNumberHints(e);
+        if (e.type == plat::EventType::KeyDown || e.type == plat::EventType::KeyUp)
+            return false; // keyFilter's
         if (e.type == plat::EventType::PointerDown || e.type == plat::EventType::Scroll)
             noteActivity();
         return navInput(e);
@@ -1496,6 +1530,7 @@ Shell::~Shell() {
     // may answer a store change once the tree below is cleared.
     _ctx.store.unobserve(_observer);
     _ctx.app.cancelTimer(_textScaleTimer);
+    _ctx.app.cancelTimer(_numberTimer);
     if (_shortcutsDlg)
         _shortcutsDlg->onClosed = nullptr;
     // Settings' own window goes first, without telling us it closed.
@@ -1631,8 +1666,10 @@ void Shell::buildTitleBar(View *parent) {
             updateTitleButtons();
             syncFullScreenChrome();
             syncWindowVisible(); // minimised or back
-        } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut)
+        } else if (e.type == plat::EventType::FocusIn || e.type == plat::EventType::FocusOut) {
+            hideNumberHints(); // let go elsewhere (Cmd+Tab): no KeyUp comes
             updateReading();
+        }
         // Dragged onto another monitor: re-fit.
         if (e.type == plat::EventType::Moved) {
             const uint64_t on = _win.native().monitor();
@@ -4631,6 +4668,44 @@ void Shell::showWorkspaceMenu(const std::string &key, PointF at) {
             w.muted = x.muted;
         }
     _menus->showWorkspace(w, at);
+}
+
+// Cmd/Ctrl held alone for a moment shows which digit switches to which
+// workspace, as Slack does, until it is let go. Any other key or a click means
+// it was held for something else; the digits themselves leave them up, to go on.
+void Shell::trackNumberHints(const plat::Event &e) {
+    using K        = plat::Key;
+    const bool cmd = plat::primaryMod() == plat::ModSuper;
+    const bool key = e.type == plat::EventType::KeyDown || e.type == plat::EventType::KeyUp;
+    const bool mod = key && (cmd ? e.key == K::SuperLeft || e.key == K::SuperRight
+                                 : e.key == K::ControlLeft || e.key == K::ControlRight);
+    if (e.type == plat::EventType::KeyDown && mod) {
+        if (!e.repeat && !_numberTimer && !(e.mods & kModMask & ~plat::primaryMod()))
+            _numberTimer = _ctx.app.addTimer(kNumberHintDelayMs, false, [this] {
+                _numberTimer = 0;
+                if (_wsStack->count() > 1 && !topDialog() && !settingsOverWindow())
+                    _wsStack->setNumbered(true);
+            });
+        return;
+    }
+    if (e.type == plat::EventType::KeyUp
+            ? !mod
+            : e.type != plat::EventType::PointerDown && e.type != plat::EventType::KeyDown)
+        return;
+    if (e.type == plat::EventType::KeyDown && !_numberTimer && e.key >= K::Num1 && e.key <= K::Num9)
+        return;
+    hideNumberHints();
+}
+
+void Shell::hideNumberHints() {
+    if (_numberTimer)
+        _ctx.app.cancelTimer(std::exchange(_numberTimer, 0));
+    _wsStack->setNumbered(false);
+}
+
+int Shell::workspaceNumber(const std::string &key) const {
+    const RailTile *t = _wsStack->find(key);
+    return t ? t->number : 0;
 }
 
 void Shell::switchToWorkspaceIndex(size_t i) {

@@ -812,6 +812,8 @@ void Window::handle(const plat::Event &e) {
     const bool dropText = std::exchange(_dropKeyText, false);
     if (inputFilter) {
         switch (e.type) {
+        case T::KeyDown:
+        case T::KeyUp:
         case T::PointerDown:
         case T::PointerUp:
         case T::Scroll:
