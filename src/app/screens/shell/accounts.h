@@ -76,6 +76,8 @@ public:
     // plat's NetworkChanged: the shared Socket Mode socket reconnects when
     // the network comes back.
     void networkChanged(bool online);
+    // Woken from sleep: connections are likely dead, whatever they look like.
+    void resumed();
     // "Log out from <workspace>": the active one, or `key`'s ("" = active).
     void signOut();
     void signOut(const std::string &key);

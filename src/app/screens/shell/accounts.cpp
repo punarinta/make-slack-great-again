@@ -415,6 +415,19 @@ void Accounts::networkChanged(bool online) {
     updateLoadingConnection();
     if (auto sock = _socketMode.lock())
         sock->networkChanged(online);
+#ifdef MSGA_MULTIBACKEND
+    for (const auto &w : _mattermostSessions)
+        if (const auto s = w.lock())
+            s->networkChanged(online);
+#endif
+}
+
+void Accounts::resumed() {
+#ifdef MSGA_MULTIBACKEND // Slack's socket watches for it (SocketMode::checkLiveness)
+    for (const auto &w : _mattermostSessions)
+        if (const auto s = w.lock())
+            s->reconnect();
+#endif
 }
 
 bool Accounts::handleUrl(std::string_view url) {

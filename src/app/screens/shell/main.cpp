@@ -646,6 +646,8 @@ int main(int argc, char **argv) {
             }
         if (accounts && e.type == plat::EventType::NetworkChanged)
             accounts->networkChanged(e.online);
+        if (accounts && e.type == plat::EventType::Resumed)
+            accounts->resumed();
         sh.handleAppEvent(e);
         // A second (short-lived) process's notification click, handed over
         // as its argument (see the probe above): after the raise above.

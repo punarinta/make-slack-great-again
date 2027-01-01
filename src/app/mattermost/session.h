@@ -5,7 +5,9 @@
 // group messages belong to no team. Its own apps keep one connection to a
 // server and show the same DMs in every team; msga does the same:
 //   - one WebSocket: every frame goes to every team, which takes what is
-//     its own (its channels, and the DMs, which every team lists);
+//     its own (its channels, and the DMs, which every team lists). A
+//     connection can die without a word (the computer slept, the network
+//     changed), so it is asked every half minute, as Mattermost's apps do;
 //   - one status poll: others' statuses every minute while the window
 //     shows, for what any team shows (one users/status/ids per 200), the
 //     answer to every team;
@@ -72,6 +74,14 @@ public:
     // A message to the server ({"seq", "action", "data"}); dropped while
     // the socket is down. `data` writes the data object's members.
     void send(std::string_view action, prim::Fn<void(json::Writer &)> data);
+    // A new connection now, whatever this one looks like (woken from sleep).
+    void reconnect();
+    // The network came back: up again now, not after the backoff; a
+    // connection that seems up is asked at once.
+    void networkChanged(bool online);
+    // One round of asking whether it is still there: silent since the last
+    // round, it is replaced.
+    void checkAlive();
     // The token was refused: no more reconnecting.
     void tokenDead();
 
@@ -103,7 +113,8 @@ public:
     void claim(SinkId id); // the team was shown: it announces the DMs now
     bool announces(SinkId id) const { return id == _announcer; }
 
-    void frameForTest(std::string text) { frame(std::move(text)); }
+    // As if the socket brought it (instead of it: tests have no server for one).
+    void frameForTest(std::string text);
 
 private:
     struct Entry {
@@ -137,8 +148,10 @@ private:
     std::unique_ptr<net::WebSocket> _ws;
     bool                            _started = false, _ready = false, _ever = false, _dead = false;
     int64_t                         _readyAt = 0; // µs; a connection that held resets the backoff
+    bool                            _heard   = false; // a frame since the last checkAlive
+    uint32_t                        _socket  = 0;     // counts them: a late word of an old one
     int                             _seq = 1, _backoff = 1000;
-    plat::TimerId                   _wsTimer = 0, _statusTimer = 0;
+    plat::TimerId                   _wsTimer = 0, _statusTimer = 0, _aliveTimer = 0;
 
     bool    _statusesOn = true;
     int64_t _statusAt   = 0; // µs: the last poll
