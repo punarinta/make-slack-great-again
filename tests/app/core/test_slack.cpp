@@ -524,6 +524,27 @@ TEST("slack json: structural blocks, shared-message unfurls, PDF pages, canvas t
     CHECK(!p.extra || p.extra->blocks.empty());
 }
 
+TEST("slack: an attachment's text blocks show next to its button; a button alone has no filler") {
+    json::Document d;
+    REQUIRE(d.parse(
+        R"({"ts": "1.0", "user": "U1", "text": "An alert", "attachments": [
+      {"fallback": "[no preview available]", "color": "2EB67D", "blocks": [
+        {"type": "section", "text": {"type": "mrkdwn", "text": "*Example Networks*"}},
+        {"type": "context", "elements": [{"type": "mrkdwn", "text": "seen twice"}]},
+        {"type": "actions", "elements": [{"type": "button", "action_id": "ok",
+          "text": {"type": "plain_text", "text": "It's safe"}}]}]},
+      {"fallback": "[no preview available]", "blocks": [
+        {"type": "actions", "elements": [{"type": "button", "action_id": "ok",
+          "text": {"type": "plain_text", "text": "It's safe"}}]}]}]})"
+    ));
+    model::Store         store;
+    const model::Message m = slack::mapjson::toMessage(d.root(), store);
+    REQUIRE(m.attachments().size() == 2);
+    CHECK_STR(m.attachments()[0].text, "*Example Networks*\nseen twice");
+    CHECK(m.attachments()[1].text.empty());
+    CHECK(m.extra->buttons.size() == 2);
+}
+
 TEST("slack: a forwarded message is content, a permalink's card a preview (issue #305)") {
     model::Store   store;
     json::Document d;

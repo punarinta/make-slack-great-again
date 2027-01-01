@@ -31,6 +31,7 @@
 #include "plat/plat.h"
 #include "pcm_decoder.h"
 #include "prim/sort.h"
+#include "prim/str.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -1225,18 +1226,53 @@ std::string activeThemeDir() {
     return dir;
 }
 
-// "message-new-instant" -> "Message new instant"
-std::string prettify(std::string name) {
-    for (char &c : name)
-        if (c == '-' || c == '_')
-            c = ' ';
-    if (!name.empty() && name[0] >= 'a' && name[0] <= 'z')
-        name[0] = char(name[0] - 'a' + 'A');
-    return name;
+// An MP3 is decoded here and piped to the first output helper that launches:
+// pw-play and paplay need a recent libsndfile for one, and aplay and aucat
+// would play its bytes as noise.
+bool playMp3(const std::string &path) {
+    PcmFormat    fmt;
+    long long    total = 0;
+    pcm_decoder *dec   = pcm_decoder_open(path.c_str(), &fmt.rate, &fmt.channels, &total);
+    if (!dec)
+        return false;
+    Child c;
+    for (int i = 0; i < kSinkCount && c.pid <= 0; ++i) {
+        std::vector<std::string> args;
+        if (const std::string exe = soundHelper(sinkArgs(i, fmt, &args)); !exe.empty())
+            linux_process::spawn(exe, args, kStdin, &c);
+    }
+    const bool started = c.pid > 0;
+    if (started) {
+        ::fcntl(c.in, F_SETFL, ::fcntl(c.in, F_GETFL) & ~O_NONBLOCK); // this thread may wait
+        const long long chunk = fmt.rate / 20 + 1;                    // 50 ms
+        std::string     pcm(size_t(chunk * bytesPerFrame(fmt)), '\0');
+        for (long long n; (n = pcm_decoder_read(dec, pcm.data(), chunk)) > 0;) {
+            const char *p    = pcm.data();
+            size_t      left = size_t(n * bytesPerFrame(fmt));
+            while (left > 0) {
+                const ssize_t sent = ::send(c.in, p, left, MSG_NOSIGNAL);
+                if (sent < 0 && errno == EINTR)
+                    continue;
+                if (sent <= 0)
+                    break;
+                p += sent;
+                left -= size_t(sent);
+            }
+            if (left > 0)
+                break; // the helper died
+        }
+        closeFd(c.in); // it plays out and exits
+        while (::waitpid(c.pid, nullptr, 0) < 0 && errno == EINTR) {
+        }
+    }
+    pcm_decoder_close(dec);
+    return started;
 }
 
 // Tries the common players in order; the first one that launches wins.
 bool playFile(const std::string &path) {
+    if (path.size() > 4 && prim::iequals(std::string_view(path).substr(path.size() - 4), ".mp3"))
+        return playMp3(path);
     return runHelper("pw-play", {path}) || runHelper("paplay", {path}) ||
            runHelper("ffplay", {"-nodisp", "-autoexit", "-loglevel", "quiet", path}) ||
            runHelper("aplay", {"-q", path}) || // WAV only, fine for the bundled chime
@@ -1311,7 +1347,7 @@ std::vector<SystemSound> systemSounds() {
         for (const auto &s : out)
             seen = seen || s.name == name;
         if (!seen)
-            out.push_back({name, prettify(name)});
+            out.push_back({name, prim::nameLabel(name)});
     }
     return out;
 }

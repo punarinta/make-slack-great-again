@@ -294,6 +294,9 @@ void BrowserLogin::start(prim::Fn<void(std::string)> progress, Done done) {
         "--hide-crash-restore-bubble",
         "--password-store=basic", // Linux: no keyring prompt
         "--use-mock-keychain",    // macOS: the same (ignored elsewhere)
+        // No Device Bound Session Credentials: a `d` cookie bound to this
+        // browser's key is refused anywhere else (dbsc_cookie_invalid).
+        "--disable-features=DeviceBoundSessions",
         str::concat({"--window-size=", str::number(w), ",", str::number(h)}),
         kSignInUrl,
     };

@@ -141,6 +141,12 @@ struct FeedThread {
 };
 bool toFeedThread(const json::Value &t, model::Store &store, FeedThread &out);
 
+// The current_ts that asks getView for the page after this answer: its last
+// thread's latest_reply (the feed's order, newest first), whether or not
+// toFeedThread skips that thread. Empty at the end of the feed, also when it
+// would be `current`, the one this answer was asked with.
+std::string nextFeedCursor(const json::Value &answer, std::string_view current);
+
 // One subscription of subscriptions.thread.getTimestamps (the feed where
 // getView is refused, issue #118): which thread, its newest message and my
 // read cursor; no messages. False for one in a conversation the Store

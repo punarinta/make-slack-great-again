@@ -20,6 +20,10 @@ bool        icontains(std::string_view hay, std::string_view needle);
 // `s` without leading and trailing bytes from `chars`.
 std::string_view trim(std::string_view s, std::string_view chars);
 
+// A file's name as a label: '-' and '_' as spaces, a leading a–z in upper
+// case ("message-new-instant" -> "Message new instant").
+std::string nameLabel(std::string_view name);
+
 // A hex digit's value (either case); -1 for any other character.
 int               hexDigit(char c);
 // The hex digits by value, "0123456789abcdef" and upper case: one copy each.

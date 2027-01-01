@@ -733,8 +733,32 @@ void TextEdit::replaceTyped(uint32_t from, uint32_t to, std::string_view s) {
     };
     // Not Typing: what is typed next must not join this edit's undo step.
     replace(from, to, s, nullptr, typingFormat(), EditKind::Other);
-    _caret  = std::min(moved(caret), uint32_t(_text.size()));
-    _anchor = std::min(moved(anchor), uint32_t(_text.size()));
+    placeAfterEdit(moved(anchor), moved(caret));
+}
+
+void TextEdit::replaceParts(const std::vector<Part> &parts) {
+    if (parts.empty())
+        return;
+    const uint32_t        from = parts.front().from;
+    std::string           s;
+    std::vector<uint16_t> fmt;
+    uint32_t              at = from;
+    for (const Part &p : parts) {
+        s.append(_text, at, p.from - at);
+        fmt.insert(fmt.end(), _fmt.begin() + at, _fmt.begin() + p.from);
+        s += p.text;
+        fmt.resize(s.size(), p.to > p.from ? _fmt[p.from] : typingFormat());
+        at = p.to;
+    }
+    replace(from, at, s, fmt.data(), 0, EditKind::Other);
+    const uint32_t caret = from + uint32_t(parts.front().text.size());
+    placeAfterEdit(caret, caret);
+}
+
+// The caret elsewhere than after what the last edit put in.
+void TextEdit::placeAfterEdit(uint32_t anchor, uint32_t caret) {
+    _caret  = std::min(caret, uint32_t(_text.size()));
+    _anchor = std::min(anchor, uint32_t(_text.size()));
     if (!_undo.empty()) { // redo puts the caret back here too
         _undo.back().caretAfter  = _caret;
         _undo.back().anchorAfter = _anchor;

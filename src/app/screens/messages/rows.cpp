@@ -1,6 +1,7 @@
 #include "app/screens/messages/rows.h"
 
 #include "app/mrkdwn/emoji.h"
+#include "app/mrkdwn/list_mark.h"
 #include "app/screens/common/avatar_initial.h"
 #include "app/screens/common/canvas_doc.h"
 #include "app/screens/common/file_badge.h"
@@ -746,12 +747,12 @@ text::AttributedText canvasPreviewText(
             st.weight          = text::Weight::Bold;
             st.size *= level == 1 ? 1.4f : level == 2 ? 1.2f : 1.1f;
             a += level + 1;
-        } else if (str::startsWith(line, "- [ ] ") || str::startsWith(line, "- [x] ")) {
-            marker = line[3] == 'x' ? "\xE2\x98\x91 " : "\xE2\x98\x90 ";
-            a += 6;
-        } else if (str::startsWith(line, "- ")) {
-            marker = "\xE2\x80\xA2 ";
-            a += 2;
+        } else if (
+            const mrkdwn::ListMark m = mrkdwn::listMark(line, mrkdwn::kCheckMark);
+            m && !m.indent && m.number < 0 // a number stays as written
+        ) {
+            marker = m.check == 'x' ? "\xE2\x98\x91 " : m.check ? "\xE2\x98\x90 " : "\xE2\x80\xA2 ";
+            a += m.end;
         } else if (str::startsWith(line, "> ")) {
             st.color = ui::themed(C::TextMuted);
             a += 2;

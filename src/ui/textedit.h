@@ -42,9 +42,16 @@ public:
     // finished into its emoji — as one undo step of its own, in the formatting
     // being typed. The caret keeps its place in the text around the range.
     void               replaceTyped(uint32_t from, uint32_t to, std::string_view utf8);
-    void               insertHtml(std::string_view html);
+    // Several ranges at once, ascending and apart, as one undo step; the text
+    // between them keeps its formats. The caret goes after the first one's text.
+    struct Part {
+        uint32_t    from = 0, to = 0;
+        std::string text;
+    };
+    void        replaceParts(const std::vector<Part> &parts);
+    void        insertHtml(std::string_view html);
     // The selection (or everything when there is none) as an HTML fragment.
-    std::string        html() const;
+    std::string html() const;
 
     // ── Selection ───────────────────────────────────────────────────────────
     uint32_t    caret() const { return _caret; }
@@ -186,6 +193,7 @@ private:
         EditKind         kind
     );
     void     apply(const Edit &e, bool reverse);
+    void     placeAfterEdit(uint32_t anchor, uint32_t caret);
     void     deleteSelection(EditKind kind = EditKind::Other);
     void     moveTo(uint32_t caret, bool extend);
     void     contentChanged();

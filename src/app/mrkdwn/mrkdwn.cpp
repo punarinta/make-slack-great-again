@@ -3,6 +3,7 @@
 // an ASCII byte, so the scanner walks bytes; only the word-character test
 // ('_' inside words) decodes code points.
 #include "app/mrkdwn/mrkdwn.h"
+#include "app/mrkdwn/list_mark.h"
 
 #include "base/i18n.h"
 #include "base/str.h"
@@ -1022,59 +1023,15 @@ int romanOrdinal(std::string_view t) {
     return n;
 }
 
-// "• ", "◦ ", "▪ " (also "▪︎ ", as the official client's fallback has it),
-// "- " or "12. " / "12) " after any leading spaces; indented, also "b. " or
-// "ii. " (a nested numbered list's letters and numerals). `*spaces` is the
-// indent, `*alpha` the letters still to read as one or the other once the
-// level is known.
-bool listMarker(
-    std::string_view  line,
-    uint32_t         *markerLen,
-    uint16_t         *ordinal,
-    uint32_t         *spaces,
-    std::string_view *alpha
-) {
-    size_t sp = 0;
-    while (sp < line.size() && line[sp] == ' ')
-        ++sp;
-    std::string_view rest = line.substr(sp);
-    size_t           mark = 0;
-    uint16_t         ord  = 0;
-    *alpha                = {};
-    if (startsWith(rest, "\xE2\x96\xAA\xEF\xB8\x8E ") ||
-        startsWith(rest, "\xE2\x96\xAA\xEF\xB8\x8F ")) // ▪ + VS15 / VS16
-        mark = 7;
-    else if (
-        startsWith(rest, "\xE2\x80\xA2 ") || startsWith(rest, "\xE2\x97\xA6 ") ||
-        startsWith(rest, "\xE2\x96\xAA ")
-    ) // • ◦ ▪
-        mark = 4;
-    else if (startsWith(rest, "- "))
-        mark = 2;
-    else {
-        size_t d = 0;
-        while (d < rest.size() && d < 3 && isAsciiDigit(rest[d]))
-            ord = uint16_t(ord * 10 + (rest[d++] - '0'));
-        if (d == 0 && sp > 0)
-            while (d < rest.size() && d < 6 && rest[d] >= 'a' && rest[d] <= 'z')
-                ++d;
-        if (d > 0 && d + 1 < rest.size() && (rest[d] == '.' || rest[d] == ')') &&
-            rest[d + 1] == ' ') {
-            mark = d + 2;
-            if (!isAsciiDigit(rest[0])) {
-                *alpha = rest.substr(0, d);
-                if (!letterOrdinal(*alpha) && !romanOrdinal(*alpha))
-                    return false; // "    word. " is a sentence, not a marker
-            }
-        } else
-            ord = 0;
-    }
-    if (!mark)
-        return false;
-    *markerLen = uint32_t(sp + mark);
-    *ordinal   = ord;
-    *spaces    = uint32_t(sp);
-    return true;
+// A message's list markers. Its `letters` are still to read as a letter or a
+// numeral once the level is known.
+ListMark messageMark(std::string_view line) {
+    const ListMark m = listMark(line, kDotMark | kNestedMark | kParenMark | kLetterMark);
+    // "2026. " and "    word. " are sentences, not markers.
+    if ((m.number >= 0 && m.end - m.indent > 5) ||
+        (!m.letters.empty() && !letterOrdinal(m.letters) && !romanOrdinal(m.letters)))
+        return {};
+    return m;
 }
 
 // A run of list lines [from, to) of `out`, their `indent` still the raw
@@ -1128,21 +1085,18 @@ void splitLines(
         if (eol > end || eol == uint32_t(std::string::npos))
             eol = end;
         const std::string_view line(text.data() + pos, eol - pos);
-        uint32_t               markerLen = 0, spaces = 0;
-        uint16_t               ordinal = 0;
-        std::string_view       alpha;
-        if (listMarker(line, &markerLen, &ordinal, &spaces, &alpha)) {
+        if (const ListMark mark = messageMark(line)) {
             if (runSpaces.empty())
                 runFrom = out.size();
-            runSpaces.push_back(spaces);
-            runAlphas.push_back(alpha);
+            runSpaces.push_back(mark.indent);
+            runAlphas.push_back(mark.letters);
             Block b;
             b.kind      = BlockKind::ListItem;
             b.quoted    = quoted;
-            b.ordinal   = ordinal;
+            b.ordinal   = uint16_t(std::max(0, mark.number));
             b.start     = pos;
             b.end       = eol;
-            b.markerEnd = pos + markerLen;
+            b.markerEnd = pos + mark.end;
             out.push_back(b);
             inPara = false;
         } else if (inPara) {
