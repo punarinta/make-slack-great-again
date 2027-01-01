@@ -578,6 +578,49 @@ TEST("slack features: on Grid the thread feed refused without team_id goes again
     CHECK_STR(Log().get("subscriptions.thread.mark")["form"]["team_id"].str(), "T1");
 }
 
+TEST("slack features: the thread feed goes on from its last thread, not from max_ts") {
+    if (!haveServer())
+        return;
+    // The first page ends with a thread it leaves out, the second with one
+    // without latest_reply, and the third is where the second already was.
+    Env e(R"({"subscriptions.thread.getView": {"ok": true, "has_more": true,
+        "max_ts": "1800001000.000000", "threads": [
+          {"root_msg": {"channel": "C1", "ts": "1700000003.000100", "user": "UME", "text": "one",
+                        "latest_reply": "1800000003.000100"}},
+          {"root_msg": {"channel": "CGONE", "ts": "1700000002.000100", "user": "UME",
+                        "text": "gone", "latest_reply": "1800000002.000100"}}]},
+      "subscriptions.thread.getView?current_ts=1800000002.000100": {"ok": true, "has_more": true,
+        "max_ts": "1800001000.000000", "threads": [
+          {"root_msg": {"channel": "C1", "ts": "1700000001.000100", "user": "UME",
+                        "text": "two"}}]},
+      "subscriptions.thread.getView?current_ts=1700000001.000100": {"ok": true, "has_more": true,
+        "max_ts": "1800001000.000000", "threads": [
+          {"root_msg": {"channel": "C1", "ts": "1700000001.000100", "user": "UME",
+                        "text": "two"}}]}})");
+    REQUIRE(e.connect());
+    model::Backend::ThreadsView page;
+    const auto                  load = [&](std::string cursor) {
+        bool called = false, ok = false;
+        e.be->loadThreadsView(std::move(cursor), [&](bool o, model::Backend::ThreadsView p) {
+            called = true;
+            ok     = o;
+            page   = std::move(p);
+        });
+        return pumpUntil([&] { return called; }, 5000) && ok;
+    };
+    REQUIRE(load({}));
+    REQUIRE(page.threads.size() == 1);
+    CHECK(page.hasMore);
+    CHECK_STR(page.nextCursor, "1800000002.000100");
+    REQUIRE(load(page.nextCursor));
+    REQUIRE(page.threads.size() == 1);
+    CHECK_STR(page.threads[0].root.text, "two");
+    CHECK(page.hasMore);
+    CHECK_STR(page.nextCursor, "1700000001.000100");
+    REQUIRE(load(page.nextCursor));
+    CHECK(!page.hasMore);
+}
+
 TEST("slack features: a thread feed refused in both forms reports Slack's code") {
     if (!haveServer())
         return;

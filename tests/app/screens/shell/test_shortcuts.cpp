@@ -1172,6 +1172,94 @@ TEST("composer: after the wheel scrolls the timeline, Down still moves the @ pic
 }
 #endif
 
+TEST("composer: a new line in a list starts the next item; an empty item ends the list") {
+    Harness    h;
+    auto      &e     = h.edit();
+    const auto enter = [&] { h.chord(kShift, K::Enter); };
+    e.insertText("1. Yes");
+    enter();
+    CHECK_STR(e.text(), "1. Yes\n2. ");
+    CHECK(e.caret() == e.text().size());
+    e.insertText("both exist");
+    enter();
+    CHECK_STR(e.text(), "1. Yes\n2. both exist\n3. ");
+    enter(); // nothing in it: done
+    CHECK_STR(e.text(), "1. Yes\n2. both exist\n");
+    enter();
+    CHECK_STR(e.text(), "1. Yes\n2. both exist\n\n");
+    // In between: the numbers after it move up, the caret stays in the new one.
+    e.setText("9. a\n10. b\n11. c\nend\n5. x");
+    e.setSelection(4, 4);
+    enter();
+    CHECK_STR(e.text(), "9. a\n10. \n11. b\n12. c\nend\n5. x");
+    CHECK(e.caret() == 9);
+    REQUIRE(e.undo()); // all of it one step
+    CHECK_STR(e.text(), "9. a\n10. b\n11. c\nend\n5. x");
+    CHECK(e.caret() == 4);
+    REQUIRE(e.redo());
+    CHECK_STR(e.text(), "9. a\n10. \n11. b\n12. c\nend\n5. x");
+    CHECK(e.caret() == 9);
+    // Past the items nested in one; a bullet beside them ends the list. The
+    // text between the numbers keeps its formats.
+    e.setText("1. a\n  1. in\n  - in\n2. b\n- c\n3. d");
+    e.setSelection(23, 24);
+    e.toggleFormat(ui::TextEdit::Bold);
+    e.setSelection(4, 4);
+    enter();
+    CHECK_STR(e.text(), "1. a\n2. \n  1. in\n  - in\n3. b\n- c\n3. d");
+    REQUIRE(e.runs().size() == 3);
+    CHECK(e.runs()[1].start == 27);
+    CHECK(e.runs()[1].end == 28);
+    CHECK(e.runs()[1].format == ui::TextEdit::Bold);
+    // The new line ends a smiley's word, in a list too.
+    for (const char *item : {"1. ok :)", "- ok :)"}) {
+        e.setText("");
+        for (const char *c = item; *c; ++c)
+            e.insertText(std::string(1, *c));
+        enter();
+        CHECK(e.text().find(":)") == std::string::npos);
+        CHECK(e.caret() == e.text().size());
+    }
+    // Bullets, as typed and indented.
+    e.setText("  - one");
+    e.setSelection(7, 7);
+    enter();
+    CHECK_STR(e.text(), "  - one\n  - ");
+    e.setText("\xE2\x80\xA2 one");
+    e.setSelection(uint32_t(e.text().size()), uint32_t(e.text().size()));
+    enter();
+    CHECK_STR(e.text(), "\xE2\x80\xA2 one\n\xE2\x80\xA2 ");
+    // Every other marker that is sent as a list, its blanks as typed.
+    const char *const kNext[][2] = {
+        {"+ a", "+ a\n+ "},
+        {"* a", "* a\n* "},
+        {"1) a", "1) a\n2) "},
+        {"\t9.\ta", "\t9.\ta\n\t10.\t"}
+    };
+    for (const auto &[typed, then] : kNext) {
+        e.setText(typed);
+        e.setSelection(uint32_t(e.text().size()), uint32_t(e.text().size()));
+        enter();
+        CHECK_STR(e.text(), then);
+    }
+    // No list: a year, a decimal, code, before the item's text.
+    for (const char *plain : {"2026", "1.5 hours", "```\n1. x", "-dash"}) {
+        e.setText(plain);
+        e.setSelection(uint32_t(e.text().size()), uint32_t(e.text().size()));
+        enter();
+        CHECK_STR(e.text(), std::string(plain) + "\n");
+    }
+    e.setText("1. x");
+    e.setSelection(0, 0);
+    enter();
+    CHECK_STR(e.text(), "\n1. x");
+    // Enter itself still sends.
+    e.setText("1. sent");
+    e.setSelection(7, 7);
+    h.key(K::Enter);
+    CHECK(e.text().empty());
+}
+
 TEST("typing: a click on the message list, then typing, goes on in the composer") {
     Harness h;
     auto   &edit = h.sh->composer().edit();

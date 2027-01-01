@@ -4,6 +4,7 @@
 #include "app/llm/voice_input.h"
 #include "app/model/jobs.h"
 #include "app/mrkdwn/emoji.h"
+#include "app/mrkdwn/list_mark.h"
 #include "app/spell/spell.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/mrkdwn/smileys.h"
@@ -908,6 +909,9 @@ bool Composer::keyDown(const Event &e) {
         send();
         return true;
     }
+    // Any Enter that doesn't send is a new line: in a list, its next item.
+    if ((e.key == plat::Key::Enter || e.key == plat::Key::KpEnter) && continueList())
+        return true;
     if (matches(Id::UndoSend, e) && _edit->empty() && undoSend())
         return true;
     if (matches(Id::SearchPromptHistory, e) && openPromptSearch())
@@ -2052,6 +2056,71 @@ void Composer::prefixLines(std::string_view prefix, bool numbered) {
         ++end;
     _edit->setSelection(end, end);
     _edit->focus();
+}
+
+// A new line in a list item starts the next one ("4. ", "- "), the numbers
+// after it moving up; in an item with nothing in it yet, the list ends.
+bool Composer::continueList() {
+    if (_edit->hasSelection())
+        return false;
+    // What is sent as a list, and the "•" of one pasted in.
+    constexpr unsigned kMarks = mrkdwn::kTypedMarks | mrkdwn::kDotMark;
+    const std::string  text   = _edit->text();
+    const size_t       at     = _edit->caret();
+    size_t             from   = at;
+    while (from > 0 && text[from - 1] != '\n')
+        --from;
+    const size_t           to   = std::min(text.find('\n', at), text.size());
+    const std::string_view line = std::string_view(text).substr(from, to - from);
+    const mrkdwn::ListMark mark = mrkdwn::listMark(line, kMarks);
+    if (!mark || at < from + mark.end)
+        return false;
+    // Code keeps its lines as typed.
+    size_t fences = 0;
+    for (size_t i = text.find("```"); i < from; i = text.find("```", i + 3))
+        ++fences;
+    if (fences % 2)
+        return false;
+    if (str::trim(line.substr(mark.end)).empty()) {
+        _edit->setSelection(uint32_t(from), uint32_t(to));
+        _edit->insertText("");
+        return true;
+    }
+    // The new line ends a smiley's word, as a plain one does (finishSmiley).
+    if (at == text.size())
+        finishSmileyAt(uint32_t(at));
+    if (mark.number < 0) {
+        _edit->insertText(str::concat({"\n", line.substr(0, mark.end)}));
+        return true;
+    }
+    const int                   cols  = mrkdwn::indentCols(line);
+    int64_t                     n     = mark.number + 1;
+    const uint32_t              caret = _edit->caret();
+    std::vector<TextEdit::Part> parts;
+    parts.push_back(
+        {caret,
+         caret,
+         str::concat(
+             {"\n", line.substr(0, mark.indent), str::number(n), line.substr(mark.end - 2, 2)}
+         )}
+    );
+    // The items that follow, past those nested in them, up to the first line
+    // that isn't one.
+    const std::string_view now = _edit->text();
+    for (size_t nl = now.find('\n', caret); nl != now.npos; nl = now.find('\n', nl + 1)) {
+        const size_t           start = nl + 1;
+        const std::string_view item  = now.substr(start, now.find('\n', start) - start);
+        const mrkdwn::ListMark m     = mrkdwn::listMark(item, kMarks);
+        const int              in    = mrkdwn::indentCols(item);
+        if (!m || in < cols || (in == cols && m.number < 0))
+            break;
+        if (in == cols && m.number != ++n)
+            parts.push_back(
+                {uint32_t(start + m.indent), uint32_t(start + m.end - 2), str::number(n)}
+            );
+    }
+    _edit->replaceParts(parts);
+    return true;
 }
 
 // A selection is fenced (trimmed) with the caret

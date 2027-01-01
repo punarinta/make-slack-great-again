@@ -2140,6 +2140,10 @@ msgid "Theme copied: paste it into Slack's Import theme field"
 msgstr "テーマをコピーしました。Slack の「テーマをインポート」欄に貼り付けてください"
 
 #: src/app/screens/settings/settings_dialog.cpp
+msgid "Choose a file…"
+msgstr "ファイルを選択…"
+
+#: src/app/screens/settings/settings_dialog.cpp
 msgid "Enable desktop notifications"
 msgstr "デスクトップ通知を有効にする"
 
@@ -2182,6 +2186,10 @@ msgstr "通知音を鳴らす"
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Sound:"
 msgstr "サウンド:"
+
+#: src/app/screens/settings/settings_dialog.cpp
+msgid "Sounds"
+msgstr "サウンド"
 
 #: src/app/screens/settings/settings_dialog.cpp
 msgid "Test"

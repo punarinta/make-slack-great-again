@@ -2,6 +2,7 @@
 
 #include "app/screens/common/canvas_doc.h"
 #include "base/i18n.h"
+#include "app/mrkdwn/list_mark.h"
 #include "base/str.h"
 #include "prim/hash.h"
 #include "gfx/icons_generated.h"
@@ -550,33 +551,20 @@ void CanvasPage::rebuildReader() {
                 label(in, p + uint32_t(h) + 1, e, st)->style().margins(0, 10, 0, 2);
             } else {
                 // A list item: its indent (two spaces a level), then its marker.
-                size_t s = line.find_first_not_of(' ');
-                if (s == std::string_view::npos)
-                    s = line.size();
-                const std::string_view item = line.substr(s);
-                std::string            marker;
-                size_t                 skip    = 0;
-                bool                   checked = false;
-                if (startsWith(item, "- [ ] ") || startsWith(item, "- [x] ")) {
-                    checked = item[3] == 'x';
-                    marker  = checked ? "\xE2\x98\x91" : "\xE2\x98\x90"; // ☑ ☐
-                    skip    = 6;
-                } else if (startsWith(item, "- ") || startsWith(item, "* ")) {
-                    marker = "\xE2\x80\xA2"; // •
-                    skip   = 2;
-                } else if (
-                    const size_t d = item.find_first_not_of("0123456789");
-                    d > 0 && d != std::string_view::npos && startsWith(item.substr(d), ". ")
-                ) {
-                    marker = std::string(item.substr(0, d + 1));
-                    skip   = d + 2;
-                }
-                if (marker.empty()) {
+                const mrkdwn::ListMark mark =
+                    mrkdwn::listMark(line, mrkdwn::kStarMark | mrkdwn::kCheckMark);
+                if (!mark) {
                     label(in, p, e, body);
                 } else {
-                    const uint32_t from = p + uint32_t(s + skip);
+                    const bool  checked = mark.check == 'x';
+                    std::string marker  = "\xE2\x80\xA2"; // •
+                    if (mark.check)
+                        marker = checked ? "\xE2\x98\x91" : "\xE2\x98\x90"; // ☑ ☐
+                    else if (mark.number >= 0) // as written, with its dot
+                        marker = line.substr(mark.indent, mark.end - 1 - mark.indent);
+                    const uint32_t from = p + mark.end;
                     auto          *row  = in->add<ReaderBlock>(edit, from);
-                    row->style().row().padding(float(s / 2) * 22, 0, 0, 0);
+                    row->style().row().padding(float(mark.indent / 2) * 22, 0, 0, 0);
                     auto *m = row->add<Label>(marker, Font::Body, C::TextMuted);
                     m->style().width(24).noShrink();
                     text::Style st = body;
