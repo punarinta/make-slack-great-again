@@ -550,7 +550,7 @@ jobs:
 
       # Notes: the description of the merged PR (master → release), so they
       # are written where the release is reviewed; edit them on GitHub later
-      # if needed.
+      # if needed. A merge pushed without a PR: its commit message's body.
       - name: GitHub Release
         run: |
           set -euo pipefail
@@ -558,6 +558,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
               body="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
                   --jq '[.[] | select(.base.ref == "release")][0].body // ""' 2>/dev/null || true)"
+              [[ -n "$body" ]] || body="$(git log -1 --format=%b)"
           fi
           [[ -n "$body" ]] || body="msga ${VERSION}"
           printf '%s\n' "$body" >notes.md

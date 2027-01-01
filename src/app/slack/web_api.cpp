@@ -237,7 +237,8 @@ bool isMethodUnavailable(const std::string &e) {
 
 bool isAuthError(const std::string &e) {
     return e == "invalid_auth" || e == "not_authed" || e == "token_revoked" ||
-           e == "token_expired" || e == "account_inactive";
+           e == "token_expired" || e == "account_inactive" ||
+           e == "dbsc_cookie_invalid"; // bound to the browser it came from
 }
 
 int retryBackoffMs(int attempt) {
