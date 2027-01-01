@@ -62,6 +62,16 @@ public:
         if (!_active)
             attention = true;
     }
+    bool supportsTextPanel(TextPanel) const override { return textPanels; }
+    bool showTextPanel(
+        TextPanel p, std::string_view text, Point at, prim::Fn<void(std::string)> onReplace
+    ) override {
+        if (!textPanels)
+            return false;
+        lastTextPanel    = {p, std::string(text), at, bool(onReplace)};
+        textPanelReplace = std::move(onReplace);
+        return true;
+    }
     void activateWithToken(std::string_view t) override {
         lastToken = std::string(t);
         activate();
@@ -89,6 +99,10 @@ public:
     bool                     attention        = false;
     bool                     activatedInPlace = false; // last activate() was activateInPlace()
     std::string              lastToken;
+
+    TestHooks::TextPanelProbe   lastTextPanel;
+    prim::Fn<void(std::string)> textPanelReplace;
+    bool                        textPanels = false; // TestHooks::setTextPanels
 
 private:
     Size        _size, _min;
@@ -531,6 +545,21 @@ public:
     }
     bool activatedInPlace(Window &w) override {
         return static_cast<HeadlessWindow &>(w).activatedInPlace;
+    }
+    bool setTextPanels(Window &w, bool on) override {
+        static_cast<HeadlessWindow &>(w).textPanels = on;
+        return true;
+    }
+    bool lastTextPanel(Window &w, TextPanelProbe *out) override {
+        *out = static_cast<HeadlessWindow &>(w).lastTextPanel;
+        return true;
+    }
+    bool replaceFromTextPanel(Window &w, std::string with) override {
+        auto &fn = static_cast<HeadlessWindow &>(w).textPanelReplace;
+        if (!fn)
+            return false;
+        fn(std::move(with));
+        return true;
     }
     bool readPixel(Window &win, int x, int y, uint32_t *argb) override {
         auto &w = static_cast<HeadlessWindow &>(win);

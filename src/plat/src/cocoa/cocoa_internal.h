@@ -164,6 +164,11 @@ public:
     void  *nativeHandle() const override { return (__bridge void *)window; }
     void   setDropAction(DropAction a) override { dropReply = a; }
     void   requestAttention() override;
+    // cocoa_text_panel.mm
+    bool   supportsTextPanel(TextPanel p) const override;
+    bool   showTextPanel(
+        TextPanel p, std::string_view utf8, Point at, prim::Fn<void(std::string)> onReplace
+    ) override;
 
     // ── called by PlatView / PlatWindowDelegate / CocoaApp ──────────────────
     void  emit(Event e);

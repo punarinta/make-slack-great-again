@@ -3,6 +3,8 @@
 
 #include "base/i18n.h"
 #include "base/str.h"
+#include "base/utf8.h"
+#include "gfx/icons_generated.h"
 
 #include <algorithm>
 #include <cmath>
@@ -921,6 +923,37 @@ MenuItem &addMenuItem(
 void addMenuSeparator(std::vector<MenuItem> &out) {
     if (!out.empty() && !out.back().separator)
         out.push_back(MenuItem::separatorItem());
+}
+
+void addTextPanelItems(
+    std::vector<MenuItem>     &out,
+    Window                    *w,
+    prim::FnRef<std::string()> text,
+    int                        lookUpId,
+    int                        translateId,
+    bool                       icons
+) {
+    using Panel = plat::Window::TextPanel;
+    if (!w)
+        return;
+    const bool up = w->native().supportsTextPanel(Panel::LookUp);
+    const bool tr = w->native().supportsTextPanel(Panel::Translate);
+    if (!up && !tr)
+        return;
+    const std::string all   = text();
+    std::string       shown = utf8::ellipsize(str::trim(all), 24);
+    if (shown.empty())
+        return;
+    std::replace(shown.begin(), shown.end(), '\n', ' ');
+    addMenuSeparator(out);
+    const auto add = [&](int id, gfx::Icon icon, const char *label) {
+        const uint16_t glyph = icons ? uint16_t(icon) : Button::kNoIcon;
+        out.push_back({id, i18n::arg(i18n::tr(label), shown), {}, glyph});
+    };
+    if (up)
+        add(lookUpId, gfx::Icon::Search, N_("Look up “%1”"));
+    if (tr)
+        add(translateId, gfx::Icon::Languages, N_("Translate “%1”"));
 }
 
 } // namespace ui

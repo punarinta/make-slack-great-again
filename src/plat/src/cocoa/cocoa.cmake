@@ -11,12 +11,14 @@ set(PLAT_COCOA_SOURCES
     src/cocoa/cocoa_tray.mm
     src/cocoa/cocoa_notify.mm
     src/cocoa/cocoa_services.mm
+    src/cocoa/cocoa_text_panel.mm
 )
 target_sources(plat PRIVATE ${PLAT_COCOA_SOURCES})
 set_source_files_properties(${PLAT_COCOA_SOURCES} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 # UNUserNotificationCenter raises an Objective-C exception for a process it
-# cannot identify; the one @try that guards it must survive PLAT_NO_EXCEPTIONS.
-set_source_files_properties(src/cocoa/cocoa_notify.mm PROPERTIES
+# cannot identify, and the text panels lean on AppKit's inner workings; the
+# @try that guards each must survive PLAT_NO_EXCEPTIONS.
+set_source_files_properties(src/cocoa/cocoa_notify.mm src/cocoa/cocoa_text_panel.mm PROPERTIES
     COMPILE_OPTIONS "-fobjc-arc;-fexceptions;-fobjc-exceptions")
 target_compile_definitions(plat PRIVATE PLAT_HAS_COCOA)
 # Carbon: TIS input sources + UCKeyTranslate (layout-aware key mapping).

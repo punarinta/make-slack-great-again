@@ -219,6 +219,8 @@ public:
         kCopySelection, // "Copy selected text": shown while text is selected
         kHideThread,    // Store::setThreadHidden
         kShowThread,
+        kLookUp,            // the system's panels about the selected text, where it
+        kTranslate,         // has them (plat::Window::showTextPanel: macOS)
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };

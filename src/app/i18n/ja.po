@@ -145,6 +145,14 @@ msgstr "貼り付け"
 msgid "Select all"
 msgstr "すべて選択"
 
+#: src/ui/widgets.cpp
+msgid "Look up “%1”"
+msgstr "「%1」を調べる"
+
+#: src/ui/widgets.cpp
+msgid "Translate “%1”"
+msgstr "「%1」を翻訳"
+
 #: src/app/claude/approvals.cpp
 msgid "Yes, and don't ask again for %1 commands in %2"
 msgstr "はい、%2 での %1 コマンドは今後確認しない"
