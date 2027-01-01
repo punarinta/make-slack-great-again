@@ -456,6 +456,8 @@ std::string transportFailure(std::string_view netError) {
         return tr("Too many redirects");
     if (head == "url")
         return tr("Invalid server URL");
+    if (head == "unsupported") // macOS's transport policy, for one
+        return tr("The system doesn't allow this connection");
     return tr("network error");
 }
 

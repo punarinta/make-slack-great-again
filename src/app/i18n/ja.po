@@ -712,6 +712,10 @@ msgid "Invalid server URL"
 msgstr "サーバーのURLが無効です"
 
 #: src/app/llm/wire.cpp
+msgid "The system doesn't allow this connection"
+msgstr "システムがこの接続を許可していません"
+
+#: src/app/llm/wire.cpp
 msgid "network error"
 msgstr "ネットワークエラー"
 

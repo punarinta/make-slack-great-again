@@ -57,6 +57,16 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>msga uses the microphone for voice input when you dictate a message.</string>
 
+    <!-- Servers the user adds (an AI server, Mattermost) may speak plain http
+         on a private network, at names nobody can list here; macOS otherwise
+         refuses all but localhost. https keeps its rules: net asks for
+         TLS 1.2 and a trusted certificate itself. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
+
     <!-- Advertise the OAuth callback and Slack deep-link handlers. -->
     <key>CFBundleURLTypes</key>
     <array>

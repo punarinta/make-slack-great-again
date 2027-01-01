@@ -1300,6 +1300,19 @@ TEST("dns: a reconnect within the minute skips the lookup") {
 // The second connection offers the first one's session (a TLS 1.3 ticket,
 // a TLS 1.2 session id or ticket) and the server takes it: no certificate
 // chain this time. The server says whether it resumed; so does our counter.
+TEST("tls: a redirect to plain http leaves the credentials behind") {
+    NEED_SERVER();
+    if (srv.tlsBase.empty())
+        return skip("local TLS", srv.tlsWhy.empty() ? "no TLS server" : srv.tlsWhy);
+    const net::Response r =
+        get(srv.tlsBase + "/to-plain", {{"Authorization", "Bearer x"}, {"Cookie", "d=1"}});
+    CHECK_STR(r.error, "");
+    CHECK(startsWith(r.url, "http://localhost:"));
+    CHECK(contains(r.body, "\"host\": \"localhost:"));
+    CHECK_FALSE(contains(r.body, "authorization"));
+    CHECK_FALSE(contains(r.body, "cookie"));
+}
+
 TEST("tls: a reconnect resumes the session (TLS 1.3 and 1.2)") {
     NEED_SERVER();
     if (srv.tlsBase.empty())
